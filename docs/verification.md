@@ -16,7 +16,8 @@ rustc --version                     # rustc 1.100.0, from the repo root
 
 ## Required gate
 
-Run this after every code or configuration change:
+The coordinator runs this at the end of each phase. During a phase, run only the
+compile checks. See [coordination.md](coordination.md#when-tests-run):
 
 ```bash
 ./scripts/verify.sh
@@ -254,6 +255,9 @@ in the normal app. The root commands do not cover a probe, so it has its own
 
 ## Performance check
 
+Do not run these checks until all features are built. See
+[coordination.md](coordination.md#when-tests-run).
+
 `probes/list/` is the 5,000-issue probe (story 1.1): a generator for fake issues (`probes/fixture/`), a
 tree and a status list drawn with NSH Tree, TSX List, or Rust virtual_list, and tools that measure them. Its own checks are in the gate. Final results need
 a packaged release build, with no other builds or agents running:
@@ -351,3 +355,50 @@ Not checked: what you skipped, and why
   report is not proof.
 - Do not weaken or remove a test to make the gate pass. If the expected
   behavior changed, update the test and explain why.
+
+## Story 1.2: background updates
+
+Story 1.2 tests whether a Rust thread can save to SQLite and update the TSX List without
+disturbing the user. All of this lives in `probes/list/`. Only the first group is in the gate.
+
+**In the gate** (`./scripts/verify.sh`): the Rust tests of the store and worker (WAL, separate
+connections, rollback, query plans, every kind of change, shutdown and folder removal), and
+`probes/list/tests/background-*.test.tsx`. These use the real Rust code. They cover both layouts,
+scroll position, typed text and focus, selection, a removed selection, open rows, moved subtrees,
+combined events, an event during a read, a late result after stop, a failed read, a commit before
+subscribing, start/stop/start and close/reopen. They wait for results, not for fixed times.
+
+**Outside the gate, native input checks.** The headless driver cannot set a cursor or a selected
+range. `InputRef.setSelection` has no effect there, and `insertText` appends. A macOS test window
+does it right. These tests check that a cursor in the middle of the text, and a selected range,
+survive four real Rust batches. They insert text afterwards and check where it lands. Run them one
+at a time:
+
+```bash
+CARGO_NET_OFFLINE=true nsh test --target macos probes/list/native/input-selection.test.tsx
+CARGO_NET_OFFLINE=true nsh test --target macos probes/list/native/background-input.test.tsx
+CARGO_NET_OFFLINE=true nsh test --target macos probes/list/native/background-scroll.test.tsx
+```
+
+The first has no background work and shows that the platform input works. The second uses the
+real store, worker and List in both layouts. The third scrolls the List 12 times while real
+batches arrive and checks that the app sent no scroll command in the middle of the scrolling. It
+cannot make real trackpad momentum: check that by hand in the packaged probe, with updates on.
+
+**Outside the gate, measurements.** Do not run them with other builds on the Mac. They open a real
+window. Speed has no pass or fail limit. `PROJI_SOAK_SECONDS` defaults to 600.
+
+```bash
+out="$(mktemp -d)"
+nsh package --target macos probes/list -o "$out"
+probes/list/tools/background.sh "$out/proji list probe.app" background.json background   # store, reads, tree, actions
+probes/list/tools/background.sh "$out/proji list probe.app" soak.json soak                # 10 minutes
+```
+
+The file's `timing` section says what each time leaves out. The soak run asks for no read at the end. It pauses the writer, reads the final revision, and waits up
+to 10 seconds for TSX to reach it through the normal change events. It fails if TSX does not, if no
+event arrived, if the last event is not for the final revision, if any read or save failed during
+the run (even if it cleared), or if TSX's issues differ from the database. The result and
+`tools/background.sh` show the event count, the read error and failed save counts, and how many
+anchor corrections were made and skipped. The soak's own scroll commands are marked as the app's, so
+the anchor still corrects. The run must also show a deleted folder and no listener left.

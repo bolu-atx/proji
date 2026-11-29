@@ -42,14 +42,27 @@ These are starting points. Change them when the results show a better choice.
    with `.nsh/types/` and [nsh.md](nsh.md).
 6. Get an independent review for Rust threads, sync, data, credentials,
    shortcuts and shared UI. Check each problem it reports before fixing it.
-7. Run `./scripts/verify.sh` and the other checks in
-   [verification.md](verification.md) yourself, on the final code. Open the
-   screenshots and look at them.
+7. Run the compile checks in the brief template yourself. Tests wait until the
+   end of the phase (see below). Until then, PRs stay drafts and say that the
+   code compiles but has not been tested.
 8. Commit, push and open a PR only as the user has allowed. The PR starts with
    `Closes #N`. Merge only if the user approved that PR or gave general approval
    to merge.
 9. Add what you learned about NSH to [nsh.md](nsh.md). If it affects later
    stories, update their issues.
+
+## When tests run
+
+- **During a phase (a milestone):** nobody runs tests. Agents write tests, run
+  only the compile checks, and list the tests that they did not run.
+- **At the end of a phase:** the coordinator runs `./scripts/verify.sh` and the
+  other checks in [verification.md](verification.md) on the final code, and
+  looks at the screenshots.
+- **When all features are built:** run the performance tests, including story
+  1.2's speed tests and 10-minute run.
+
+The user chose this on 2026-11-29. It replaces other instructions here to run
+the gate for each change or story.
 
 ## Running work in parallel
 
@@ -112,9 +125,11 @@ DONE WHEN
 <each requirement and the test that proves it>
 
 CHECKS
-Run ./scripts/verify.sh and <other checks>. If you cannot run one, say which
-and why. Do not weaken a test. Do not run real-window, packaged-app or speed
-tests unless this brief says you may.
+Do not run tests or ./scripts/verify.sh. Write the tests, but run only these, on
+the final code: for each changed crate, `cargo fmt -- --check` and `cargo clippy
+--all-targets --locked -- -D warnings`. Then `nsh check` and `nsh build`, with no
+warnings. If you cannot run one, say which and why. Do not weaken a test. List
+every test you did not run, and what it should catch.
 
 LIMITS
 Do not commit, push, use live Jira, use real credentials, run `nsh update`,

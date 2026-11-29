@@ -10,6 +10,7 @@ import { windowSize } from "nsh";
 import { Application } from "nsh/desktop";
 import { Probe, type RunConfig } from "list-native";
 
+import { backgroundRun } from "./background-run";
 import { rustSnapshot } from "../rust-list";
 import { rustMeasured } from "./rust-scenarios";
 import { issues, runStatus, SEED } from "../state";
@@ -180,6 +181,14 @@ export async function runScripted(config: RunConfig) {
   const started = new Date().toISOString();
   try {
     const machine = await Probe.machine();
+    if (config.run === "background" || config.run === "soak") {
+      const report = {started, machine, ...(await backgroundRun(config)), finished: new Date().toISOString()};
+      const text = JSON.stringify(report, null, 2);
+      if (config.out) await Probe.write(config.out, text); else console.log(text);
+      runStatus.set("done");
+      if (config.out) Application.quit();
+      return;
+    }
     const frameClock = await new Promise<{ now: number; frame: number }>((resolve) =>
       requestAnimationFrame((frame) => resolve({ now: performance.now(), frame })),
     );
