@@ -111,7 +111,9 @@ fn an_issue_that_is_in_the_target_place_already_contradicts_the_board() {
     let (w, opened, wire) = world();
     w.fake.with(|s| {
         let board = &mut s.boards.boards[0];
-        board.sprint_issues.insert(12, vec!["10".to_owned(), "11".to_owned()]);
+        board
+            .sprint_issues
+            .insert(12, vec!["10".to_owned(), "11".to_owned()]);
     });
     // Issue 10 is in the backlog AND in sprint 12 (the anchor makes proji read sprint 12).
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), Some("11")));
@@ -183,7 +185,10 @@ fn the_board_data_that_is_saved_is_never_used_instead_of_a_fresh_read() {
     want(&opened.engine, 1);
     read_now(&opened.engine, 1);
     let saved = raw(&opened.engine, 1);
-    assert!(saved.board.unwrap().synced_at.is_some(), "the board data is saved");
+    assert!(
+        saved.board.unwrap().synced_at.is_some(),
+        "the board data is saved"
+    );
     // Jira changes after that: the saved data still says that issue 10 is in the backlog.
     w.fake.with(|s| s.boards.boards[0].backlog.clear());
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
@@ -248,7 +253,12 @@ fn a_move_to_a_place_with_nobody_in_the_way_still_names_only_digits_and_issue_id
     let (w, opened, wire) = world();
     let _ = go(&opened, to_sprint("sprint-12", &ids(10, 2), None));
     for request in wire.moves() {
-        assert!(request.issues.iter().all(|id| id.bytes().all(|b| b.is_ascii_digit())));
+        assert!(
+            request
+                .issues
+                .iter()
+                .all(|id| id.bytes().all(|b| b.is_ascii_digit()))
+        );
     }
     assert_eq!(list_of(&w, "12"), ["10", "11"]);
 }

@@ -115,7 +115,11 @@ fn a_real_site_name_stops_a_move_before_prepare_the_outbox_or_any_request() {
     assert!(answer.issues.iter().all(|r| r.title == NOT_AVAILABLE));
     let columns = block_on(engine.column_moves("10".to_owned(), vec!["10002".to_owned()]));
     assert!(columns.text.unwrap().starts_with(NOT_AVAILABLE));
-    assert_eq!(prepared.load(Ordering::SeqCst), 0, "no client was even made");
+    assert_eq!(
+        prepared.load(Ordering::SeqCst),
+        0,
+        "no client was even made"
+    );
     assert_eq!(probe.load(Ordering::SeqCst), 0, "no request of any kind");
     assert!(no_outbox_file(dir.path()), "nothing was saved");
 }

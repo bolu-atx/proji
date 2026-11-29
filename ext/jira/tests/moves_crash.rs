@@ -52,7 +52,11 @@ fn crash_at(step: WriteStep, nth: usize) -> Options {
 /// The state of the first part of each of the three groups. Every part of a group must agree.
 fn heads(parts: &[PendingState]) -> [PendingState; 3] {
     assert_eq!(parts.len(), 120);
-    for (range, name) in [(0..50, "group 1"), (50..100, "group 2"), (100..120, "group 3")] {
+    for (range, name) in [
+        (0..50, "group 1"),
+        (50..100, "group 2"),
+        (100..120, "group 3"),
+    ] {
         let first = parts[range.start];
         assert!(
             parts[range].iter().all(|state| *state == first),
@@ -66,10 +70,19 @@ fn the_move(moving: &[String]) -> jira::moves_view::IssueMoveRequest {
     ask(1, moving, "backlog", "sprint-12", None, Some("10"))
 }
 
+/// One crash case: the step, which time it fails, the requests that went out, and the state of the
+/// first part of each group in the file after the crash and after a restart.
+type CrashCase = (
+    WriteStep,
+    usize,
+    usize,
+    [PendingState; 3],
+    [PendingState; 3],
+);
+
 #[test]
 fn a_crash_at_each_step_of_each_group_leaves_exactly_the_right_states() {
-    // (step, which time, requests that went out, the file after the crash, the file after a restart)
-    let table: [(WriteStep, usize, usize, [PendingState; 3], [PendingState; 3]); 9] = [
+    let table: [CrashCase; 9] = [
         (WriteStep::Sending, 1, 0, [S, S, S], [N, N, N]),
         (WriteStep::Gate, 1, 0, [G, S, S], [U, N, N]),
         (WriteStep::Result, 1, 1, [G, S, S], [U, N, N]),
@@ -126,8 +139,13 @@ fn a_crash_while_saving_the_first_rows_leaves_nothing_and_sends_nothing() {
 #[test]
 fn a_restart_never_sends_an_unclear_group_again_and_it_blocks_the_same_issues() {
     let moving = ids(12, 120);
-    let (w, opened, wire) =
-        move_world_lists(crash_at(WriteStep::Result, 2), 132, &[], &ids(10, 2), &moving);
+    let (w, opened, wire) = move_world_lists(
+        crash_at(WriteStep::Result, 2),
+        132,
+        &[],
+        &ids(10, 2),
+        &moving,
+    );
     let _ = block_on(opened.engine.move_issues(the_move(&moving)));
     assert_eq!(wire.count(), 2);
     let again = w.open(options());
@@ -157,7 +175,10 @@ fn a_future_that_is_dropped_in_the_middle_leaves_sending_and_nothing_is_sent_aga
         let mut future = Box::pin(engine.move_issues(request));
         loop {
             let polled = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
-            assert!(polled.is_pending(), "the move ended before the request was in flight");
+            assert!(
+                polled.is_pending(),
+                "the move ended before the request was in flight"
+            );
             if arrived.load(Ordering::SeqCst) {
                 break;
             }
@@ -224,12 +245,14 @@ fn a_lock_held_by_another_process_stops_a_move_before_anything_is_saved() {
     let held = jira::sync::lock::try_lock(outbox(&w, engine).path())
         .unwrap()
         .expect("free");
-    let answer = block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    let answer =
+        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
     assert_eq!(answer.outcome, MoveOutcome::NotSent, "{answer:?}");
     assert_eq!(wire.count(), 0);
     assert!(rows(&w, engine).rows.is_empty());
     drop(held);
-    let answer = block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    let answer =
+        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
 }
 
@@ -260,8 +283,16 @@ fn a_failed_result_save_stops_the_later_groups_and_is_not_known() {
     assert_eq!(wire.count(), 1, "no later group goes out");
     assert_eq!(answer.outcome, MoveOutcome::Unclear, "{answer:?}");
     assert!(answer.later_not_sent);
-    assert!(answer.issues[..50].iter().all(|r| r.title == "Not known whether the change was made"));
-    assert_eq!(heads(&states(&w, &opened.engine)), [G, S, S], "the file still says Sending");
+    assert!(
+        answer.issues[..50]
+            .iter()
+            .all(|r| r.title == "Not known whether the change was made")
+    );
+    assert_eq!(
+        heads(&states(&w, &opened.engine)),
+        [G, S, S],
+        "the file still says Sending"
+    );
     let next = block_on(opened.engine.move_issues(the_move(&moving)));
     assert_eq!(next.outcome, MoveOutcome::NotSent);
     assert_eq!(heads(&states(&w, &opened.engine)), [U, N, N]);

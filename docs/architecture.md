@@ -1031,10 +1031,78 @@ A sync never changes an open change. Per issue, the start of the read that made 
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
 never bring the old value back. Syncs run one at a time, so a later sync is never older than the stored one.
 
-### Not done
+### Moving and ranking issues (story 8.4, Rust half)
 
-Moves (story 8.4) are refused with words and nothing is sent; the engine does not make them harder. There is no
-TSX screen, no end-to-end scenario, no new `SessionLike` method.
+**Written, not yet run. Local test server only**, under the same five layers (a move is refused before the
+outbox is opened, before anything is saved and before any request). The rules are pure functions in
+`pending/moves.rs` (`request_kind`, `plan_steps`, `check_before_send`, `check_unclear`, `issue_results`), a
+place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pending/move_words.rs`, the flow is
+`sync/engine/moves.rs`, its reads `moves_read.rs`, its check `moves_check.rs`, and TSX gets
+`moves_view.rs`. One move is at most 1,000 issues (`MAX_MOVE_ISSUES`), in groups of at most 50.
+
+**One request per group, one lock for the whole move.** The order, and what a crash right after each step
+leaves in the outbox (`S` = `Saved`, `G` = `Sending`, `D` = `Done`, `N` = `NotSent`, `U` = `Unclear`; after a
+restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
+
+| # | Step | A crash right after leaves |
+| --- | --- | --- |
+| 1 | check the input, then `Engine::ready` (local, the account, no hold) | nothing |
+| 2 | take the write lock (`change-<site>.sqlite.lock`, held to the last save) | nothing |
+| 3 | `Outbox::recover`, no other open change for these issues, no hold | rows made final |
+| 4 | fresh reads (account, board, open sprints, one COMPLETE list per place), then `check_before_send` | nothing |
+| 5 | save every issue as `Saved` | `S S S` > `N N N` |
+| 6 | for each group: `gate_groups`, then the hold and the stop signal | the group's parts `Saved` (`G S S` > `U N N`) |
+| 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` |
+| 8 | gate again | `G S S` > `U N N` |
+| 9 | send ONE request for the group | `G S S` > `U N N` |
+| 10 | save each issue's result, before the next group is marked | `D S S` > `D N N`; a failed save: `D G S` > `D U N` |
+
+A group after one that is not completely `Done` is held (`gate_groups`): it is saved `NotSent` and never sent,
+because its anchor would not be certain. A `Retry-After` sets the shared hold and a 401 pauses (`write_result_
+effects`), and the later groups are then not sent. Nothing is retried, sent twice or sent by itself: a
+`Sending` row becomes `Unclear` at the next start and only a READ (the check below) can settle it.
+
+**Which request** (`pending::moves::request_kind`): to a sprint when an issue comes from another place,
+`move_to_sprint` (204 only); to the backlog, `move_to_backlog_board` (the board endpoint, the only backlog one
+that takes a rank); a new order only, `rank_issues`. `move_to_backlog` and `move_to_board` are not used. Every
+request uses issue IDs. `plan_steps` chains the groups with `rank_plan`: the first goes next to the anchor, each
+later group after the LAST issue of the group before it, and an anchor is never an issue that moves (a move whose
+anchor is one of its issues is refused as input).
+
+**Before sending**, from reads taken now and not from the cache: the account of the token (1), the board and
+its ranking field (1), the open sprints the board shows (1 or more), and one complete list for each place an
+issue comes from, plus the target's list when an anchor is given (1 or more pages each). A list that is not
+complete (a page failed, a list kept moving across pages) or an issue that is not where the person saw it stops
+the move with the words to refresh the board. **Subtasks** are not special-cased: the specs say nothing that
+stops one from moving by itself, so Jira answers and its answer is that issue's result.
+
+**An unclear move** (`moves_check.rs`) is checked by reading only, under the same rules as the other changes
+(a person at any time; by itself once for each run of the app, at least 60 s after the LATEST end of its unclear
+parts, after a good sync, never during a hold or a pause), with reads that START after the request ended and
+complete lists of the target and the old places. In the target and not in the old place is `Done`; in the old
+place and not in the target is `NotMade`, only after the same 60 s; anything else (both, neither, a list that is
+missing) stays `Unclear`. A change of ORDER only is proved only by a complete list that shows exactly the
+wanted order next to the anchor: the place proves nothing and the answer is never `NotMade`, because other
+people change orders. A place move with an anchor is done by its place, and the message says the order was not
+checked. Closing an unclear move needs the same warning (`close_all_unclear`). A move never goes through
+`check_change`'s part-0 path or `apply_verdict`: `check_change` hands a move to `check_move` before it.
+
+**After a move with a `Done` issue**, the board is asked to be read again with the existing
+`Engine::refresh_board`; the move does not wait for it and a failure changes nothing. What a later job can use
+to know whether a board read is newer than a move: the move stores its board and, for each issue, its old and
+new place (`MoveChange.board`, `from_place`, `to_place`) and each part stores its request end
+(`Part.request_ended`, seconds); a board read stores `boards.data.started_at` (a UTC stamp taken BEFORE its
+reads). No migration was needed, and nothing else stores the start of a board read. Nothing drops an open move
+today.
+
+**Column moves** (`Engine::column_moves`): for one issue and a column's status IDs it returns the entries of
+`allowed_status_changes` whose new status is in that column, with the same list number; `changeStatus` then
+sends the chosen one, with the same checks. It is a read only.
+
+The outbox format gained one field for a move (`board` in `store/outbox/codec.rs`). A move row saved without
+it is not restored, and is kept and never sent; the app never wrote one, so no migration was added.
+
+**Not done:** the screens, what boards show for an open move, an end-to-end scenario, and running any of it.
 
 ## Reference code in ghit
 

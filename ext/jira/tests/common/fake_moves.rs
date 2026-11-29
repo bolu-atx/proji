@@ -281,11 +281,7 @@ pub fn reply_207(entries: &[(&str, u16)]) -> String {
 
 /// The board of the world: sprint 11 (active), 12 (future) and 10 (closed), the backlog, and the
 /// issues that each holds. Board 1 is a scrum board of project APP.
-pub fn board_with(
-    sprint_11: &[String],
-    sprint_12: &[String],
-    backlog: &[String],
-) -> FakeBoard {
+pub fn board_with(sprint_11: &[String], sprint_12: &[String], backlog: &[String]) -> FakeBoard {
     let refs = |list: &[String]| -> Vec<String> { list.to_vec() };
     let mut board = FakeBoard::scrum(1, "APP");
     board.sprints = vec![
@@ -357,9 +353,7 @@ pub fn outbox(w: &World, engine: &Engine) -> Outbox {
 
 /// Every row of the outbox for the account of the fake.
 pub fn rows(w: &World, engine: &Engine) -> Loaded {
-    outbox(w, engine)
-        .load(&db_name(engine), "acc-1")
-        .unwrap()
+    outbox(w, engine).load(&db_name(engine), "acc-1").unwrap()
 }
 
 /// The states of the parts of the FIRST row.
