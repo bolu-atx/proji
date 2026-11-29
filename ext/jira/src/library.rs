@@ -9,12 +9,22 @@
 //! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
 //! for the engine thread are combined into one. A failed sync fires no change event.
 
+mod deliver;
+mod types;
+
+pub use types::{ChangeEvent, IssuesRead, StartOutcome, StartResult};
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
+use crate::agile_view::wire::{
+    BoardCard, BoardChoicesQuery, BoardPicker, BoardStepRequest, BoardStepResult, IssueFacts,
+    PlanItem, PlanningQuery, PlanningRead, SprintQuery, SprintRead,
+};
+use crate::agile_view::{self, planning as agile_planning, sprint as agile_sprint};
 use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
@@ -24,10 +34,10 @@ use crate::relations::{self, RelationsRead};
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
 use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
-use crate::store::read::{self, IssueRow, LinkRow};
+use crate::store::read;
 use crate::sync::clock::{self, Shown};
 use crate::sync::engine::details::Mode;
-use crate::sync::engine::{Engine, Start, Wake};
+use crate::sync::engine::{Engine, Start};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
 use crate::timeline_view::{
@@ -36,54 +46,6 @@ use crate::timeline_view::{
 };
 use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{self, ViewQuery, ViewRead};
-
-/// A saved change. Read the issues again.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct ChangeEvent {
-    /// The revision of the saved data.
-    pub revision: u32,
-}
-
-/// What a request to start a sync did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum StartOutcome {
-    /// A sync runs now.
-    Started,
-    /// A sync already runs, here or in another process. Nothing started.
-    AlreadyRunning,
-    /// No sync is due: the last one finished and the start field has not changed.
-    NotNeeded,
-    /// The sync could not start. See `problem`.
-    Failed,
-    /// A delta runs, or Jira asked proji to wait: one full sync is queued and starts by itself.
-    Queued,
-    /// `startSyncing` was called before: the schedule is on, and nothing changed.
-    Scheduled,
-}
-
-/// The answer to a request to start a sync.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct StartResult {
-    /// What happened.
-    pub outcome: StartOutcome,
-    /// Why it did not start, if it did not.
-    pub problem: Option<Problem>,
-    /// The status after the request.
-    pub status: SyncStatus,
-}
-
-/// The saved issues, ready to draw.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct IssuesRead {
-    /// The revision these rows belong to.
-    pub revision: u32,
-    /// Every saved issue, oldest first. Context issues have `isContext` set.
-    pub issues: Vec<IssueRow>,
-    /// Every saved link, once.
-    pub links: Vec<LinkRow>,
-    /// Why nothing could be read, if so.
-    pub problem: Option<Problem>,
-}
 
 /// The saved issues of one site, and the sync that fills them.
 #[class]
@@ -94,6 +56,8 @@ pub struct Session {
     on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
     /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
     timeline: timeline_view::Service,
+    /// The prepared Planning and Sprint (stories 7.2 and 7.3). They live on the engine thread.
+    agile: agile_view::Service,
 }
 
 fn stopped<E>(_: E) -> String {
@@ -546,6 +510,113 @@ impl Session {
         self.timeline.details(&request)
     }
 
+    /// The projects, the boards of one project and every board that is synced, as saved, with Rust's sentences (story 7.2).
+    pub async fn read_board_picker(
+        this: Instance<Self>,
+        project: Option<String>,
+    ) -> Result<BoardPicker, String> {
+        let (engine, shown) = this.with(|s| (s.engine.clone(), s.agile.shown()));
+        let key = project.clone();
+        let data = agile_view::build_with(engine, move |store| {
+            crate::store::boards::view::read_picker(
+                &store,
+                key.as_deref(),
+                crate::sync::boards::MAX_WANTED,
+            )
+        })
+        .await?
+        .unwrap_or_else(crate::store::boards::view::PickerData::empty);
+        Ok(agile_view::screen::picker(data, &shown, project.as_deref()))
+    }
+
+    /// Prepares Planning for one board off the engine thread (story 7.2): the groups, the epics and the IDs of the items that show.
+    pub async fn prepare_planning(
+        this: Instance<Self>,
+        query: PlanningQuery,
+    ) -> Result<PlanningRead, String> {
+        let (engine, (number, times, shown)) =
+            this.with_mut(|s| (s.engine.clone(), s.agile.begin()));
+        let made = agile_view::build_with(engine, {
+            let (times, shown, query) = (times.clone(), shown.clone(), query.clone());
+            move |store| agile_planning::prepare(&store, &query, &times, &shown, number)
+        })
+        .await?;
+        let prepared = made.unwrap_or_else(|| {
+            agile_planning::closed(&times, &shown, query.board, &query.filters, number)
+        });
+        Ok(this.with_mut(|s| s.agile.install_planning(prepared)))
+    }
+
+    /// One item of the prepared Planning, from memory (it is not `async`: a lookup in a map).
+    pub fn planning_item(&self, id: String) -> Option<PlanItem> {
+        self.agile.planning()?.item(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Planning. `stale` if the prepared answer is another one.
+    pub fn planning_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.planning() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Planning.
+    pub fn planning_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.planning()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Planning.
+    pub fn planning_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.planning() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
+    /// Prepares Sprint for one board off the engine thread (story 7.3). The cards come from `sprintCard`.
+    pub async fn prepare_sprint(
+        this: Instance<Self>,
+        query: SprintQuery,
+    ) -> Result<SprintRead, String> {
+        let (engine, (number, times, shown)) =
+            this.with_mut(|s| (s.engine.clone(), s.agile.begin()));
+        let made = agile_view::build_with(engine, {
+            let (times, shown, query) = (times.clone(), shown.clone(), query.clone());
+            move |store| agile_sprint::prepare(&store, &query, &times, &shown, number)
+        })
+        .await?;
+        let prepared = made.unwrap_or_else(|| {
+            agile_sprint::closed(&times, &shown, query.board, &query.filters, number)
+        });
+        Ok(this.with_mut(|s| s.agile.install_sprint(prepared)))
+    }
+
+    /// One card of the prepared Sprint, from memory.
+    pub fn sprint_card(&self, id: String) -> Option<BoardCard> {
+        self.agile.sprint()?.card(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Sprint: Rust's targets.
+    pub fn sprint_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.sprint() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Sprint.
+    pub fn sprint_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.sprint()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Sprint.
+    pub fn sprint_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.sprint() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
     /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
     /// settings differs from the one the saved dates come from. It reads the settings file (off
     /// the engine thread), never a token. A problem with the settings is returned as `failed`
@@ -638,6 +709,7 @@ impl Session {
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
         let engine = this.with_mut(|s| {
             s.timeline.clear();
+            s.agile.clear();
             s.engine.clone()
         });
         if let Some(engine) = engine {
@@ -688,6 +760,7 @@ impl Library {
                 on_change: Rc::new(RefCell::new(None)),
                 on_status: Rc::new(RefCell::new(None)),
                 timeline: timeline_view::Service::system(),
+                agile: agile_view::Service::system(),
             },
             Ok(opened) => {
                 let session = Session {
@@ -696,8 +769,9 @@ impl Library {
                     on_change: Rc::new(RefCell::new(None)),
                     on_status: Rc::new(RefCell::new(None)),
                     timeline: timeline_view::Service::system(),
+                    agile: agile_view::Service::system(),
                 };
-                deliver(
+                deliver::deliver(
                     Arc::downgrade(&opened.engine),
                     opened.wakes,
                     session.on_change.clone(),
@@ -708,41 +782,4 @@ impl Library {
         };
         Ok(session)
     }
-}
-
-/// The task on the engine thread. It turns what the worker sent into callbacks, one delivery for
-/// everything that waits. Only plain data comes through the channel.
-fn deliver(
-    engine: std::sync::Weak<Engine>,
-    mut wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
-    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
-    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
-) {
-    spawn(async move {
-        while let Some(first) = wakes.recv().await {
-            let mut committed = None;
-            let mut note = |wake: Wake| {
-                if let Wake::Committed(revision) = wake {
-                    committed = Some(revision);
-                }
-            };
-            note(first);
-            while let Ok(next) = wakes.try_recv() {
-                note(next);
-            }
-            let Some(engine) = engine.upgrade() else {
-                break;
-            };
-            if let Some(revision) = committed
-                && let Some(listener) = on_change.borrow().as_ref()
-            {
-                listener.post(ChangeEvent {
-                    revision: u32::try_from(revision).unwrap_or(u32::MAX),
-                });
-            }
-            if let Some(listener) = on_status.borrow().as_ref() {
-                listener.post(engine.status());
-            }
-        }
-    });
 }

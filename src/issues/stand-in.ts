@@ -4,6 +4,7 @@
 
 import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
+import { createBoardsStandIn, type BoardsStandInOptions } from "../boards/stand-in";
 import { createFindStandIn, type FindStandInOptions } from "../find/sample-find";
 import { createTimelineStandIn } from "../timeline/sample-timeline";
 import type { SessionLike } from "./issues-state";
@@ -51,6 +52,8 @@ export interface StandInOptions {
   failTimeline?: () => boolean;
   /** Answers `readRelations` instead of the samples (story 4.2). It may return a promise that a test holds. */
   readRelations?: (issueId: string) => RelationsRead | Promise<RelationsRead>;
+  /** The board calls of Planning and Sprint (stories 7.2 and 7.3): a made-up world, held or failed reads. */
+  boards?: BoardsStandInOptions;
   /** The quick find stand-in (story 6.1): `hold`, `fail` and `limit` of `find`. */
   find?: Pick<FindStandInOptions, "hold" | "fail" | "limit">;
 }
@@ -72,6 +75,7 @@ export function createStandIn(options: StandInOptions = {}) {
   const onChange = new Set<(value: { revision: number }) => void>();
   const onStatus = new Set<(value: SyncStatus) => void>();
 
+  const boards = createBoardsStandIn(options.boards);
   const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
   const finder = createFindStandIn({ samples: () => samples, revision: () => revision, ...options.find });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
@@ -133,11 +137,14 @@ export function createStandIn(options: StandInOptions = {}) {
     timelineMove: (request) => timeline.move(request),
     timelineStep: (request) => timeline.step(request),
     timelineDetails: (request) => timeline.details(request),
+    ...boards.session,
     ...finder.session,
   };
 
   return {
     session,
+    /** The board calls: what was asked, and the made-up world. */
+    boards,
     queries,
     /** Every `readChoices` request, in order. */
     choiceQueries,

@@ -9,6 +9,8 @@
 //! - The cards of a lane keep the sprint's order.
 //! - A column's limit is checked against every card of that column, so a filter
 //!   never changes a verdict. The board's constraint type decides what counts.
+//! - With a filter on (`SprintInput::matching`), only the matching cards show, in the lanes and in
+//!   the keyboard targets. The limits, the header and the totals still use every card.
 //! - Each card has the keyboard targets of `nav`, and the selection follows the
 //!   selected card by ID before it picks a nearby one.
 //! - Points and blocked counts cover the saved issues of the sprint. An issue
@@ -106,9 +108,11 @@ pub struct ColumnView {
     pub name: String,
     /// The cards, in the sprint's order.
     pub cards: Vec<Card>,
-    /// The number of cards.
+    /// The number of cards that show.
     pub count: usize,
-    /// `1 issue` or `3 issues`.
+    /// The number of cards of the column, also the ones that a filter hides.
+    pub total: usize,
+    /// `1 issue` or `3 issues`, and `2 of 5 issues` with a filter on.
     pub count_text: String,
     /// `Min 2, max 4`, or empty when the column has no limit.
     pub limit_text: String,
@@ -131,9 +135,11 @@ pub struct CardGroup {
     pub note: String,
     /// The cards, in the sprint's order.
     pub cards: Vec<Card>,
-    /// The number of cards.
+    /// The number of cards that show.
     pub count: usize,
-    /// `1 issue` or `3 issues`.
+    /// The number of cards of the group, also the ones that a filter hides.
+    pub total: usize,
+    /// `1 issue` or `3 issues`, and `2 of 5 issues` with a filter on.
     pub count_text: String,
     /// The name a screen reader says for the group.
     pub name: String,
@@ -153,6 +159,8 @@ pub struct SprintInput {
     pub issues: Vec<AgileIssue>,
     /// The card that was selected, if any.
     pub selected: Option<SelectedCard>,
+    /// The IDs that match the filter. `None` when no filter is on.
+    pub matching: Option<Vec<String>>,
     /// The current moment and the time zone.
     pub times: Times,
 }
@@ -190,11 +198,19 @@ impl SprintBoard {
             members,
             issues: all_issues,
             selected,
+            matching,
             times,
         } = input;
+        let matches: Option<HashSet<&str>> = matching
+            .as_ref()
+            .map(|ids| ids.iter().map(String::as_str).collect());
+        let filtered = matches.is_some();
+        let shows = |id: &str| matches.as_ref().is_none_or(|set| set.contains(id));
         let index = Index::new(&board, &all_issues, &times);
         let columns = index.columns();
         let column_count = columns.all().len();
+        // The number of cards of each lane before the filter: columns, then the three groups.
+        let mut totals: Vec<usize> = vec![0; column_count + 3];
         let mut lanes: Vec<Vec<Card>> = vec![Vec::new(); column_count];
         let mut levels: Vec<Vec<Option<i32>>> = vec![Vec::new(); column_count];
         let mut unmapped: Vec<Card> = Vec::new();
@@ -210,7 +226,11 @@ impl SprintBoard {
                 continue;
             }
             let Some((at, issue)) = index.find(id) else {
-                unavailable.push(unavailable_card(id));
+                totals[column_count + 2] += 1;
+                // An issue that is not saved matches no filter: nothing about it is known.
+                if !filtered {
+                    unavailable.push(unavailable_card(id));
+                }
                 continue;
             };
             all.push(issue.estimate);
@@ -222,17 +242,30 @@ impl SprintBoard {
                 BlockedState::Unknown => blocked_unknown += 1,
                 BlockedState::Clear => {}
             }
-            let card = card(&index, at, issue);
+            let show = shows(id);
             match columns.place(issue.status_id.as_deref()) {
-                Place::Column(at) => {
-                    levels[at].push(issue.type_level);
-                    lanes[at].push(card);
+                Place::Column(lane) => {
+                    levels[lane].push(issue.type_level);
+                    totals[lane] += 1;
+                    if show {
+                        lanes[lane].push(card(&index, at, issue));
+                    }
                 }
-                Place::Unmapped => unmapped.push(card),
-                Place::Unknown => unknown.push(card),
+                Place::Unmapped => {
+                    totals[column_count] += 1;
+                    if show {
+                        unmapped.push(card(&index, at, issue));
+                    }
+                }
+                Place::Unknown => {
+                    totals[column_count + 1] += 1;
+                    if show {
+                        unknown.push(card(&index, at, issue));
+                    }
+                }
             }
         }
-        let unavailable_count = unavailable.len();
+        let unavailable_count = totals[column_count + 2];
         let mut all_lanes = lanes;
         all_lanes.push(unmapped);
         all_lanes.push(unknown);
@@ -246,13 +279,15 @@ impl SprintBoard {
             let column = &index.columns().all()[at];
             let limit = limits::check(column, board.constraint.as_ref(), &levels);
             let count = cards.len();
-            let count_text = issues(count);
+            let total = totals[at];
+            let count_text = counted(count, total, filtered);
             let name_text = column_name(&column.name, &count_text, &limit);
             views.push(ColumnView {
                 index: at,
                 name: column.name.clone(),
                 cards,
                 count,
+                total,
                 count_text,
                 limit_text: limit.text,
                 limit_verdict: limit.verdict,
@@ -265,18 +300,21 @@ impl SprintBoard {
             "Not in a column",
             "These issues' status is not mapped to a column on this board.",
             next.next().unwrap_or_default(),
+            (totals[column_count], filtered),
         );
         let unknown = group(
             "unknown",
             "Status not known",
             "These issues' status is not known, so they are not known to be in a column.",
             next.next().unwrap_or_default(),
+            (totals[column_count + 1], filtered),
         );
         let unavailable = group(
             "unavailable",
             NOT_AVAILABLE,
             "These issues are on the sprint but are not saved, so nothing else is known about them.",
             next.next().unwrap_or_default(),
+            (totals[column_count + 2], filtered),
         );
         let dates = index
             .times()
@@ -303,6 +341,15 @@ impl SprintBoard {
             lanes: column_count + 3,
             selected: selection,
         }
+    }
+}
+
+/// `3 issues`, and `2 of 5 issues` with a filter on.
+fn counted(shown: usize, total: usize, filtered: bool) -> String {
+    if filtered {
+        format!("{shown} of {}", issues(total))
+    } else {
+        issues(total)
     }
 }
 
@@ -358,15 +405,22 @@ fn unavailable_card(id: &str) -> Card {
 }
 
 /// One group of cards that are not in a column.
-fn group(id: &str, title: &str, note: &str, cards: Vec<Card>) -> CardGroup {
+fn group(
+    id: &str,
+    title: &str,
+    note: &str,
+    cards: Vec<Card>,
+    (total, filtered): (usize, bool),
+) -> CardGroup {
     let count = cards.len();
-    let count_text = issues(count);
+    let count_text = counted(count, total, filtered);
     CardGroup {
         id: id.to_owned(),
         title: title.to_owned(),
         note: note.to_owned(),
         cards,
         count,
+        total,
         count_text: count_text.clone(),
         name: format!("{title}. {count_text}. {note}"),
     }

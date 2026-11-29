@@ -1,0 +1,165 @@
+//! Planning and Sprint read ONE board in ONE transaction from a real store (stories 7.2 and 7.3), and change nothing that another
+//! view shows. Data is made up. Written, not run.
+
+mod common;
+
+use jira::agile::days::Times;
+use jira::agile_view::planning;
+use jira::agile_view::sprint;
+use jira::agile_view::wire::{PlanningQuery, ScreenKind, SprintQuery};
+use jira::boards::issues::Estimate;
+use jira::store::boards::view::read_view;
+use jira::sync::clock::{Shown, fixed_zone};
+use jira::views::filter::Filters;
+use serde_json::json;
+
+use common::batch::*;
+use common::board_data::*;
+
+fn times() -> Times {
+    Times {
+        now: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+        zone: fixed_zone(0),
+    }
+}
+
+fn shown() -> Shown {
+    Shown {
+        now: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+        mono: std::time::Duration::ZERO,
+        zone: fixed_zone(0),
+    }
+}
+
+fn query() -> PlanningQuery {
+    PlanningQuery {
+        board: 1,
+        filters: Filters::default(),
+        collapsed: Vec::new(),
+        selected: None,
+        selected_index: None,
+    }
+}
+
+/// Issue 1 is a normal issue (open), issue 2 a normal issue that is blocked by the board-only issue 901 (open) through `links`, and
+/// 902 is a board-only issue that is blocked by the normal issue 1 through `board_links`.
+fn scene() -> (tempfile::TempDir, jira::store::Store) {
+    let (dir, store) = store();
+    let mut first = json_issue("1", "APP-1");
+    first["fields"]["issuelinks"] = json!([out_link("L2", "902", "BRD-2")]);
+    let mut second = json_issue("2", "APP-2");
+    second["fields"]["issuelinks"] = json!([in_link("L1", "901", "BRD-1")]);
+    let b = batch(T1, vec![parse(&first, None), parse(&second, None)]);
+    commit(&store, &b);
+    list_boards(&store, vec![scrum(1)]);
+    let mut open = board_json("901", "BRD-1");
+    open["fields"]["status"] = json!({"id": "1", "name": "Open", "statusCategory": {"key": "new"}});
+    let mut blocked = board_json("902", "BRD-2");
+    blocked["fields"]["issuelinks"] = json!([in_link("L2", "1", "APP-1")]);
+    let issues = vec![
+        entry(parse(&open, None), Estimate::Value(2.0)),
+        entry(parse(&blocked, None), Estimate::Null),
+    ];
+    let mut save = data(1, Some(FIELD), issues, vec![plain("5", "BRD-5")], T2);
+    save.lists[0]
+        .issues
+        .push(entry(issue("1", "APP-1"), Estimate::Value(1.0)));
+    save.lists[0]
+        .issues
+        .push(entry(issue("2", "APP-2"), Estimate::Null));
+    put(&store, &save);
+    (dir, store)
+}
+
+#[test]
+fn reading_a_board_writes_nothing_and_changes_no_other_view() {
+    let (_dir, store) = scene();
+    let revision = n(&store, "SELECT revision FROM sync_state");
+    let (issues, board_issues, links) = (
+        n(&store, "SELECT count(*) FROM issues"),
+        n(&store, "SELECT count(*) FROM board_issues"),
+        n(&store, "SELECT count(*) FROM links"),
+    );
+    let data = read_view(&store, 1).unwrap();
+    assert!(data.raw.found);
+    let _ = planning::build(&data, &query(), &times(), &shown(), 1);
+    assert_eq!(n(&store, "SELECT revision FROM sync_state"), revision);
+    assert_eq!(n(&store, "SELECT count(*) FROM issues"), issues);
+    assert_eq!(n(&store, "SELECT count(*) FROM board_issues"), board_issues);
+    assert_eq!(n(&store, "SELECT count(*) FROM links"), links);
+}
+
+#[test]
+fn blockers_use_both_link_tables_and_the_saved_normal_copy() {
+    let (_dir, store) = scene();
+    let data = read_view(&store, 1).unwrap();
+    let p = planning::build(&data, &query(), &times(), &shown(), 1);
+    assert_eq!(p.read.screen.kind, ScreenKind::Ready);
+    let id = |group: &str, issue: &str| format!("{group}/{issue}");
+    let row = |issue: &str| {
+        let item = p.item(&id("sprint:7", issue), p.day).unwrap();
+        item.row.unwrap()
+    };
+    // 2 is blocked by 901, a board-only issue that is open (`links`, the other end from `board_issues`).
+    assert!(row("2").blocked.is_some());
+    // 902 is board-only and blocked by the normal issue 1, which is open (`board_links`).
+    assert!(row("902").blocked.is_some());
+    // 1 blocks 902 and is not blocked itself.
+    assert!(row("1").blocked.is_none() && row("1").blocking.is_some());
+}
+
+#[test]
+fn the_issue_sources_come_from_the_best_copy_and_a_board_only_issue_says_so() {
+    let (_dir, store) = scene();
+    let data = read_view(&store, 1).unwrap();
+    let p = planning::build(&data, &query(), &times(), &shown(), 1);
+    assert!(p.facts("902").unwrap().note.is_some(), "board only");
+    assert!(p.facts("1").unwrap().note.is_none(), "a saved normal issue");
+    assert!(p.facts("404").is_none(), "not saved at all");
+}
+
+#[test]
+fn sprint_and_planning_read_the_same_board_and_a_missing_board_is_a_state() {
+    let (_dir, store) = scene();
+    let data = read_view(&store, 1).unwrap();
+    let query = SprintQuery {
+        board: 1,
+        current: None,
+        last_active: None,
+        filters: Filters::default(),
+        selected: None,
+        selected_lane: None,
+        selected_index: None,
+    };
+    let s = sprint::build(&data, &query, &times(), &shown(), 1);
+    assert_eq!(s.read.sprint, Some(7));
+    assert!(s.card("902", s.day).is_some());
+    let missing = read_view(&store, 99).unwrap();
+    assert_eq!(
+        planning::build(
+            &missing,
+            &PlanningQuery {
+                board: 99,
+                ..self::query()
+            },
+            &times(),
+            &shown(),
+            2
+        )
+        .read
+        .screen
+        .kind,
+        ScreenKind::NotFound
+    );
+}
+
+#[test]
+fn no_text_of_a_read_holds_a_token_an_email_or_a_url() {
+    let (_dir, store) = scene();
+    let data = read_view(&store, 1).unwrap();
+    let p = planning::build(&data, &query(), &times(), &shown(), 1);
+    let text = format!("{:?}", p.read);
+    for bad in ["@", "token", "http", "Bearer", "acc-1"] {
+        assert!(!text.contains(bad), "{bad} in the read");
+    }
+}
