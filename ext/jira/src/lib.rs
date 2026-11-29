@@ -15,6 +15,7 @@ pub mod detail;
 pub mod detail_view;
 pub mod endpoint;
 pub mod fields;
+pub mod find;
 pub mod folders;
 pub mod issue;
 pub mod library;

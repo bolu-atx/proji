@@ -699,3 +699,31 @@ fn every_text_is_written_in_rust_for_the_states_a_person_sees() {
         "a readable local time"
     );
 }
+
+#[test]
+fn a_pause_drops_the_kept_client_so_the_old_token_is_never_used_again() {
+    let (w, opened) = with_comments(options(), 1);
+    let engine = &opened.engine;
+    let checks = || {
+        let all = w.server.requests();
+        all.iter().filter(|r| r.path.ends_with("/myself")).count()
+    };
+    assert_eq!(
+        refresh(engine, "10", Mode::Explicit).outcome,
+        RefreshOutcome::Updated
+    );
+    w.fake
+        .with(|s| s.fail_next.push(fail("myself", 1, 401, None)));
+    sync(engine);
+    assert!(engine.status().paused);
+    let before = checks();
+    assert_eq!(
+        refresh(engine, "10", Mode::Explicit).outcome,
+        RefreshOutcome::Updated
+    );
+    assert_eq!(
+        checks(),
+        before + 1,
+        "a new client, whose account is checked"
+    );
+}

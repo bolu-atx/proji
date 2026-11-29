@@ -7,10 +7,11 @@
 //!
 //! Files: `load` (SQL to plain nodes), `tree` and `status` (the two layouts), `text` (dates and
 //! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems), `sort`
-//! (the four sorts), `filter` (the pure filter rules) and `choices` (the values to choose from, and
+//! (the four sorts), `blocks` (the blocker markers, from the rules in `blockers.rs`), `filter` (the pure filter rules) and `choices` (the values to choose from, and
 //! the words about active filters).
 
 pub mod attention;
+pub mod blocks;
 pub mod choices;
 pub mod filter;
 pub mod load;
@@ -27,6 +28,7 @@ use nsh_core::prelude::*;
 
 use crate::report::Problem;
 use crate::store::{Store, StoreError};
+use blocks::Marker;
 use choices::{ChoiceList, ChoicesQuery, FilterInfo};
 use filter::{Facts, Filters};
 use load::{Loaded, Node};
@@ -145,6 +147,17 @@ pub struct ViewRow {
     pub dimmed: bool,
     /// A warning for the row, such as `Parent not available`.
     pub warning: Option<String>,
+    /// The issue has at least one open blocker: the count of open blockers and the keys (story
+    /// 4.5). Never set for a done issue.
+    pub blocked: Option<Marker>,
+    /// The blocked state is not known: no open blocker, but one of unknown state. It is never
+    /// shown as unblocked. Never set for a done issue.
+    pub blocked_unknown: Option<Marker>,
+    /// The issue blocks unfinished work: the count and the keys.
+    pub blocking: Option<Marker>,
+    /// A CLOSED parent in the tree: how many issues below it are blocked or unknown. It says
+    /// nothing about the parent itself.
+    pub below_blocked: Option<Marker>,
     /// The name a screen reader says.
     pub name: String,
 }
@@ -292,8 +305,9 @@ fn view_members(loaded: &Loaded, view: &str) -> Vec<bool> {
 }
 
 /// What the filters need to know about one issue.
-fn facts(node: &Node) -> Facts<'_> {
+fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
     Facts {
+        blocks: block.flags(),
         status: status::group_id(
             node.status_category.as_deref(),
             Some(&text::status_name(node)),
@@ -320,7 +334,10 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
             .nodes
             .iter()
             .zip(&members)
-            .map(|(node, &member)| member && filter::matches(&query.filters, &facts(node)))
+            .enumerate()
+            .map(|(at, (node, &member))| {
+                member && filter::matches(&query.filters, &facts(node, loaded.block(at)))
+            })
             .collect()
     } else {
         members.clone()

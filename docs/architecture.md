@@ -204,6 +204,29 @@ problem (its status then has state `closed` and the problem). `status()`, `readI
 site, to find the file: no network, no token. Results and errors carry a stable code
 (`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
 
+## Blocked markers and the Blocked filter (story 4.5)
+
+Written and compiled, **not run**. The rules are in `blockers.rs` and are never copied. `views/blocks.rs` reads them: it turns
+an `IssueReport` into the three markers of a row (`blocked`, `blocked_unknown`, `blocking`, each a `Marker` with a short label
+and Rust's words) and into the `Flags` that the filter reads, so a row and a filter cannot disagree. A done issue has no blocked
+or unknown marker. Blocking means "blocks unfinished (open) work"; a blocked issue whose state is unknown does not count.
+
+**One read.** `views/load.rs` reads the links (four columns: ID, type name, source, target; only those where
+`is_blocker_type` is true are kept) and the link targets (ID, key, status category) in the SAME read transaction as the issues.
+The saved issues (normal and context) are the first entries of the index, so they win over a link target; an end in neither is
+unknown. The index is built once for each read, after the transaction, with no SQL in it: linear in issues plus links, with
+one `report` for each issue (its own links only). No migration: `links_source`, `links_target` and `link_targets` already
+exist. A link whose ends are not in the view still counts. The view decides only which rows show. `read_view` and
+`read_choices` run in `blocking(...)`, never on the engine thread.
+
+**Closed parents (tree only).** A closed parent row gets `below_blocked`: `blockers::below_counts` over the children lists of
+the tree as drawn (after loops are cut), with only issues that are in the view, match the filters and are not done counted
+(dimmed parents are not). An open parent and the status layout's group headers show nothing. **Filter.** The Blocked type has
+the choices `blocked:blocked`, `blocked:blocking` and `blocked:unknown`. They always show, with counts (also 0), and there is no
+`none` choice: a saved `none` matches nothing. Choices saved before 4.5 have no `blocked` list and still load. A delta changes
+the list through `store/change.rs`: it already hashes every column of `links`, and `status_category` of `link_targets` and of
+`issues`.
+
 ## Sort and filter (story 4.3)
 
 Written and compiled, **not run**. Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which

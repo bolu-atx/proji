@@ -100,7 +100,12 @@ pub enum ApiError {
         /// How long Jira asked proji to wait.
         wait: Duration,
     },
+    /// Nothing was sent: the client's [`Gate`] was closed.
+    Held,
 }
+
+/// Says whether a request may go out now. The client asks before EVERY send, also each retry.
+pub type Gate = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
 
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -116,6 +121,7 @@ impl std::fmt::Display for ApiError {
             ApiError::RateLimited { wait } => {
                 write!(f, "Jira asked proji to wait {} s", wait.as_secs())
             }
+            ApiError::Held => f.write_str("the request was not sent"),
         }
     }
 }
@@ -130,6 +136,7 @@ pub struct Client {
     email: String,
     token: Secret,
     retry: Option<Retry>,
+    gate: Option<Gate>,
 }
 
 /// Never shows the token.
@@ -186,6 +193,7 @@ impl Client {
             email,
             token,
             retry: None,
+            gate: None,
         })
     }
 
@@ -194,6 +202,19 @@ impl Client {
     pub fn with_retry(mut self, retry: Retry) -> Self {
         self.retry = Some(retry);
         self
+    }
+
+    /// The same client with a gate. While it is closed nothing is sent, and a request or a retry
+    /// ends with [`ApiError::Held`].
+    #[must_use]
+    pub fn with_gate(mut self, gate: Gate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    /// True if both clients sign in with the same email and token.
+    pub fn same_sign_in(&self, other: &Self) -> bool {
+        self.email == other.email && self.token.expose() == other.token.expose()
     }
 
     /// The endpoint requests go to.
@@ -258,6 +279,9 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, Failed> {
+        if self.gate.as_ref().is_some_and(|open| !open()) {
+            return Err(Failed::of(ApiError::Held));
+        }
         let mut request = self
             .http
             .request(method.clone(), self.endpoint.url(path))

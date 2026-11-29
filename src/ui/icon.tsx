@@ -20,6 +20,10 @@ import listFilter from "../../assets/icons/list-filter.svg";
 import x from "../../assets/icons/x.svg";
 import listTree from "../../assets/icons/list-tree.svg";
 import refreshCw from "../../assets/icons/refresh-cw.svg";
+import arrowRightToLine from "../../assets/icons/arrow-right-to-line.svg";
+import circleQuestionMark from "../../assets/icons/circle-question-mark.svg";
+import cornerDownRight from "../../assets/icons/corner-down-right.svg";
+import octagonX from "../../assets/icons/octagon-x.svg";
 import triangleAlert from "../../assets/icons/triangle-exclamation-point.svg";
 
 // Lucide icons (assets/icons/, ISC license). Add an icon here when a screen first uses it. The
@@ -50,6 +54,12 @@ const ICONS = {
   "list-filter": listFilter,
   x,
   "triangle-alert": triangleAlert,
+  // Blocker markers (story 4.5), three different shapes: blocked, blocking, blocked state unknown. And
+  // the mark of a closed parent with blocked issues below it.
+  "octagon-x": octagonX,
+  "arrow-right-to-line": arrowRightToLine,
+  "circle-question-mark": circleQuestionMark,
+  "corner-down-right": cornerDownRight,
 } as const;
 
 /** The name of an icon in `assets/icons/`. */

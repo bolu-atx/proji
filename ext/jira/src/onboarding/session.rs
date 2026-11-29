@@ -196,7 +196,7 @@ pub fn connect_problem(error: ApiError, address: &str) -> Problem {
             "Check your network connection and the site name, then try again. A site name that does not exist looks like this too.",
             Some("site"),
         ),
-        Status(_) | BadReply | ClientBuild | RateLimited { .. } => problem_of(
+        Status(_) | BadReply | ClientBuild | RateLimited { .. } | Held => problem_of(
             ProblemCode::UnexpectedReply,
             "Jira gave an unexpected answer",
             "Check that the site is a Jira Cloud address, then try again.",

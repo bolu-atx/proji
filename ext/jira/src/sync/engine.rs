@@ -609,6 +609,10 @@ impl Engine {
     fn fail(&self, error: &SyncError) {
         let (now, mono) = ((self.clock)(), (self.mono)());
         let mut found = problem::sync(error);
+        if pauses(error) {
+            // The person is about to fix the sign-in: never use the old token again.
+            self.drop_client();
+        }
         let mut live = lock_live(&self.live);
         live.last_end = Some(mono);
         let until = |wait: Duration| Wait {
@@ -619,10 +623,14 @@ impl Engine {
         match error {
             SyncError::Api(ApiError::RateLimited { wait }, _) => {
                 // No request, not even a manual one, before the wait ends.
-                let hold = until(*wait);
+                // Details and a sync can both be told to wait: the later end counts.
+                let new = until(*wait);
+                let hold = live.hold.filter(|old| old.mono > new.mono).unwrap_or(new);
                 live.hold = Some(hold);
                 again = Some(hold.wall);
             }
+            // Details were told to wait while this sync ran. The hold that they set stays.
+            SyncError::Api(ApiError::Held, _) => again = live.hold.map(|hold| hold.wall),
             _ if pauses(error) => live.paused = Some(found.clone()),
             _ => {
                 live.failures += 1;
@@ -652,7 +660,13 @@ impl Engine {
         let settings = Settings::of(&prepared.config);
         // The status and the schedule use the settings that this sync really uses.
         self.set_configured(settings.clone());
-        let client = prepared.client.clone().with_retry(self.retry.clone());
+        self.drop_client_unless(&prepared.client);
+        let engine = self.clone();
+        let client = prepared
+            .client
+            .clone()
+            .with_retry(self.retry.clone())
+            .with_gate(Arc::new(move || engine.hold().is_none()));
         let known = save::known(&self.store)?;
         // A delta needs the settings of the last full sync and a recent last sync. If the settings
         // were changed since the kind was chosen, this sync is a full one.
