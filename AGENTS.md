@@ -11,7 +11,9 @@ sidebar, a details summary and the sync status, and first-run onboarding, now co
 `src/start/start-app.tsx`, which shows onboarding or the Issues view. Stories 3.1 to 3.4 added background sync in
 Rust (the schedule, the delta sync, retries and `Retry-After`, removal, the queue for "sync now"). The TSX half is
 written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). Story 4.3 adds sort and filter
-(Rust and TSX, written, not run; migration 3 asks for a full sync). All of this
+(Rust and TSX, written, not run; migration 3 asks for a full sync). Story 7.1 adds board sync in Rust only
+(boards, sprints, their order and board issues; written, not run; migration 5 asks for a full sync; no screen reads it yet,
+see [docs/architecture.md](docs/architecture.md#boards-and-sprints-story-71)). All of this
 compiles, but **its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first

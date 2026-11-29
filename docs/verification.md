@@ -277,8 +277,30 @@ future and 6 closed sprints (the newest closed one is not last in Jira's order),
 board-only issue from a project that is not in the config, five columns with one that has no statuses, an
 unmapped status, an exceeded column limit, every estimate shape and epics with stories. Issue replies now carry a
 `status.id` in every fixture, which no parser reads yet and boards will need.
-**No scenario reads these routes yet:** the app does not send board requests until story 7.2, so only the two
-must-fail cases below use them. **None of this has been run.**
+**Story 7.1 reads these routes.** After every successful full sync the app asks for the boards of each configured
+project (one request each). A fixture without `boards` answers 404 for it, which the app saves as "the list is not
+available" and never as a failure, so the existing scenarios only see one more known request and no change of a
+revision or a count. The scenario `sync-board` uses `jira-boards.json`: it syncs APP, wants board 11 and reads it
+(`board-sync.test.tsx`), then changes the mock's data and fails page 2 of the backlog, so the read must keep the old
+data and show the reason (`board-fail.test.tsx`), then the mock is shut down and the app restarts offline
+(`board-restart.test.tsx`). For this the backlog of board 11 in the fixture is now `8006, 8007, 8001` (it was
+`8003, 8005, 8006`, which made the backlog and two open sprints list the same issues, a contradiction that the app
+refuses). The test app `tests/e2e/Sync.tsx` has the buttons "Want board" and "Refresh board" and the lines `Board list`,
+`Board 11`, `Board 11 lists`, `Board 11 estimates`, `Board 11 issues` and `Board 11 sprints`. **None of this has been
+run.**
+
+**Board tests in Rust (story 7.1, written, not run).** The fake Jira has the board routes
+(`ext/jira/tests/common/fake_boards.rs`: failures at the nth request, a hook between requests, a page that repeats an
+item, estimates by board). The files: `boards_store.rs` (migration 5 from a version 4 file with data, the list of
+boards, wanted boards, boards that disappear), `boards_data.rs` (one board's data, every estimate state, failures at
+every save step, the four-state rules, old data never replacing new, the revision rule), `boards_removal.rs` (every
+change between normal, context and board issues, removal and cleanup in full and delta saves, the status ID),
+`boards_readers.rs` (board issues are in no list, tree, status group, count, filter choice, quick find, snapshot,
+blocker marker or sync number: one test for each reader), `boards_sync.rs` (the requests for one board, many boards,
+timing on an injected clock, a failure at every page and every save step, moved and contradicting lists),
+`boards_limits.rs` (closed sprints and the limits, an issue on two boards, boards that disappear, a list that fails)
+and `boards_engine.rs` (403, 404, 401, `Retry-After`, a short retry, no tight loop, the wrong account, a stop, a
+manual sync during a board read, a delta that is overdue, a restart with no network and no token).
 
 **The mock server for the writes (stories 8.1 to 8.4, written, not run).** The write routes live in
 `scripts/e2e/mock_writes.py`, which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist

@@ -13,7 +13,13 @@ use crate::store::StoreError;
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
 
 /// The migrations. Migration `n` (counting from 1) takes the database from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
+pub const MIGRATIONS: &[&str] = &[
+    MIGRATION_1,
+    MIGRATION_2,
+    MIGRATION_3,
+    MIGRATION_4,
+    MIGRATION_5,
+];
 
 /// The newest version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -171,6 +177,166 @@ CREATE TABLE comments (
     PRIMARY KEY (issue_id, id)
 ) STRICT;
 CREATE INDEX comments_order ON comments (issue_id, position);
+";
+
+// Story 7.1: boards, sprints and their order. Rules (docs/views.md, docs/architecture.md):
+// - `issues.status_id` is the status ID (boards map columns to statuses by ID). Rows from version 4
+//   have none, so the migration clears the scope of the last full sync (`full_projects`): the next
+//   sync is a FULL one and fills them. It removes no row.
+// - `board_issues` holds the issues that boards need and the normal sync does not own ("board
+//   issues"). No existing reader reads this table, so a board issue is in no list, tree, count,
+//   filter, quick find or timeline. Its columns match `issues` so that one SQL text saves both.
+//   `partial` is 1 for a parent that was only named by a child (key, title, status and type, no
+//   parent of its own). `is_context` is always 0 here.
+// - Order belongs to a list: `board_members` has one row for each place of an issue in the list of a
+//   sprint (`list_kind` sprint, `sprint_id` set) or of the backlog (`sprint_id` 0), for each board.
+//   `unavailable` marks a place whose issue Jira said is not available (no data is made up).
+// - `board_estimates` is the estimate of an issue ON ONE BOARD (it depends on the board's field).
+//   `state` is `unknown` (not in the reply), `none` (null), `value` or `invalid`. Zero is a value.
+// - `boards.availability` and `board_lists.availability` keep the reason a board or a list is not
+//   usable, with its time. `synced_at` is when the last GOOD data sync of the board started, and the
+//   age of everything the board shows. `problem` is the code of the last failed try that kept old
+//   data. Times are UTC `YYYY-MM-DDTHH:MM:SSZ`.
+const MIGRATION_5: &str = "
+ALTER TABLE issues ADD COLUMN status_id TEXT;
+UPDATE sync_state SET full_projects = NULL;
+
+CREATE TABLE boards (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    project_id TEXT,
+    project_key TEXT,
+    project_name TEXT,
+    wanted INTEGER NOT NULL DEFAULT 0 CHECK (wanted IN (0, 1)),
+    listed_at TEXT NOT NULL,
+    not_listed_since TEXT,
+    availability TEXT NOT NULL DEFAULT 'unknown' CHECK (availability IN
+        ('unknown', 'ok', 'unsupported', 'not_permitted', 'not_available')),
+    availability_at TEXT,
+    problem TEXT,
+    problem_at TEXT,
+    attempt_at TEXT,
+    synced_at TEXT,
+    constraint_type TEXT,
+    estimation_kind TEXT,
+    estimation_field_id TEXT,
+    estimation_field_name TEXT,
+    ranking_field_id INTEGER,
+    closed_more INTEGER CHECK (closed_more IN (0, 1))
+) STRICT;
+
+CREATE TABLE board_lists (
+    project_key TEXT PRIMARY KEY,
+    availability TEXT NOT NULL CHECK (availability IN
+        ('ok', 'not_permitted', 'not_available', 'failed')),
+    at TEXT NOT NULL,
+    listed_at TEXT
+) STRICT;
+
+CREATE TABLE board_projects (
+    board_id INTEGER NOT NULL,
+    project_key TEXT NOT NULL,
+    PRIMARY KEY (board_id, project_key)
+) STRICT;
+
+CREATE TABLE board_columns (
+    board_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    min_issues INTEGER,
+    max_issues INTEGER,
+    PRIMARY KEY (board_id, position)
+) STRICT;
+
+CREATE TABLE board_column_statuses (
+    board_id INTEGER NOT NULL,
+    column_position INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    status_id TEXT NOT NULL,
+    PRIMARY KEY (board_id, column_position, position)
+) STRICT;
+
+CREATE TABLE board_sprints (
+    board_id INTEGER NOT NULL,
+    sprint_id INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    state TEXT NOT NULL,
+    start_at TEXT,
+    end_at TEXT,
+    complete_at TEXT,
+    origin_board_id INTEGER,
+    goal TEXT,
+    PRIMARY KEY (board_id, sprint_id)
+) STRICT;
+
+CREATE TABLE board_members (
+    board_id INTEGER NOT NULL,
+    list_kind TEXT NOT NULL CHECK (list_kind IN ('sprint', 'backlog')),
+    sprint_id INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL,
+    issue_id TEXT NOT NULL,
+    unavailable INTEGER NOT NULL DEFAULT 0 CHECK (unavailable IN (0, 1)),
+    PRIMARY KEY (board_id, list_kind, sprint_id, position)
+) STRICT;
+CREATE INDEX board_members_issue ON board_members (issue_id);
+
+CREATE TABLE board_estimates (
+    board_id INTEGER NOT NULL,
+    issue_id TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('unknown', 'none', 'value', 'invalid')),
+    value REAL,
+    PRIMARY KEY (board_id, issue_id)
+) STRICT;
+
+CREATE TABLE board_issues (
+    id TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    project_id TEXT,
+    project_key TEXT,
+    summary TEXT,
+    status_name TEXT,
+    status_category TEXT,
+    type_id TEXT,
+    type_name TEXT,
+    type_level INTEGER,
+    type_subtask INTEGER,
+    parent_id TEXT,
+    labels TEXT NOT NULL DEFAULT '[]',
+    assignee_account_id TEXT,
+    assignee_name TEXT,
+    created TEXT,
+    updated TEXT,
+    due_date TEXT,
+    start_date TEXT,
+    start_field TEXT,
+    is_context INTEGER NOT NULL DEFAULT 0 CHECK (is_context = 0),
+    fetched_at TEXT NOT NULL,
+    priority_id TEXT,
+    priority_name TEXT,
+    fix_versions TEXT,
+    status_id TEXT,
+    partial INTEGER NOT NULL DEFAULT 0 CHECK (partial IN (0, 1))
+) STRICT;
+CREATE INDEX board_issues_parent ON board_issues (parent_id) WHERE parent_id IS NOT NULL;
+
+-- The links of a board issue, as it reports them (not read by any other view).
+CREATE TABLE board_links (
+    issue_id TEXT NOT NULL,
+    link_id TEXT NOT NULL,
+    type_id TEXT,
+    type_name TEXT NOT NULL,
+    inward TEXT NOT NULL,
+    outward TEXT NOT NULL,
+    outgoing INTEGER NOT NULL CHECK (outgoing IN (0, 1)),
+    other_id TEXT NOT NULL,
+    other_key TEXT,
+    other_summary TEXT,
+    other_status_name TEXT,
+    other_status_category TEXT,
+    PRIMARY KEY (issue_id, link_id)
+) STRICT;
 ";
 
 /// Checks, inside a transaction, that the file is ours or still empty, and that its version is not

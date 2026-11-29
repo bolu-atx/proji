@@ -8,7 +8,33 @@
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
-import { Library, type IssuesRead, type Session, type SyncStatus } from "jira";
+import {
+  Library,
+  type BoardRaw,
+  type BoardsRead,
+  type IssuesRead,
+  type Session,
+  type SyncStatus,
+} from "jira";
+
+// Board 11 of scripts/e2e/fixtures/jira-boards.json, in the project APP. The lines below only
+// join what Rust returned: they sort, count and decide nothing.
+const BOARD = 11;
+
+function boardLists(board: BoardRaw | null): string {
+  if (!board) return "";
+  return board.lists
+    .map((list) => `${list.sprintId ?? "backlog"}=[${list.members.map((m) => m.issueId).join(",")}]`)
+    .join(" ");
+}
+
+function boardEstimates(board: BoardRaw | null): string {
+  if (!board) return "";
+  return board.lists
+    .flatMap((list) => list.members)
+    .map((m) => `${m.issueId}:${m.estimateState}:${m.estimate ?? "-"}`)
+    .join(" ");
+}
 
 function Screen() {
   const status = signal<SyncStatus | null>(null);
@@ -18,12 +44,43 @@ function Screen() {
   const starts = signal(0);
   const outcome = signal("Start: none");
   const scheduled = signal("Schedule: none");
+  const boards = signal<BoardsRead | null>(null);
+  const board = signal<BoardRaw | null>(null);
+  const boardNote = signal("Board request: none");
   let session: Session | null = null;
 
   async function reload() {
     if (!session) return;
     try {
       data.set(await session.readIssues());
+    } catch (error) {
+      failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async function loadBoards() {
+    if (!session) return;
+    try {
+      boards.set(await session.listBoards("APP"));
+      board.set(await session.readBoard(BOARD));
+    } catch (error) {
+      failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async function wantBoard() {
+    if (!session) return;
+    try {
+      const result = await session.setBoardWanted(BOARD, true);
+      boardNote.set(`Board request: want ${result.outcome}`);
+      await loadBoards();
+    } catch (error) {
+      failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async function refreshBoard() {
+    if (!session) return;
+    try {
+      const result = await session.refreshBoard(BOARD);
+      boardNote.set(`Board request: refresh ${result.outcome}`);
     } catch (error) {
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -55,10 +112,15 @@ function Screen() {
       session.onChange(() => {
         changes.update((n) => n + 1);
         void reload();
+        void loadBoards();
       });
-      session.onStatus((next) => status.set(next));
+      session.onStatus((next) => {
+        status.set(next);
+        void loadBoards();
+      });
       status.set(await session.status());
       await reload();
+      await loadBoards();
       await start(true);
     } catch (error) {
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
@@ -95,7 +157,36 @@ function Screen() {
       </Text>
       <Text class="text-xs text-foreground">{`Store problem: ${status()?.problem?.code ?? "none"}`}</Text>
       <Text class="text-xs text-foreground">{`Rows: ${data()?.issues.length ?? 0} Links: ${data()?.links.length ?? 0}`}</Text>
+      <Text class="text-xs text-foreground">
+        {`Board list: ${boards()?.listState ?? "none"} ${boards()?.boards.map((b) => `${b.id}:${b.kind}:${b.state}`).join(",") ?? ""}`}
+      </Text>
+      <Text class="text-xs text-foreground">{boardNote()}</Text>
+      <Text class="text-xs text-foreground">
+        {`Board ${BOARD}: ${board()?.board?.state ?? "none"} wanted=${board()?.board?.wanted ?? "-"} synced=${board()?.board?.syncedAt ?? "-"} problem=${board()?.board?.problem ?? "-"}`}
+      </Text>
+      <Text class="text-xs text-foreground">{`Board ${BOARD} lists: ${boardLists(board())}`}</Text>
+      <Text class="text-xs text-foreground">{`Board ${BOARD} estimates: ${boardEstimates(board())}`}</Text>
+      <Text class="text-xs text-foreground">
+        {`Board ${BOARD} issues: ${board()?.issues.map((i) => `${i.id}:${i.source}`).join(" ") ?? ""}`}
+      </Text>
+      <Text class="text-xs text-foreground">
+        {`Board ${BOARD} sprints: ${board()?.sprints.map((x) => `${x.id}:${x.state}`).join(" ") ?? ""} more=${board()?.closedMore ?? "-"}`}
+      </Text>
       <View class="flex-row flex-wrap gap-2">
+        <Button
+          testID="want-board"
+          onPress={() => void wantBoard()}
+          class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Text class="text-xs font-medium text-secondary-foreground">Want board</Text>
+        </Button>
+        <Button
+          testID="refresh-board"
+          onPress={() => void refreshBoard()}
+          class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Text class="text-xs font-medium text-secondary-foreground">Refresh board</Text>
+        </Button>
         <Button
           testID="sync"
           onPress={() => void start(false)}
