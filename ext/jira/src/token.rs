@@ -1,17 +1,22 @@
 //! Finding the Jira token.
 //!
-//! The order is fixed: `JIRA_API_TOKEN`, then `token_command`, then the
-//! keychain. A source that is set but fails gives its error. The code does not
-//! try the next source. The one exception is the keychain, which is last: a
-//! keychain with no entry means "no token". An empty token is always an error.
+//! The order is fixed: `JIRA_API_TOKEN`, then `token_command`, then
+//! `credentials.json` in the config folder. A source that is set but fails gives
+//! its error. The code does not try the next source. The one exception is
+//! `credentials.json`, which is last: a missing file means "no token". An empty
+//! token is always an error. proji does not use the macOS keychain (user's
+//! decision, 2026-11-29, "for now").
 //!
 //! While `JIRA_API_BASE` is set (a local test server), only `JIRA_API_TOKEN`
-//! may be used. The command is not run and the keychain is not read, so a test
-//! run cannot reach the real keychain or run a real command.
+//! may be used. The command is not run and `credentials.json` is not opened,
+//! not even to check that it exists, so a test run cannot read the user's
+//! token file or run a real command.
 
 pub mod command;
 
-use crate::keychain::{self, Keychain, KeychainError};
+use std::path::Path;
+
+use crate::credentials::{self, CredentialsFailure};
 use crate::secret::Secret;
 use command::{CommandFailure, Limits};
 
@@ -25,17 +30,17 @@ pub enum TokenSource {
     Env,
     /// `token_command`.
     Command,
-    /// The macOS keychain.
-    Keychain,
+    /// `credentials.json` in the config folder.
+    File,
 }
 
 impl TokenSource {
-    /// A short stable name: `env`, `command` or `keychain`.
+    /// A short stable name: `env`, `command` or `file`.
     pub fn name(self) -> &'static str {
         match self {
             TokenSource::Env => "env",
             TokenSource::Command => "command",
-            TokenSource::Keychain => "keychain",
+            TokenSource::File => "file",
         }
     }
 }
@@ -65,8 +70,8 @@ pub enum TokenError {
     Invalid(TokenSource),
     /// `token_command` failed.
     Command(CommandFailure),
-    /// The keychain failed.
-    Keychain(KeychainError),
+    /// `credentials.json` has a problem.
+    File(CredentialsFailure),
 }
 
 /// What [`resolve`] reads. Nothing here reads the process environment: the
@@ -80,10 +85,12 @@ pub struct Sources<'a> {
     pub command: Option<&'a [String]>,
     /// Limits for the command.
     pub limits: Limits,
-    /// The keychain.
-    pub keychain: &'a dyn Keychain,
-    /// The keychain account name (see `keychain::account_name`).
-    pub account: &'a str,
+    /// The config folder, where `credentials.json` is.
+    pub credentials_dir: &'a Path,
+    /// `site` from `config.toml`, as checked. `credentials.json` must hold the same.
+    pub site: &'a str,
+    /// `email` from `config.toml`. `credentials.json` must hold exactly the same.
+    pub email: &'a str,
 }
 
 /// Finds the token. Blocking: run it in `blocking(...)`.
@@ -98,10 +105,10 @@ pub fn resolve(sources: &Sources<'_>) -> Result<Token, TokenError> {
         let output = command::run(args, sources.limits).map_err(TokenError::Command)?;
         return accept(&output, TokenSource::Command);
     }
-    match sources.keychain.get(keychain::SERVICE, sources.account) {
-        Ok(Some(secret)) => accept(secret.expose(), TokenSource::Keychain),
+    match credentials::read(sources.credentials_dir, sources.site, sources.email) {
+        Ok(Some(secret)) => accept(secret.expose(), TokenSource::File),
         Ok(None) => Err(TokenError::NoToken { local_only: false }),
-        Err(error) => Err(TokenError::Keychain(error)),
+        Err(error) => Err(TokenError::File(error)),
     }
 }
 

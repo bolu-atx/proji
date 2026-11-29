@@ -1,14 +1,12 @@
 //! The `Setup` module that TSX calls.
 //!
 //! TSX gets a [`Report`] that is ready to draw. All checks, all text and all
-//! network and file work are in Rust. The real keychain is built here, and
-//! nowhere else.
+//! network and file work are in Rust.
 
 use nsh_core::prelude::*;
 
 use crate::api::Timeouts;
 use crate::check::{self, Inputs};
-use crate::keychain::SystemKeychain;
 use crate::report::Report;
 
 /// The setup check: settings, token and the connection to Jira.
@@ -32,7 +30,6 @@ impl Setup {
             check::prepare(&Inputs {
                 env: &|name| std::env::var_os(name),
                 home: home.as_deref(),
-                keychain: &SystemKeychain,
                 limits: Default::default(),
                 timeouts: Timeouts::from_env(&|name| std::env::var_os(name)),
             })

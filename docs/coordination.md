@@ -81,7 +81,7 @@ the gate for each change or story.
 
 - Story 1.1 or 1.2 fails, or 1.4 fails. A 1.4 failure affects only the timeline
 - You need the speed targets for 1.1 or 1.4, or a way to judge smooth scrolling
-- A check needs a person, such as a keychain prompt
+- A check needs a person, such as a macOS permission prompt
 - A story's scope, a confirmed decision or the architecture must change
 - You want to add a community component library or a new paid service
 - Work needs live Jira, a real token or a live write

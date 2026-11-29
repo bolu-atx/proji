@@ -137,7 +137,7 @@ pub struct Report {
     pub site: Option<String>,
     /// The account email from the config file.
     pub email: Option<String>,
-    /// Where the token came from: `env`, `command` or `keychain`. Never the
+    /// Where the token came from: `env`, `command` or `file`. Never the
     /// token itself.
     pub token_source: Option<String>,
     /// The site, the email and the token source as labelled lines, ready to draw. A line is left
@@ -207,7 +207,7 @@ pub fn details(site: Option<&str>, email: Option<&str>, token_source: Option<&st
     let token = token_source.map(|name| match name {
         "env" => "the JIRA_API_TOKEN setting",
         "command" => "the token_command setting",
-        "keychain" => "the keychain",
+        "file" => "credentials.json",
         other => other,
     });
     [("Site", site), ("Email", email), ("Token from", token)]
@@ -286,8 +286,8 @@ mod tests {
             ]
         );
         assert_eq!(details(None, None, None), []);
-        let keychain = details(None, None, Some("keychain"));
-        assert_eq!(keychain[0].value, "the keychain");
+        let file = details(None, None, Some("file"));
+        assert_eq!(file[0].value, "credentials.json");
         assert_eq!(
             details(None, None, Some("command"))[0].value,
             "the token_command setting"

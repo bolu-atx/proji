@@ -1,28 +1,29 @@
 //! Token sources, their order, each failure, `token_command` and hidden tokens.
+//! The credentials file itself is tested in `credentials.rs`.
 
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use jira::keychain::KeychainError;
+use jira::credentials::CredentialsFailure;
 use jira::secret::Secret;
 use jira::token::command::{self, CommandFailure, Limits};
 use jira::token::{Sources, TokenError, TokenSource, resolve};
 
-use common::{FAKE_TOKEN, FakeKeychain};
+use common::{EMAIL, FAKE_TOKEN, SITE, dir_with_garbage, dir_with_token, script};
 
 fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
 
-use common::script;
-
 struct Case<'a> {
     env: Option<&'a str>,
     local_only: bool,
     command: Option<&'a [String]>,
-    keychain: &'a FakeKeychain,
+    /// The config folder. Its `credentials.json` (if any) is the last source.
+    dir: &'a Path,
 }
 
 fn run(case: Case<'_>) -> Result<jira::token::Token, TokenError> {
@@ -31,78 +32,69 @@ fn run(case: Case<'_>) -> Result<jira::token::Token, TokenError> {
         local_only: case.local_only,
         command: case.command,
         limits: Limits::default(),
-        keychain: case.keychain,
-        account: "tester@example.com@example.atlassian.net",
+        credentials_dir: case.dir,
+        site: SITE,
+        email: EMAIL,
     })
 }
 
+// A folder whose `credentials.json` is garbage proves "not read": any read of it is an error.
+
 #[test]
-fn the_environment_beats_the_command_and_the_keychain() {
-    let keychain = FakeKeychain::holding("from-keychain");
+fn the_environment_beats_the_command_and_the_file() {
+    let dir = dir_with_garbage();
     let command = argv(&["/nonexistent/never-run"]);
     let token = run(Case {
         env: Some(" from-env \n"),
         local_only: false,
         command: Some(&command),
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .unwrap();
     assert_eq!(token.source, TokenSource::Env);
     assert_eq!(token.secret.expose(), "from-env", "the value is trimmed");
-    assert_eq!(keychain.reads(), 0);
 }
 
 #[test]
-fn the_command_beats_the_keychain_and_its_output_is_trimmed() {
-    let dir = tempfile::tempdir().unwrap();
-    let program = script(dir.path(), "tok", "printf '  from-command\\n\\n'");
-    let keychain = FakeKeychain::holding("from-keychain");
+fn the_command_beats_the_file_and_its_output_is_trimmed() {
+    let scripts = tempfile::tempdir().unwrap();
+    let program = script(scripts.path(), "tok", "printf '  from-command\\n\\n'");
+    let dir = dir_with_garbage();
     let command = argv(&[&program]);
     let token = run(Case {
         env: None,
         local_only: false,
         command: Some(&command),
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .unwrap();
     assert_eq!(token.source, TokenSource::Command);
     assert_eq!(token.secret.expose(), "from-command");
-    assert_eq!(
-        keychain.reads(),
-        0,
-        "the keychain is not read when a command is set"
-    );
 }
 
 #[test]
-fn the_keychain_is_used_last_with_the_service_and_account() {
-    let keychain = FakeKeychain::holding("from-keychain\n");
+fn the_file_is_used_last() {
+    let dir = dir_with_token(" from-file ");
     let token = run(Case {
         env: None,
         local_only: false,
         command: None,
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .unwrap();
-    assert_eq!(token.source, TokenSource::Keychain);
-    assert_eq!(token.secret.expose(), "from-keychain");
-    assert_eq!(
-        keychain.calls.lock().unwrap().as_slice(),
-        [(
-            "com.boluatx.proji".to_owned(),
-            "tester@example.com@example.atlassian.net".to_owned()
-        )]
-    );
+    assert_eq!(token.source, TokenSource::File);
+    assert_eq!(token.secret.expose(), "from-file");
+    assert_eq!(token.source.name(), "file");
 }
 
 #[test]
-fn no_source_means_no_token_only_when_the_keychain_has_no_entry() {
-    let keychain = FakeKeychain::empty();
+fn only_a_missing_file_means_no_token() {
+    let dir = tempfile::tempdir().unwrap();
     let error = run(Case {
         env: None,
         local_only: false,
         command: None,
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .err()
     .unwrap();
@@ -110,39 +102,32 @@ fn no_source_means_no_token_only_when_the_keychain_has_no_entry() {
 }
 
 #[test]
-fn a_failing_keychain_is_its_own_error_not_no_token() {
-    for failure in [
-        KeychainError::Unavailable,
-        KeychainError::Denied,
-        KeychainError::Failed,
-    ] {
-        let keychain = FakeKeychain::failing(failure);
-        let error = run(Case {
-            env: None,
-            local_only: false,
-            command: None,
-            keychain: &keychain,
-        })
-        .err()
-        .unwrap();
-        assert_eq!(error, TokenError::Keychain(failure));
-    }
+fn a_file_with_a_problem_is_its_own_error_not_no_token() {
+    let dir = dir_with_garbage();
+    let error = run(Case {
+        env: None,
+        local_only: false,
+        command: None,
+        dir: dir.path(),
+    })
+    .err()
+    .unwrap();
+    assert_eq!(error, TokenError::File(CredentialsFailure::Format));
 }
 
 #[test]
 fn an_empty_token_is_an_error_in_every_source() {
-    let dir = tempfile::tempdir().unwrap();
-    let silent = script(dir.path(), "silent", "printf ' \\n'");
+    let scripts = tempfile::tempdir().unwrap();
+    let silent = script(scripts.path(), "silent", "printf ' \\n'");
     let silent = argv(&[&silent]);
-    let stored = FakeKeychain::holding("  ");
-    let fallback = FakeKeychain::holding("must-not-be-used");
+    let fallback = dir_with_token("must-not-be-used");
     // A variable that is set but empty is an error. It does not fall through.
     for env in ["", "  ", "\n"] {
         let error = run(Case {
             env: Some(env),
             local_only: false,
             command: None,
-            keychain: &fallback,
+            dir: fallback.path(),
         })
         .err()
         .unwrap();
@@ -152,48 +137,60 @@ fn an_empty_token_is_an_error_in_every_source() {
         env: None,
         local_only: false,
         command: Some(&silent),
-        keychain: &fallback,
+        dir: fallback.path(),
     })
     .err()
     .unwrap();
     assert_eq!(error, TokenError::Empty(TokenSource::Command));
+    let blank = dir_with_token("   ");
     let error = run(Case {
         env: None,
         local_only: false,
         command: None,
-        keychain: &stored,
+        dir: blank.path(),
     })
     .err()
     .unwrap();
-    assert_eq!(error, TokenError::Empty(TokenSource::Keychain));
-    assert_eq!(fallback.reads(), 0);
+    assert_eq!(error, TokenError::Empty(TokenSource::File));
 }
 
 #[test]
 fn a_token_with_a_line_break_inside_is_invalid() {
-    let keychain = FakeKeychain::empty();
+    let dir = tempfile::tempdir().unwrap();
     for env in ["abc\ndef", "abc\u{0}def", "abc\tdef"] {
         let error = run(Case {
             env: Some(env),
             local_only: false,
             command: None,
-            keychain: &keychain,
+            dir: dir.path(),
         })
         .err()
         .unwrap();
         assert_eq!(error, TokenError::Invalid(TokenSource::Env));
     }
+    // In the file, `\n` is JSON for a line break inside the token.
+    let file = dir_with_token("abc\\ndef");
+    let error = run(Case {
+        env: None,
+        local_only: false,
+        command: None,
+        dir: file.path(),
+    })
+    .err()
+    .unwrap();
+    assert_eq!(error, TokenError::Invalid(TokenSource::File));
 }
 
 #[test]
 fn a_failing_command_gives_its_error_and_does_not_fall_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let scripts = tempfile::tempdir().unwrap();
     let failing = script(
-        dir.path(),
+        scripts.path(),
         "bad",
         "echo secret-output; echo secret-error >&2; exit 3",
     );
-    let keychain = FakeKeychain::holding("from-keychain");
+    // A good file that must not be used after a failing command.
+    let dir = dir_with_token("from-file");
     for (command, expected) in [
         (argv(&[&failing]), CommandFailure::Exit),
         (argv(&["/nonexistent/never-run"]), CommandFailure::Start),
@@ -202,7 +199,7 @@ fn a_failing_command_gives_its_error_and_does_not_fall_back() {
             env: None,
             local_only: false,
             command: Some(&command),
-            keychain: &keychain,
+            dir: dir.path(),
         })
         .err()
         .unwrap();
@@ -213,39 +210,75 @@ fn a_failing_command_gives_its_error_and_does_not_fall_back() {
             "{shown}"
         );
     }
-    assert_eq!(keychain.reads(), 0, "no fall through to the keychain");
 }
 
 #[test]
 fn only_the_environment_counts_while_a_local_server_is_used() {
-    let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join("ran");
+    let scripts = tempfile::tempdir().unwrap();
+    let marker = scripts.path().join("ran");
     let program = script(
-        dir.path(),
+        scripts.path(),
         "tok",
         &format!("touch {}; echo from-command", marker.display()),
     );
     let command = argv(&[&program]);
-    let keychain = FakeKeychain::holding("from-keychain");
+    // A good file: if it were read, the result would be a token, not "no token".
+    let dir = dir_with_token("from-file");
     let error = run(Case {
         env: None,
         local_only: true,
         command: Some(&command),
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .err()
     .unwrap();
     assert_eq!(error, TokenError::NoToken { local_only: true });
     assert!(!marker.exists(), "the command must not run");
-    assert_eq!(keychain.reads(), 0, "the keychain must not be read");
     let token = run(Case {
         env: Some("from-env"),
         local_only: true,
         command: Some(&command),
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .unwrap();
     assert_eq!(token.source, TokenSource::Env);
+}
+
+#[test]
+fn local_mode_never_opens_credentials_json_not_even_to_look() {
+    // Three files that would each give a different result if they were opened: one that cannot
+    // be read (mode 000), a FIFO, and a folder with that name. Local mode gives "no token" for
+    // all of them, because it never touches the name.
+    for kind in ["unreadable", "fifo", "directory", "symlink"] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("credentials.json");
+        match kind {
+            "unreadable" => {
+                std::fs::write(&path, "x").unwrap();
+                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+            }
+            "fifo" => {
+                assert!(
+                    std::process::Command::new("mkfifo")
+                        .arg(&path)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            }
+            "directory" => std::fs::create_dir(&path).unwrap(),
+            _ => std::os::unix::fs::symlink("/nonexistent/target", &path).unwrap(),
+        }
+        let error = run(Case {
+            env: None,
+            local_only: true,
+            command: None,
+            dir: dir.path(),
+        })
+        .err()
+        .unwrap();
+        assert_eq!(error, TokenError::NoToken { local_only: true }, "{kind}");
+    }
 }
 
 // --- the command runner ------------------------------------------------------
@@ -353,12 +386,12 @@ fn a_secret_hides_its_value_in_debug_and_display() {
 
 #[test]
 fn a_resolved_token_and_every_token_error_hide_the_value() {
-    let keychain = FakeKeychain::empty();
+    let dir = tempfile::tempdir().unwrap();
     let token = run(Case {
         env: Some(FAKE_TOKEN),
         local_only: false,
         command: None,
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .unwrap();
     for shown in [format!("{token:?}"), format!("{token:#?}")] {
@@ -370,7 +403,7 @@ fn a_resolved_token_and_every_token_error_hide_the_value() {
         env: Some(&bad),
         local_only: false,
         command: None,
-        keychain: &keychain,
+        dir: dir.path(),
     })
     .err()
     .unwrap();

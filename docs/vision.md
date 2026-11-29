@@ -20,8 +20,11 @@ source of truth. The app keeps a local copy to make reading fast.
    planned. See [timeline.md](timeline.md).
 5. **Focused:** a dense, quiet, Linear-like interface in light and dark themes.
 6. **Private:** data goes only between this Mac and the user's Jira site. No
-   telemetry. Tokens come from the environment, a token command or the
-   keychain. The app saves them only in the keychain.
+   telemetry. No proxy: the app ignores proxy settings (the user needs none). Tokens come
+   from the environment, a token command or the user's own `credentials.json` file in the
+   config folder. For now the app does not use the macOS keychain (the user's decision,
+   2026-11-29). The file holds the token as plain text: programs that run as this user can
+   read it, and backups may include it.
 
 ## First release
 
