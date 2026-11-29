@@ -14,13 +14,18 @@ use rusqlite::types::ValueRef;
 
 use crate::store::StoreError;
 
-const TABLES: [(&str, &str); 4] = [
+const TABLES: [(&str, &str); 5] = [
     (
         "issues",
         "SELECT id, key, project_id, project_key, summary, status_name, status_category, type_id,
                 type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
-                assignee_name, created, updated, due_date, start_date, start_field, is_context
+                assignee_name, created, updated, due_date, start_date, start_field, is_context,
+                priority_id, priority_name, fix_versions
          FROM issues ORDER BY id",
+    ),
+    (
+        "priorities",
+        "SELECT id, name, position FROM priorities ORDER BY position, id",
     ),
     ("links", "SELECT * FROM links ORDER BY id"),
     (

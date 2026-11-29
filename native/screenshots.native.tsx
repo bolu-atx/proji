@@ -97,6 +97,55 @@ for (const [name, width, height] of SIZES) {
       }
     });
 
+    // Story 4.3: sorted, filtered and no-match lists, and the open menus. Made-up data (sample-data.ts).
+    // Look for: the chips row with a remove button on each chip and "Clear filters", the header count
+    // "3 of 25 issues", dimmed parents of matches, the filter button filled while a filter is on, the
+    // check mark in each checked row (not only a fill), the counts at the right edge, the "no longer
+    // available" row, the focus ring on the first row of a menu, and the popup's border and shadow in both themes.
+    test(`screenshot: issue list, sorted, filtered and no match, ${name}, ${colorScheme}`, async () => {
+      const cases = [
+        ["sorted-priority", "tree", { "issues.sort.all": JSON.stringify({ key: "priority", reverse: false }) }],
+        ["sorted-key-reversed", "status", { "issues.sort.all": JSON.stringify({ key: "key", reverse: true }) }],
+        ["filtered-version", "tree", { "issues.filters.all": JSON.stringify({ versions: ["version:7"] }) }],
+        ["filtered-version", "status", { "issues.filters.all": JSON.stringify({ versions: ["version:7"] }) }],
+        ["filtered-two-types", "tree", { "issues.filters.all": JSON.stringify({ statuses: ["status:done:Done"], assignees: ["user:u1", "none"] }) }],
+        ["filtered-missing", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:gone", "label:ops"] }) }],
+        ["no-match", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:nothing"] }) }],
+      ] as const;
+      for (const [label, layout, extra] of cases) {
+        const window = await open("../src/issues/test-app.tsx", {
+          host: { params: { scenario: "list" } },
+          storage: { "issues.view": "all", "issues.layout.all": layout, ...extra },
+        });
+        await window.setViewport(width, height);
+        await window.setColorScheme(colorScheme);
+        await window.waitUntil(() => window.shows("id:list") || window.shows("id:state:empty"), { timeout: 10000 });
+        await window.screenshot(`.nsh/shots/list-${label}-${layout}-${name}-${colorScheme}.png`);
+      }
+      // The menus: the types, the values of one type, a search, a sort.
+      const menu = await open("../src/issues/test-app.tsx", {
+        host: { params: { scenario: "list" } },
+        storage: { "issues.view": "all", "issues.layout.all": "tree", "issues.filters.all": JSON.stringify({ versions: ["version:7"], labels: ["label:gone"] }) },
+      });
+      await menu.setViewport(width, height);
+      await menu.setColorScheme(colorScheme);
+      await menu.waitFor("id:list");
+      await menu.keyboard.press("f");
+      await menu.waitFor("id:filter-types");
+      await menu.screenshot(`.nsh/shots/filter-types-${name}-${colorScheme}.png`);
+      await menu.press("label:Label, 1 chosen");
+      await menu.waitFor("id:filter-choices");
+      await menu.screenshot(`.nsh/shots/filter-values-${name}-${colorScheme}.png`);
+      await menu.type("id:filter-choices", "o");
+      await menu.screenshot(`.nsh/shots/filter-search-${name}-${colorScheme}.png`);
+      await menu.keyboard.press("escape");
+      await menu.keyboard.press("escape");
+      await menu.keyboard.press("escape");
+      await menu.press("id:sort-button");
+      await menu.waitFor("id:sort-menu");
+      await menu.screenshot(`.nsh/shots/sort-menu-${name}-${colorScheme}.png`);
+    });
+
     test(`screenshot: setup screen, every state, ${name}, ${colorScheme}`, async () => {
       const window = await open("../src/setup/test-app.tsx");
       await window.setViewport(width, height);

@@ -2,6 +2,8 @@ import { Text, View } from "nsh";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { IconButton } from "../ui/icon-button";
+import { FilterMenu } from "./filter-menu";
+import { SortMenu } from "./sort-menu";
 import type { Issues } from "./issues-state";
 import { VIEW_HEADER_H } from "./sizes";
 
@@ -38,6 +40,10 @@ export function ViewHeader(props: { issues: Issues; shortcuts: Shortcuts }) {
           disabled={props.issues.rows().length === 0}
           onPress={() => props.shortcuts.run("list.openAll")}
         />
+      </View>
+      <View role="group" accessibilityLabel="Sort and filter" class="flex-row items-center gap-1">
+        <SortMenu issues={props.issues} shortcuts={props.shortcuts} />
+        <FilterMenu issues={props.issues} shortcuts={props.shortcuts} />
       </View>
       <View role="group" accessibilityLabel="Layout" class="flex-row items-center gap-1">
         <IconButton

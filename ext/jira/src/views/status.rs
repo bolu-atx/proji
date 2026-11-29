@@ -2,11 +2,11 @@
 //!
 //! Groups go to do, in progress, done, unknown, then by name. Two statuses with the same name and
 //! another category are two groups. Context issues are not shown and not counted. Inside a group
-//! the issues are oldest first. Each issue row shows its parent's key.
+//! the issues follow the list's sort (oldest first by default). Each issue row shows its parent's key.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::views::load::{self, Loaded};
+use crate::views::load::Loaded;
 use crate::views::text::{self, Ctx, Parts};
 use crate::views::{Layouted, RowKind, StatusKind, ViewRow};
 
@@ -19,7 +19,7 @@ pub fn group_id(category: Option<&str>, name: Option<&str>) -> String {
     )
 }
 
-fn rank(kind: StatusKind) -> u8 {
+pub(crate) fn rank(kind: StatusKind) -> u8 {
     match kind {
         StatusKind::Todo => 0,
         StatusKind::Progress => 1,
@@ -28,16 +28,17 @@ fn rank(kind: StatusKind) -> u8 {
     }
 }
 
-/// Builds the rows.
+/// Builds the rows. `order` is each issue's place in the list's sort (`sort::ranks`): the issues
+/// of a group follow it. The groups keep their own order.
 pub fn layout(
     loaded: &Loaded,
     in_view: &[bool],
     closed: &HashSet<&str>,
     selected: Option<&str>,
     ctx: &Ctx,
+    order: &[usize],
 ) -> Layouted {
     let nodes = &loaded.nodes;
-    let order = load::ranks(nodes);
     let mut by_rank: Vec<usize> = (0..nodes.len()).filter(|&i| in_view[i]).collect();
     by_rank.sort_by_key(|&i| order[i]);
     let keys: HashMap<&str, &str> = nodes

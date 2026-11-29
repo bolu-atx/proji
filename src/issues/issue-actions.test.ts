@@ -18,6 +18,11 @@ const controls: IssueControls = {
   goTo: (view) => calls.push(`go:${view}`),
   showList: () => calls.push("show"),
   reload: () => calls.push("reload"),
+  sortBy: (key) => calls.push(`sort:${key}`),
+  reverseSort: () => calls.push("reverse"),
+  openFilter: () => calls.push("filter"),
+  clearFilters: () => calls.push("clear"),
+  hasFilters: () => true,
   syncNow: () => calls.push("sync"),
   openInJira: () => calls.push("open"),
   copyKey: () => calls.push("copy"),
@@ -47,6 +52,17 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(keys("issue.openInJira")).toEqual(["o"]);
   expect(keys("issue.copyKey")).toEqual(["mod+shift+c"]);
   for (const id of ["list.openAll", "list.closeAll"]) expect(keys(id)).toEqual([]); // no shortcut yet
+  // Story 4.3: only "Filter issues" has a key. `f` is free: no other action uses it, and `g` is the only sequence.
+  expect(keys("list.filter")).toEqual(["f"]);
+  expect(list.get("list.filter")?.label).toBe("Filter issues");
+  expect(list.get("list.filter")?.contexts).toEqual(["list"]);
+  for (const id of ["list.filter.clear", "list.sort.updated", "list.sort.created", "list.sort.priority", "list.sort.key", "list.sort.reverse"]) {
+    expect(keys(id)).toEqual([]);
+    expect(list.get(id)?.contexts).toEqual(["list"]);
+  }
+  expect(list.get("list.sort.updated")?.label).toBe("Sort by updated");
+  expect(list.get("list.sort.reverse")?.label).toBe("Reverse the sort order");
+  expect(list.get("list.filter.clear")?.label).toBe("Clear filters");
   expect(keys("sync.now")).toEqual(["mod+r"]);
   expect(list.get("sync.now")?.label).toBe("Sync now");
   expect(list.get("sync.now")?.contexts).toEqual(["global"]);
@@ -63,16 +79,20 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "reload", "open", "copy", "sync",
+    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync",
   ]);
 });
 
 test("an action is off when it cannot run: no issue, nothing to open, a sync that runs", () => {
-  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false });
+  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false, hasFilters: () => false });
   const enabled = (id: string) => off.find((a) => a.id === id)?.enabled?.() ?? true;
   expect(enabled("issue.openInJira")).toBe(false);
   expect(enabled("issue.copyKey")).toBe(false);
   expect(enabled("list.toggle")).toBe(false);
   expect(enabled("sync.now")).toBe(false);
   expect(enabled("list.next")).toBe(true);
+  // "Clear filters" is on only while a filter is on. The sorts and "Filter issues" always can run.
+  expect(enabled("list.filter.clear")).toBe(false);
+  expect(enabled("list.filter")).toBe(true);
+  expect(enabled("list.sort.priority")).toBe(true);
 });

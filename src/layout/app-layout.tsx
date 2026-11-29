@@ -4,7 +4,7 @@ import type { JSX } from "nsh/types";
 import { appActions } from "../app-actions";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
-import type { Action, Context } from "../shortcuts/action";
+import type { Action, Context, Layer } from "../shortcuts/action";
 import { bindShortcuts, type Shortcuts } from "../shortcuts/bind";
 import type { SetupControls } from "../setup/setup-actions";
 import { IconButton } from "../ui/icon-button";
@@ -28,6 +28,9 @@ export function AppLayout(props: {
   currentView: () => string | null;
   mainContext: () => Context;
   actions?: readonly Action[];
+  /** The layer that a view's open menu makes, if any. Read again when it changes. The palette (4.4)
+   * adds its own: combine them here, in the one `layer` line below. */
+  layer?: () => Layer | null;
   setup?: SetupControls;
   main?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
   sidebar?: JSX.Element;
@@ -46,7 +49,7 @@ export function AppLayout(props: {
   const shortcuts = bindShortcuts({
     actions: [...appActions(layout.controls, props.setup), ...(props.actions ?? [])],
     context: layout.context,
-    layer: () => null,
+    layer: () => props.layer?.() ?? null,
   });
   loadHintBar();
 

@@ -83,6 +83,10 @@ fn query(view: &str, layout: Layout) -> ViewQuery {
         view: view.to_owned(),
         layout,
         closed: Vec::new(),
+        sort: jira::views::sort::SortKey::Created,
+        reverse: false,
+        filters: jira::views::filter::Filters::default(),
+        filter_closed: Vec::new(),
         selected: None,
         selected_index: None,
     }

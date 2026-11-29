@@ -10,7 +10,8 @@ sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as
 sidebar, a details summary and the sync status, and first-run onboarding, now connected: `App.tsx` mounts
 `src/start/start-app.tsx`, which shows onboarding or the Issues view. Stories 3.1 to 3.4 added background sync in
 Rust (the schedule, the delta sync, retries and `Retry-After`, removal, the queue for "sync now"). The TSX half is
-written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). All of this
+written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). Story 4.3 adds sort and filter
+(Rust and TSX, written, not run; migration 3 asks for a full sync). All of this
 compiles, but **its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
@@ -73,6 +74,7 @@ seconds.
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
 | `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
+| `src/issues/` sort and filter | `list-filter-state.ts` (choices, layer), `filter-menu.tsx`, `sort-menu.tsx`, `filter-chips.tsx`; `src/ui/popup-menu.tsx` and `choice-list.tsx` wrap `Popover` and `Command`. Rust: `ext/jira/src/views/{sort,filter,choices}.rs`, `priorities.rs` |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

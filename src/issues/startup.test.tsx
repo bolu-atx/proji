@@ -8,11 +8,11 @@ import type { ViewQuery } from "jira";
 
 import { openRealApp } from "../setup/open-app";
 import type { SessionLike } from "./issues-state";
-import { SAMPLES, sampleRead, sampleStatus } from "./sample-data";
+import { listQuery, SAMPLES, sampleRead, sampleStatus } from "./sample-data";
 import { closedStandIn, CONFIG_MISSING, createStandIn, NO_NETWORK } from "./stand-in";
 import { hold, openList } from "./test-driver";
 
-const MINE: ViewQuery = { view: "mine", layout: "tree", closed: [] };
+const MINE: ViewQuery = listQuery("mine", "tree");
 
 test("saved issues show at once, before the sync answers, and the setup check does not run", async () => {
   const pending = hold<never>();

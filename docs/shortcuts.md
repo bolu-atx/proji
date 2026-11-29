@@ -9,7 +9,8 @@ hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions toda
 the next and previous pane, and wider and narrower for the focused pane. Stories 2.5 and 2.6 add the list's actions (`src/issues/issue-actions.ts`): the Issues view (`Cmd+1`), My Issues (`g i`), All Issues
 (`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
 `→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
-global, no key repeat) and "Read the saved issues again". `g p` is not built. The list's keys need no `overFocused`
+global, no key repeat) and "Read the saved issues again". Story 4.3 adds "Filter issues" (`f`, list context), "Clear filters" (enabled only while a filter is on), "Sort by updated", "Sort by created",
+"Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). `f` is used by no other action. Written, not run. `g p` is not built. The list's keys need no `overFocused`
 (NSH's `List` takes no keys: `nsh-core` `core/list.rs` has no key binding), but the movement and arrow actions set it
 anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
 Story 2.3 adds "Check setup again"
@@ -104,7 +105,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to relationships | `r` | List, details |
 | Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships) |
 | Open relationship | `Enter` | Details (relationships) |
-| Filter | `f` | List |
+| Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
 | Open in Jira | `o` | List, details |
 | Copy issue key | `Cmd+Shift+C` | List, details |
 | Close, cancel or go back | `Esc` | Current layer |
@@ -195,6 +196,15 @@ dialog's own controls. What worked: the probe removes all its bindings while the
 dialog is open and adds them again when it closes (an `effect` on the open
 state). `Esc` then reaches the dialog. The real action list must do the same for
 every layer that blocks actions.
+
+## The layer of the sort and filter menus (story 4.3)
+
+The menus are NSH `Popover`s, and NSH popups do not block `keymap.bind` (see above). So `list-filter-state.ts` makes a layer
+(`{ id: "list-menu", allow: [...] }`) while a menu is open, and `AppLayout` takes it as its `layer` prop. The layer removes the
+app's bindings, so typing `j`, `g` or `f` in the search field types text and runs nothing. The sort actions and "Clear filters"
+are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` is the popup's: `closeOnEscape` is off and
+`filter-menu.tsx` closes one thing at a time. Whether one Escape can reach both the search field and the popover is not known
+(not run): `filter-menu.tsx` counts one key press once.
 
 ## Hints
 

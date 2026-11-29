@@ -189,6 +189,18 @@ pub(crate) async fn check_account(p: &Params<'_>) -> Result<crate::account::Acco
     Ok(account)
 }
 
+/// The site's priority order. A refusal (403 or 404) is not a failure: the order is then unknown
+/// and the saved order stays. Any other failure fails the sync, as every other request does.
+async fn read_priorities(
+    p: &Params<'_>,
+) -> Result<Option<Vec<crate::priorities::PriorityInfo>>, SyncError> {
+    match p.cancel.guard(p.client.priorities()).await? {
+        Ok(list) => Ok(Some(list)),
+        Err(ApiError::Forbidden | ApiError::NotFound) => Ok(None),
+        Err(error) => Err(api(error, Where::Priorities)),
+    }
+}
+
 /// Reads everything a full sync saves. The start time is taken before the first request.
 ///
 /// Order: the account, the projects, every page of every project, then the lookup of the saved issues
@@ -211,6 +223,8 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
             .map_err(|error| api(error, Where::Project(key.clone())))?;
         projects.push(info);
     }
+
+    let priority_order = read_priorities(p).await?;
 
     progress.phase = Phase::Issues;
     let cutoff = jql::cutoff(started);
@@ -253,5 +267,6 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
         unavailable,
         start_dates: Vec::new(),
         gone: found.gone,
+        priority_order,
     })
 }

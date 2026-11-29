@@ -1,12 +1,16 @@
-// What the list remembers in NSH `Storage`: the last view, the layout of each view and the closed
-// parents and groups of each view. Only IDs and choices are saved, never issue text. Every value
-// that is read is checked: a missing, old or bad value gives the default. The sizes are limited.
+// What the list remembers in NSH `Storage`: the last view, the layout of each view, the closed
+// parents and groups of each view, and (story 4.3) the sort and the filters of each view. Both
+// layouts of a view share its sort and filters. Only IDs and choices are saved, never issue text
+// and never a name: a filter saves the IDs that Rust gave (`status:new:To Do`, `user:<account ID>`,
+// `label:<label>`, `version:<ID>`, `none`). Every value that is read is checked: a missing, old or
+// bad value gives the default. The sizes are limited.
 //
-// Keys: `issues.view`, `issues.layout.<view>`, `issues.closed.<view>`.
+// Keys: `issues.view`, `issues.layout.<view>`, `issues.closed.<view>`, `issues.sort.<view>`,
+// `issues.filters.<view>`. The rows that a person closes while a filter is on are never saved.
 
 import { Storage } from "nsh";
 
-import type { Layout } from "jira";
+import type { Filters, Layout, SortKey } from "jira";
 
 /** The most closed IDs kept for one view. The oldest go first. */
 export const MAX_CLOSED = 2000;
@@ -18,13 +22,36 @@ const MAX_VIEWS = 100;
 const VIEW = "issues.view";
 const LAYOUT = "issues.layout.";
 const CLOSED = "issues.closed.";
+const SORT = "issues.sort.";
+const FILTERS = "issues.filters.";
+
+/** The most chosen IDs kept for one filter type. */
+export const MAX_FILTER_IDS = 50;
+/** The longest filter text kept (a label can be long). */
+const MAX_FILTER_ID = 200;
+/** The most characters of a saved filter value that are read at all. */
+const MAX_FILTER_TEXT = 4 * MAX_FILTER_IDS * (MAX_FILTER_ID + 3) + 100;
 
 /** The saved choices. */
 export interface Choices {
   view: string;
   layouts: Record<string, Layout>;
   closed: Record<string, string[]>;
+  sorts: Record<string, Sort>;
+  filters: Record<string, Filters>;
 }
+
+/** A sort: the key and the direction. */
+export interface Sort {
+  key: SortKey;
+  reverse: boolean;
+}
+
+/** The sort of a view that has none saved: created, oldest first. */
+export const DEFAULT_SORT: Sort = { key: "created", reverse: false };
+/** No filter. */
+export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [] };
+const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key"];
 
 /** The view a person starts in when nothing is saved. */
 export const DEFAULT_VIEW = "mine";
@@ -61,12 +88,65 @@ export function closedText(ids: readonly string[]): string {
   return JSON.stringify(ids.slice(-MAX_CLOSED));
 }
 
+/** A saved sort, or the default. */
+export function parseSort(value: unknown): Sort {
+  if (typeof value !== "string" || value.length > 100) return DEFAULT_SORT;
+  try {
+    const data: unknown = JSON.parse(value);
+    if (typeof data !== "object" || data === null) return DEFAULT_SORT;
+    const { key, reverse } = data as { key?: unknown; reverse?: unknown };
+    if (!SORT_KEYS.includes(key as SortKey)) return DEFAULT_SORT;
+    return { key: key as SortKey, reverse: reverse === true };
+  } catch {
+    return DEFAULT_SORT;
+  }
+}
+
+/** The text to save for a sort. */
+export function sortText(sort: Sort): string {
+  return JSON.stringify({ key: sort.key, reverse: sort.reverse });
+}
+
+/** The IDs of one filter type: text of a plain, short size, once each. Rust checks what they mean. */
+function ids(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const id of value) {
+    if (typeof id === "string" && id.length > 0 && id.length <= MAX_FILTER_ID && !out.includes(id)) out.push(id);
+    if (out.length >= MAX_FILTER_IDS) break;
+  }
+  return out;
+}
+
+/** Saved filters: an object of four lists of IDs. Anything else is no filter. Bad entries are dropped. */
+export function parseFilters(value: unknown): Filters {
+  if (typeof value !== "string" || value.length > MAX_FILTER_TEXT) return NO_FILTERS;
+  try {
+    const data: unknown = JSON.parse(value);
+    if (typeof data !== "object" || data === null || Array.isArray(data)) return NO_FILTERS;
+    const record = data as Record<string, unknown>;
+    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]) };
+  } catch {
+    return NO_FILTERS;
+  }
+}
+
+/** The text to save for filters. */
+export function filtersText(filters: Filters): string {
+  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions) });
+}
+
+/** True if at least one value is chosen. */
+export function hasFilters(filters: Filters): boolean {
+  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length > 0;
+}
+
 /** Reads the saved choices. A failed read gives the defaults. */
 export async function loadChoices(): Promise<Choices> {
-  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {} };
+  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {}, sorts: {}, filters: {} };
   try {
     choices.view = parseView(await Storage.getItem(VIEW));
-    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 4);
+    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 6);
     for (const key of keys) {
       if (key.startsWith(LAYOUT)) {
         const view = parseView(key.slice(LAYOUT.length));
@@ -74,6 +154,12 @@ export async function loadChoices(): Promise<Choices> {
       } else if (key.startsWith(CLOSED)) {
         const view = parseView(key.slice(CLOSED.length));
         if (view === key.slice(CLOSED.length)) choices.closed[view] = parseClosed(await Storage.getItem(key));
+      } else if (key.startsWith(SORT)) {
+        const view = parseView(key.slice(SORT.length));
+        if (view === key.slice(SORT.length)) choices.sorts[view] = parseSort(await Storage.getItem(key));
+      } else if (key.startsWith(FILTERS)) {
+        const view = parseView(key.slice(FILTERS.length));
+        if (view === key.slice(FILTERS.length)) choices.filters[view] = parseFilters(await Storage.getItem(key));
       }
     }
   } catch (error) {
@@ -102,4 +188,14 @@ export function saveLayout(view: string, layout: Layout) {
 /** Saves the closed IDs of one view. */
 export function saveClosed(view: string, ids: readonly string[]) {
   save(CLOSED + view, closedText(ids));
+}
+
+/** Saves the sort of one view. */
+export function saveSort(view: string, sort: Sort) {
+  save(SORT + view, sortText(sort));
+}
+
+/** Saves the filters of one view. */
+export function saveFilters(view: string, filters: Filters) {
+  save(FILTERS + view, filtersText(filters));
 }
