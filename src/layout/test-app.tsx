@@ -1,8 +1,10 @@
 // A test-only app for the layout tests. App.tsx never imports it. It uses the real `AppLayout` with
 // what the real app lacks: four views in the rail (with the keys `Cmd+1` to `Cmd+4`), an action in
-// each pane context, a sequence, and one of each shared control in the sidebar.
+// each pane context, a sequence, one action with no key, one that is disabled, one for a dialog
+// only, and one of each shared control in the sidebar. A test changes a key with `open`'s
+// `host.params`: `{ keys: { "view.issues": ["mod+shift+1"] } }`.
 
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Button as PlainButton } from "nsh/base";
 import type { ViewRef } from "nsh/types";
@@ -26,20 +28,33 @@ const VIEWS: readonly (RailView & { context: Context; key: string })[] = [
 const current = signal<string | null>(null);
 const last = signal("none");
 const focusCount = signal(0);
+/** How often the main area took the keyboard focus, so a test sees the focus come back. */
+const mainFocusCount = signal(0);
 const targets: Record<string, ViewRef | undefined> = {};
 /** Keeps the view of a shared control, so that a plain button can move the focus into it. */
 const keep = (name: string) => (node: ViewRef) => {
   targets[name] = node;
 };
 
-const record = (id: string) => () => last.set(id);
+const runCount = signal(0);
+const record = (id: string) => () => {
+  last.set(id);
+  runCount.update((n) => n + 1);
+};
+
+const override = host.params["keys"];
+/** The keys of an action: a test can replace them, by ID (`host.params.keys`). */
+function keysOf(id: string, keys: string[]): string[] {
+  const replaced = typeof override === "object" && override !== null && !Array.isArray(override) ? override[id] : undefined;
+  return Array.isArray(replaced) ? replaced.map(String) : keys;
+}
 
 const ACTIONS: readonly Action[] = [
   ...VIEWS.map<Action>((view) => ({
     id: view.actionId,
     label: `Go to ${view.label}`,
     group: "View",
-    keys: [view.key],
+    keys: keysOf(view.actionId, [view.key]),
     contexts: ["global"],
     run: () => {
       last.set(view.actionId);
@@ -51,12 +66,18 @@ const ACTIONS: readonly Action[] = [
     id: `${context}.next`,
     label: `Next in ${context}`,
     group: "Test",
-    keys: ["j"],
+    keys: keysOf(`${context}.next`, ["j"]),
     contexts: [context],
     overFocused: true,
     run: record(`${context}.next`),
   })),
-  { id: "go.mine", label: "Go to My Issues", group: "Test", keys: ["g i"], contexts: ["global"], run: record("go.mine") },
+  { id: "go.mine", label: "Go to My Issues", group: "Test", keys: keysOf("go.mine", ["g i"]), contexts: ["global"], run: record("go.mine") },
+  // No key: the palette lists it all the same, the help does not.
+  { id: "note.add", label: "Add a note", group: "Test", keys: [], contexts: ["global"], run: record("note.add") },
+  // Disabled: the palette shows it, greyed, and neither the palette nor the keyboard runs it.
+  { id: "note.pin", label: "Pin the note", group: "Test", keys: keysOf("note.pin", ["p"]), contexts: ["global"], enabled: () => false, run: record("note.pin") },
+  // For a dialog only: never a row of the palette or the help.
+  { id: "dialog.accept", label: "Accept the dialog", group: "Test", keys: keysOf("dialog.accept", ["y"]), contexts: ["dialog"], run: record("dialog.accept") },
 ];
 
 const mainContext = (): Context => VIEWS.find((view) => view.id === current())?.context ?? "global";
@@ -92,11 +113,13 @@ function Screen() {
       <View class="flex-1 items-center justify-center gap-2">
         <Text testID="view-name" class="text-sm text-foreground">{`view: ${current() ?? "none"}`}</Text>
         <Text testID="last-run" class="text-xs text-foreground">{`last: ${last()}`}</Text>
+        <Text testID="run-count" class="text-xs text-foreground">{`runs: ${runCount()}`}</Text>
         <Text testID="focus-count" class="text-xs text-foreground">{`pressed: ${focusCount()}`}</Text>
         {/* A focusable view in the main area, so a test can move the focus into this pane. */}
-        <View testID="main-target" focusable ref={keep("main")}>
+        <View testID="main-target" focusable ref={keep("main")} onFocusIn={() => mainFocusCount.update((n) => n + 1)}>
           <Text class="text-xs text-foreground">Main target</Text>
         </View>
+        <Text testID="main-focus-count" class="text-xs text-foreground">{`main focus: ${mainFocusCount()}`}</Text>
       </View>
     </AppLayout>
   );

@@ -9,12 +9,14 @@ export const SMALL = { platform: "macos", width: 1000, height: 640 } as const;
 
 export type TestApp = Awaited<ReturnType<typeof ready>>;
 
-/** Opens the test app (or another app of this folder) and waits until it is ready. */
+/** Opens the test app (or another app of this folder) and waits until it is ready. `keys` replaces
+ * the keys of actions, by ID: the palette, the help, the hints and the tooltips read the list. */
 export async function ready(
   options: {
     size?: typeof LARGE | typeof SMALL;
     colorScheme?: "light" | "dark";
     storage?: Record<string, string>;
+    keys?: Record<string, string[]>;
     /** The app, relative to the test file. */
     path?: string;
     /** Whether to wait for the sidebar to show (default). The sidebar does not show until its saved
@@ -26,6 +28,7 @@ export async function ready(
     ...(options.size ?? LARGE),
     colorScheme: options.colorScheme ?? "light",
     ...(options.storage ? { storage: options.storage } : {}),
+    host: { params: { keys: options.keys ?? {} } },
   });
   await app.waitFor("id:view-name");
   await app.waitFor("id:hint-bar");

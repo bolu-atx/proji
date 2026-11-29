@@ -29,6 +29,14 @@ export function candidates(actions: readonly Action[], context: Context, layer: 
   return { low: actions.filter(low), high: actions.filter((a) => !low(a) && high(a)) };
 }
 
+/** Whether `action` could run now: it works in the focused pane or globally (or in the open layer, or
+ * in the ones that layer allows) and it is enabled. The palette shows the others as disabled, and
+ * `Shortcuts.run` checks the same before it runs one. */
+export function canRunNow(action: Action, context: Context, layer: Layer | null): boolean {
+  const { low, high } = candidates([action], context, layer);
+  return low.length + high.length > 0 && (action.enabled?.() ?? true);
+}
+
 /** Which keystroke starts what. A higher-ranked action replaces the whole entry of a lower one,
  * except that two sequences with the same first keystroke are merged. */
 function entries(list: readonly Action[]): Map<string, Entry> {
