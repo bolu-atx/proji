@@ -10,6 +10,11 @@
 //! | Assignee | `user:<account ID>` | the assignee's account ID |
 //! | Label | `label:<label>` | one label of the issue |
 //! | Version | `version:<version ID>` | one fix version, by ID (never by name) |
+//! | Blocked | `blocked:blocked`, `blocked:blocking`, `blocked:unknown` | the row shows that marker |
+//!
+//! The Blocked type reads the same [`Flags`] that make the row markers (`blocks.rs`), so a filter
+//! and a marker cannot disagree: a done issue with open blockers is not "Blocked". It has no
+//! "none" choice: a saved `none` there matches nothing.
 //!
 //! Unknown data matches nothing: an issue whose versions were never synced is not "No version" and
 //! matches no version. A choice that matches no issue (it was removed, or the text is bad) matches
@@ -19,6 +24,15 @@
 //! arm in [`values`], [`Filters::chosen`] and `choices.rs`. The matching code does not change.
 
 use nsh_core::prelude::*;
+
+use crate::views::blocks::Flags;
+
+/// The choice IDs of the Blocked type.
+pub const BLOCKED: &str = "blocked:blocked";
+/// The issue blocks unfinished work.
+pub const BLOCKING: &str = "blocked:blocking";
+/// The blocked state is not known.
+pub const UNKNOWN: &str = "blocked:unknown";
 
 /// The choice that means "no assignee", "no label" or "no version".
 pub const NONE: &str = "none";
@@ -34,14 +48,17 @@ pub enum FilterKind {
     Label,
     /// A fix version, by ID.
     Version,
+    /// The blocked state: blocked, blocking or unknown.
+    Blocked,
 }
 
 /// Every type, in the order the menu shows them.
-pub const KINDS: [FilterKind; 4] = [
+pub const KINDS: [FilterKind; 5] = [
     FilterKind::Status,
     FilterKind::Assignee,
     FilterKind::Label,
     FilterKind::Version,
+    FilterKind::Blocked,
 ];
 
 /// The chosen values of each type. TSX saves and sends these IDs, never names.
@@ -55,6 +72,8 @@ pub struct Filters {
     pub labels: Vec<String>,
     /// Chosen version IDs, and `none`.
     pub versions: Vec<String>,
+    /// Chosen blocked choices (`blocked:blocked`, `blocked:blocking`, `blocked:unknown`).
+    pub blocked: Vec<String>,
 }
 
 impl Filters {
@@ -65,6 +84,7 @@ impl Filters {
             FilterKind::Assignee => &self.assignees,
             FilterKind::Label => &self.labels,
             FilterKind::Version => &self.versions,
+            FilterKind::Blocked => &self.blocked,
         }
     }
 
@@ -85,6 +105,8 @@ pub struct Facts<'a> {
     pub labels: &'a [String],
     /// The IDs of the fix versions. `None` is unknown, `Some(&[])` is none.
     pub versions: Option<Vec<&'a str>>,
+    /// Which blocker markers the row shows.
+    pub blocks: Flags,
 }
 
 /// The choice IDs that an issue has for one type. `None` means unknown.
@@ -103,6 +125,17 @@ fn values(kind: FilterKind, facts: &Facts<'_>) -> Option<Vec<String>> {
             .versions
             .as_ref()
             .map(|ids| ids.iter().map(|id| format!("version:{id}")).collect()),
+        FilterKind::Blocked => Some(
+            [
+                (facts.blocks.blocked, BLOCKED),
+                (facts.blocks.blocking, BLOCKING),
+                (facts.blocks.unknown, UNKNOWN),
+            ]
+            .into_iter()
+            .filter(|&(has, _)| has)
+            .map(|(_, id)| id.to_owned())
+            .collect(),
+        ),
     }
 }
 
@@ -114,7 +147,8 @@ fn matches_kind(kind: FilterKind, chosen: &[String], facts: &Facts<'_>) -> bool 
     };
     chosen.iter().any(|choice| {
         if choice == NONE {
-            have.is_empty()
+            // The Blocked type has no "none": a saved `none` there matches nothing.
+            kind != FilterKind::Blocked && have.is_empty()
         } else {
             have.iter().any(|value| value == choice)
         }
@@ -144,6 +178,7 @@ mod tests {
             assignee,
             labels,
             versions,
+            blocks: Flags::default(),
         }
     }
 
@@ -155,6 +190,7 @@ mod tests {
             FilterKind::Assignee => filters.assignees = ids,
             FilterKind::Label => filters.labels = ids,
             FilterKind::Version => filters.versions = ids,
+            FilterKind::Blocked => filters.blocked = ids,
         }
         filters
     }
@@ -220,5 +256,32 @@ mod tests {
         ] {
             assert!(!matches(&filters, &f));
         }
+    }
+
+    #[test]
+    fn the_blocked_type_reads_the_flags_with_or_inside_and_has_no_none() {
+        let no_labels: [String; 0] = [];
+        let mut f = facts("s", None, &no_labels, Some(vec![]));
+        assert!(!matches(&one(FilterKind::Blocked, &[BLOCKED]), &f));
+        f.blocks = Flags {
+            blocked: true,
+            blocking: true,
+            unknown: false,
+        };
+        assert!(matches(&one(FilterKind::Blocked, &[BLOCKED]), &f));
+        assert!(matches(&one(FilterKind::Blocked, &[BLOCKING]), &f));
+        assert!(!matches(&one(FilterKind::Blocked, &[UNKNOWN]), &f));
+        assert!(
+            matches(&one(FilterKind::Blocked, &[UNKNOWN, BLOCKING]), &f),
+            "OR"
+        );
+        let mut both = one(FilterKind::Blocked, &[BLOCKED]);
+        both.labels = vec!["label:a".to_owned()];
+        assert!(!matches(&both, &f), "AND: the label does not match");
+        // No "none": it matches nothing, also for an issue with no marker.
+        let clear = facts("s", None, &no_labels, Some(vec![]));
+        assert!(!matches(&one(FilterKind::Blocked, &[NONE]), &clear));
+        assert!(!matches(&one(FilterKind::Blocked, &[NONE]), &f));
+        assert!(!matches(&one(FilterKind::Blocked, &["blocked:other"]), &f));
     }
 }
