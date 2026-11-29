@@ -27,8 +27,10 @@ and one issue can have many.
   drops parents in other projects and saves links to them only as text. Do not
   copy that.
 - Use Jira's issue type level for the hierarchy. Do not rely on type names like
-  "Epic", because sites can rename them. ghit does not read this level. Check
-  the field in Jira's docs before using it. If it is missing, use parent IDs.
+  "Epic", because sites can rename them. ghit does not read this level. Jira's
+  API spec calls it `hierarchyLevel`, but does not explain its values. Story 2.3
+  must find out what they mean and whether search results include them. If the
+  level is missing, use parent IDs.
 - Support any depth. Do not assume three levels.
 - Save issues, parents and links in one transaction. An issue's new data
   replaces its old parent and links, so removed ones disappear. When only one
@@ -157,8 +159,9 @@ Show these sections in this order. Hide empty sections.
 
 ## Not included
 
-There is no dependency graph. Changing parents or links is not in the plan. The
-M6 write stories cover only status, assignment and comments.
+There is no dependency graph. The [timeline](timeline.md) shows blocker lines. Changing parents or links is not in the plan. The
+M8 write stories cover only status, assignment, comments, and moving issues
+between sprints, the backlog and board columns.
 
 ## Tests
 

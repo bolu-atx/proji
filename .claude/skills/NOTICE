@@ -1,0 +1,10 @@
+The `nsh` and `nsh-design-guides` folders are unmodified copies from
+https://github.com/longbridge/nsh, tag v0.7.2, commit
+0c29b5e3351128f489fe53bfb167160801707191, folder `skills/`.
+
+NSH code is licensed under Apache-2.0 (see LICENSE-NSH). The guides also
+include copies of pages from https://nsh.dev, which are licensed under
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+
+Do not edit these copies. Replace them when the pinned NSH version changes.
+Project rules are in AGENTS.md and docs/. They take priority over these guides.

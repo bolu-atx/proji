@@ -16,7 +16,8 @@ source of truth. The app keeps a local copy to make reading fast.
    See [shortcuts.md](shortcuts.md).
 4. **Connected:** show how work fits together. Epics, stories and subtasks
    form a tree. Blockers and links are easy to see and follow. See
-   [relationships.md](relationships.md).
+   [relationships.md](relationships.md). A project timeline shows when work is
+   planned. See [timeline.md](timeline.md).
 5. **Focused:** a dense, quiet, Linear-like interface in light and dark themes.
 6. **Private:** data goes only between this Mac and the user's Jira site. No
    telemetry. Tokens come from the environment, a token command or the
@@ -27,7 +28,10 @@ source of truth. The app keeps a local copy to make reading fast.
 - My Issues, All Issues and project views
 - Issues as an indented tree or grouped by status, with collapse, sort and
   filter
+- An app rail to switch between views. Planning and Sprint appear once they are
+  built
 - Blocked and blocking markers in the list
+- A read-only Gantt timeline for each project, filtered by label or epic
 - Issue details: description, comments, properties, parents, children, blockers
   and other links
 - Shortcuts, `g` sequences, a hint bar and a searchable `?` help screen
@@ -35,13 +39,14 @@ source of truth. The app keeps a local copy to make reading fast.
 - Background sync, forced refresh and visible sync status
 - Open in browser and copy issue key
 
-Status changes, assignment and comments come next. ghit has none of these for
-Jira, so they are new work.
+Read-only Planning and Sprint views come next. After that come status changes,
+assignment, comments, and moving issues between sprints, the backlog and board
+columns. ghit has none of these for Jira, so they are new work.
 
 ## Not in the first release
 
 GitHub PRs and their links to issues, dependency maps, boards, sprints, custom
-fields, issue creation, offline writes, Jira Server or Data Center, multiple
+fields other than the chosen start date, editing dates, issue creation, offline writes, Jira Server or Data Center, multiple
 Jira sites, and platforms other than macOS.
 
 ## Principles
@@ -78,4 +83,7 @@ forced refresh, plus:
 | Platform | macOS only |
 | Architecture | TSX UI with an in-process Rust core |
 | ghit code | Copy the useful parts and their tests |
+| Views | App rail with Issues, Planning, Sprint and Gantt. See [views.md](views.md) |
+| First release | Issues and Gantt. Planning and Sprint come next and are read-only at first |
+| Closed issues | Keep for 90 days by default |
 | Testing | ghit's approach: unit tests and a mock Jira server |

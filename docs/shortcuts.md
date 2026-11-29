@@ -25,7 +25,7 @@ Each action has:
 | `label` | Short text that starts with a verb, such as "Copy issue key" |
 | `group` | Section in the palette and help |
 | `keys` | One or more shortcuts. Each is a single keystroke or a sequence. Can be empty |
-| `context` | Where it works: global, list, details or dialog |
+| `context` | Where it works: global, list, planning, sprint, timeline, details or dialog |
 | `enabled` | Whether it can run now |
 | `run` | The code that the keyboard, mouse and palette all call |
 
@@ -39,10 +39,14 @@ Each action has:
 
 ## Default keys
 
-Add each shortcut with the feature that needs it.
+Add each shortcut with the feature that needs it. View keys do
+nothing until that view exists. Tree, relationship, "Open in
+Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 
 | Action | Keys | Context |
 | --- | --- | --- |
+| Go to Issues, Planning, Sprint or Gantt | `Cmd+1` to `Cmd+4` | Global |
+| Show or hide sidebar | `Cmd+\` | Global |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Search issues | `/` | Global |
@@ -50,6 +54,15 @@ Add each shortcut with the feature that needs it.
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to a project | `g` `p`, then choose one | Global |
+| Go to the project timeline | `Cmd+4` or `g` `t` | Global |
+| Previous or next board column | `←` / `→` | Sprint |
+| Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
+| Scroll dates | `Shift+←` / `Shift+→` | Timeline |
+| Zoom out or in | `-` / `=` | Timeline |
+| Go to today | `.` | Timeline |
+| Scroll to selected issue's dates | `z` | Timeline |
+| Show or hide all blocker lines | `b` | Timeline |
+| Filter timeline | `f` | Timeline |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List |
 | Open issue details | `Enter` | List |
 | Collapse or expand group or tree row | `Space` | List |

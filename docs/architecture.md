@@ -19,6 +19,9 @@ TSX UI ── async calls ──> ext/jira ──> SQLite
 | Store | Schema, queries, transactions | Make network requests |
 | Sync | Schedule, full and delta sync, removal | Know about the UI |
 
+Background work sends plain data to a task on the engine thread. Only that task
+calls UI callbacks. See [nsh.md](nsh.md#sending-background-updates-to-the-ui).
+
 The UI reads issues from SQLite through Rust. Explicit Jira searches are the
 exception. A change event tells the UI what to read again. It does not carry a
 second copy of the data.
@@ -35,6 +38,8 @@ missing or stale.
 - Save parents and links with their issues, in the same transaction. Keep
   parents outside the sync scope as context issues. See
   [relationships.md](relationships.md).
+- Save start and due dates as calendar days. The start date field is chosen for
+  each site. See [timeline.md](timeline.md).
 - Planned tables: `projects`, `issues`, `details` (including comments),
   `links`, `versions` and `sync_state`.
 - SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
@@ -49,7 +54,7 @@ missing or stale.
 | Every 30 minutes | Full sync |
 | `Cmd+R` | Full sync, plus the open issue and versions |
 
-By default, sync covers open issues and issues closed in the last 7 days.
+By default, sync covers open issues and issues closed in the last 90 days.
 
 These rules must always hold. Each one needs a test:
 
@@ -64,7 +69,10 @@ These rules must always hold. Each one needs a test:
    oldest first, because an edit can move an issue between pages sorted by
    update time. A missing issue is only a candidate. Look it up by ID, and
    remove it only if a successful lookup shows that it is outside the sync
-   scope or not available. If it is outside the scope but still needed as a
+   scope or not available. Jira says that search results may not include recent
+   changes, so a normal search is not enough. Use `reconcileIssues` (up to 50
+   IDs, the same IDs on every page) or read each issue directly. A 404 alone
+   does not prove that an issue was deleted. If it is outside the scope but still needed as a
    parent, change it to a context issue instead. If the lookup fails, keep the issue. Removal does
    not prove that Jira deleted it.
 5. If a moved issue keeps its ID, update its row. Do not create a second one.
@@ -108,9 +116,10 @@ Do not copy these behaviors:
 
 | Risk | What must work |
 | --- | --- |
-| Background updates | A Rust task updates the UI while the user types and scrolls. Use NSH's documented task pattern. Its docs do not say whether callbacks are safe from any thread |
+| Background updates | A Rust task updates the UI while the user types and scrolls. Callbacks work only on the engine thread. Use the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui) and test it in our app |
 | List performance | A 5,000-issue tree and grouped list meet the targets in [vision.md](vision.md) |
-| List keyboard use | Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
+| Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
+| List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Partly tested: `g i` works and does not run while the user types. Test focus changes, dialogs, `Cmd` keys during a sequence, and the packaged app |
 | Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild |
 

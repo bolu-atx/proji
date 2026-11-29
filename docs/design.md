@@ -100,6 +100,12 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 - Use `rounded-md` for controls. Issue rows use the full width and have no
   rounded corners.
 - Panes can be resized. The sizes above are their starting widths.
+- An app rail, 64 points wide, sits to the left of the sidebar. See
+  [views.md](views.md). The sketch above does not show it. `Cmd+\` hides the
+  sidebar.
+- The project timeline has its own layout. See [timeline.md](timeline.md). Draw
+  bars with the status tokens. Show calculated ranges as thin outlines so they
+  look different from real dates.
 - The list has tree and status layouts. See
   [relationships.md](relationships.md). In the tree, show the arrow and status
   icon before the key. Indent by 20 for each level.
@@ -117,8 +123,8 @@ NSH's `nsh/base` components handle behavior, focus and accessibility, but most
 have no style. Build shadcn-style versions in `src/ui/`:
 
 - Feature code imports components from `src/ui/`, not from `nsh/base`.
-- Create a component when a story first needs it. Do not build a full library
-  in advance.
+- Story 2.2 builds the components that M2 needs. After that, create a component
+  when a story first needs it. Do not build a full library in advance.
 - Buttons have four variants: primary, outline, ghost and destructive. Use only
   one primary button in each area.
 - Use `Command` inside a `Dialog` for `Cmd+K`.
@@ -162,7 +168,8 @@ the system asks for reduced motion.
 
 ## Review
 
-Follow the visual check in [verification.md](verification.md) at 1280x800 and
+The [mockups](mockups/) show the approved look. Follow the visual check in
+[verification.md](verification.md) at 1280x800 and
 1000x640, in light and dark. Ask:
 
 - Are issue titles the first thing you notice?

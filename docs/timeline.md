@@ -1,0 +1,171 @@
+# Project timeline
+
+The timeline is a Gantt view of one project. It shows when epics, stories and
+subtasks are planned, and what blocks them. People can filter it by label or
+epic. It is read-only, uses saved data and works offline.
+
+**Status:** not built yet. These rules are the target design.
+
+## Dates
+
+| Date | Source |
+| --- | --- |
+| Due | Jira's `duedate` field |
+| Start | A date field chosen for the site |
+
+- Jira's public API spec has examples with `duedate`, but no standard start
+  date field. Do not hardcode a custom field ID. Use `GET /rest/api/3/field` to
+  list the fields, and show the date fields by name and ID. Save the chosen ID.
+  Names may not be unique, so never choose a field by name alone.
+- Until setup screens exist, set the field ID in the config file. If there is
+  no start field, the timeline still works with due dates. If the chosen field
+  is no longer available, show a setup error. Do not choose another field.
+- Changing the start field needs a full sync. Until it succeeds, keep the old
+  dates and say that they are old. Do not mix dates from two fields.
+- Get both dates in every full and delta sync. Save them with the issue. If a
+  date becomes empty in Jira, clear the saved date. A field that is missing from
+  the response is unknown, not empty. Story 2.3 decides how to handle it.
+- Accept only date fields without a time. Save dates as calendar days, such as
+  `2026-12-01`. Never convert them between time zones. "Today" is the current
+  day on this Mac. A bar includes its due date.
+- Never use created, updated, sprint or version dates to fill in missing dates.
+
+## What each row shows
+
+| Issue dates | Display |
+| --- | --- |
+| Start and due | Solid bar |
+| Due only | Diamond on the due date |
+| Start only | Marker on the start date with a fading line. It has no end date |
+| Neither | "No dates" |
+| Start after due | Warning with both dates, and no bar |
+
+- A parent's own dates always come first. If it has none, show a thin bracket
+  from the earliest to the latest date of its saved descendants. Label it
+  "Calculated from children". Do not mix a parent's own date with a calculated
+  one. Ignore descendants with invalid dates.
+- If a descendant's dates are outside its parent's own dates, show a marker on
+  the parent. Do not change either issue's dates.
+- A calculated range can be incomplete, because old closed issues may not be
+  saved. The tooltip says this. Filters do not change the range.
+- An issue is overdue if it is not done and its due date is before today. Show
+  an icon as well as color.
+- Choose bar colors from the status category, using the status tokens. Show
+  progress as a count of direct children that are done, as in the tree. Do not
+  fill the bar to suggest a percentage.
+
+## Old closed issues
+
+By default, the app saves issues closed in the last 90 days. Older completed
+work is missing, so the timeline always shows a notice such as "Closed issues
+older than 90 days are not included". The notice links to the setting once it
+exists.
+
+## Layout
+
+```
+My project   Labels: backend   Epic: APP-100        Week [Month] Quarter
+                              │ Nov          │ Dec      ┊       │ Jan
+▾ APP-100  Faster sync    2/4 │    ┌─────────────────────────┐
+    APP-120  Store by ID      │    ████████             ┊
+    APP-142  Keep selection   │             ████████████████
+    APP-151  Retry requests   │                         ┊   ◆
+    APP-133  Collapse groups  │ No dates                ┊
+                              │                         ┊ Today
+```
+
+- The left side is the tree from [relationships.md](relationships.md), with the
+  same parents, context issues, open rows and selection rules. It stays in
+  place while the dates scroll sideways. Both sides always scroll up and down
+  together. Date headings stay at the top.
+- Rows are 36 points high. The issue column starts at 320 points and can be
+  resized.
+- Zoom levels are week, month (default) and quarter. Zooming keeps the date in
+  the center. If the selected issue's dates are on screen, it keeps those in
+  place instead. The first time, show today. Remember the zoom level, date and
+  issue column width for each project.
+- Draw a line for today. In week view, shade weekends. Do not assume that
+  weekends are days off.
+- The details pane starts closed. `Enter` opens it over the dates if there is
+  not enough room for both. At 1000x640, the timeline must still be usable.
+- Issues without dates stay in the tree. A toggle shows only those issues and
+  their parents.
+- Read the data from SQLite through Rust. Scrolling and zooming never use the
+  network. Only create what is on screen.
+
+## Filters
+
+- **Labels:** choose one or more. An issue matches if it has any of them. "No
+  label" is also a choice. Children do not inherit their parent's labels.
+- **Epics:** choose one or more. Each choice includes the epic and all issues
+  below it. "No epic" includes issues without an epic above them. Find epics by
+  issue type level, not by the name "Epic". If the levels are not available,
+  say so and let people choose a top-level parent instead.
+- Choices of the same type are combined with "or". Different types are combined
+  with "and". For example: (`backend` or `api`) and (`APP-100` or `APP-200`).
+- Keep the parents of matching issues, but dim them if they do not match.
+  Counts include only matches.
+- Use the filter code from story 4.3. Search within long lists of labels and
+  epics. Remember the filters for each project. Show active filters above the
+  timeline, with a button to clear them.
+- If nothing matches, say so and offer to clear the filters. If a chosen label
+  or epic no longer exists, keep it visible so that it can be removed.
+- A filter never changes an issue's dates, calculated range, blocked state or
+  what is synced.
+
+## Blockers
+
+- Show lines for the selected issue's blockers and the issues it blocks. `b`
+  shows or hides all lines for the visible issues. They start hidden.
+- Use only the blocker links defined in [relationships.md](relationships.md).
+  Draw the line from the blocker to the issue that it blocks.
+- If the issue at the other end is filtered out, in another project or has no
+  dates, show a marker with its key. Do not invent a place for it.
+- Show a **date conflict** if the blocker is not done and the blocked issue
+  starts before the blocker's due date. Starting on that due date is not a
+  conflict. If either date or the blocker's status is unknown, do not say
+  whether there is a conflict.
+- Use an icon and a text explanation, not color alone. Put the icon next to the
+  bar, where it fits. Put the explanation in its tooltip and the issue details.
+  Text next to a bar can be cut off.
+
+## Keys
+
+| Action | Keys |
+| --- | --- |
+| Go to the current project's timeline. If there is none, choose a project | `Cmd+4` or `g` `t` |
+| Scroll to earlier or later dates | `Shift+←` / `Shift+→` |
+| Zoom out or in | `-` / `=` |
+| Go to today | `.` |
+| Scroll to the selected issue's dates | `z` |
+| Filter by label, epic or another field | `f` |
+| Show or hide all blocker lines | `b` |
+| Show only issues without dates | No shortcut. Use the palette |
+
+Tree keys, `Enter`, `r`, `o` and `Cmd+K` work as they do in the list, but `t`
+does nothing here. All timeline actions are in the action list. The mouse can
+also scroll, zoom, choose filters and select rows or bars.
+
+Screen readers read each row's key, title, level, status, start date, due date
+and warnings. They also say when a range is calculated. This must not depend on
+reading a drawing.
+
+## Not included
+
+Changing dates by dragging or in any other way, several projects in one
+timeline, sprints, versions, critical path, workload, baselines and export.
+
+## Tests
+
+| Area | Cases |
+| --- | --- |
+| Fields | No start field, two fields with the same name, wrong type, unavailable field, changed field, cleared date, missing field |
+| Dates | Each display type, one-day bar, leap day, daylight saving change, time zone change, midnight, overdue, start after due |
+| Parents | Own dates, calculated range, one known date, descendants outside the range, context issue, old closed issues |
+| Filters | Each type, both types, several choices, no label, no epic, renamed epic type, nested issues, removed choice, no matches, saved filters |
+| Blockers | Each direction, filtered out, other project, no dates, done, unknown, date conflict, same day |
+| View | Zoom position, today, scrolling both ways, lined-up rows, open rows, selection after a sync, details pane at 1000x640 |
+| Use | Keyboard, mouse, screen reader text, offline |
+| Speed | 5,000 issues, at least 4 levels, 5 years of dates and 2,000 blocker links |
+
+Use a fixed day and time zone in tests.

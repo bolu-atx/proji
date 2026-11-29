@@ -29,14 +29,18 @@ It stops at the first failure:
 | `cargo fmt --check` | Rust formatting |
 | `cargo clippy -D warnings` | Rust errors and lints |
 | `nsh check` | TypeScript errors, including wrong calls to Rust |
+| `nsh build`, with no warnings | Plain text in a `View`, missing assets, unknown classes, destructured props, undocumented Rust exports and an ignored theme. `nsh build` succeeds even with warnings, so the script makes them fail |
 | `nsh test` | Headless UI test failures and `ext/jira` Rust test failures |
 
-`nsh check` does not run Clippy. There is no TypeScript linter or formatter
-yet. There is no CI yet, so run the gate locally.
+`--locked` makes Clippy fail if `Cargo.lock` is out of date. `nsh check` does not
+run Clippy. There is no TypeScript linter or formatter yet. There is no CI yet,
+so run the gate locally.
 
 On 2026-11-28, we broke one thing at a time to test the gate. It failed for
 Rust formatting, a Clippy lint, a type error, a UI test, a Rust test and a
-wrong NSH version. It passed after all the files were restored. If you change
+wrong NSH version. We then did the same for each of these `nsh build` warnings:
+an unknown class, destructured props, an undocumented export and an ignored
+theme. The gate passed after all the files were restored. If you change
 `verify.sh`, repeat this for each step you change.
 
 ## Which checks to run
@@ -67,12 +71,15 @@ const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 80
 
 - Find controls by `testID`, for example `id:core-version`. Check visible text
   with `app.texts()`.
-- Use the `clock` option for timers. Do not use real delays.
+- Wait for a result with `waitFor`, not for a fixed time. Before you press keys,
+  wait until the app is ready and has focus. Use the `clock` option for timers.
+- Some mistakes pass every tool. Check the list in
+  [nsh.md](nsh.md#tsx-mistakes-to-avoid), and look at the app.
 - NSH can replace native modules with fakes through the `modules` option
   (headless only). Use fakes for UI states that are hard to create. Keep at
   least one test that calls the real Rust code for each exported feature.
-- NSH ignores a theme file with the wrong structure. It prints a warning, but
-  the warning does not fail the gate. A test in `App.test.tsx` checks the background in both themes. If you
+- NSH ignores a theme file with the wrong structure and only prints a warning.
+  The `nsh build` step now fails on it. A test also in `App.test.tsx` checks the background in both themes. If you
   change `background`, update the test. Check that new tokens appear in
   `.nsh/types/nsh/tokens.d.ts`.
 - Do not use an empty `app.accessibility()` result as proof of anything. It
@@ -162,6 +169,8 @@ needs them:
 - More than one project. ghit's fixture has one.
 - Parents, issue type levels, and links between projects. ghit's fixture has
   links, but no parents or levels.
+- Start and due dates, a list of fields with duplicate names, search results
+  that are out of date, and `reconcileIssues`.
 - Numeric issue IDs that stay the same when a key changes. The mock uses the
   key when a fixture has no ID.
 - Data that changes between syncs and between pages, and lookup by ID. ghit's fixture is loaded once.
@@ -180,7 +189,12 @@ needs them:
 | Secrets | Tokens do not appear in errors, logs, SQLite or NSH `Storage` |
 
 Each sync rule in [architecture.md](architecture.md) needs at least one test.
-Also cover the cases in [relationships.md](relationships.md#tests).
+Also cover the cases in [relationships.md](relationships.md#tests) and
+[timeline.md](timeline.md#tests).
+
+For Rust tests that need the whole UI, use `nsh_testing::Headless`. See
+`rust-testing.md` in the NSH guides. Put shared test code in
+`ext/jira/tests/common/mod.rs`. Use a different temporary folder for each test.
 
 ## Live Jira
 
@@ -203,14 +217,22 @@ prove that it works, so launch it and check the changed behavior. Keychain
 access can depend on app identity and signing, so test it in the packaged app,
 not only with `nsh run`.
 
-Before the app saves any data, add a way to use a separate data folder for
-tests. Until that exists, do not launch a data-saving build with the user's
+Before the app saves any data, add `PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` so
+that tests can use separate folders. Setting only `XDG_*` is not enough: the
+Rust `dirs` crate ignores it on macOS. Until that exists, do not launch a data-saving build with the user's
 real data.
 
 ## Performance check
 
 **Not available yet.** We need a 5,000-issue fixture and a repeatable way to
-measure the targets in [vision.md](vision.md). Use a packaged release build.
+measure the targets in [vision.md](vision.md). Use a packaged release build for
+final results, with no other builds or agents running.
+
+Also add benchmarks that print their times and fail if they exceed a loose time
+limit. Keep them out of the normal gate, so that a slow computer does not fail
+it. nsvim's `tests/flows_bench.rs` is an example. Headless times do not include
+drawing on the screen, so they cannot prove that a target was met.
+
 Report the Mac model, data size, number of runs, median and slowest result. Do
 not use debug timings to claim that a target was met.
 

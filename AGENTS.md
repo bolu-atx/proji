@@ -13,9 +13,13 @@ that something works today.
 
 | Before you | Read |
 | --- | --- |
+| Write or review any NSH code | [docs/nsh.md](docs/nsh.md) |
+| Coordinate work or brief another agent | [docs/coordination.md](docs/coordination.md) |
+| Change the app rail, Planning or Sprint | [docs/views.md](docs/views.md) |
 | Choose or change scope | [docs/vision.md](docs/vision.md) |
 | Change Rust, data, sync or the TSX/Rust boundary | [docs/architecture.md](docs/architecture.md) |
 | Change issue parents, links, blockers or the issue list | [docs/relationships.md](docs/relationships.md) |
+| Change the timeline, issue dates or its filters | [docs/timeline.md](docs/timeline.md) |
 | Build or change UI | [docs/design.md](docs/design.md) |
 | Add or change an action or shortcut | [docs/shortcuts.md](docs/shortcuts.md) |
 | Report work as done | [docs/verification.md](docs/verification.md) |
@@ -32,7 +36,7 @@ issue is one story. Do not start feature work without an agreed story.
 - A short story needs details before work starts. M3 and later wait for the M1
   results.
 - If 1.1 or 1.2 fails, stop and review the architecture with the user.
-- Before M6 is released, the user must approve specific live Jira writes.
+- Before M8 is released, the user must approve specific live Jira writes.
 - A PR starts with `Closes #N` and reports results as described in
   [docs/verification.md](docs/verification.md).
 
@@ -56,6 +60,8 @@ seconds.
 | `App.test.tsx` | Headless UI test |
 | `ext/jira/` | Rust core, imported in TSX as `jira` |
 | `scripts/verify.sh` | Required gate |
+| `.claude/skills/` | NSH's guides for v0.7.2, also linked from `.agents/skills`. Do not edit |
+| `docs/mockups/` | Approved look, with made-up data |
 | `theme.json` | Light and dark design tokens |
 | `nsh.json` | App identity, NSH version pin, native modules |
 | `.nsh/` | Generated. Do not edit or commit |
@@ -85,19 +91,25 @@ Commit `nsh.lock` and `ext/jira/Cargo.lock`.
   the keyboard, mouse and palette and its shortcut, if any, is shown.
 - **Scope:** make the smallest change that completes the story. Do not add
   abstractions for future work.
-- **Files:** one concern per file. No `utils` or `helpers` files. Use `foo.rs`
-  plus `foo/`, not `foo/mod.rs`.
+- **Files:** one concern per file, under 800 lines. No `utils` or `helpers`
+  files. Use `foo.rs` plus `foo/`, not `foo/mod.rs`. The one exception is
+  `tests/common/mod.rs`, for shared Rust test code.
 - **Lints:** fix the code. Do not silence a lint to pass the gate.
 - **Docs:** update a doc in the same change that makes it wrong.
 
 ## NSH
 
-- NSH is pre-1.0. Check `.nsh/types/` or the docs before you use an API. Do not
-  rely on memory. The types appear after the first `nsh check`.
+- NSH is pre-1.0 and you probably do not know it. Read [docs/nsh.md](docs/nsh.md)
+  first. Check every API in `.nsh/types/` or the crate source. Do not rely on
+  memory. The types appear after the first `nsh check`.
+- NSH's own guides are in `.claude/skills/`. Do not edit them. Rules in this file
+  and `docs/` take priority over them.
+- Only plain data can go from a background thread to the UI. Never call a
+  `Callback` or signal outside the engine thread.
 - The docs index is <https://nsh.dev/llms.txt>. Add `.md` to a page URL to get
   Markdown. The site can describe a newer version than our pin.
 - Upgrade NSH in its own change. Update `nsh.json` and every `nsh-*` crate
-  together, then run the gate, the visual check and the package check.
+  together, replace the copied guides in `.claude/skills/`, then run the gate, the visual check and the package check.
 - Do not run `nsh update` as part of other work.
 
 ## Git
