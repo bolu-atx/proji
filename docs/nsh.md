@@ -164,6 +164,39 @@ colors, corner radius, commit titles and AI attribution. Keep ours.
 - `nsh package` prints a warning that `rust-objcopy` cannot strip debug info
   here (`libLLVM.dylib` is missing). The app is still built and signed ad hoc.
 
+## What we learned in story 2.1
+
+- **A test file cannot read source files.** `fs/promises` fails with "not granted by
+  capabilities.fs.read", and `nsh.json` is fixed. `scripts/verify.sh` greps instead.
+- **`open` paths are relative to the test file**, not the folder where `nsh test` runs.
+  `nsh test <folder>` needs an `App.tsx` there: name test files one by one.
+- **`host.params`** (`open`'s `host: { params }`) lets a test change what a test-only
+  app builds, such as the keys of its action list.
+- **`keymap.bind` takes a record** and returns one function that removes all of them:
+  a sequence adds its temporary bindings (854) in a few calls. `keymap.label("g")` is
+  `G`; `shift+/` is `⇧/`.
+- **A focused `Tree` takes `t`, `d` and other letters** from app bindings that lack
+  `overFocused`. A test showed it (1.1 said so; now it fails a test if that changes).
+- **`onFocusIn` does not fire for moves inside the view.** There is no global
+  focus-change event, so a root `onFocusIn` cannot end a sequence. Panes report their
+  own focus; Tab is a "wrong key" that a sequence consumes.
+- **`flex-wrap` with `overflow-hidden` and an `onLayout` `bounds.origin.y` check** hides
+  a hint that does not fit. A view with `visibility: hidden` leaves the accessibility
+  tree and `app.texts()`.
+- **A test clock that `waitUntil` moves** also runs out timers such as a sequence's 1.5 s
+  timeout. A test that waits for layout during a sequence uses the real clock.
+- **`open`'s `modules` can replace `nsh`'s `Storage.setItem`**: `modules: { nsh: { "Storage.setItem": fn } }`.
+  A test cannot read the app's `console.error`, but the message shows in the test output.
+- **Binding every key name with all 16 sets of modifiers** (86 names) rejects exactly
+  `mod+q`, `mod+h`, `mod+m`, `mod+ctrl+f` and `mod+alt+h`.
+- **A clipped view in a non-wrapping row is still "shown"** (`app.shows`, accessibility tree). A
+  hint that has to disappear needs the wrap-and-hide row in `src/hint-bar.tsx`.
+- **`Button` has no `accessibilityDescription`**, only `accessibilityHint` and
+  `accessibilityLabel`. `app.accessibility()` shows no hint field.
+- **`If` and `Each` need no import**, and `Each` is not exported by `nsh`.
+- NSH also rejects `mod+alt+h` (already noted) and every key that `keystroke.ts` lists as
+  reserved: a test binds them.
+
 ## Before you finish
 
 Name these in your report:

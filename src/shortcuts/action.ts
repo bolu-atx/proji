@@ -1,0 +1,44 @@
+// The types of the action list. See docs/shortcuts.md, "One action list".
+
+/** Where an action works. A pane's actions work while that pane has the focus. `dialog` actions
+ * work only while a layer (a dialog) is open. */
+export type Context = "global" | "list" | "planning" | "sprint" | "timeline" | "details" | "dialog";
+
+/** Every context, for checks. */
+export const CONTEXTS: readonly Context[] = ["global", "list", "planning", "sprint", "timeline", "details", "dialog"];
+
+/** One thing a person can do. The keyboard, the mouse and (later) the palette all run `run`. */
+export interface Action {
+  /** Stable name, such as `issue.copyKey`. */
+  readonly id: string;
+  /** Short text that starts with a verb, such as "Copy issue key". */
+  readonly label: string;
+  /** Section in the palette and help. */
+  readonly group: string;
+  /** Shortcuts. Each one is a keystroke (`mod+k`) or two plain keystrokes joined by a space (`g i`). */
+  readonly keys: readonly string[];
+  /** Where it works: at least one context, no duplicates. `global` cannot be mixed with a pane or
+   * with `dialog`. An action that works in several panes (such as "Copy issue key" in the list
+   * and in the details) lists them all. */
+  readonly contexts: readonly Context[];
+  /** Whether the action can run now. Default: always. A disabled action's shortcut does nothing. */
+  readonly enabled?: () => boolean;
+  readonly run: () => void;
+  /** Holding the key repeats the action. Only movement does. Default: no. */
+  readonly repeat?: boolean;
+  /** A pane action that takes a key from a global action says so with this. */
+  readonly replacesGlobal?: boolean;
+  /** A plain Space or Enter of this action takes the key before a focused control (a button, a
+   * row). Default: no, so that a focused control keeps these keys. */
+  readonly forFocus?: boolean;
+  /** The key beats the keys of a focused component, such as the letters and arrows of a `Tree`. Default: no. */
+  readonly overFocused?: boolean;
+}
+
+/** A layer, such as a dialog, that is open above the panes. It blocks every action except the
+ * `dialog` actions and the ones named in `allow`. */
+export interface Layer {
+  readonly id: string;
+  /** IDs of actions that still run while the layer is open. */
+  readonly allow?: readonly string[];
+}
