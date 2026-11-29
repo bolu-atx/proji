@@ -30,7 +30,8 @@ It stops at the first failure:
 | `cargo clippy -D warnings` | Rust errors and lints |
 | `nsh check` | TypeScript errors, including wrong calls to Rust |
 | `nsh build`, with no warnings | Plain text in a `View`, missing assets, unknown classes, destructured props, undocumented Rust exports and an ignored theme. `nsh build` succeeds even with warnings, so the script makes them fail |
-| `nsh test` | Headless UI test failures and `ext/jira` Rust test failures |
+| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures. Plain `nsh test` also runs the files under `probes/`, which need their own app, so the script names the root files |
+| `probes/packaged/verify.sh` | The same checks for the packaged-app probe: format, Clippy, `nsh check`, `nsh build` with no warnings, Rust tests and each headless test file. See [Probes](#probes) |
 
 `--locked` makes Clippy fail if `Cargo.lock` is out of date. `nsh check` does not
 run Clippy. There is no TypeScript linter or formatter yet. There is no CI yet,
@@ -217,10 +218,31 @@ prove that it works, so launch it and check the changed behavior. Keychain
 access can depend on app identity and signing, so test it in the packaged app,
 not only with `nsh run`.
 
-Before the app saves any data, add `PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` so
-that tests can use separate folders. Setting only `XDG_*` is not enough: the
-Rust `dirs` crate ignores it on macOS. Until that exists, do not launch a data-saving build with the user's
-real data.
+`PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` choose the data and config folders
+(`ext/jira/src/folders.rs`). Setting only `XDG_*` is not enough: the Rust `dirs`
+crate ignores it on macOS. A variable that is set but unusable is an error. It
+never falls back to the normal folder. Launch every data-saving test build with
+both variables set to temporary folders. Never launch one with the user's real
+data. The normal app does not save any data yet.
+
+## Probes
+
+A probe is test code in its own NSH app under `probes/`, so that it never ships
+in the normal app. The root commands do not cover a probe, so it has its own
+`verify.sh`, and `scripts/verify.sh` calls it.
+
+- A nested app works. Its `nsh.json` may use `"theme": "../../theme.json"`, and
+  `.nsh/` and `.nsh/types/` appear inside the probe's folder. Run `nsh check`,
+  `nsh build`, `nsh test` and `nsh package --target macos` from that folder.
+- Root `nsh check` and `nsh test` do not skip a nested app. Root `tsconfig.json`
+  excludes `probes`. The root gate names its own test files.
+- A probe uses `ext/jira` code through a Cargo path dependency. That does not
+  register the `jira` module in the probe. Only crates listed in `nsh.json`
+  register.
+- `probes/packaged` has headless tests for the Rust folder rules, SQLite,
+  the keychain seam and shortcut sequences. It fakes the keychain in every test.
+  Only a person can check the real keychain, the packaged app and a real
+  window. Its manual steps are on GitHub issue #3.
 
 ## Performance check
 

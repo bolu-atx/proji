@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "probe",
+      "version": "0.1.0",
+      "path": "ext/probe",
+      "module": "probe"
+    }
+  ]
+}

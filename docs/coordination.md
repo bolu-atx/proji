@@ -59,7 +59,7 @@ These are starting points. Change them when the results show a better choice.
 - Run speed tests on their own. Other builds, agents or open test windows make
   the results wrong.
 - Run only one real-window or packaged-app test at a time. Apps with the same ID
-  can share data. Set separate data folders once story 1.3 adds them.
+  can share data. Set `PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` to separate folders for each run.
 - The first build in a new worktree can take several minutes.
 - Some sandboxes block the network, `~/.cargo` or `~/.nsh`, so an agent may not
   be able to run the gate. It must say so. The coordinator then runs it.

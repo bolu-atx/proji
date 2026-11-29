@@ -144,6 +144,26 @@ If you copy a large part of nsvim, keep its MIT notice with the code. nsvim's
 `docs/DESIGN.md` describes its website, not its app. Our rules also differ on
 colors, corner radius, commit titles and AI attribution. Keep ours.
 
+## What we learned in story 1.3
+
+- A nested NSH app works (`probes/packaged`). `nsh check`, `build`, `test` and
+  `package` run from its folder. Root `nsh test` also runs its test files, and
+  root `nsh check` its TSX, so the root gate excludes or names them.
+- `nsh test <file>` does not run the crate's Rust tests. `nsh test` with no
+  path does.
+- `Button` has no `onFocus`. Put `onFocusIn` on the `View` around it.
+  `Input` has `onFocus`. A headless `app.press` does not move focus to a
+  button.
+- `keymap.bind` works from an event handler. Keep the returned function to
+  remove it. The newest binding that can fire wins. `passThrough` lets a key go
+  on to the system, not to an older app binding. A plain `Space` or `Return`
+  goes to a focused button unless the binding has `forFocus: true`. `Dialog`
+  does not block bindings. A headless test can focus with real `Tab` presses.
+- `open` takes `modules: { probe: { "Probe.saveToken": fn } }` to replace one
+  member. The other members run the real Rust code.
+- `nsh package` prints a warning that `rust-objcopy` cannot strip debug info
+  here (`libLLVM.dylib` is missing). The app is still built and signed ad hoc.
+
 ## Before you finish
 
 Name these in your report:

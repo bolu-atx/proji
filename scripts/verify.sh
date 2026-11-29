@@ -19,4 +19,19 @@ if grep -Eq '(^|[[:space:]])warn(ing)?([[:space:]]|:)' "$build_log"; then
   exit 1
 fi
 
-nsh test # also runs the Rust tests in ext/jira
+# `nsh test` with no path also runs the test files under probes/, which need
+# their own app and environment. So run ext/jira's Rust tests and the root's
+# test files by name, then each probe's own gate.
+cargo test --manifest-path "$manifest" --locked
+# A failed `find` or an empty list must fail the gate, so run `find` on its own.
+test_files="$(find . \( -path ./probes -o -path ./.nsh -o -path ./.worktrees -o -name target \) -prune -o \
+  \( -name '*.test.ts' -o -name '*.test.tsx' \) -print)"
+if [ -z "$test_files" ]; then
+  echo "error: no root test files found" >&2
+  exit 1
+fi
+while IFS= read -r test_file; do
+  nsh test "$test_file"
+done <<< "$test_files"
+
+probes/packaged/verify.sh
