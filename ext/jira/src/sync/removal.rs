@@ -12,7 +12,8 @@
 //! | found, in a project that is not one of this sync's projects | outside the scope: goes |
 //! | found, category Done, and a readable change date older than the widest search window | goes |
 //! | found, in scope (the search lagged, or the issue moved between pages) | keep, saved fresh |
-//! | found, but project, category or date is missing or unreadable | keep; saved fresh if its parent is readable |
+//! | found, but project, category or date is missing or unreadable | keep, saved fresh |
+//! | found, but its parent is unreadable | keep, unchanged, whatever the rows above say |
 //!
 //! A reply with an ID that was not asked for, or one that names an ID twice, is a bad reply: the sync
 //! fails. So does a request that fails as a whole. Either way nothing is saved. An issue that goes is
@@ -114,22 +115,17 @@ pub async fn reconcile(
         out.gone.push(id);
     }
     for (issue, changed) in checked.found {
+        // An unreadable parent keeps the saved issue exactly as it is, whatever its scope. It does not
+        // fail the sync: the same candidate would come back, so every later full sync would fail too.
+        if plan::parent_of(&issue).is_err() {
+            continue;
+        }
         match judge(&issue, changed, scope) {
             Verdict::Out => {
-                // The copy may stay as a context issue, so its parent must be readable.
-                plan::parent_of(&issue)?;
                 out.gone.push(issue.id.clone());
                 out.demoted.push(issue);
             }
-            Verdict::In => {
-                plan::parent_of(&issue)?;
-                out.fresh.push(issue);
-            }
-            Verdict::Unclear => {
-                if plan::parent_of(&issue).is_ok() {
-                    out.fresh.push(issue);
-                }
-            }
+            Verdict::In | Verdict::Unclear => out.fresh.push(issue),
         }
     }
     // `checked.failed` is left out on purpose: those issues are kept as they are.

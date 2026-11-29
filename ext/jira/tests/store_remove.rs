@@ -492,3 +492,30 @@ fn a_delta_with_the_same_data_keeps_the_revision_and_any_change_moves_it() {
     assert!(full.changed);
     assert_eq!(full.revision, 7);
 }
+
+#[test]
+fn a_link_to_a_context_issue_that_nothing_needs_keeps_its_last_key_and_title() {
+    let (_d, store) = store();
+    let mut holder = json_issue("1", "APP-1");
+    holder["fields"]["issuelinks"] = json!([out_link("L1", "50", "OLD-50")]);
+    let mut first = batch(
+        T1,
+        vec![one(&holder), child_of("2", "APP-2", "50", "APP-50")],
+    );
+    first.context = vec![issue("50", "APP-50")];
+    commit(&store, &first);
+    // 2 loses its parent, so nothing needs 50. It was never a normal issue.
+    // 1 says nothing about its links, so only the saved row of 50 has its current key.
+    let silent = one(&without(json_issue("1", "APP-1"), "issuelinks"));
+    let second = batch(T2, vec![silent, issue("2", "APP-2")]);
+    commit(&store, &second);
+    assert_eq!(ids(&store), ["1", "2"]);
+    assert_eq!(links(&store).len(), 1);
+    assert_eq!(
+        count(
+            &store,
+            "SELECT count(*) FROM link_targets WHERE id = '50' AND key = 'APP-50'"
+        ),
+        1
+    );
+}

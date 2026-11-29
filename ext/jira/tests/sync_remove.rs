@@ -491,3 +491,22 @@ fn a_failure_or_a_stop_at_any_step_of_a_save_with_removals_changes_nothing() {
     sync(&opened.engine);
     assert_eq!(saved_ids(&opened.engine), ["1", "2", "4", "5"]);
 }
+
+#[test]
+fn an_unreadable_parent_in_the_lookup_keeps_the_issue_and_never_blocks_a_full_sync() {
+    for out_of_scope in [true, false] {
+        let (w, opened) = synced(3);
+        w.fake.with(|s| {
+            let issue = s.issues.iter_mut().find(|i| i.id == "3").unwrap();
+            issue.parent_json = Some(serde_json::json!("broken"));
+            if out_of_scope {
+                issue.project = "OPS".to_owned();
+            }
+            s.hidden.insert("3".to_owned());
+        });
+        sync(&opened.engine);
+        sync(&opened.engine);
+        assert_eq!(saved_ids(&opened.engine), ["1", "2", "3"]);
+        assert!(opened.engine.status().last_failure.is_none());
+    }
+}

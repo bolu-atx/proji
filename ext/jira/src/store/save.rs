@@ -517,14 +517,10 @@ pub fn save(
         // normal issue through `parent_id`, so a loop of unneeded ones goes too), and the notes
         // and link details that nothing refers to. A delta removes no issue.
         if !delta {
+            // Also for context issues that never were normal issues: a link to a saved issue stays,
+            // so it needs their last key and title.
             let unneeded = remove::unneeded_context(tx)?;
-            let gone: HashSet<&str> = batch.gone.iter().map(String::as_str).collect();
-            let released: Vec<String> = unneeded
-                .iter()
-                .filter(|id| gone.contains(id.as_str()))
-                .cloned()
-                .collect();
-            remove::release_links(tx, &released)?;
+            remove::release_links(tx, &unneeded)?;
             remove::delete_issues(tx, &unneeded)?;
         }
         tx.execute_batch(
