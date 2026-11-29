@@ -2,7 +2,7 @@
 // context issues, the 90-day rule, dates, assignees and every link, read from the store that Rust filled. The
 // numbers are worked out by hand from the fixture ("note" in it lists each case). NONE OF THIS HAS BEEN RUN.
 import { expect, test } from "nsh/test";
-import { FULL_CONTEXT, FULL_ISSUES, FULL_LINKS, FULL_PROJECTS, FULL_ROWS } from "./full-common";
+import { day, FULL_CONTEXT, FULL_ISSUES, FULL_LINKS, FULL_PROJECTS, FULL_ROWS } from "./full-common";
 import { expectNoToken, line, openSync, waitForStart } from "./syncCommon";
 
 test("the first sync of the full fixture saves both projects, the context issues and every link", async () => {
@@ -40,13 +40,14 @@ test("the first sync of the full fixture saves both projects, the context issues
   expect(line(app, "Issue 50004 ")).toContain("OPS-5 p=OPS");
   expect(line(app, "Issue 50006 ")).toBeUndefined();
 
-  // Dates (the runner does not move them), people and labels.
+  // Dates: the fixture writes them as `@date+N`, N days from today (mock_times.py, this Mac's local day), so the
+  // saved day moves with today. People and labels are as before.
   expect(line(app, "Issue 20002 ")).toContain(
-    "due=2026-12-18 start=2026-11-02@customfield_10015 labels=backend,sync,lj-tree-b who=acc-ada-0002",
+    `due=${day(19)} start=${day(-27)}@customfield_10015 labels=backend,sync,lj-tree-b who=acc-ada-0002`,
   );
-  expect(line(app, "Issue 20033 ")).toContain("due=2026-12-02 start=2026-12-10@customfield_10015"); // start after due
-  expect(line(app, "Issue 20035 ")).toContain("due=- start=2026-12-05@customfield_10015"); // only a start
-  expect(line(app, "Issue 20036 ")).toContain("due=2026-12-12 "); // only a due date
+  expect(line(app, "Issue 20033 ")).toContain(`due=${day(3)} start=${day(11)}@customfield_10015`); // start after due
+  expect(line(app, "Issue 20035 ")).toContain(`due=- start=${day(6)}@customfield_10015`); // only a start
+  expect(line(app, "Issue 20036 ")).toContain(`due=${day(13)} `); // only a due date
   expect(line(app, "Issue 20026 ")).toContain("who=acc-alex-0004"); // two people named Alex Kim
   expect(line(app, "Issue 30005 ")).toContain("who=acc-alex-0005");
   expect(line(app, "Issue 20006 ")).toContain("who=-"); // unassigned
@@ -56,7 +57,7 @@ test("the first sync of the full fixture saves both projects, the context issues
   expect(line(app, "Issue 70003 ")).toContain("TEAM-3 p=TEAM parent=70001 ctx=false");
   expect(line(app, "Issue 70006 ")).toContain("TEAM-6 p=TEAM parent=70003 ctx=false");
   expect(line(app, "Issue 70014 ")).toContain("TEAM-14 p=TEAM parent=- ctx=false"); // a subtask with no parent
-  expect(line(app, "Issue 70001 ")).toContain("due=2026-12-14 start=");
+  expect(line(app, "Issue 70001 ")).toContain(`due=${day(15)} start=`);
   expect(line(app, "Issue 70004 ")).toContain("who=-");
   expect(line(app, "Issue 80001 ")).toContain("LAB-1 p=LAB parent=- ctx=false");
 

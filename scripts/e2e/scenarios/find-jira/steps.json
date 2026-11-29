@@ -1,0 +1,27 @@
+[
+  {"mutate": [
+    {"op": "add", "issue": {
+      "id": "106", "key": "APP-6", "project": "APP",
+      "fields": {
+        "summary": "Rotate an old key",
+        "status": {"id": "5", "name": "Done", "statusCategory": {"key": "done"}},
+        "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": false},
+        "labels": [], "assignee": null,
+        "created": "@now-200d", "updated": "@now-150d"
+      },
+      "changed": "@now-150d"
+    }},
+    {"op": "add", "issue": {
+      "id": "107", "key": "APP-7", "project": "APP",
+      "fields": {
+        "summary": "Rotate the archive",
+        "status": {"id": "5", "name": "Done", "statusCategory": {"key": "done"}},
+        "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": false},
+        "labels": [], "assignee": null,
+        "created": "@now-200d", "updated": "@now-150d"
+      },
+      "changed": "@now-150d"
+    }}
+  ]},
+  {"test": "find-jira.test.tsx"}
+]
