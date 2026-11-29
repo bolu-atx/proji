@@ -1,0 +1,127 @@
+// The layout's state and its actions: which pane has the focus, the sidebar choice, and the widths
+// of the sidebar and the details pane. The layout stays in TSX: Rust owns no layout state.
+
+import { computed, effect, signal, untracked } from "nsh";
+import type { ViewRef } from "nsh/types";
+
+import type { Context } from "../shortcuts/action";
+import { controlFocused } from "../shortcuts/focus";
+import type { LayoutControls } from "./layout-actions";
+import { cyclePane, type FocusPlace, type PaneId } from "./panes";
+import { createSidebarChoice } from "./sidebar-choice";
+import { DETAILS, fitWidths, limitWidth, RESIZE_STEP, SIDEBAR } from "./sizes";
+
+/** What the layout screen needs. */
+export type Layout = ReturnType<typeof createLayout>;
+
+/** Makes the layout state. `viewKey` is the current view's key (`none` until a view exists).
+ * `knownViews` are the keys of every view, with `none`: their saved sidebar choices load at start.
+ * `mainContext` is the action context of the main area: its view's. Call it in a component. */
+export function createLayout(options: { viewKey: () => string; knownViews: readonly string[]; mainContext: () => Context }) {
+  const focused = signal<FocusPlace>("main");
+  const refs: Partial<Record<PaneId, ViewRef>> = {};
+  const sidebar = createSidebarChoice(options.viewKey, options.knownViews);
+  // The widths the person chose. They are kept, and what shows is `fitted`.
+  const wantedSidebar = signal(SIDEBAR.initial);
+  const wantedDetails = signal(DETAILS.initial);
+  const groupWidth = signal(0);
+  /** The widths that show: the chosen ones, kept inside the window (see `fitWidths`). Computed, so
+   * a smaller window, a shown sidebar or a new width cannot leave the main area too narrow. */
+  const fitted = computed(() => fitWidths(groupWidth(), { sidebar: wantedSidebar(), details: wantedDetails() }, sidebar.shown()));
+  const sidebarWidth = computed(() => fitted().sidebar || wantedSidebar());
+  const detailsWidth = computed(() => fitted().details);
+  /** The most each side pane may have now, for a drag: the main area keeps its minimum. */
+  const sidebarMax = computed(() => limitWidth(SIDEBAR, SIDEBAR.max, groupWidth(), fitted().details));
+  const detailsMax = computed(() => limitWidth(DETAILS, DETAILS.max, groupWidth(), fitted().sidebar));
+
+  /** The panes that show, in F6 order. The details pane always shows. */
+  const visiblePanes = computed<PaneId[]>(() => (sidebar.shown() ? ["sidebar", "main", "details"] : ["main", "details"]));
+
+  /** The action context: the focused pane's. The sidebar has none of its own. */
+  const context = computed<Context>(() => {
+    const at = focused();
+    return at === "main" ? options.mainContext() : at === "details" ? "details" : "global";
+  });
+
+  /** Moves the focus to a pane. Only `onFocusIn` sets `focused`, so it always tells where the focus
+   * really is. If the focus does not move, nothing changes. */
+  function focusPane(pane: PaneId) {
+    refs[pane]?.focus();
+  }
+
+  /** The sidebar hid while it had the focus: the focus goes to the main area. Only a person's
+   * toggle or view switch calls this, never a late read of the saved choice. */
+  function leaveHiddenSidebar() {
+    if (untracked(focused) === "sidebar" && !untracked(sidebar.shown)) focusPane("main");
+  }
+
+  // Switching views can hide the sidebar (each view has its own choice).
+  let lastView = untracked(options.viewKey);
+  effect(() => {
+    const view = options.viewKey();
+    if (view === lastView) return;
+    lastView = view;
+    untracked(leaveHiddenSidebar);
+  });
+
+  /** The pane that "wider" and "narrower" resize, if the focus is in one. */
+  const resizable = (): "sidebar" | "details" | null => {
+    const at = focused();
+    return at === "sidebar" || at === "details" ? at : null;
+  };
+
+  /** Widens (1) or narrows (-1) the focused pane by one step, from the width that shows, inside the
+   * limits of a drag. */
+  const resize = (direction: 1 | -1) => {
+    const pane = resizable();
+    if (pane === null) return;
+    const group = groupWidth();
+    const { sidebar: s, details: d } = fitted();
+    if (pane === "sidebar") {
+      wantedSidebar.set(limitWidth(SIDEBAR, s + direction * RESIZE_STEP, group, d));
+    } else {
+      wantedDetails.set(limitWidth(DETAILS, d + direction * RESIZE_STEP, group, s));
+    }
+  };
+
+  const controls: LayoutControls = {
+    toggleSidebar() {
+      sidebar.toggle();
+      leaveHiddenSidebar();
+    },
+    movePane: (step) => focusPane(cyclePane(untracked(visiblePanes), untracked(focused), step)),
+    canResize: () => resizable() !== null,
+    resize,
+  };
+
+  return {
+    controls,
+    context,
+    focused: focused as () => FocusPlace,
+    sidebarShown: sidebar.shown,
+    sidebarWidth,
+    detailsWidth,
+    sidebarMax,
+    detailsMax,
+    /** A pane takes its view, so that F6 can focus it. */
+    setRef(pane: PaneId, ref: ViewRef) {
+      refs[pane] = ref;
+    },
+    /** The focus came into a pane. */
+    paneFocused(pane: PaneId) {
+      controlFocused(); // two panes can share a context, so a context change alone is not enough
+      focused.set(pane);
+    },
+    /** The focus came into the rail, the title bar or the hint bar. */
+    otherFocused() {
+      controlFocused();
+      focused.set("other");
+    },
+    /** The panes together have this width now. */
+    setGroupWidth: (width: number) => groupWidth.set(width),
+    /** A drag gave the sidebar this width: the person chose it. */
+    setSidebarWidth: (width: number) => wantedSidebar.set(width),
+    /** A drag gave the details pane this width: the person chose it. */
+    setDetailsWidth: (width: number) => wantedDetails.set(width),
+  };
+}

@@ -5,8 +5,9 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data and keychain access can
 depend on it.
 
-**Status:** foundation and the action list. The app shows the Rust core's
-version and a hint bar. Jira, SQLite and sync do not exist yet. The docs describe the target unless they say
+**Status:** foundation, the action list and the app layout (title bar, rail,
+sidebar, main area, details pane and hint bar, with no view and an empty main
+area). Jira, SQLite and sync do not exist yet. The docs describe the target unless they say
 that something works today.
 
 ## Read first

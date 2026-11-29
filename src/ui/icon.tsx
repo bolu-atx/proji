@@ -1,0 +1,43 @@
+import { Image } from "nsh";
+
+import calendarRange from "../../assets/icons/calendar-range.svg";
+import chartGantt from "../../assets/icons/chart-gantt.svg";
+import kanban from "../../assets/icons/kanban.svg";
+import listChecks from "../../assets/icons/list-checks.svg";
+import panelLeft from "../../assets/icons/panel-left.svg";
+
+// Lucide icons (assets/icons/, ISC license). Add an icon here when a screen first uses it. The
+// four view icons are for the app rail: the rail test and the later view stories use them.
+const ICONS = {
+  "panel-left": panelLeft,
+  "list-checks": listChecks,
+  "calendar-range": calendarRange,
+  kanban,
+  "chart-gantt": chartGantt,
+} as const;
+
+/** The name of an icon in `assets/icons/`. */
+export type IconName = keyof typeof ICONS;
+
+/** The icon colors. The class names are written out so that `nsh build` can check them. */
+const TONES = {
+  foreground: "tint-foreground",
+  muted: "tint-muted-foreground",
+  primary: "tint-primary-foreground",
+  destructive: "tint-destructive",
+} as const;
+
+/** The color token of an icon (default `foreground`). */
+export type IconTone = keyof typeof TONES;
+
+/** A Lucide icon, colored with a theme token. It is 16 points, or 14 with `small` (rows). It is
+ * hidden from screen readers: the control around it carries the name. */
+export function Icon(props: { name: IconName; tone?: IconTone; small?: boolean }) {
+  return (
+    <Image
+      src={ICONS[props.name]}
+      accessibilityElementsHidden
+      class={`${props.small ? "size-3.5" : "size-4"} ${TONES[props.tone ?? "foreground"]}`}
+    />
+  );
+}

@@ -1,0 +1,100 @@
+import { View } from "nsh";
+import type { JSX } from "nsh/types";
+
+import { appActions } from "../app-actions";
+import { HintBar } from "../hint-bar";
+import { loadHintBar } from "../hint-bar-state";
+import type { Action, Context } from "../shortcuts/action";
+import { bindShortcuts } from "../shortcuts/bind";
+import { IconButton } from "../ui/icon-button";
+import { Pane, PaneGroup } from "../ui/pane-group";
+import { AppTitleBar } from "../ui/title-bar";
+import { createLayout } from "./layout-state";
+import { NO_VIEW } from "./sidebar-choice";
+import { PaneBody } from "./pane-body";
+import { Rail, type RailView } from "./rail";
+import { DETAILS, MAIN_MIN, SIDEBAR } from "./sizes";
+
+/** The window's layout: the title bar, the rail, the sidebar, the main area, the details pane and
+ * the hint bar. It also makes the action list's layout actions and binds the keys. A window shows
+ * one. `views` are the views that work (none yet), `currentView` the one that shows, and
+ * `mainContext` the action context of the main area (its view's). `actions` are the actions of the
+ * views. `sidebar`, `details` and `children` (the main area) are what the panes show. */
+export function AppLayout(props: {
+  views: readonly RailView[];
+  currentView: () => string | null;
+  mainContext: () => Context;
+  actions?: readonly Action[];
+  sidebar?: JSX.Element;
+  details?: JSX.Element;
+  children?: JSX.Element;
+}) {
+  const layout = createLayout({
+    viewKey: () => props.currentView() ?? NO_VIEW,
+    knownViews: [NO_VIEW, ...props.views.map((view) => view.id)],
+    mainContext: props.mainContext,
+  });
+  const shortcuts = bindShortcuts({
+    actions: [...appActions(layout.controls), ...(props.actions ?? [])],
+    context: layout.context,
+    layer: () => null,
+  });
+  loadHintBar();
+
+  return (
+    <View testID="root" class="flex-1 bg-background">
+      <AppTitleBar>
+        <View onFocusIn={layout.otherFocused} class="flex-row items-center">
+          <IconButton
+            testID="sidebar-toggle"
+            icon="panel-left"
+            label={shortcuts.labelOf("sidebar.toggle")}
+            keys={shortcuts.keyOf("sidebar.toggle")}
+            selected={layout.sidebarShown()}
+            onPress={() => shortcuts.run("sidebar.toggle")}
+          />
+        </View>
+      </AppTitleBar>
+      <View class="flex-1 flex-row">
+        <Rail views={props.views} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />
+        <PaneGroup onWidth={layout.setGroupWidth}>
+          <Pane
+            testID="pane:sidebar"
+            size={layout.sidebarWidth()}
+            minSize={SIDEBAR.min}
+            maxSize={layout.sidebarMax()}
+            fixed
+            visible={layout.sidebarShown()}
+            onResize={layout.setSidebarWidth}
+            class="bg-sidebar"
+          >
+            <PaneBody pane="sidebar" label="Sidebar" layout={layout} sidebar>
+              {props.sidebar}
+            </PaneBody>
+          </Pane>
+          <Pane testID="pane:main" minSize={MAIN_MIN} class="bg-background">
+            <PaneBody pane="main" label="Main" layout={layout}>
+              {props.children}
+            </PaneBody>
+          </Pane>
+          <Pane
+            testID="pane:details"
+            size={layout.detailsWidth()}
+            minSize={DETAILS.min}
+            maxSize={layout.detailsMax()}
+            fixed
+            onResize={layout.setDetailsWidth}
+            class="bg-background"
+          >
+            <PaneBody pane="details" label="Details" layout={layout}>
+              {props.details}
+            </PaneBody>
+          </Pane>
+        </PaneGroup>
+      </View>
+      <View onFocusIn={layout.otherFocused}>
+        <HintBar shortcuts={shortcuts} />
+      </View>
+    </View>
+  );
+}

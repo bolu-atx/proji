@@ -1,9 +1,30 @@
 import { expect, open, test } from "nsh/test";
 
-test("shows the version from the Rust core", async () => {
-  // Without these options, NSH tests run as a 390x844 iPhone.
+// Story 2.2 replaced the "Core 0.1.0" text of the foundation app with the layout and an empty state.
+// `Core::version` has a Rust unit test, and the probes cover calls from TSX to Rust. The app does not
+// show the version now.
+test("shows the layout and one empty-state sentence, and no data", async () => {
   const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 800 });
-  expect(app.texts()).toContain("Core 0.1.0");
+  await app.waitFor("id:empty-state");
+  expect(app.texts()).toContain("Nothing to show yet.");
+  // No fake issues, no sync status, no view names, no text about later stories.
+  for (const text of app.texts()) {
+    expect(text).not.toMatch(/[A-Z]+-\d+/);
+    expect(text).not.toMatch(/sync|issues|planning|sprint|gantt|jira|soon|later|story|todo/i);
+  }
+  // The rail has no views, and the real app shows the three panes at their default sizes.
+  expect(app.layout("id:rail")?.width).toBe(64);
+  expect(app.layout("id:pane:sidebar")?.width).toBe(224);
+  expect(app.layout("id:pane:details")?.width).toBe(320);
+  expect(app.layout("id:pane:main")?.width).toBe(1280 - 64 - 224 - 320);
+});
+
+test("the real app fits the smallest window", async () => {
+  const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 640 });
+  await app.waitFor("id:empty-state");
+  expect(app.layout("id:pane:main")?.width).toBe(1000 - 64 - 224 - 320);
+  const bar = app.layout("id:hint-bar");
+  expect((bar?.y ?? 0) + (bar?.height ?? 0)).toBe(640);
 });
 
 // NSH only warns when it ignores a theme file with the wrong structure.
@@ -16,11 +37,11 @@ test("applies theme.json in light and dark", async () => {
 
 async function openApp(options: { storage?: Record<string, string> } = {}) {
   const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 800, ...options });
-  await app.waitFor("id:core-version");
+  await app.waitFor("id:empty-state");
   return app;
 }
 
-test("the hint bar shows the app's one action, with its key from the list", async () => {
+test("the hint bar shows the hint bar action, with its key from the list", async () => {
   const app = await openApp();
   await app.waitFor("id:hint-bar");
   expect(app.texts()).toContain("Show or hide the hint bar");

@@ -3,6 +3,7 @@
 
 import type { Action } from "./shortcuts/action";
 import { toggleHintBar } from "./hint-bar-state";
+import { layoutActions, type LayoutControls } from "./layout/layout-actions";
 
 /** Shows or hides the hint bar. */
 export const HINT_BAR_ACTION: Action = {
@@ -14,5 +15,7 @@ export const HINT_BAR_ACTION: Action = {
   run: toggleHintBar,
 };
 
-/** Every action of the app. */
-export const APP_ACTIONS: readonly Action[] = [HINT_BAR_ACTION];
+/** Every action of the app. The layout gives its controls: the state that its actions change. */
+export function appActions(layout: LayoutControls): readonly Action[] {
+  return [HINT_BAR_ACTION, ...layoutActions(layout)];
+}
