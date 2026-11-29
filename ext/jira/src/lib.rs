@@ -22,6 +22,7 @@ pub mod folders;
 pub mod issue;
 pub mod library;
 pub mod onboarding;
+pub mod pending;
 pub mod priorities;
 pub mod problem;
 pub mod relations;

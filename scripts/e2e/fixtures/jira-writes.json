@@ -1,0 +1,528 @@
+{
+  "note": "Made-up data and a fake token for the write flows (stories 8.1 to 8.4). The optional \"writes\" object turns the write routes on; a fixture without it has none. Changes: one needs no fields, two need fields (a required field without a default, and a screen), one is not available. People: two with the same name, one of them inactive, and one with no account ID. One Scrum board with two active and two future sprints and a backlog. Timestamps like @now-2d are resolved when a request arrives. A field left out of an issue is ABSENT in the reply; null is NULL.",
+  "auth": {
+    "email": "e2e@example.test",
+    "token": "FAKE-proji-e2e-token-writes-9f3a"
+  },
+  "myself": {
+    "accountId": "acc-e2e-0001",
+    "displayName": "E2E Tester",
+    "emailAddress": "e2e@example.test",
+    "active": true
+  },
+  "page_size": 3,
+  "projects": {
+    "APP": {
+      "short": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform"
+      },
+      "full": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform",
+        "projectTypeKey": "software"
+      }
+    }
+  },
+  "fields": [
+    {
+      "id": "summary",
+      "name": "Summary",
+      "custom": false,
+      "schema": {
+        "type": "string",
+        "system": "summary"
+      }
+    },
+    {
+      "id": "resolution",
+      "name": "Resolution",
+      "custom": false,
+      "schema": {
+        "type": "resolution",
+        "system": "resolution"
+      }
+    },
+    {
+      "id": "priority",
+      "name": "Priority",
+      "custom": false,
+      "schema": {
+        "type": "priority",
+        "system": "priority"
+      }
+    }
+  ],
+  "writes": {
+    "comment_id_start": 6000,
+    "transitions": [
+      {
+        "id": "11",
+        "name": "Start progress",
+        "isAvailable": true,
+        "hasScreen": false,
+        "to": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "fields": {}
+      },
+      {
+        "id": "21",
+        "name": "Close issue",
+        "isAvailable": true,
+        "hasScreen": false,
+        "to": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "fields": {
+          "resolution": {
+            "required": true,
+            "hasDefaultValue": false,
+            "name": "Resolution"
+          }
+        }
+      },
+      {
+        "id": "31",
+        "name": "Reopen",
+        "isAvailable": false,
+        "hasScreen": false,
+        "to": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "fields": {}
+      },
+      {
+        "id": "41",
+        "name": "Send to review",
+        "isAvailable": true,
+        "hasScreen": true,
+        "to": {
+          "id": "4",
+          "name": "In Review",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "fields": {}
+      }
+    ],
+    "people": [
+      {
+        "accountId": "acc-ada-0002",
+        "displayName": "Ada Lovelace",
+        "active": true,
+        "emailAddress": "ada@example.test"
+      },
+      {
+        "accountId": "acc-ada-0003",
+        "displayName": "Ada Lovelace",
+        "active": false,
+        "emailAddress": "ada.old@example.test"
+      },
+      {
+        "accountId": "acc-sam-0004",
+        "displayName": "Sam Reporter",
+        "active": true,
+        "emailAddress": "sam@example.test"
+      },
+      {
+        "displayName": "Nadia No-Id",
+        "active": true,
+        "emailAddress": "noid@example.test"
+      }
+    ]
+  },
+  "issues": [
+    {
+      "id": "9001",
+      "key": "APP-1",
+      "project": "APP",
+      "fields": {
+        "summary": "Wire the login form",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": ["frontend"],
+        "assignee": null,
+        "created": "@now-30d",
+        "updated": "@now-1d"
+      },
+      "comments": [
+        {
+          "id": "5010",
+          "author": {
+            "accountId": "acc-ada-0002",
+            "displayName": "Ada Lovelace",
+            "emailAddress": "ada@example.test"
+          },
+          "created": "@now-2d",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "The form needs a loading state"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "5011",
+          "author": {
+            "accountId": "acc-sam-0004",
+            "displayName": "Sam Reporter"
+          },
+          "created": "@now-1d",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Agreed, and keep the error copy short"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "9002",
+      "key": "APP-2",
+      "project": "APP",
+      "fields": {
+        "summary": "Cache the project list",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": {
+          "accountId": "acc-ada-0003",
+          "displayName": "Ada Lovelace"
+        },
+        "created": "@now-25d",
+        "updated": "@now-2d",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Cache the project list for one sync"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "9003",
+      "key": "APP-3",
+      "project": "APP",
+      "fields": {
+        "summary": "Ship the settings screen",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": ["settings"],
+        "assignee": {
+          "accountId": "acc-ada-0002",
+          "displayName": "Ada Lovelace"
+        },
+        "created": "@now-20d",
+        "updated": "@now-4d"
+      },
+      "changed": "@now-4d"
+    },
+    {
+      "id": "9004",
+      "key": "APP-4",
+      "project": "APP",
+      "fields": {
+        "summary": "Write the import test",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-15d",
+        "updated": "@now-3d"
+      }
+    },
+    {
+      "id": "9005",
+      "key": "APP-5",
+      "project": "APP",
+      "fields": {
+        "summary": "Review the sync log",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": ["sync"],
+        "assignee": null,
+        "created": "@now-12d",
+        "updated": "@now-6h"
+      }
+    },
+    {
+      "id": "9006",
+      "key": "APP-6",
+      "project": "APP",
+      "fields": {
+        "summary": "Draw the empty state",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-9d",
+        "updated": "@now-9d"
+      }
+    },
+    {
+      "id": "9007",
+      "key": "APP-7",
+      "project": "APP",
+      "fields": {
+        "summary": "Tidy the error copy",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-6d",
+        "updated": "@now-6d"
+      }
+    },
+    {
+      "id": "9008",
+      "key": "APP-8",
+      "project": "APP",
+      "fields": {
+        "summary": "Close the old bug",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-40d",
+        "updated": "@now-30d"
+      },
+      "changed": "@now-30d"
+    }
+  ],
+  "boards": {
+    "board_page_size": 2,
+    "sprint_page_size": 2,
+    "issue_page_size": 2,
+    "items": [
+      {
+        "id": 21,
+        "name": "Apollo",
+        "type": "scrum",
+        "location": {
+          "projectId": 10001,
+          "projectKey": "APP",
+          "projectName": "App Platform"
+        },
+        "columnConfig": {
+          "constraintType": "issueCount",
+          "columns": [
+            {
+              "name": "To Do",
+              "statuses": [
+                {
+                  "id": "1"
+                }
+              ]
+            },
+            {
+              "name": "In Progress",
+              "statuses": [
+                {
+                  "id": "3"
+                }
+              ]
+            },
+            {
+              "name": "In Review",
+              "statuses": [
+                {
+                  "id": "4"
+                }
+              ]
+            },
+            {
+              "name": "Done",
+              "statuses": [
+                {
+                  "id": "5"
+                }
+              ]
+            }
+          ]
+        },
+        "estimation": {
+          "type": "field",
+          "field": {
+            "fieldId": "customfield_10002",
+            "displayName": "Story points"
+          }
+        },
+        "ranking": {
+          "rankCustomFieldId": 10020
+        },
+        "issues": ["9001", "9002", "9003", "9004", "9005", "9006"],
+        "backlog": ["9004", "9005"],
+        "sprints": [
+          {
+            "id": 61,
+            "name": "Sprint 1",
+            "state": "active",
+            "position": 1,
+            "startDate": "@now-5d",
+            "endDate": "@now+5d",
+            "goal": "Ship the login form",
+            "issues": ["9001", "9002"]
+          },
+          {
+            "id": 62,
+            "name": "Sprint 2",
+            "state": "active",
+            "position": 2,
+            "startDate": "@now-2d",
+            "endDate": "@now+8d",
+            "issues": ["9003"]
+          },
+          {
+            "id": 63,
+            "name": "Sprint 3",
+            "state": "future",
+            "position": 3,
+            "startDate": "@now+6d",
+            "endDate": "@now+16d",
+            "goal": "Settings polish",
+            "issues": []
+          },
+          {
+            "id": 64,
+            "name": "Sprint 4",
+            "state": "future",
+            "position": 4,
+            "issues": []
+          }
+        ]
+      }
+    ]
+  }
+}
