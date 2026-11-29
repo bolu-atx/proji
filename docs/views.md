@@ -12,7 +12,7 @@ views.
 
 **Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2). The Issues view works since
 stories 2.5 and 2.6 (written and compiled, not yet run): the rail shows it, and `Cmd+1` moves the focus to
-the list. Planning and Sprint do not exist, so the rail does not show them and their keys do nothing. **Gantt exists since stories 5.1 to
+the list. **Planning and Sprint exist since stories 7.2 and 7.3 (written and compiled, not run):** `Cmd+2` or `g p`, `Cmd+3` or `g s`. They are read-only (moving cards is story 8.4), and they show a Scrum board or a team-managed board with sprints (Rust's saved board state decides, never a type check in TSX). The code is in `ext/jira/src/agile/` (the rules, plus `assemble.rs` and `filters.rs`), `ext/jira/src/agile_view/` (what crosses to TSX) and `src/boards/`. **Gantt exists since stories 5.1 to
 5.3 (written and compiled, not run):** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
 projects. The last view is saved (`app.view`) and shown at the next start. The sidebar starts hidden in Gantt in a window narrower than 1100 points. The
 rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
@@ -143,6 +143,16 @@ sent (paging follows `isLast`, then `total`).
 Kanban boards in the first version of these views, creating or changing
 sprints, burndown charts, velocity, capacity planning and reports.
 
+### How Planning and Sprint work (stories 7.2 and 7.3, written, not run)
+
+- **One board choice for both views.** A project (its key) and a board, remembered for each project (`boards.project`, `boards.board.<key>`). Choosing a board calls `setBoardWanted` (at most five synced boards; Rust's sentence says why a sixth is refused, and the board menu then lists the synced boards with "Stop syncing") and says so. It starts no issue sync: the schedule reads the board, or "Refresh this board" (`refreshBoard`, no key, in the palette and the header). The age of the data shows in the header. States, all with Rust's text: no project, no board, not supported, no permission, not available, never read, the first read running, the first read failed, no sprints (a team-managed board may have none), and a banner above saved data after a failed try. A failure never hides saved data, and a board that was never read never shows as an empty board.
+- **What crosses.** `preparePlanning` and `prepareSprint` read ONE board in ONE SQLite transaction in `blocking`, work everything out with `agile/*.rs`, keep the answer in memory (one for each view) and return a small read: states, groups or lanes, the epic list and the IDs of the items or cards (about 40 KB for a 2,000-issue backlog). Items, cards, keyboard steps, issue facts and filter choices come from that memory through sync calls (`planningItem`, `sprintCard`, `planningStep`, `sprintStep`, `planningFacts`, `sprintFacts`, `planningChoices`, `sprintChoices`). Scrolling asks nothing: a row that a `List` builds costs one lookup.
+- **Blocked states** use `blockers.rs` with every copy: normal, context and board-only issues, the other ends of links (`issues`, then `board_issues`, then `link_targets`, then the link's own copy) and both link tables (`links` and `board_links`). A saved normal issue wins. A board read writes nothing, so no other view changes. A parent that Jira marked as not available wins over a saved copy, and its child's epic is "Epic not known", never "No epic".
+- **The epic rule.** One rule for the filter and the row: the epic is the nearest parent at issue type level 1 (`agile/epics.rs`). The choice `epic:<ID>` matches the issues whose row shows that epic (the epic itself is not one of them), `none` matches an issue that is known to have no epic, and an issue whose epic is not known matches no epic choice.
+- **Planning.** Groups (active sprints, future sprints, backlog) can be closed, remembered for each board (`planning.closed.<board>`). An issue in two groups is two rows with two IDs (`<group>/<issue>`). The epic sidebar shows progress with text and a bar. Filters (epic, label, assignee) are saved for each board and view (`planning.filters.<board>`, `sprint.filters.<board>`); with a filter on, totals show the matching and the whole amount.
+- **Sprint.** Any number of lanes in one sideways scroll, plus lanes for unmapped, unknown and not-saved issues. Limits, the header and the totals use every card: a filter only hides cards. `j`/`k` and `←`/`→` use Rust's targets. The sprint choice is saved for each board (`sprint.pick.<board>`: the chosen sprint and the last active one, rules in `agile/sprints.rs`). Days left follow this Mac's time zone, and the view prepares again at the end of the day (`dayEndsInMs`, and a card that Rust says is stale).
+- **Details.** Each view has its own shown issue and history. A board-only issue shows the board's data and Rust's sentence; nothing is fetched for an issue that is not saved or not available.
+
 ## Tests
 
 | Area | Cases |
@@ -152,4 +162,4 @@ sprints, burndown charts, velocity, capacity planning and reports.
 | Sprints | None active, several active, future, closed, no dates, time zones |
 | Points | Each estimate type, missing values, filters, changed field |
 | Sync | Several pages, a failure on a later page, changed order, board-only issues, removal, old search results |
-| Speed | 5,000 issues, a 500-card sprint and a 2,000-issue backlog |
+| Speed | 5,000 issues, a 500-card sprint and a 2,000-issue backlog (counts only are tested in Rust, written, not run; timing waits for the end) |

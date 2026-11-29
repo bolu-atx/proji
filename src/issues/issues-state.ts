@@ -11,6 +11,7 @@ import { Application } from "nsh/desktop";
 import { Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
+import type { BoardsSession } from "../boards/session";
 import type { Context } from "../shortcuts/action";
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
@@ -22,7 +23,7 @@ import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession, RelationsSession {
+export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;

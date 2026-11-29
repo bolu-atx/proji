@@ -7,6 +7,7 @@ import { badProjectReport, goodReport, noConfigReport } from "../setup/sample-re
 import type { SessionLike } from "./issues-state";
 import { SAMPLES, sampleStatus } from "./sample-data";
 import { manyComments, note, sampleComment, sampleDetails, sampleProperties, text } from "./sample-details";
+import { sampleWorld } from "../boards/stand-in";
 import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
 
 /** The names of the scenarios. */
@@ -26,6 +27,9 @@ export const SCENARIOS = [
   "sync-paused",
   "sync-waiting",
   "sync-failed",
+  // Planning and Sprint (stories 7.2 and 7.3): the made-up board (`src/boards/stand-in.ts`), and no saved project.
+  "boards",
+  "boards-none",
   // The details pane (story 4.1). The selected issue is APP-100 (ID 100) in the views "mine" and "all".
   "details",
   "details-long",
@@ -160,6 +164,8 @@ export function scenarioOpen(name: string): () => Promise<SessionLike> {
     case "sync-waiting":
     case "sync-failed":
       return () => Promise.resolve(createStandIn({ status: syncStatus(name) }).session);
+    case "boards-none":
+      return () => Promise.resolve(createStandIn({ boards: { world: { ...sampleWorld(), projects: [] } } }).session);
     default:
       if (name.startsWith("details")) return () => Promise.resolve(detailsStandIn(name).session);
       return () => Promise.resolve(createStandIn().session);

@@ -292,3 +292,54 @@ for (const [name, width, height] of SIZES) {
     });
   }
 }
+
+// Planning and Sprint (stories 7.2 and 7.3), NOT RUN. The stand-in has a made-up board (src/boards/stand-in.ts): board 7 is ready,
+// 8 is a kanban board, 9 was never read, 10 has no permission, 11 has no sprints, 12 failed. Look for: the groups in order (active,
+// future, backlog) with their dates, counts and points, the epic sidebar with a progress bar AND its text, a row in two groups,
+// the selected row (a fill and a bar), blocked markers with different shapes, the lanes with their limits (a warning icon AND a
+// sentence for a broken limit), the unmapped lane, the header with days left, the closed sprint's warning, each state with its one
+// sentence and button, and the same in both themes and both sizes. Both views use the saved board of the test (storage).
+const BOARD_STATES = [["8", "state:board"], ["9", "state:board"], ["10", "state:board"], ["11", "state:board"], ["12", "state:board"]] as const;
+
+for (const [name, width, height] of SIZES) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    test(`screenshot: Planning, ${name}, ${colorScheme}`, async () => {
+      const storage = { "boards.project": "APP", "boards.board.APP": "7", "app.view": "planning" };
+      const window = await open("../src/issues/test-app.tsx", { host: { params: { scenario: "list" } }, storage });
+      await window.setViewport(width, height);
+      await window.setColorScheme(colorScheme);
+      await window.waitFor("id:row:sprint:1");
+      await window.keyboard.press("j");
+      await window.keyboard.press("j");
+      await window.screenshot(`.nsh/shots/planning-${name}-${colorScheme}.png`);
+      await window.press("id:epic:epic:50"); // a filter: both amounts, a chip
+      await window.screenshot(`.nsh/shots/planning-filtered-${name}-${colorScheme}.png`);
+      await window.keyboard.press("mod+3");
+      await window.waitFor("id:lanes");
+      await window.screenshot(`.nsh/shots/sprint-${name}-${colorScheme}.png`);
+      await window.press("id:sprint:3"); // a closed sprint: the warning
+      await window.waitFor("id:sprint-closed-warning");
+      await window.screenshot(`.nsh/shots/sprint-closed-${name}-${colorScheme}.png`);
+    });
+
+    test(`screenshot: Planning and Sprint, board states, ${name}, ${colorScheme}`, async () => {
+      for (const [board, id] of BOARD_STATES) {
+        for (const key of ["planning", "sprint"] as const) {
+          const window = await open("../src/issues/test-app.tsx", {
+            host: { params: { scenario: "list" } },
+            storage: { "boards.project": "APP", "boards.board.APP": board, "app.view": key },
+          });
+          await window.setViewport(width, height);
+          await window.setColorScheme(colorScheme);
+          await window.waitFor(`id:${id}`, { timeout: 10000 });
+          await window.screenshot(`.nsh/shots/${key}-state-${board}-${name}-${colorScheme}.png`);
+        }
+      }
+      const none = await open("../src/issues/test-app.tsx", { host: { params: { scenario: "boards-none" } }, storage: { "app.view": "planning" } });
+      await none.setViewport(width, height);
+      await none.setColorScheme(colorScheme);
+      await none.waitFor("id:state:noProject", { timeout: 10000 });
+      await none.screenshot(`.nsh/shots/planning-no-project-${name}-${colorScheme}.png`);
+    });
+  }
+}

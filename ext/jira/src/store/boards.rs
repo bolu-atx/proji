@@ -26,6 +26,7 @@
 pub mod data;
 pub mod list;
 pub mod read;
+pub mod view;
 
 use nsh_core::prelude::PropEnum;
 use rusqlite::Transaction;

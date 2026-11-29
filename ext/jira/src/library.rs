@@ -15,6 +15,11 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
+use crate::agile_view::wire::{
+    BoardCard, BoardChoicesQuery, BoardPicker, BoardStepRequest, BoardStepResult, IssueFacts,
+    PlanItem, PlanningQuery, PlanningRead, SprintQuery, SprintRead,
+};
+use crate::agile_view::{self, planning as agile_planning, sprint as agile_sprint};
 use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
@@ -92,6 +97,8 @@ pub struct Session {
     on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
     /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
     timeline: timeline_view::Service,
+    /// The prepared Planning and Sprint (stories 7.2 and 7.3). They live on the engine thread.
+    agile: agile_view::Service,
 }
 
 fn stopped<E>(_: E) -> String {
@@ -475,6 +482,113 @@ impl Session {
         self.timeline.details(&request)
     }
 
+    /// The projects, the boards of one project and every board that is synced, as saved, with Rust's sentences (story 7.2).
+    pub async fn read_board_picker(
+        this: Instance<Self>,
+        project: Option<String>,
+    ) -> Result<BoardPicker, String> {
+        let (engine, shown) = this.with(|s| (s.engine.clone(), s.agile.shown()));
+        let key = project.clone();
+        let data = agile_view::build_with(engine, move |store| {
+            crate::store::boards::view::read_picker(
+                &store,
+                key.as_deref(),
+                crate::sync::boards::MAX_WANTED,
+            )
+        })
+        .await?
+        .unwrap_or_else(crate::store::boards::view::PickerData::empty);
+        Ok(agile_view::screen::picker(data, &shown, project.as_deref()))
+    }
+
+    /// Prepares Planning for one board off the engine thread (story 7.2): the groups, the epics and the IDs of the items that show.
+    pub async fn prepare_planning(
+        this: Instance<Self>,
+        query: PlanningQuery,
+    ) -> Result<PlanningRead, String> {
+        let (engine, (number, times, shown)) =
+            this.with_mut(|s| (s.engine.clone(), s.agile.begin()));
+        let made = agile_view::build_with(engine, {
+            let (times, shown, query) = (times.clone(), shown.clone(), query.clone());
+            move |store| agile_planning::prepare(&store, &query, &times, &shown, number)
+        })
+        .await?;
+        let prepared = made.unwrap_or_else(|| {
+            agile_planning::closed(&times, &shown, query.board, &query.filters, number)
+        });
+        Ok(this.with_mut(|s| s.agile.install_planning(prepared)))
+    }
+
+    /// One item of the prepared Planning, from memory (it is not `async`: a lookup in a map).
+    pub fn planning_item(&self, id: String) -> Option<PlanItem> {
+        self.agile.planning()?.item(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Planning. `stale` if the prepared answer is another one.
+    pub fn planning_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.planning() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Planning.
+    pub fn planning_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.planning()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Planning.
+    pub fn planning_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.planning() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
+    /// Prepares Sprint for one board off the engine thread (story 7.3). The cards come from `sprintCard`.
+    pub async fn prepare_sprint(
+        this: Instance<Self>,
+        query: SprintQuery,
+    ) -> Result<SprintRead, String> {
+        let (engine, (number, times, shown)) =
+            this.with_mut(|s| (s.engine.clone(), s.agile.begin()));
+        let made = agile_view::build_with(engine, {
+            let (times, shown, query) = (times.clone(), shown.clone(), query.clone());
+            move |store| agile_sprint::prepare(&store, &query, &times, &shown, number)
+        })
+        .await?;
+        let prepared = made.unwrap_or_else(|| {
+            agile_sprint::closed(&times, &shown, query.board, &query.filters, number)
+        });
+        Ok(this.with_mut(|s| s.agile.install_sprint(prepared)))
+    }
+
+    /// One card of the prepared Sprint, from memory.
+    pub fn sprint_card(&self, id: String) -> Option<BoardCard> {
+        self.agile.sprint()?.card(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Sprint: Rust's targets.
+    pub fn sprint_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.sprint() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Sprint.
+    pub fn sprint_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.sprint()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Sprint.
+    pub fn sprint_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.sprint() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
     /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
     /// settings differs from the one the saved dates come from. It reads the settings file (off
     /// the engine thread), never a token. A problem with the settings is returned as `failed`
@@ -567,6 +681,7 @@ impl Session {
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
         let engine = this.with_mut(|s| {
             s.timeline.clear();
+            s.agile.clear();
             s.engine.clone()
         });
         if let Some(engine) = engine {
@@ -617,6 +732,7 @@ impl Library {
                 on_change: Rc::new(RefCell::new(None)),
                 on_status: Rc::new(RefCell::new(None)),
                 timeline: timeline_view::Service::system(),
+                agile: agile_view::Service::system(),
             },
             Ok(opened) => {
                 let session = Session {
@@ -625,6 +741,7 @@ impl Library {
                     on_change: Rc::new(RefCell::new(None)),
                     on_status: Rc::new(RefCell::new(None)),
                     timeline: timeline_view::Service::system(),
+                    agile: agile_view::Service::system(),
                 };
                 deliver(
                     Arc::downgrade(&opened.engine),

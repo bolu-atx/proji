@@ -59,19 +59,19 @@ test("the cursor's keys exist only in the relations context, so the pane keeps i
 
 test("r works in the list, the details and the relationships. Cmd+[ and Cmd+] are global. The three palette actions have no key", () => {
   expect(byId("relations.focus").keys).toEqual(["r"]);
-  expect(byId("relations.focus").contexts).toEqual(["list", "timeline", "details", "relations"]);
+  expect(byId("relations.focus").contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   expect(byId("nav.back").keys).toEqual(["mod+["]);
   expect(byId("nav.forward").keys).toEqual(["mod+]"]);
   expect(byId("nav.back").label).toBe("Go back");
   expect(byId("nav.forward").label).toBe("Go forward");
   for (const id of ["relations.openParent", "relations.openFirstChild", "relations.openFirstBlocker"]) {
     expect(byId(id).keys).toEqual([]);
-    expect(byId(id).contexts).toEqual(["list", "timeline", "details", "relations"]);
+    expect(byId(id).contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   }
 });
 
 test("Open in Jira and Copy issue key also work while the relationships have the focus", () => {
-  for (const id of ["issue.openInJira", "issue.copyKey"]) expect(byId(id).contexts).toEqual(["list", "timeline", "details", "relations"]);
+  for (const id of ["issue.openInJira", "issue.copyKey"]) expect(byId(id).contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
 });
 
 test("each action is disabled when there is nothing to do, and runs the same function by key, mouse or palette", () => {

@@ -305,7 +305,7 @@ fn small(value: i64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-fn revision(tx: &Transaction<'_>) -> Result<u32, StoreError> {
+pub(super) fn revision(tx: &Transaction<'_>) -> Result<u32, StoreError> {
     let revision: i64 =
         tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
             row.get(0)
@@ -313,21 +313,22 @@ fn revision(tx: &Transaction<'_>) -> Result<u32, StoreError> {
     Ok(small(revision))
 }
 
-const BOARD: &str = "SELECT id, name, kind, project_key, project_name, wanted, availability,
+pub(super) const BOARD: &str =
+    "SELECT id, name, kind, project_key, project_name, wanted, availability,
     not_listed_since IS NOT NULL, synced_at, problem, problem_at, constraint_type, estimation_kind,
     estimation_field_id, estimation_field_name, ranking_field_id, closed_more FROM boards";
 
-struct Row {
-    summary: BoardSummary,
-    constraint_type: Option<String>,
-    estimation_kind: Option<String>,
-    estimation_field_id: Option<String>,
-    estimation_field_name: Option<String>,
-    ranking_field_id: Option<i64>,
-    closed_more: bool,
+pub(super) struct Row {
+    pub(super) summary: BoardSummary,
+    pub(super) constraint_type: Option<String>,
+    pub(super) estimation_kind: Option<String>,
+    pub(super) estimation_field_id: Option<String>,
+    pub(super) estimation_field_name: Option<String>,
+    pub(super) ranking_field_id: Option<i64>,
+    pub(super) closed_more: bool,
 }
 
-fn board_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+pub(super) fn board_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let synced_at: Option<String> = row.get(8)?;
     Ok(Row {
         summary: BoardSummary {
@@ -357,7 +358,16 @@ fn board_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
 /// The boards that the list of `project` named, and the state of that list. A board that more
 /// than one project lists is in each project's answer.
 pub fn read_project(store: &Store, project: &str, limit: usize) -> Result<BoardsRead, StoreError> {
-    store.read(|tx| {
+    store.read(|tx| project_in(tx, project, limit))
+}
+
+/// The same read, inside a transaction that the caller opened.
+pub(super) fn project_in(
+    tx: &Transaction<'_>,
+    project: &str,
+    limit: usize,
+) -> Result<BoardsRead, StoreError> {
+    {
         let list: Option<(String, Option<String>)> = tx
             .query_row(
                 "SELECT availability, listed_at FROM board_lists WHERE project_key = ?1",
@@ -394,10 +404,10 @@ pub fn read_project(store: &Store, project: &str, limit: usize) -> Result<Boards
             boards,
             wanted_limit: small(i64::try_from(limit).unwrap_or(i64::MAX)),
         })
-    })
+    }
 }
 
-fn columns(tx: &Transaction<'_>, board: i64) -> Result<Vec<ColumnRaw>, StoreError> {
+pub(super) fn columns(tx: &Transaction<'_>, board: i64) -> Result<Vec<ColumnRaw>, StoreError> {
     let mut statuses = tx.prepare(
         "SELECT status_id FROM board_column_statuses
          WHERE board_id = ?1 AND column_position = ?2 ORDER BY position",
@@ -431,7 +441,7 @@ fn columns(tx: &Transaction<'_>, board: i64) -> Result<Vec<ColumnRaw>, StoreErro
     Ok(out)
 }
 
-fn sprints(tx: &Transaction<'_>, board: i64) -> Result<Vec<SprintRaw>, StoreError> {
+pub(super) fn sprints(tx: &Transaction<'_>, board: i64) -> Result<Vec<SprintRaw>, StoreError> {
     let mut statement = tx.prepare(
         "SELECT sprint_id, name, state, start_at, end_at, complete_at, goal, origin_board_id
          FROM board_sprints WHERE board_id = ?1 ORDER BY position",
@@ -457,7 +467,7 @@ fn sprints(tx: &Transaction<'_>, board: i64) -> Result<Vec<SprintRaw>, StoreErro
     Ok(rows)
 }
 
-fn lists(tx: &Transaction<'_>, board: i64) -> Result<Vec<ListRaw>, StoreError> {
+pub(super) fn lists(tx: &Transaction<'_>, board: i64) -> Result<Vec<ListRaw>, StoreError> {
     let mut statement = tx.prepare(
         "SELECT m.list_kind, m.sprint_id, m.issue_id, m.unavailable, e.state, e.value
          FROM board_members m
@@ -566,7 +576,7 @@ fn issue_rows(
 /// The longest parent chain that is followed.
 const MAX_CHAIN: usize = 50;
 
-fn issues_and_links(
+pub(super) fn issues_and_links(
     tx: &Transaction<'_>,
     lists: &[ListRaw],
 ) -> Result<(Vec<BoardIssueRaw>, Vec<BoardLinkRaw>), StoreError> {
@@ -672,33 +682,37 @@ fn issues_and_links(
 /// Reads the raw saved structure of one board in one read transaction. `found` is false if no
 /// board has this ID.
 pub fn read_board(store: &Store, board: u32) -> Result<BoardRaw, StoreError> {
-    store.read(|tx| {
-        let id = i64::from(board);
-        let row = tx
-            .query_row(&format!("{BOARD} WHERE id = ?1"), [id], board_row)
-            .optional()?;
-        let Some(row) = row else {
-            return Ok(BoardRaw::not_found(revision(tx)?));
-        };
-        let lists = lists(tx, id)?;
-        let (issues, links) = issues_and_links(tx, &lists)?;
-        Ok(BoardRaw {
-            revision: revision(tx)?,
-            found: true,
-            board: Some(row.summary),
-            constraint_type: row.constraint_type,
-            estimation_kind: row.estimation_kind,
-            estimation_field_id: row.estimation_field_id,
-            estimation_field_name: row.estimation_field_name,
-            ranking_field_id: row.ranking_field_id.map(small),
-            closed_more: row.closed_more,
-            closed_text: None,
-            columns: columns(tx, id)?,
-            sprints: sprints(tx, id)?,
-            lists,
-            issues,
-            links,
-        })
+    store.read(|tx| read_in(tx, board))
+}
+
+/// The same read, inside a transaction that the caller opened, so that it can read more in the
+/// same snapshot (Planning and Sprint do).
+pub fn read_in(tx: &Transaction<'_>, board: u32) -> Result<BoardRaw, StoreError> {
+    let id = i64::from(board);
+    let row = tx
+        .query_row(&format!("{BOARD} WHERE id = ?1"), [id], board_row)
+        .optional()?;
+    let Some(row) = row else {
+        return Ok(BoardRaw::not_found(revision(tx)?));
+    };
+    let lists = lists(tx, id)?;
+    let (issues, links) = issues_and_links(tx, &lists)?;
+    Ok(BoardRaw {
+        revision: revision(tx)?,
+        found: true,
+        board: Some(row.summary),
+        constraint_type: row.constraint_type,
+        estimation_kind: row.estimation_kind,
+        estimation_field_id: row.estimation_field_id,
+        estimation_field_name: row.estimation_field_name,
+        ranking_field_id: row.ranking_field_id.map(small),
+        closed_more: row.closed_more,
+        closed_text: None,
+        columns: columns(tx, id)?,
+        sprints: sprints(tx, id)?,
+        lists,
+        issues,
+        links,
     })
 }
 

@@ -849,6 +849,10 @@ Do not copy these behaviors:
 - Requests without timeouts or retries
 - A 500-row cap with no way to get the remaining rows
 
+## Planning and Sprint (stories 7.2 and 7.3, written and compiled, not run)
+
+`agile/assemble.rs` turns one board read (`store/boards/view.rs`, one SQLite read transaction) into the plain input of the rules in `agile/*.rs`: a saved normal issue wins over a context issue, which wins over a board-only issue; an issue that Jira says is not available is no issue (its places stay as "not available" rows); the blocked markers use `blockers.rs` with every copy and both link tables; the read writes nothing. `agile/filters.rs` is the filter (epic, label, assignee) and its choices, over the same matching code as the list. `agile_view/` prepares Planning or Sprint in `blocking` (`prepare`), keeps one answer per view in memory, and answers `planningItem`, `sprintCard`, the steps, the facts and the choices from it with sync calls. The read to TSX holds IDs, not rows. TSX state is in `src/boards/` (one board choice, one state for each view); the window has one session and one sync schedule. A `simple` (team-managed) board works like a Scrum board: no code checks the board type, only the saved board state. The text for a board with no sprints is Rust's (problem code `no_sprints`).
+
 ## NSH risks to test first
 
 | Risk | What must work |

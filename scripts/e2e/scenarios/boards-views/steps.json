@@ -1,0 +1,5 @@
+[
+  {"test": "boards-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "boards-restart.test.tsx"}
+]
