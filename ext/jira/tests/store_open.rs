@@ -106,10 +106,10 @@ fn ladder(upto: usize) -> Vec<&'static str> {
 #[test]
 fn each_migration_runs_once_and_in_order_on_an_older_database() {
     let dir = tempfile::tempdir().unwrap();
-    drop(Store::open_with(dir.path(), "test.sqlite", &ladder(0)).unwrap());
+    drop(Store::open_with(dir.path(), "test.sqlite", &ladder(0), &mut |_| {}).unwrap());
     // Upgrade by one version, then by one more.
     for (upto, expected) in [(1, 2), (2, 3)] {
-        drop(Store::open_with(dir.path(), "test.sqlite", &ladder(upto)).unwrap());
+        drop(Store::open_with(dir.path(), "test.sqlite", &ladder(upto), &mut |_| {}).unwrap());
         let conn = raw(&dir.path().join("test.sqlite"));
         let version: i64 = conn
             .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -137,7 +137,7 @@ fn a_failed_migration_rolls_back_alone_and_the_version_stays() {
     let mut list = ladder(1);
     list.push("CREATE TABLE half (z INTEGER); THIS IS NOT SQL;");
     list.push("CREATE TABLE never (w INTEGER);");
-    let error = Store::open_with(dir.path(), "test.sqlite", &list).unwrap_err();
+    let error = Store::open_with(dir.path(), "test.sqlite", &list, &mut |_| {}).unwrap_err();
     assert!(matches!(error, StoreError::Sqlite { .. }), "{error}");
     let conn = raw(&dir.path().join("test.sqlite"));
     let version: i64 = conn
@@ -162,7 +162,7 @@ fn a_failed_migration_rolls_back_alone_and_the_version_stays() {
     );
     drop(conn);
     // With a good list, the upgrade goes on from where it stopped.
-    drop(Store::open_with(dir.path(), "test.sqlite", &ladder(2)).unwrap());
+    drop(Store::open_with(dir.path(), "test.sqlite", &ladder(2), &mut |_| {}).unwrap());
     let conn = raw(&dir.path().join("test.sqlite"));
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
@@ -254,7 +254,7 @@ fn an_empty_file_is_a_new_database() {
 }
 
 #[test]
-fn the_folder_is_0700_and_every_database_file_is_0600() {
+fn opening_never_changes_the_folder_and_every_database_file_is_0600() {
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
@@ -266,7 +266,11 @@ fn the_folder_is_0700_and_every_database_file_is_0600() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(mode(&data), 0o700);
+    assert_eq!(
+        mode(&data),
+        0o755,
+        "the store never changes the mode of a folder"
+    );
     let db = data.join("test.sqlite");
     assert_eq!(mode(&db), 0o600);
     for suffix in ["-wal", "-shm"] {

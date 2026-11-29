@@ -54,6 +54,8 @@ pub enum SyncError {
     LookupFailed(usize),
     /// The parent chain is longer than the limit.
     ChainTooDeep,
+    /// Reading one project took longer than the margin of the 90-day window.
+    TooSlow,
     /// The database failed.
     Store(StoreError),
     /// The sync was stopped.

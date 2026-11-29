@@ -286,3 +286,146 @@ fn a_changed_start_field_forces_a_full_sync_and_never_mixes_dates() {
         "only the issues that were not returned"
     );
 }
+
+// ---- a context parent that Jira no longer finds ----------------------------------------------
+
+#[test]
+fn a_saved_context_parent_that_jira_no_longer_finds_is_deleted_and_marked() {
+    let w = fake_world(&[("1", "APP"), ("2", "OPS")], &["APP"], None);
+    w.fake.with(|s| {
+        let mut child = FakeIssue::new("1", "APP-1", "APP");
+        child.parent = Some("300".to_owned());
+        let mut a = FakeIssue::new("300", "OPS-300", "OPS");
+        a.parent = Some("301".to_owned());
+        s.issues = vec![child, a, FakeIssue::new("301", "OPS-301", "OPS")];
+    });
+    let opened = w.open(options());
+    sync(&opened.engine);
+    assert_eq!(saved_ids(&opened.engine), ["1", "300*", "301*"]);
+    // Jira stops finding 300 (deleted, or access lost). Its row is stale: it goes, the child
+    // keeps the ID and is marked, and 301 goes with it because only 300 needed it.
+    w.fake.with(|s| {
+        s.bulk_not_found.insert("300".to_owned());
+    });
+    sync(&opened.engine);
+    assert!(opened.engine.status().last_failure.is_none());
+    assert_eq!(saved_ids(&opened.engine), ["1"]);
+    let r = row(opened.engine.store(), "1").unwrap();
+    assert_eq!(
+        (r.parent_id.as_deref(), r.parent_unavailable),
+        (Some("300"), true)
+    );
+    // Jira finds it again: it is a context issue again, and the mark is gone.
+    w.fake.with(|s| s.bulk_not_found.clear());
+    sync(&opened.engine);
+    assert_eq!(saved_ids(&opened.engine), ["1", "300*", "301*"]);
+    assert!(!row(opened.engine.store(), "1").unwrap().parent_unavailable);
+}
+
+// ---- the start field is added, or changes ----------------------------------------------------
+
+#[test]
+fn a_start_field_added_after_a_sync_looks_up_every_saved_issue_that_was_not_returned() {
+    // The first sync has no start field: every saved start date is empty, with no field.
+    let w = fake_world(&[("1", "APP"), ("2", "OPS")], &["APP"], None);
+    w.fake.with(|s| {
+        let mut child = FakeIssue::new("1", "APP-1", "APP");
+        child.parent = Some("300".to_owned());
+        s.issues = many("APP", 2, 3);
+        s.issues.push(child);
+        s.issues.push(FakeIssue::new("300", "OPS-300", "OPS"));
+        for issue in &mut s.issues {
+            issue.start.insert(CF1.to_owned(), json!("2027-06-01"));
+        }
+    });
+    let opened = w.open(options());
+    sync(&opened.engine);
+    assert!(
+        w.fake.with(|s| s.bulk_requests.len()) == 1,
+        "only the parent lookup, no date lookup"
+    );
+    assert_eq!(row(opened.engine.store(), "3").unwrap().start_field, None);
+    drop(opened);
+
+    // Issues 3 and 4 leave the scope. The settings now name a start field.
+    w.fake.with(|s| {
+        for id in ["3", "4"] {
+            let issue = s.issues.iter_mut().find(|i| i.id == id).unwrap();
+            issue.category = "done".to_owned();
+            issue.changed = days_ago(300);
+        }
+        s.bulk_not_found.insert("4".to_owned());
+        s.bulk_requests.clear();
+    });
+    w.config(SITE, &["APP"], Some(CF1));
+    let opened = w.open(options());
+    assert!(opened.engine.needs_full_sync());
+    sync(&opened.engine);
+    let store = opened.engine.store();
+    // 3: not returned, found by ID: its date is saved with the new field.
+    let r3 = row(store, "3").unwrap();
+    assert_eq!(
+        (r3.start_date.as_deref(), r3.start_field.as_deref()),
+        (Some("2027-06-01"), Some(CF1))
+    );
+    // 4: not found: nothing is known, nothing is invented.
+    let r4 = row(store, "4").unwrap();
+    assert_eq!((r4.start_date, r4.start_field), (None, None));
+    // The context parent was refreshed through the parent lookup, with the new field.
+    let r300 = row(store, "300").unwrap();
+    assert_eq!(
+        (r300.start_date.as_deref(), r300.start_field.as_deref()),
+        (Some("2027-06-01"), Some(CF1))
+    );
+    let asked: Vec<Vec<String>> = w.fake.with(|s| s.bulk_requests.clone());
+    assert!(
+        asked
+            .iter()
+            .any(|ids| ids == &["3".to_owned(), "4".to_owned()]),
+        "{asked:?}"
+    );
+    assert!(!opened.engine.needs_full_sync());
+}
+
+#[test]
+fn needs_full_sync_follows_the_current_settings_in_both_orders() {
+    let w = fake_world(&[("1", "APP")], &["APP"], Some(CF1));
+    w.fake.with(|s| s.issues = many("APP", 1, 3));
+    let opened = w.open(options());
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(true), "no sync yet");
+    sync(&opened.engine);
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(false));
+    // The settings change while the app runs: a sync is due. No token, no network is needed.
+    let requests = w.server.requests().len();
+    w.config(SITE, &["APP"], Some(CF2));
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(true));
+    assert!(opened.engine.needs_full_sync(), "the status follows");
+    // And back to the saved field: no sync is due.
+    w.config(SITE, &["APP"], Some(CF1));
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(false));
+    // A field is removed, then added again.
+    w.config(SITE, &["APP"], None);
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(true));
+    w.config(SITE, &["APP"], Some(CF1));
+    assert_eq!(opened.engine.needs_full_sync_now(), Ok(false));
+    assert_eq!(
+        w.server.requests().len(),
+        requests,
+        "reading the settings made no request"
+    );
+    // A settings problem is a problem, never "not needed".
+    std::fs::write(w.config_dir().join("config.toml"), "broken = [").unwrap();
+    let problem = opened.engine.needs_full_sync_now().unwrap_err();
+    assert_eq!(problem.code, ProblemCode::ConfigInvalid);
+    // After a sync with the new field the status uses the field that the sync really used.
+    w.config(SITE, &["APP"], Some(CF2));
+    sync(&opened.engine);
+    assert!(!opened.engine.needs_full_sync());
+    assert_eq!(
+        read::state(opened.engine.store())
+            .unwrap()
+            .start_field
+            .as_deref(),
+        Some(CF2)
+    );
+}

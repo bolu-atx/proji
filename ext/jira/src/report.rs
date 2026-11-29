@@ -39,6 +39,8 @@ pub enum ProblemCode {
     StoreDamaged,
     /// The database file is from a newer proji. It is left as it is.
     StoreNewer,
+    /// A database file is a link, not a regular file, or owned by another user. It is not used.
+    StoreUnsafe,
     /// Another database problem.
     StoreFailed,
     /// The token belongs to another Jira account than the saved data.
@@ -51,6 +53,8 @@ pub enum ProblemCode {
     SyncLookupFailed,
     /// The parent chain is longer than proji follows.
     SyncChainTooDeep,
+    /// Reading one project took longer than the margin of the 90-day window, so nothing was saved.
+    SyncTooSlow,
     /// The sync was stopped before it saved anything.
     SyncStopped,
     /// A sync is already running.

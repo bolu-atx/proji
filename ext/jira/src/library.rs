@@ -136,17 +136,34 @@ impl Session {
         })
     }
 
-    /// Starts a full sync if none has finished yet, or if the start date field changed since.
+    /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
+    /// settings differs from the one the saved dates come from. It reads the settings file (off
+    /// the engine thread), never a token. A problem with the settings is returned as `failed`
+    /// with the problem, never as `notNeeded`.
     pub async fn start_sync_if_needed(this: Instance<Self>) -> Result<StartResult, String> {
-        let needed = this.with(|s| s.engine.as_ref().is_none_or(|e| e.needs_full_sync()));
-        if needed {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
             return Self::start_sync(this).await;
+        };
+        let checked = {
+            let engine = engine.clone();
+            blocking(move || engine.needs_full_sync_now())
+                .await
+                .map_err(stopped)?
+        };
+        match checked {
+            Ok(true) => Self::start_sync(this).await,
+            Ok(false) => Ok(this.with(|s| StartResult {
+                outcome: StartOutcome::NotNeeded,
+                problem: None,
+                status: s.current_status(),
+            })),
+            Err(problem) => Ok(this.with(|s| StartResult {
+                outcome: StartOutcome::Failed,
+                problem: Some(problem),
+                status: s.current_status(),
+            })),
         }
-        Ok(this.with(|s| StartResult {
-            outcome: StartOutcome::NotNeeded,
-            problem: None,
-            status: s.current_status(),
-        }))
     }
 
     /// Starts a full sync, unless one runs.

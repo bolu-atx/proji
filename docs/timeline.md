@@ -12,8 +12,9 @@ built yet. The rules below that story 2.4 does not build are the target design.
 **What story 2.4 decided about the start field.** Saved start dates carry their field ID. If the
 configured field changes (or is added or removed), the next sync is a full sync, and the old dates
 stay, marked with the old field, until it succeeds. Then: an issue that the sync returns gets the
-date of the new field (`Absent` or `Invalid` clears an old-field date). A saved issue that the sync
-did not return is looked up by ID in the same sync: a day or an empty date replaces the old date. If
+date of the new field (`Absent` or `Invalid` clears an old-field date). Every saved issue (normal or
+context) that the sync did not return is looked up by ID in the same sync, in batches, also when no
+start field was set before (but not on the very first sync): a day or an empty date replaces the old date. If
 the lookup finds nothing, or the date is `Absent` or `Invalid`, the old date is **cleared**, because
 keeping it would show a date of the old field next to dates of the new one. A lookup that fails fails
 the sync. Afterwards no row has a start date from another field. If the field is removed, all start

@@ -404,3 +404,37 @@ fn an_empty_lookup_result_clears_the_date_and_marks_the_new_field() {
     commit(&store, &second);
     assert_eq!(dates(&store, "1"), (None, None, s("customfield_10099")));
 }
+
+#[test]
+fn the_project_count_is_this_syncs_and_old_project_rows_stay() {
+    let (_dir, store) = store();
+    let mut first = batch(
+        T1,
+        vec![
+            issue("1", "APP-1"),
+            issue("2", "APP-2"),
+            issue("3", "APP-3"),
+        ],
+    );
+    first.projects.push(jira::account::ProjectInfo {
+        id: "2".to_owned(),
+        key: "OPS".to_owned(),
+        name: None,
+    });
+    commit(&store, &first);
+    assert_eq!(read::state(&store).unwrap().project_count, Some(2));
+    // The next sync has one project and one issue. The count and the issue count are its own.
+    let saved = commit(&store, &batch(T2, vec![issue("1", "APP-1")]));
+    let state = read::state(&store).unwrap();
+    assert_eq!((state.project_count, state.issue_count), (Some(1), Some(1)));
+    assert_eq!(saved.state, state, "what a save reports is what it wrote");
+    let rows: i64 = store
+        .read(|tx| Ok(tx.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(rows, 2, "the project rows are not deleted");
+    assert_eq!(
+        read::snapshot(&store).unwrap().issues.len(),
+        3,
+        "no issue is removed"
+    );
+}

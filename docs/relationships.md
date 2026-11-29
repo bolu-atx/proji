@@ -18,7 +18,7 @@ are not built yet. The rules below that story 2.4 does not build are the target 
   removed only if an issue at one end was fetched in this sync with a complete list, and no list of
   this sync (complete or not) still has it. If the lists disagree, the link stays. A list that is
   absent, invalid or partly unreadable adds what can be read and removes nothing, and counts as a
-  warning. A link without an ID, or whose other issue has no ID, is unreadable. Each link is stored once, with its real source and target.
+  warning (an absent `issuelinks` list too). A link without an ID, or whose other issue has no ID, is unreadable. Each link is stored once, with its real source and target.
   If the target is a saved issue, the saved data wins over the copy in the link.
 - **Missing parents.** After all pages, parents that the sync did not return and that are not saved
   normal issues are looked up by ID in batches of 100, level by level (at most 50 levels: more fails

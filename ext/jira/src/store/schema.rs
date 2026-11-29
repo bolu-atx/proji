@@ -6,6 +6,8 @@
 
 use rusqlite::{Connection, TransactionBehavior};
 
+use crate::store::StoreError;
+
 /// Marks the file as proji's. A file with another ID, or none, and any content is not ours.
 /// `0x70726F6A` is "proj". It is also set inside migration 1.
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
@@ -112,27 +114,56 @@ CREATE TABLE link_targets (
 ) STRICT;
 ";
 
-/// Runs the migrations from `LATEST`-style lists. `migrations[n]` takes version `n` to `n + 1`.
-/// Only the ones after the current version run, each in its own transaction. A migration that
-/// fails rolls back and returns its error. Earlier ones stay done.
-pub fn migrate_with(conn: &mut Connection, migrations: &[&str]) -> rusqlite::Result<()> {
-    let current: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let start = usize::try_from(current).unwrap_or(0);
-    for (index, sql) in migrations.iter().enumerate().skip(start) {
+/// Checks, inside a transaction, that the file is ours or still empty, and that its version is not
+/// newer than `known`. Returns the version. Writes nothing.
+///
+/// - Empty (no application ID, version 0, no tables): a new database. It passes.
+/// - Our application ID: it passes if the version is at most `known`.
+/// - Anything else is [`StoreError::NotOurs`], and a newer version is [`StoreError::Newer`].
+fn check_in(tx: &rusqlite::Transaction<'_>, known: i64) -> Result<i64, StoreError> {
+    let app: i64 = tx.pragma_query_value(None, "application_id", |row| row.get(0))?;
+    let version: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let tables: i64 = tx.query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))?;
+    let empty = app == 0 && version == 0 && tables == 0;
+    if !empty && app != APPLICATION_ID {
+        return Err(StoreError::NotOurs);
+    }
+    if version > known {
+        return Err(StoreError::Newer {
+            found: version,
+            supported: known,
+        });
+    }
+    Ok(version)
+}
+
+/// Checks the file in one write transaction that is rolled back: nothing is changed. Run it
+/// before any change to the file, including the switch to WAL mode.
+pub fn verify(conn: &mut Connection, migrations: &[&str]) -> Result<i64, StoreError> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    check_in(&tx, migrations.len() as i64)
+}
+
+/// Runs the migrations. `migrations[n]` takes version `n` to `n + 1`. Each runs in its own
+/// transaction, and each transaction first repeats the check of [`check_in`], also when there is
+/// nothing to migrate, so a file that changed after the first check (replaced, or upgraded by a
+/// newer proji) is never migrated. A migration that fails rolls back and returns its error.
+/// Earlier ones stay done.
+pub fn migrate_with(conn: &mut Connection, migrations: &[&str]) -> Result<(), StoreError> {
+    loop {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // Another connection may have migrated while we waited for the lock.
-        let now: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if now > index as i64 {
-            continue;
-        }
+        let version = check_in(&tx, migrations.len() as i64)?;
+        let index = usize::try_from(version).unwrap_or(0);
+        let Some(sql) = migrations.get(index) else {
+            return Ok(());
+        };
         tx.execute_batch(sql)?;
-        tx.pragma_update(None, "user_version", index as i64 + 1)?;
+        tx.pragma_update(None, "user_version", version + 1)?;
         tx.commit()?;
     }
-    Ok(())
 }
 
 /// Runs the real migrations.
-pub fn migrate(conn: &mut Connection) -> rusqlite::Result<()> {
+pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     migrate_with(conn, MIGRATIONS)
 }
