@@ -1,0 +1,499 @@
+//! The Planning view (story 7.2, `docs/views.md`, "Planning").
+//!
+//! - Groups: every active sprint in Jira's order, then every future sprint in
+//!   Jira's order, then the backlog. A sprint with another state (closed, or one
+//!   this app does not know) is not a group.
+//! - Rows keep the order that the store gives: the sprint's order or the
+//!   backlog's order. An issue that is in two groups is a row in both, and its
+//!   row ID starts with its group's stable ID.
+//! - An issue that is a member of a group but is not saved is a "not available"
+//!   row: it has no key, status, epic or points, because none of those is known.
+//!   It counts in the group's issue count but not in the points or the epic
+//!   progress: nothing about it is known.
+//! - With a filter on, only the matching rows show, and every group shows the
+//!   matching amount and the whole amount. A filter never changes a row's data.
+//! - The epic sidebar has one item for each epic of the board, then "No epic"
+//!   and, when some issues' epic chain is not known, "Epic not known". Progress
+//!   counts every issue of every group once (also a filtered-out one), and is
+//!   done by the board's done column (`columns`). A status that is not known is
+//!   named separately.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::agile::days::{Dates, Times};
+use crate::agile::epics::Epic;
+use crate::agile::index::Index;
+use crate::agile::points::PointsTotal;
+use crate::agile::text::{self, NO_EPIC, NOT_AVAILABLE, NOT_AVAILABLE_NAME, UNKNOWN_EPIC};
+use crate::agile::{AgileIssue, BoardSettings};
+use crate::blockers::cmp_keys;
+use crate::boards::issues::Estimate;
+use crate::boards::{Sprint, SprintState};
+use crate::views::blocks::Marker;
+use crate::views::text::issues;
+
+/// What a Planning group is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupKind {
+    /// An active sprint.
+    Active,
+    /// A future sprint.
+    Future,
+    /// The backlog.
+    Backlog,
+}
+
+impl GroupKind {
+    /// The words for the group's state: `Active`, `Planned`, or empty for the
+    /// backlog, which is not a sprint.
+    fn state_text(self) -> &'static str {
+        match self {
+            GroupKind::Active => "Active",
+            GroupKind::Future => "Planned",
+            GroupKind::Backlog => "",
+        }
+    }
+}
+
+/// Everything the Planning view reads, as plain data.
+#[derive(Debug, Clone)]
+pub struct PlanningInput {
+    /// The board's settings.
+    pub board: BoardSettings,
+    /// The board's sprints, in Jira's order. Closed and unknown states may be
+    /// passed: they are not groups.
+    pub sprints: Vec<Sprint>,
+    /// `members[i]`: the issue IDs of `sprints[i]`, in Jira's order.
+    pub members: Vec<Vec<String>>,
+    /// The backlog's issue IDs, in Jira's order.
+    pub backlog: Vec<String>,
+    /// Every issue the rules may read: the members and every parent that an epic
+    /// chain reaches.
+    pub issues: Vec<AgileIssue>,
+    /// The IDs that match the filter. `None` when no filter is on.
+    pub matching: Option<Vec<String>>,
+    /// The stable IDs of the groups that are collapsed.
+    pub collapsed: Vec<String>,
+    /// The current moment and the time zone.
+    pub times: Times,
+}
+
+/// One row of a Planning group.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanRow {
+    /// `<group ID>/<issue ID>`. It never changes, and an issue in two groups has
+    /// two rows.
+    pub id: String,
+    /// Jira's issue ID.
+    pub issue_id: String,
+    /// The status name, or empty for an issue that is not available.
+    pub status: String,
+    /// The issue key, or empty for an issue that is not available.
+    pub key: String,
+    /// The title, or `Not available`.
+    pub title: String,
+    /// The blocked marker and the keys of its blockers.
+    pub blocked: Option<Marker>,
+    /// The unknown blocked state.
+    pub blocked_unknown: Option<Marker>,
+    /// The marker for the work this issue blocks.
+    pub blocking: Option<Marker>,
+    /// The epic's title, `No epic` or `Epic not known`. Empty for an issue that
+    /// is not available.
+    pub epic: String,
+    /// The points as text, or `No estimate` / `Estimate not known`. Empty when
+    /// the board shows no amount per issue.
+    pub points: Option<String>,
+    /// True when the issue is not saved.
+    pub unavailable: bool,
+    /// The name a screen reader says.
+    pub name: String,
+}
+
+/// One group of the Planning view.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlanGroup {
+    /// `sprint:<ID>` or `backlog`. It never changes.
+    pub id: String,
+    /// What the group is.
+    pub kind: GroupKind,
+    /// The sprint's name, or `Backlog`.
+    pub title: String,
+    /// The header line: `Active · Nov 19 – Dec 2 · 4 issues`.
+    pub meta_text: String,
+    /// The dates as words. Empty for the backlog.
+    pub dates_text: String,
+    /// The number of rows that show.
+    pub count: usize,
+    /// The number of issues of the group.
+    pub total: usize,
+    /// The count as words: `4 issues`, or `2 of 4 issues` with a filter on.
+    pub count_text: String,
+    /// The matching points, or all of them when no filter is on.
+    pub points: PointsTotal,
+    /// True when the group is collapsed.
+    pub collapsed: bool,
+    /// The rows that show, in Jira's order.
+    pub rows: Vec<PlanRow>,
+    /// The name a screen reader says for the group's header.
+    pub name: String,
+}
+
+/// One item of the epic sidebar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpicItem {
+    /// `epic:<issue ID>`, `epic:none` or `epic:unknown`. It never changes.
+    pub id: String,
+    /// The epic's key, if the item is an epic.
+    pub key: Option<String>,
+    /// The epic's title, `No epic` or `Epic not known`.
+    pub title: String,
+    /// The issues of the board that are done under it.
+    pub done: usize,
+    /// The issues of the board under it.
+    pub total: usize,
+    /// The issues under it whose status is not known. They may be done.
+    pub status_unknown: usize,
+    /// `1/4`, with `, 1 status not known` when that applies.
+    pub progress_text: String,
+    /// The name a screen reader says.
+    pub name: String,
+}
+
+/// The Planning view, worked out once.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Planning {
+    /// The groups, in the order they show.
+    pub groups: Vec<PlanGroup>,
+    /// The epic sidebar, without the "All epics" choice, which is a filter.
+    pub epics: Vec<EpicItem>,
+}
+
+impl Planning {
+    /// Builds the view. Every step is linear in the issues; only the epic
+    /// sidebar sorts (by key).
+    pub fn build(input: PlanningInput) -> Planning {
+        let PlanningInput {
+            board,
+            sprints,
+            members,
+            backlog,
+            issues,
+            matching,
+            collapsed,
+            times,
+        } = input;
+        let index = Index::new(&board, &issues, &times);
+        let matches: Option<HashSet<&str>> = matching
+            .as_ref()
+            .map(|ids| ids.iter().map(String::as_str).collect());
+        let collapsed: HashSet<&str> = collapsed.iter().map(String::as_str).collect();
+        let mut groups = Vec::new();
+        for (kind, state) in [
+            (GroupKind::Active, SprintState::Active),
+            (GroupKind::Future, SprintState::Future),
+        ] {
+            for (at, sprint) in sprints.iter().enumerate() {
+                if sprint.state != state {
+                    continue;
+                }
+                let ids = members.get(at).map_or(&[][..], Vec::as_slice);
+                groups.push(group(
+                    &index,
+                    GroupSpec {
+                        kind,
+                        id: format!("sprint:{}", sprint.id),
+                        title: sprint.name.clone(),
+                        dates: index
+                            .times()
+                            .dates(sprint.start.as_deref(), sprint.end.as_deref()),
+                    },
+                    ids,
+                    matches.as_ref(),
+                    &collapsed,
+                ));
+            }
+        }
+        groups.push(group(
+            &index,
+            GroupSpec {
+                kind: GroupKind::Backlog,
+                id: "backlog".to_owned(),
+                title: "Backlog".to_owned(),
+                dates: Dates::empty(),
+            },
+            &backlog,
+            matches.as_ref(),
+            &collapsed,
+        ));
+        let epics = epic_items(&index, &sprints, &members, &backlog);
+        Planning { groups, epics }
+    }
+}
+
+/// What names one Planning group.
+struct GroupSpec {
+    kind: GroupKind,
+    /// `sprint:<ID>` or `backlog`.
+    id: String,
+    title: String,
+    dates: Dates,
+}
+
+/// One group, from its member IDs in Jira's order.
+fn group(
+    index: &Index,
+    spec: GroupSpec,
+    ids: &[String],
+    matches: Option<&HashSet<&str>>,
+    collapsed: &HashSet<&str>,
+) -> PlanGroup {
+    let GroupSpec {
+        kind,
+        id: group_id,
+        title,
+        dates,
+    } = spec;
+    let title = title.as_str();
+    let mut unique: Vec<&str> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    for id in ids {
+        if seen.insert(id.as_str()) {
+            unique.push(id.as_str());
+        }
+    }
+    let shows = |id: &str| matches.is_none_or(|set| set.contains(id));
+    let mut rows = Vec::new();
+    for id in &unique {
+        if shows(id) {
+            rows.push(row(index, &group_id, id));
+        }
+    }
+    let total = unique.len();
+    let count = rows.len();
+    let all_estimates: Vec<Estimate> = unique
+        .iter()
+        .filter_map(|id| index.find(id).map(|(_, issue)| issue.estimate))
+        .collect();
+    let matching_estimates: Vec<Estimate> = unique
+        .iter()
+        .filter(|id| shows(id))
+        .filter_map(|id| index.find(id).map(|(_, issue)| issue.estimate))
+        .collect();
+    let points = match matches {
+        Some(_) => index.unit().part(&matching_estimates, &all_estimates),
+        None => index.unit().total(&all_estimates),
+    };
+    let count_text = if matches.is_some() {
+        format!("{count} of {}", issues(total))
+    } else {
+        issues(total)
+    };
+    let state_text = kind.state_text();
+    let mut meta = Vec::new();
+    if !state_text.is_empty() {
+        meta.push(state_text.to_owned());
+    }
+    if !dates.text.is_empty() {
+        meta.push(dates.text.clone());
+    }
+    meta.push(count_text.clone());
+    let meta_text = meta.join(" · ");
+    let is_collapsed = collapsed.contains(group_id.as_str());
+    let mut parts = vec![title.to_owned()];
+    if !state_text.is_empty() {
+        parts.push(state_text.to_owned());
+    }
+    if !dates.text.is_empty() {
+        parts.push(dates.text.clone());
+    }
+    parts.push(count_text.clone());
+    parts.push(points.text.clone());
+    parts.push(
+        if is_collapsed {
+            "Collapsed"
+        } else {
+            "Expanded"
+        }
+        .to_owned(),
+    );
+    PlanGroup {
+        id: group_id,
+        kind,
+        title: title.to_owned(),
+        meta_text,
+        dates_text: dates.text,
+        count,
+        total,
+        count_text,
+        points,
+        collapsed: is_collapsed,
+        rows,
+        name: format!("{}.", parts.join(". ")),
+    }
+}
+
+/// One row, or a "not available" row when the issue is not saved.
+fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
+    let id = format!("{group_id}/{issue_id}");
+    let Some((at, issue)) = index.find(issue_id) else {
+        return PlanRow {
+            id,
+            issue_id: issue_id.to_owned(),
+            status: String::new(),
+            key: String::new(),
+            title: NOT_AVAILABLE.to_owned(),
+            blocked: None,
+            blocked_unknown: None,
+            blocking: None,
+            epic: String::new(),
+            points: None,
+            unavailable: true,
+            name: NOT_AVAILABLE_NAME.to_owned(),
+        };
+    };
+    let epic = text::epic_title(index, at);
+    let epic_name = text::epic_name(index, at);
+    let points = index.unit().card_text(issue.estimate);
+    let points_name = index.unit().access_text(issue.estimate);
+    PlanRow {
+        id,
+        issue_id: issue.id.clone(),
+        status: text::status_text(issue),
+        key: issue.key.clone(),
+        title: issue.title.clone(),
+        blocked: issue.blockers.blocked.clone(),
+        blocked_unknown: issue.blockers.unknown.clone(),
+        blocking: issue.blockers.blocking.clone(),
+        epic,
+        points,
+        unavailable: false,
+        name: text::row_name(issue, &epic_name, points_name.as_deref()),
+    }
+}
+
+/// One issue's counts under one epic.
+#[derive(Debug, Clone, Default)]
+struct Acc {
+    key: Option<String>,
+    title: String,
+    done: usize,
+    total: usize,
+    status_unknown: usize,
+}
+
+/// The epic sidebar, from every issue of every group once.
+fn epic_items(
+    index: &Index,
+    sprints: &[Sprint],
+    members: &[Vec<String>],
+    backlog: &[String],
+) -> Vec<EpicItem> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut order: Vec<usize> = Vec::new();
+    for (at, sprint) in sprints.iter().enumerate() {
+        if !matches!(sprint.state, SprintState::Active | SprintState::Future) {
+            continue;
+        }
+        let ids = members.get(at).map_or(&[][..], Vec::as_slice);
+        collect(index, ids, &mut seen, &mut order);
+    }
+    collect(index, backlog, &mut seen, &mut order);
+    let mut named: HashMap<&str, Acc> = HashMap::new();
+    let mut none = Acc {
+        title: NO_EPIC.to_owned(),
+        ..Acc::default()
+    };
+    let mut unknown = Acc {
+        title: UNKNOWN_EPIC.to_owned(),
+        ..Acc::default()
+    };
+    for at in order {
+        let Some(issue) = index.issue_at(at) else {
+            continue;
+        };
+        let done = usize::from(index.columns().is_done(issue.status_id.as_deref()));
+        let status_unknown = usize::from(issue.status_id.is_none());
+        let acc = match index.epic_of(at) {
+            Epic::Named(id) => named.entry(id.as_str()).or_insert_with(|| {
+                let (key, title) = index
+                    .find(id)
+                    .map_or((None, UNKNOWN_EPIC.to_owned()), |(_, epic)| {
+                        (Some(epic.key.clone()), epic.title.clone())
+                    });
+                Acc {
+                    key,
+                    title,
+                    ..Acc::default()
+                }
+            }),
+            Epic::None => &mut none,
+            Epic::Unknown => &mut unknown,
+        };
+        acc.total += 1;
+        acc.done += done;
+        acc.status_unknown += status_unknown;
+    }
+    let mut items: Vec<EpicItem> = named
+        .into_iter()
+        .map(|(id, acc)| item(format!("epic:{id}"), acc))
+        .collect();
+    items.sort_by(|a, b| {
+        let a_key = a.key.as_deref().unwrap_or("");
+        let b_key = b.key.as_deref().unwrap_or("");
+        cmp_keys(a_key, b_key).then_with(|| a.id.cmp(&b.id))
+    });
+    items.push(item("epic:none".to_owned(), none));
+    if unknown.total > 0 {
+        items.push(item("epic:unknown".to_owned(), unknown));
+    }
+    items
+}
+
+/// Collects the places of one group's saved issues, once each, in Jira's order.
+fn collect<'a>(
+    index: &Index,
+    ids: &'a [String],
+    seen: &mut HashSet<&'a str>,
+    order: &mut Vec<usize>,
+) {
+    for id in ids {
+        if !seen.insert(id.as_str()) {
+            continue;
+        }
+        if let Some((at, _)) = index.find(id) {
+            order.push(at);
+        }
+    }
+}
+
+/// One sidebar item from its counts.
+fn item(id: String, acc: Acc) -> EpicItem {
+    let mut progress_text = format!("{}/{}", acc.done, acc.total);
+    if acc.status_unknown == 1 {
+        progress_text.push_str(", 1 status not known");
+    } else if acc.status_unknown > 1 {
+        progress_text.push_str(&format!(", {} statuses not known", acc.status_unknown));
+    }
+    let mut name = format!("{}, {} of {} done", acc.title, acc.done, acc.total);
+    if acc.status_unknown == 1 {
+        name.push_str(", 1 status is not known");
+    } else if acc.status_unknown > 1 {
+        name.push_str(&format!(", {} statuses are not known", acc.status_unknown));
+    }
+    name.push('.');
+    EpicItem {
+        id,
+        key: acc.key,
+        title: acc.title,
+        done: acc.done,
+        total: acc.total,
+        status_unknown: acc.status_unknown,
+        progress_text,
+        name,
+    }
+}
+
+#[cfg(test)]
+#[path = "planning_tests.rs"]
+mod tests;

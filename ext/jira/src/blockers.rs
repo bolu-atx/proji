@@ -157,8 +157,9 @@ fn split_key(key: &str) -> (&str, Option<&str>) {
 }
 
 /// Compares two keys: the project part as text, the number part as a number
-/// (`APP-9` before `APP-10`), then the whole key as text.
-fn cmp_keys(a: &str, b: &str) -> Ordering {
+/// (`APP-9` before `APP-10`), then the whole key as text. The epic sidebar of
+/// the Planning view sorts its epics with it.
+pub(crate) fn cmp_keys(a: &str, b: &str) -> Ordering {
     let (project_a, number_a) = split_key(a);
     let (project_b, number_b) = split_key(b);
     project_a
