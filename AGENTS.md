@@ -43,7 +43,7 @@ issue is one story. Do not start feature work without an agreed story.
 ## Commands
 
 ```bash
-./scripts/verify.sh          # required gate
+./scripts/verify.sh          # required gate. The coordinator runs it at the end of each phase
 nsh run --background         # dev app, does not take keyboard focus
 nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
@@ -71,8 +71,10 @@ Commit `nsh.lock` and every `Cargo.lock` (`ext/jira/`, and the ones under `probe
 
 ## Rules
 
-- **Boundary:** TSX renders and handles input. Rust owns Jira, SQLite, sync
-  and credentials.
+- **Boundary:** keep the UI layer thin. TSX draws and handles input. Rust owns
+  Jira, SQLite, sync, credentials, all data logic and all expensive work. Do not
+  filter, sort, group or build trees in TSX. See
+  [docs/architecture.md](docs/architecture.md#boundaries).
 - **Never block the UI.** Network and database calls that TSX makes are
   `async` in Rust. Blocking work runs inside `blocking(...)`.
 - **Types:** TSX types for Rust exports are generated. Change the Rust

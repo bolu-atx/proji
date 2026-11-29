@@ -9,3 +9,7 @@ publish = false
 [dependencies]
 nsh-core = "=0.7.2"
 proji-fixture = { path = "../../../fixture" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+# The worker wakes the engine thread through this channel, which any executor can await.
+tokio = { version = "1", default-features = false, features = ["sync"] }
+tempfile = "3"
