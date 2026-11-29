@@ -27,6 +27,7 @@ const controls: IssueControls = {
   openInJira: () => calls.push("open"),
   copyKey: () => calls.push("copy"),
   hasIssue: () => true,
+  hasTarget: () => true,
   canToggle: () => true,
   canSync: () => true,
   openDetails: () => calls.push("details"),
@@ -87,7 +88,7 @@ test("each action calls its control", () => {
 });
 
 test("an action is off when it cannot run: no issue, nothing to open, a sync that runs", () => {
-  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false, canRefresh: () => false, hasFilters: () => false });
+  const off = issueActions({ ...controls, hasIssue: () => false, hasTarget: () => false, canToggle: () => false, canSync: () => false, canRefresh: () => false, hasFilters: () => false });
   const enabled = (id: string) => off.find((a) => a.id === id)?.enabled?.() ?? true;
   expect(enabled("issue.openInJira")).toBe(false);
   expect(enabled("issue.copyKey")).toBe(false);

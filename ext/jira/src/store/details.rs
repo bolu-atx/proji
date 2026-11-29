@@ -5,7 +5,9 @@
 //! - A save never touches an `issues` row, the links or the sync revision. The list does not read
 //!   again because of it.
 //! - A save is refused if the file's account is not the account of the fetch (or no account is
-//!   saved yet), and if the issue is no longer saved.
+//!   saved yet), and if the issue is no longer known: a row of `issues`, or an end of a saved link
+//!   (story 4.2: the pane can open an issue that a link names but that is not saved). The details of a
+//!   link end stay while the link stays (`remove_orphans`), and go with it in a full sync.
 //! - The description and each comment are saved as the RAW ADF JSON and converted when they are
 //!   read, so a fix of the converter also applies to saved details. A document past
 //!   [`MAX_DOCUMENT_BYTES`] is not saved: its kind is `large`.
@@ -190,7 +192,9 @@ pub fn save(
         hook(DetailStep::Account)?;
 
         let saved: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM issues WHERE id = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM issues WHERE id = ?1)
+                 OR EXISTS (SELECT 1 FROM links WHERE source_id = ?1)
+                 OR EXISTS (SELECT 1 FROM links WHERE target_id = ?1)",
             [&detail.id],
             |row| row.get(0),
         )?;
@@ -306,6 +310,8 @@ pub struct Freshness {
     pub account_id: Option<String>,
     /// True if the issue is a saved issue.
     pub issue_saved: bool,
+    /// True if the issue is an end of a saved link (it may not be a saved issue).
+    pub link_end: bool,
     /// The saved issue's `updated` value.
     pub issue_updated: Option<String>,
     /// When the saved details were fetched, if any are saved.
@@ -329,6 +335,12 @@ pub fn freshness(store: &Store, issue_id: &str) -> Result<Freshness, StoreError>
                 |row| row.get(0),
             )
             .optional()?;
+        let link_end: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM links WHERE source_id = ?1)
+                 OR EXISTS (SELECT 1 FROM links WHERE target_id = ?1)",
+            [issue_id],
+            |row| row.get(0),
+        )?;
         let details: Option<(String, Option<String>)> = tx
             .query_row(
                 "SELECT fetched_at, issue_updated FROM details WHERE issue_id = ?1",
@@ -339,6 +351,7 @@ pub fn freshness(store: &Store, issue_id: &str) -> Result<Freshness, StoreError>
         Ok(Freshness {
             account_id,
             issue_saved: issue.is_some(),
+            link_end,
             issue_updated: issue.flatten(),
             fetched_at: details.as_ref().map(|d| d.0.clone()),
             details_updated: details.and_then(|d| d.1),

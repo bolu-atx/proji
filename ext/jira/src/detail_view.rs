@@ -7,9 +7,8 @@
 //! (`adf.rs`) every time details are read, so a fix of the converter also applies to saved details.
 //! It does real work, so call it inside `blocking(...)`, never on the engine thread.
 //!
-//! Relationships (story 4.2) get their place here: the pane shows `properties`, `description` and
-//! `comments`. A later `relationships` section is another field of [`DetailsView`] that Rust fills
-//! and the pane draws between the properties and the description. Nothing of it is built now.
+//! Relationships (story 4.2) are NOT a field of [`DetailsView`]: they come from their own read
+//! (`relations.rs`, `Session.readRelations`), so that they show when the details were never fetched.
 
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -123,7 +122,7 @@ pub enum RefreshOutcome {
     Failed,
     /// No sync has finished yet, so there is no account to check: no request was sent.
     NoAccount,
-    /// The issue is not a saved issue.
+    /// The issue is not a saved issue and no saved link names it.
     NotSaved,
 }
 
@@ -357,7 +356,8 @@ pub fn no_account_text() -> String {
 
 /// The issue is not a saved issue.
 pub fn issue_not_saved_text() -> String {
-    "This issue is not saved here, so its details cannot be saved.".to_owned()
+    "This issue is not saved here, and no saved issue links to it, so its details cannot be saved."
+        .to_owned()
 }
 
 /// Jira sent a reply that proji does not understand.

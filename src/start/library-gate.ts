@@ -33,6 +33,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       readDetails: (issueId) => session.readDetails(issueId),
       refreshDetails: (issueId, explicit) => session.refreshDetails(issueId, explicit),
       cancelDetails: () => session.cancelDetails(),
+      readRelations: (issueId) => session.readRelations(issueId),
       close: () => track((async () => session.close())()),
     };
   };

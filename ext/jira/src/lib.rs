@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 
 pub mod account;
 pub mod adf;
+pub mod agile;
 pub mod api;
 pub mod blockers;
 pub mod boards;
@@ -22,6 +23,7 @@ pub mod library;
 pub mod onboarding;
 pub mod priorities;
 pub mod problem;
+pub mod relations;
 pub mod remote_search;
 pub mod report;
 pub mod search;

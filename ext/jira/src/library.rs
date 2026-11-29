@@ -16,6 +16,7 @@ use std::sync::Arc;
 use nsh_core::prelude::*;
 
 use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
+use crate::relations::{self, RelationsRead};
 use crate::report::Problem;
 use crate::store::read::{self, IssueRow, LinkRow};
 use crate::sync::clock::{self, Shown};
@@ -210,6 +211,48 @@ impl Session {
             let problem = sync_problem::store(&error);
             format!("{}. {}", problem.title, problem.fix)
         })
+    }
+
+    /// Reads the saved relationships of one issue (story 4.2): the parents, children, blockers and other
+    /// links, ready to draw, in one read transaction. It needs no network and no token, and it does
+    /// not wait for the details: it works for an issue whose details were never fetched, and for an
+    /// issue that is not saved (it then shows what a link says). `relations.revision` is the revision
+    /// it was read at: read again after a change. A failed read rejects with a sentence.
+    pub async fn read_relations(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<RelationsRead, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(RelationsRead {
+                issue_id,
+                relations: None,
+                text: Some(relations::closed_text()),
+            });
+        };
+        let store = engine.store().clone();
+        let wanted = issue_id.clone();
+        let result = blocking(move || {
+            let shown = Shown {
+                now: std::time::SystemTime::now(),
+                mono: std::time::Duration::ZERO,
+                zone: clock::local_zone(),
+            };
+            relations::view(&store, &wanted, &shown)
+        })
+        .await
+        .map_err(stopped)?;
+        match result {
+            Ok(view) => Ok(RelationsRead {
+                issue_id,
+                relations: Some(view),
+                text: None,
+            }),
+            Err(error) => {
+                let problem = sync_problem::store(&error);
+                Err(format!("{}. {}", problem.title, problem.fix))
+            }
+        }
     }
 
     /// Refreshes the details of one issue from Jira and saves them (story 4.1). With `explicit`

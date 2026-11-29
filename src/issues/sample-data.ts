@@ -32,6 +32,8 @@ export interface Sample {
   assignee?: { id: string; name: string };
   /** The IDs of the issues that block this one. An ID that is not a sample is a blocker that is not saved: its state is not known. */
   blockedBy?: string[];
+  /** Other links, from this issue's side: Jira's name for the direction and the other issue's ID (an ID that is not a sample is not saved). */
+  related?: { name: string; id: string }[];
 }
 
 /** A query for tests: the view and layout, no sort change, no filter. */
@@ -49,7 +51,7 @@ export const SAMPLES: readonly Sample[] = [
   { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true, priority: "Highest", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true, priority: "Low", versions: [] },
-  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"] },
+  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"], related: [{ name: "relates to", id: "133" }, { name: "is duplicated by", id: "800" }] },
   { id: "110", key: "APP-110", title: "New navigation", status: "In Review", category: "indeterminate", project: "1", day: 8 },
   { id: "112", key: "APP-112", title: "Switch views from the rail", status: "In Review", category: "indeterminate", project: "1", day: 9, parent: "110", mine: true, labels: ["ui"] },
   { id: "115", key: "APP-115", title: "Show hints for each view", status: "To Do", category: "new", project: "1", day: 10, parent: "110", labels: ["ui"], blockedBy: ["999"] },
