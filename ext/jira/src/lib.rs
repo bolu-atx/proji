@@ -13,6 +13,7 @@ pub mod credentials;
 pub mod day;
 pub mod endpoint;
 pub mod fields;
+pub mod find;
 pub mod folders;
 pub mod issue;
 pub mod library;
