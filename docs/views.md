@@ -12,14 +12,16 @@ views.
 
 **Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2). The Issues view works since
 stories 2.5 and 2.6 (written and compiled, not yet run): the rail shows it, and `Cmd+1` moves the focus to
-the list. Planning, Sprint and Gantt do not exist, so the rail does not show them and their keys do nothing. The
+the list. Planning and Sprint do not exist, so the rail does not show them and their keys do nothing. **Gantt exists since stories 5.1 to
+5.3 (written and compiled, not run):** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
+projects. The last view is saved (`app.view`) and shown at the next start. The sidebar starts hidden in Gantt in a window narrower than 1100 points. The
 rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
 it with four views. The sidebar choice is saved for each view in `Storage`, as
 `sidebar.<view>`, and `sidebar.none` while there is no view. The app reads the choices
 of all views once at start. The sidebar does not show until its choice is known, so it
 never shows and then hides. A failed read, or one that takes over 300 ms, shows it, and a
 late result changes nothing. A toggle before then wins. The views
-themselves are not built yet. The user approved the [mockups](mockups/). They use
+themselves are not built yet. Story 7.1 saves the board data they need (Rust only, no screen). The user approved the [mockups](mockups/). They use
 made-up data and only show the look. They do not show exact behavior. If a
 mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
@@ -48,35 +50,49 @@ adds moving issues, after the other write features.
 
 ### Jira data
 
-We checked Jira's public API spec on 2026-11-28, but not a live site. Story 7.1
-must check these details again before using them.
+We checked Jira's public API spec on 2026-11-29 (`handover/session3/reference/jira-spec/boards-extract.json`),
+but not a live site. Story 7.1 (written, compiled, **not run**) built the client and the sync on it. The rules that it
+enforces are in [architecture.md](architecture.md#boards-and-sprints-story-71).
 
 | Data | Endpoint |
 | --- | --- |
-| Boards | `GET /rest/agile/1.0/board` |
+| Boards | `GET /rest/agile/1.0/board` with `projectKeyOrId` |
 | Columns, points field and ranking field | `GET /rest/agile/1.0/board/{boardId}/configuration` |
-| Sprints | `GET /rest/agile/1.0/board/{boardId}/sprint` |
-| Issues on a board | `GET /rest/software/1.0/board/{boardId}/issue` |
+| Sprints | `GET /rest/agile/1.0/board/{boardId}/sprint` with `state` |
 | Issues in a sprint | `GET /rest/software/1.0/board/{boardId}/sprint/{sprintId}/issue` |
 | Backlog | `GET /rest/software/1.0/board/{boardId}/backlog` |
+| Issues on a board | `GET /rest/software/1.0/board/{boardId}/issue` (the client has it; the sync does not read it) |
 
-- **Do not use the older `/rest/agile/1.0/` versions of the last three.** The
-  spec marks them as deprecated. The newer ones use `nextPageToken` and
-  support `reconcileIssues`.
-- The spec lists email and API token login for these board and sprint
-  endpoints. Check each issue endpoint too. Find out which project types,
-  boards and permissions work. If boards are not available, explain why and
-  keep the other views working.
-- A board can include several projects, or only part of one. An issue can be on
-  several boards. Save membership and order for each board and sprint. Do not
-  save a single order for each issue.
-- Some issues on a board may be outside our projects or sync scope. Save the
-  ones the board needs as **board issues**. They do not appear in other views,
-  counts or quick find. This is the same idea as context issues. Issue removal
-  must not delete an issue that a board still needs.
-- Save a board's details, membership and order in one transaction, after every
-  page has loaded. A failure keeps the old data and shows its age. Limit how
-  many closed sprints are synced, and say so in the app.
+**What the spec confirms.** The three issue lists page with `nextPageToken` and `isLast`, and the board, the sprint and
+the list of boards page with `startAt` and `maxResults`. The deprecated `/rest/agile/1.0/` versions of the issue lists
+are never used. 403 means no valid licence, and 404 means a board that is missing or hidden (the list of boards has no
+documented 404). The configuration gives the columns in order, with status IDs and limits (`min`, `max`), the
+constraint type, the estimation (`none`, `issueCount` or a field) and the ranking field. Sprints come in an order
+that is not a date (by state, then backlog position), so every closed sprint is read and the newest are chosen by
+completion time. A search or a board list can lag: `reconcileIssues` exists for search, but it does not give a board
+list's membership or order (see architecture.md).
+
+**What the spec leaves open, and a real site must confirm.** Which project types, boards and permissions work (and
+what a company-managed and a team-managed board return); whether `status.id` is in every issue reply (the sync saves
+it with the usual four-state rule, and a column without a saved status ID shows its issues as unmapped); whether the
+backlog holds no issue of an active or future sprint (the sync assumes it, and reads again once, then keeps the old
+data, if a list contradicts another); whether `hierarchyLevel` is in the issue replies of the board lists (if not,
+the epic on a card is the top-level parent); what a board answers when nobody may see it; and whether `total` is
+sent (paging follows `isLast`, then `total`).
+
+- **Board issues.** An issue on a board that is not in the sync scope is saved in its own table (`board_issues`). It is
+  never in a list, tree, count, status group, filter, quick find, timeline or sync number, because no reader of `issues`
+  reads that table. If the sync later has it, it becomes a normal issue, and a context issue if it is a parent. Removal
+  never deletes an issue that a saved board needs: it becomes a board issue, unless Jira says it is not available. In
+  that case its place in the lists stays, marked, until the board's next sync. See
+  [relationships.md](relationships.md#context-issues).
+- A board can include several projects, or only part of one. An issue can be on several boards. Order and estimates are
+  saved for each board and list. There is no single order or estimate for an issue.
+- One board's data is saved in one transaction, after every page of every list worked. A failure keeps the old data
+  and shows its age and its reason (words from Rust). A project's list of boards says if it is not available.
+- **Only wanted scrum boards are read** (at most 5 at once, saved in the database). Kanban and simple boards are listed
+  and marked "not supported yet". Each board keeps the newest 5 closed sprints, and says that older ones are not synced.
+  The other limits (open sprints, issues) are in architecture.md.
 
 ### Rules for both views
 

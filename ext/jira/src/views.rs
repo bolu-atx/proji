@@ -13,6 +13,7 @@
 pub mod attention;
 pub mod blocks;
 pub mod choices;
+pub mod epic;
 pub mod filter;
 pub mod load;
 pub mod select;
@@ -305,7 +306,7 @@ fn view_members(loaded: &Loaded, view: &str) -> Vec<bool> {
 }
 
 /// What the filters need to know about one issue.
-fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
+pub(crate) fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
     Facts {
         blocks: block.flags(),
         status: status::group_id(
@@ -318,6 +319,7 @@ fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
             .versions
             .as_ref()
             .map(|list| list.iter().map(|v| v.id.as_str()).collect()),
+        epics: None,
     }
 }
 
@@ -328,7 +330,9 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
     let count = members.iter().filter(|&&yes| yes).count();
     // The issues that show: the view's, and among them the ones that pass every filter. The tree
     // keeps the parents of a match (dimmed), and counts only matches.
-    let filtered = query.filters.is_active();
+    // The list offers only the types of `KINDS`: a saved type that it does not offer (the timeline's epic) never filters here.
+    let list_filters = query.filters.only(&filter::KINDS);
+    let filtered = list_filters.is_active();
     let in_view: Vec<bool> = if filtered {
         loaded
             .nodes
@@ -336,7 +340,7 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
             .zip(&members)
             .enumerate()
             .map(|(at, (node, &member))| {
-                member && filter::matches(&query.filters, &facts(node, loaded.block(at)))
+                member && filter::matches(&list_filters, &facts(node, loaded.block(at)))
             })
             .collect()
     } else {
@@ -432,7 +436,7 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
         },
         filtered,
         sort: sort::info(query.sort, query.reverse),
-        filters: choices::info(loaded, &members, &query.filters),
+        filters: choices::info(loaded, &members, &list_filters),
         view,
         layout: query.layout,
         title,

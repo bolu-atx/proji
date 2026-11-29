@@ -12,14 +12,15 @@ import { Icon } from "../ui/icon";
 import { ProgressText } from "../ui/progress-text";
 import { RichText } from "../ui/rich-text";
 import { StatusIcon } from "../ui/status-icon";
+import type { DetailsHost, TimelineDates } from "./details-host";
 import type { Details } from "./details-state";
-import type { Issues } from "./issues-state";
 
 /** One row of the pane's list. `kind` says which part draws it, `key` identifies it. */
 export type Item =
   | { kind: "head"; key: "head"; head: HeadData }
   | { kind: "state"; key: "state" }
   | { kind: "notes"; key: "notes"; lines: readonly string[] }
+  | { kind: "dates"; key: "dates"; dates: TimelineDates }
   | { kind: "facts"; key: "facts"; row: ViewRow }
   | { kind: "props"; key: "props"; props: readonly Property[] }
   | { kind: "rel"; key: string; row: RelRow }
@@ -51,7 +52,7 @@ export interface HeadData {
 /** The key, the title and the status of the shown issue, and the buttons. It shows at once, from the row.
  * The buttons act on the shown issue, whatever has the keyboard focus. Back and forward are actions of the
  * list (`nav.back`, `nav.forward`): they are disabled when there is no step. */
-export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues: Issues }) {
+export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues: DetailsHost }) {
   const keys = (id: string) => props.shortcuts.keyOf(id);
   return (
     <View testID="details:summary" class="gap-3 px-4 pt-4">
@@ -69,6 +70,24 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
         <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
         <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
       </View>
+    </View>
+  );
+}
+
+/** The timeline's words: the dates, then each problem with the dates and each date conflict, as text with an
+ * icon, not color alone. Rust writes every sentence. They are for the issue that the pane SHOWS. */
+export function Dates(props: { dates: () => TimelineDates }) {
+  return (
+    <View testID="details:dates" class="gap-1 px-4">
+      <Fact label="Dates" value={props.dates().dates} testID="details:dates:text" />
+      <Each of={[...props.dates().warnings, ...props.dates().conflicts]} key={(text) => text}>
+        {(text) => (
+          <View testID="details:dates:problem" role="group" accessibilityLabel={text()} class="flex-row items-start gap-2">
+            <Icon name="triangle-alert" tone="warning" small />
+            <Text class="flex-1 text-xs leading-4 text-muted-foreground">{text()}</Text>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }

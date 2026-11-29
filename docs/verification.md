@@ -277,8 +277,77 @@ future and 6 closed sprints (the newest closed one is not last in Jira's order),
 board-only issue from a project that is not in the config, five columns with one that has no statuses, an
 unmapped status, an exceeded column limit, every estimate shape and epics with stories. Issue replies now carry a
 `status.id` in every fixture, which no parser reads yet and boards will need.
-**No scenario reads these routes yet:** the app does not send board requests until story 7.2, so only the two
-must-fail cases below use them. **None of this has been run.**
+**Story 7.1 reads these routes.** After every successful full sync the app asks for the boards of each configured
+project (one request each). A fixture without `boards` answers 404 for it, which the app saves as "the list is not
+available" and never as a failure, so the existing scenarios only see one more known request and no change of a
+revision or a count. The scenario `sync-board` uses `jira-boards.json`: it syncs APP, wants board 11 and reads it
+(`board-sync.test.tsx`), then changes the mock's data and fails page 2 of the backlog, so the read must keep the old
+data and show the reason (`board-fail.test.tsx`), then the mock is shut down and the app restarts offline
+(`board-restart.test.tsx`). For this the backlog of board 11 in the fixture is now `8006, 8007, 8001` (it was
+`8003, 8005, 8006`, which made the backlog and two open sprints list the same issues, a contradiction that the app
+refuses). The test app `tests/e2e/Sync.tsx` has the buttons "Want board" and "Refresh board" and the lines `Board list`,
+`Board 11`, `Board 11 lists`, `Board 11 estimates`, `Board 11 issues` and `Board 11 sprints`. **None of this has been
+run.**
+
+**Board tests in Rust (story 7.1, written, not run).** The fake Jira has the board routes
+(`ext/jira/tests/common/fake_boards.rs`: failures at the nth request, a hook between requests, a page that repeats an
+item, estimates by board). The files: `boards_store.rs` (migration 5 from a version 4 file with data, the list of
+boards, wanted boards, boards that disappear), `boards_data.rs` (one board's data, every estimate state, failures at
+every save step, the four-state rules, old data never replacing new, the revision rule), `boards_removal.rs` (every
+change between normal, context and board issues, removal and cleanup in full and delta saves, the status ID),
+`boards_readers.rs` (board issues are in no list, tree, status group, count, filter choice, quick find, snapshot,
+blocker marker or sync number: one test for each reader), `boards_sync.rs` (the requests for one board, many boards,
+timing on an injected clock, a failure at every page and every save step, moved and contradicting lists),
+`boards_limits.rs` (closed sprints and the limits, an issue on two boards, boards that disappear, a list that fails)
+and `boards_engine.rs` (403, 404, 401, `Retry-After`, a short retry, no tight loop, the wrong account, a stop, a
+manual sync during a board read, a delta that is overdue, a restart with no network and no token).
+
+**The mock server for the writes (stories 8.1 to 8.4, written, not run).** The write routes live in
+`scripts/e2e/mock_writes.py`, which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist
+**only if the fixture has a `"writes"` object**: without it every one of them is an unknown request, so
+every existing fixture and scenario behaves exactly as before. A live Jira write is not approved; this
+mock only accepts the requests of the local-test-server client (`ext/jira/src/writes/`).
+
+| Route | Query names or body |
+| --- | --- |
+| `GET /rest/api/3/issue/<ID>/transitions` | `expand=transitions.fields`, exactly |
+| `GET /rest/api/3/user/assignable/search` | `issueId`, `query`, `maxResults` (1 to 50), `startAt`, each once |
+| `POST /rest/api/3/issue/<ID>/transitions` | `{"transition":{"id":"<change ID>"}}` |
+| `PUT /rest/api/3/issue/<ID>/assignee` | `{"accountId":"<account ID>"}` or `{"accountId":null}` |
+| `POST /rest/api/3/issue/<ID>/comment` | `{"body": <ADF document>}` |
+| `POST /rest/agile/1.0/sprint/<S>/issue` | `issues`, and at most one of `rankBeforeIssue` and `rankAfterIssue` |
+| `POST /rest/agile/1.0/backlog/issue` | `issues` only |
+| `POST /rest/agile/1.0/backlog/<B>/issue` | like the sprint route |
+| `POST /rest/agile/1.0/board/<B>/issue` | like the sprint route |
+| `PUT /rest/agile/1.0/issue/rank` | like the sprint route, with exactly one anchor |
+
+The comment page is the existing `GET /rest/api/3/issue/<ID>/comment` route, so a posted comment appears
+in it. A key instead of an ID, an unknown or missing body key, an unknown change or account, an empty or
+over-long comment, a non-document body, more than 50 issues, a repeated issue, and both rank anchors (or,
+for the rank route, none) are a 400 **and** an `unknown mock request:` line, so the runner fails the
+scenario. A well-formed request for a missing issue, board, sprint or change is a 404, as Jira answers.
+A successful write changes the fixture in memory, so later reads, searches, delta syncs and board lists
+show it; it sets `updated` (and, after a status change, `changed`), keeps one issue in at most one sprint
+or backlog across boards, and keeps rank order in the lists that hold the anchor. The same comment twice
+makes two comments with new IDs. The fixture's optional `writes` section holds the transitions (an issue
+may have its own list), the assignable people and the first new comment ID. A change with a screen or a
+required field without a default value "needs fields"; one with `isAvailable: false` is refused. The
+fixture is `fixtures/jira-writes.json`: one change that needs no fields, two that need fields, one that
+is not available, two people with the same name (one inactive), a person with no account ID, comments,
+and a Scrum board with two active and two future sprints and a backlog.
+
+Scenario rules work here with the existing keys (`status`, `body`, `headers`, `times`, `delay`,
+`bad_json`, `when`, which may name `issue`, `board` or `sprint`) and three write keys: `apply: false`
+validates and changes nothing (for a chosen status, a 429 or 503 with `Retry-After`, or a redirect),
+`drop: true` closes the connection with no reply (after applying, or with `apply: false` before),
+and `partial: {"<id>": <status>}` answers 207 with one entry per issue and applies only the 200s.
+A rule with `delay` applies the write and answers late. Every write that reached the module is kept in
+memory with `GET /__e2e/writes` (test control, no sign-in): `seq`, `method`, `path`, `kind`, `at`,
+`status`, `applied`, `dropped`, `issues`, `applied_issues`, `body_len` and `body_sha256`. It never holds
+the Authorization header, the token, an email, a name or any body text, so a scenario can check that
+each write was sent exactly once. Its unit tests are `scripts/e2e/mock_writes_test.py` (not in the gate).
+**No scenario uses these routes yet:** the app sends no write before story 8.1. **None of this has been
+run.**
 
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.

@@ -47,7 +47,8 @@ fn the_migration_keeps_the_data_of_an_older_file_and_adds_empty_tables() {
     let old = Store::open_with(
         dir.path(),
         "old.sqlite",
-        &schema::MIGRATIONS[..schema::MIGRATIONS.len() - 1],
+        // Version 3: the file that migration 4 (the details tables) upgrades.
+        &schema::MIGRATIONS[..3],
         &mut |_| {},
     )
     .unwrap();

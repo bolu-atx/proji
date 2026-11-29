@@ -106,6 +106,19 @@ pub fn dump(store: &Store) -> String {
         ("parent_unavailable", "parent_id"),
         ("links", "id"),
         ("link_targets", "id"),
+        ("boards", "id"),
+        ("board_lists", "project_key"),
+        ("board_projects", "board_id, project_key"),
+        ("board_columns", "board_id, position"),
+        (
+            "board_column_statuses",
+            "board_id, column_position, position",
+        ),
+        ("board_sprints", "board_id, sprint_id"),
+        ("board_members", "board_id, list_kind, sprint_id, position"),
+        ("board_estimates", "board_id, issue_id"),
+        ("board_issues", "id"),
+        ("board_links", "issue_id, link_id"),
     ];
     store
         .read(|tx| {

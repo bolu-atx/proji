@@ -129,6 +129,16 @@ their place.
   level. Mark them "Parent not available". If a lookup fails for another
   reason, such as a timeout or rate limit, the whole sync fails and saves
   nothing.
+- **Board issues (story 7.1, written, not run).** An issue that a board needs and the sync does not own is not a
+  context issue. It is a **board issue**, saved in `board_issues`, which no list, tree, count, status group, filter,
+  quick find or timeline reads. `is_context` keeps its meaning, "only a parent". A board issue that is also needed as a
+  parent shows as a context parent, as before: the sync saves it in `issues`, and the board copy goes at once. A
+  context issue that nothing needs as a parent but a saved board needs (the issue is on a list of a board, or is a
+  parent of one) is moved to `board_issues` by the cleanup of a FULL sync, never by a delta. It is deleted only if
+  Jira says it is not available. Parents that a board issue names (the epic on a card is the nearest parent at the epic
+  level) are saved as partial board issues when nobody saved them. The links of a board issue are in `board_links`,
+  not in `links`. A blocker marker of an OTHER issue uses `link_targets` (what its own link said), as for a context
+  issue: a board issue's saved copy is not read for it.
 - Do not fetch full issues only because they are linked. Save the key, title
   and status that come with the link, and the time they were fetched. If the
   target is also saved as an issue, use its saved data instead.

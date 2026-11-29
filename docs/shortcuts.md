@@ -90,14 +90,18 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to a project | `g` `p`, then choose one | Global |
-| Go to the project timeline | `Cmd+4` or `g` `t` | Global |
+| Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
 | Scroll dates | `Shift+←` / `Shift+→` | Timeline |
-| Zoom out or in | `-` / `=` | Timeline |
+| Relationships (`r`, "Open the parent / first child / first open blocker") and `Cmd+[` / `Cmd+]` | as in the list | Also in the timeline, only while its details pane is open (it has its own history). While the pane is open over the dates, its relationships take `j`, `k`, `Enter` and `Esc` one step at a time (context `relations`) |
+| `o`, `Cmd+Shift+C`, the refresh of `Cmd+R` | as in the list | Act on the issue the pane shows while the details or relationships have the focus, else on the selected row, in both views |
+| Zoom out or in | `-` / `=` | Timeline (NSH names the `=` key `plus`) |
 | Go to today | `.` | Timeline |
 | Scroll to selected issue's dates | `z` | Timeline |
 | Show or hide all blocker lines | `b` | Timeline |
+| Show only issues without dates | No key | Timeline (palette and button) |
+| Make the name column wider or narrower | No key | Timeline (palette and buttons) |
 | Filter timeline | `f` | Timeline |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List. Not in the details pane: there the arrow keys, Page Up and Down, Home and End scroll it |
 | Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). Written, not run. |

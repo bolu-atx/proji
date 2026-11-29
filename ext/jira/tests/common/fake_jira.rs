@@ -6,9 +6,8 @@
 //! then `key`). A JQL in any other form is answered with 400 and recorded in `unknown_jql`: a test
 //! must assert that it is empty.
 //!
-//! Switches for the story 3 tests: `hidden` (the search leaves an issue out, bulk fetch still finds it),
-//! `search_copy` (the search shows an older copy), `fail_next` ("fail N times, then work", also with
-//! `Retry-After`) and `bulk_extra_*` (a reply that names an ID that was not asked for).
+//! Switches: `hidden`, `search_copy`, `fail_next` ("fail N times, then work", also with `Retry-After`)
+//! and `bulk_extra_*`. Boards (story 7.1) are in `fake_boards.rs`.
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -250,6 +249,8 @@ pub struct State {
     pub priority_page_size: usize,
     /// The query of each `priority/search` request, without the path.
     pub priority_requests: Vec<String>,
+    /// Boards, sprints and their lists (story 7.1), see `fake_boards.rs`.
+    pub boards: super::fake_boards::BoardsFake,
 }
 
 /// The fake. Clone it to share the data with the server.
@@ -307,6 +308,7 @@ impl FakeJira {
                 priorities_status: None,
                 priority_page_size: 100,
                 priority_requests: Vec::new(),
+                boards: Default::default(),
             })),
         }
     }
@@ -370,6 +372,9 @@ impl FakeJira {
                         ),
                         None => Reply::json(404, r#"{"errorMessages":["No project"]}"#),
                     }
+                }
+                ("GET", _) if super::fake_boards::is_board_path(path) => {
+                    super::fake_boards::reply(&mut state, &request.path)
                 }
                 ("GET", _) if kind == "comments" => comments_reply(&mut state, &request.path),
                 ("GET", _) if kind == "detail" => detail_reply(&mut state, &request.path),
@@ -481,16 +486,16 @@ fn status_name(category: &str) -> &'static str {
     }
 }
 
-fn short(issue: &FakeIssue) -> Value {
+pub fn short(issue: &FakeIssue) -> Value {
     json!({"id": issue.id, "key": issue.key, "fields": {
         "summary": issue.summary,
-        "status": {"name": status_name(&issue.category),
+        "status": {"id": super::fake_boards::status_id(&issue.category), "name": status_name(&issue.category),
                    "statusCategory": {"key": issue.category}},
         "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": false},
     }})
 }
 
-fn render(state: &State, issue: &FakeIssue, wanted: &HashSet<String>) -> Value {
+pub fn render(state: &State, issue: &FakeIssue, wanted: &HashSet<String>) -> Value {
     let project_id = state
         .projects
         .iter()

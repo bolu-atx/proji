@@ -146,6 +146,7 @@ mod tests {
             project_key: None,
             summary: None,
             status: category.map(|c| Status {
+                id: None,
                 name: None,
                 category: Some(c.to_owned()),
             }),

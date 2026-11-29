@@ -39,10 +39,23 @@ fn a_new_database_has_the_schema_the_version_and_one_state_row() {
             assert_eq!(
                 tables,
                 [
+                    "board_column_statuses",
+                    "board_columns",
+                    "board_estimates",
+                    "board_issues",
+                    "board_links",
+                    "board_lists",
+                    "board_members",
+                    "board_projects",
+                    "board_sprints",
+                    "boards",
+                    "comments",
+                    "details",
                     "issues",
                     "link_targets",
                     "links",
                     "parent_unavailable",
+                    "priorities",
                     "projects",
                     "sync_state"
                 ]

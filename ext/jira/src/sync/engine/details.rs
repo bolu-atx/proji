@@ -227,7 +227,7 @@ impl Engine {
         lock_live(&self.live).hold.filter(|wait| wait.mono > now)
     }
 
-    fn pause_why(&self) -> Option<String> {
+    pub(super) fn pause_why(&self) -> Option<String> {
         lock_live(&self.live)
             .paused
             .as_ref()

@@ -34,7 +34,13 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * selected issue, and `revision` the revision of the list: a new one may mean that the issue changed, so
  * Rust is asked again (it asks Jira only if the saved issue is newer than the details). Call it in a
  * component: its effects end with it. */
-export function createDetails(options: { session: () => DetailsSession | null; target: () => string | null; revision: () => number }) {
+export function createDetails(options: {
+  session: () => DetailsSession | null;
+  target: () => string | null;
+  revision: () => number;
+  /** False while another view is on screen: the pane then asks for nothing, and starts again when it is on. Default: on. */
+  enabled?: () => boolean;
+}) {
   const shownId = signal<string | null>(null);
   const view = signal<DetailsView | null>(null);
   const missing = signal<string | null>(null);
@@ -128,14 +134,18 @@ export function createDetails(options: { session: () => DetailsSession | null; t
   // The selected issue changes: start again, and the pane goes back to the top.
   effect(() => {
     const id = options.target();
-    untracked(() => select(id));
+    const on = options.enabled?.() ?? true;
+    untracked(() => {
+      if (on) select(id);
+    });
   });
   // The session opens after the first selection can exist (a saved selection): read again then. A new
   // revision may mean that the issue changed: ask Rust again, without reading, and keep what shows.
   effect(() => {
     const revision = options.revision();
+    const on = options.enabled?.() ?? true;
     untracked(() => {
-      if (revision === lastRevision) return;
+      if (!on || revision === lastRevision) return;
       lastRevision = revision;
       if (current !== null && untracked(loaded)) void ask(current, ticket, false);
     });
