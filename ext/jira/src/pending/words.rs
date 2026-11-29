@@ -20,7 +20,7 @@ pub struct Words {
 pub fn duplicate_change() -> Words {
     Words {
         title: "Already waiting on this",
-        what_to_do: "Wait for the open change, or drop it before starting a new one.",
+        what_to_do: "Wait until the open change is finished, then try again.",
         screen_name: "Change already waiting",
     }
 }
@@ -43,12 +43,40 @@ pub fn wrong_state() -> Words {
     }
 }
 
-/// An unclear change must be checked against a fresh read before a new try.
-pub fn unclear_needs_check() -> Words {
+/// An unclear change blocks a new change for the same field. Only two things
+/// are possible: check it with a new read, or close it after the warning.
+pub fn unclear_blocks() -> Words {
     Words {
         title: "Not known whether the change was made",
-        what_to_do: "Check the issue in Jira before trying again. A new try is a new change.",
+        what_to_do: "Read the issue again to check it. Or close it, and accept that its result stays unknown.",
         screen_name: "Change outcome unclear",
+    }
+}
+
+/// A person closes an unclear change without a check. The warning comes first.
+pub fn close_needs_warning() -> Words {
+    Words {
+        title: "Close without knowing the result?",
+        what_to_do: "The change may or may not have been made. Accept this to close it.",
+        screen_name: "Accept warning to close change",
+    }
+}
+
+/// A new post of a draft whose earlier post is unclear needs the warning.
+pub fn post_again_needs_warning() -> Words {
+    Words {
+        title: "The first post may exist",
+        what_to_do: "Posting again can leave the comment twice. Accept this to post it again.",
+        screen_name: "Accept warning to post again",
+    }
+}
+
+/// A change that was closed with its result still not known.
+pub fn closed_unknown() -> Words {
+    Words {
+        title: "Closed, result not known",
+        what_to_do: "Jira's value is shown. Start a new change if the issue still needs it.",
+        screen_name: "Closed with unknown result",
     }
 }
 
@@ -108,7 +136,10 @@ mod tests {
             duplicate_change(),
             bad_input(),
             wrong_state(),
-            unclear_needs_check(),
+            unclear_blocks(),
+            close_needs_warning(),
+            post_again_needs_warning(),
+            closed_unknown(),
             read_settles_nothing(),
             not_made(),
             changed_elsewhere(),
