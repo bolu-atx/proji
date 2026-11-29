@@ -4,8 +4,29 @@ Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
 **Status:** story 2.3 reads parents, links, issue type levels and IDs from search results
-into typed Rust values (`ext/jira/src/issue.rs`). Saving them, the tree, context
-issues and blockers are not built yet. These rules are the target design.
+into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
+issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`; written, not yet run). The tree and blockers
+are not built yet. The rules below that story 2.4 does not build are the target design.
+
+**What story 2.4 decided.**
+
+- **Parent.** The request names `parent`, and real Jira leaves it out when an issue has no parent.
+  So `Absent` or `Null` in a search result clears the saved parent. An unreadable parent, or one with
+  no ID, fails the whole sync. **Not checked against a real site:** that Jira leaves `parent` out and
+  does not send `null` for an issue with no parent, and that `Absent` never means "not returned".
+- **Links.** An issue's list is *complete* if every entry could be stored. A link that is saved is
+  removed only if an issue at one end was fetched in this sync with a complete list, and no list of
+  this sync (complete or not) still has it. If the lists disagree, the link stays. A list that is
+  absent, invalid or partly unreadable adds what can be read and removes nothing, and counts as a
+  warning (an absent `issuelinks` list too). A link without an ID, or whose other issue has no ID, is unreadable. Each link is stored once, with its real source and target.
+  If the target is a saved issue, the saved data wins over the copy in the link.
+- **Missing parents.** After all pages, parents that the sync did not return and that are not saved
+  normal issues are looked up by ID in batches of 100, level by level (at most 50 levels: more fails
+  the sync). Found ones are context issues. A parent that Jira does not find is marked in
+  `parent_unavailable`, and the child keeps the ID. A lookup that fails fails the sync. Saved context
+  issues are looked up again to refresh them. A context issue that no normal issue reaches through
+  `parent_id` is removed (also a loop of them). A context issue that a later sync returns becomes a
+  normal issue, and a normal issue is never made a context issue.
 
 ## Two kinds
 

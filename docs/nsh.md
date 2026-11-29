@@ -404,3 +404,19 @@ Each fact was seen in a test or in the NSH 0.7.2 source. Details are in `probes/
 - **A fixed-height button row hides buttons.** In a test surface, put many buttons in a
   `flex-wrap` row. A button pushed out of the view cannot be pressed, and the error says only
   that no pressable view matches.
+
+## What we read for story 2.4
+
+Read in the source and compiled. **None of it has been run.**
+
+- **The sync worker is a plain `std::thread` with its own current-thread tokio runtime**, not
+  `background(...)`. It can be joined and stopped (a stop signal races each request), and it needs no
+  NSH runtime, so Rust tests run the whole sync. It holds plain data. A `tokio::sync::mpsc` channel
+  carries wakes to a `spawn` task on the engine thread (the pattern of story 1.2), and the task holds
+  only a `Weak` engine, so the channel closes when the session is freed.
+- **An async module function can return a `#[class]` value.** `Library.open()` returns a `Session`.
+  Problems stay data in the session's status, as in `Setup.check()`.
+- **`Drop` of the class stops and joins the worker on a new thread.** A listener's `Stop` only clears
+  the listener: the worker belongs to the app.
+- **A `JsObject` can hold another `JsObject`, an `Option` of one and a `Vec` of them**
+  (`SyncStatus` holds `LastSuccess`, `LastFailure` and `Problem`).

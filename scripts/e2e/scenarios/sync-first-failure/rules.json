@@ -1,0 +1,1 @@
+{"rules": [{"match": "POST /rest/api/3/search/jql", "when": {"project": "APP", "page": 2}, "status": 500, "body": {"errorMessages": ["page 2 of APP fails"]}}]}

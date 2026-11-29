@@ -1,0 +1,5 @@
+[
+  {"test": "sync-first.test.tsx"},
+  {"mutate": [{"op": "patch", "id": "90005", "patch": {"key": "OPS-9002", "project": "OPS"}}]},
+  {"test": "sync-after-move.test.tsx"}
+]

@@ -12,11 +12,14 @@ pub mod endpoint;
 pub mod fields;
 pub mod folders;
 pub mod issue;
+pub mod library;
 pub mod problem;
 pub mod report;
 pub mod search;
 pub mod secret;
 pub mod setup;
+pub mod store;
+pub mod sync;
 pub mod token;
 
 pub use setup::Setup;
@@ -25,6 +28,9 @@ pub use setup::Setup;
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
     registry.module::<Setup>();
+    registry
+        .module::<library::Library>()
+        .class::<library::Session>();
 }
 
 /// The Rust core.

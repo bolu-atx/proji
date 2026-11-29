@@ -1,0 +1,102 @@
+//! A stop signal for the sync worker.
+//!
+//! [`Cancel::guard`] races a request against the signal, so the app can quit during a request
+//! without waiting for the request time limit.
+
+use std::future::Future;
+use std::pin::pin;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
+
+use tokio::sync::Notify;
+
+/// The sync was stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped;
+
+/// A stop signal. Set it once with [`Cancel::cancel`].
+#[derive(Debug, Default)]
+pub struct Cancel {
+    flag: AtomicBool,
+    notify: Notify,
+}
+
+impl Cancel {
+    /// A signal that is not set.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the signal. It stays set. Safe to call from any thread, any number of times.
+    pub fn cancel(&self) {
+        self.flag.store(true, Ordering::SeqCst);
+        // `notify_one` keeps a permit if nobody waits yet, so the signal is never lost.
+        self.notify.notify_one();
+    }
+
+    /// True once [`Cancel::cancel`] was called.
+    pub fn is_set(&self) -> bool {
+        self.flag.load(Ordering::SeqCst)
+    }
+
+    /// Runs `future` unless the signal is set first. The future is dropped when the signal wins.
+    pub async fn guard<T>(&self, future: impl Future<Output = T>) -> Result<T, Stopped> {
+        if self.is_set() {
+            return Err(Stopped);
+        }
+        let mut future = pin!(future);
+        let mut wait = pin!(self.notify.notified());
+        std::future::poll_fn(|cx| {
+            if let Poll::Ready(value) = future.as_mut().poll(cx) {
+                return Poll::Ready(Ok(value));
+            }
+            if self.is_set() || wait.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Err(Stopped));
+            }
+            Poll::Pending
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_future_that_finishes_gives_its_value() {
+        let cancel = Cancel::new();
+        let value = runtime().block_on(cancel.guard(async { 7 }));
+        assert_eq!(value, Ok(7));
+    }
+
+    #[test]
+    fn a_signal_that_is_already_set_stops_before_the_future_runs() {
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let value = runtime().block_on(cancel.guard(async { 7 }));
+        assert_eq!(value, Err(Stopped));
+    }
+
+    #[test]
+    fn a_signal_set_while_the_future_waits_wakes_the_guard() {
+        let cancel = Cancel::new();
+        let value = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                cancel.cancel();
+            });
+            runtime().block_on(cancel.guard(std::future::pending::<()>()))
+        });
+        assert_eq!(value, Err(Stopped));
+        assert!(cancel.is_set());
+    }
+}

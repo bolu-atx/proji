@@ -4,6 +4,10 @@
 //! environment as a function.
 #![allow(dead_code)]
 
+pub mod batch;
+pub mod fake_jira;
+pub mod world;
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::future::Future;

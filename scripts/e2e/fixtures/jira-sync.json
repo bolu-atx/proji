@@ -1,0 +1,467 @@
+{
+  "note": "Made-up data and a fake token for the sync scenarios. Generated issues come from a seed (see mock_jira.py). A field left out of an issue is ABSENT in the reply; null is NULL.",
+  "auth": {
+    "email": "e2e@example.test",
+    "token": "FAKE-proji-e2e-token-4c1d9b=?>"
+  },
+  "myself": {
+    "accountId": "acc-e2e-0001",
+    "displayName": "E2E Tester",
+    "emailAddress": "e2e@example.test",
+    "active": true
+  },
+  "page_size": 100,
+  "projects": {
+    "APP": {
+      "short": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform"
+      },
+      "full": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform",
+        "projectTypeKey": "software"
+      }
+    },
+    "OPS": {
+      "short": {
+        "id": "10002",
+        "key": "OPS",
+        "name": "Operations"
+      },
+      "full": {
+        "id": "10002",
+        "key": "OPS",
+        "name": "Operations",
+        "projectTypeKey": "software"
+      }
+    },
+    "WEB": {
+      "short": {
+        "id": "10003",
+        "key": "WEB",
+        "name": "Website"
+      },
+      "full": {
+        "id": "10003",
+        "key": "WEB",
+        "name": "Website",
+        "projectTypeKey": "software"
+      }
+    }
+  },
+  "fields": [
+    {
+      "id": "summary",
+      "name": "Summary",
+      "custom": false,
+      "schema": {
+        "type": "string",
+        "system": "summary"
+      }
+    },
+    {
+      "id": "duedate",
+      "name": "Due date",
+      "custom": false,
+      "schema": {
+        "type": "date",
+        "system": "duedate"
+      }
+    },
+    {
+      "id": "customfield_10015",
+      "name": "Start date",
+      "custom": true,
+      "schema": {
+        "type": "date",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+        "customId": 10015
+      }
+    },
+    {
+      "id": "customfield_10016",
+      "name": "Start date",
+      "custom": true,
+      "schema": {
+        "type": "date",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+        "customId": 10016
+      }
+    },
+    {
+      "id": "customfield_10018",
+      "name": "Planned start",
+      "custom": true,
+      "schema": {
+        "type": "datetime",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datetime",
+        "customId": 10018
+      }
+    }
+  ],
+  "generate": [
+    {
+      "project": "APP",
+      "first_id": 10000,
+      "count": 450,
+      "seed": 1
+    },
+    {
+      "project": "OPS",
+      "first_id": 20000,
+      "count": 300,
+      "seed": 2
+    }
+  ],
+  "issues": [
+    {
+      "id": "90001",
+      "key": "WEB-1",
+      "project": "WEB",
+      "fields": {
+        "summary": "Platform epic",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10000",
+          "name": "Epic",
+          "hierarchyLevel": 1,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-250d",
+        "updated": "@now-1d"
+      }
+    },
+    {
+      "id": "90002",
+      "key": "APP-9001",
+      "project": "APP",
+      "fields": {
+        "summary": "Story under the epic",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [
+          "backend",
+          "api"
+        ],
+        "assignee": {
+          "accountId": "acc-ada-0002",
+          "displayName": "Ada Lovelace"
+        },
+        "created": "@now-180d",
+        "updated": "@now-1d",
+        "duedate": "2030-03-01",
+        "customfield_10015": "2030-02-01"
+      },
+      "parent": "90001"
+    },
+    {
+      "id": "90003",
+      "key": "OPS-9001",
+      "project": "OPS",
+      "fields": {
+        "summary": "Blocked by the story",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-170d",
+        "updated": "@now-1d",
+        "duedate": null,
+        "customfield_10015": null
+      }
+    },
+    {
+      "id": "90004",
+      "key": "APP-9002",
+      "project": "APP",
+      "fields": {
+        "summary": "Parent that does not exist",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-160d",
+        "updated": "@now-1d"
+      },
+      "parent": "99999"
+    },
+    {
+      "id": "90005",
+      "key": "APP-9003",
+      "project": "APP",
+      "fields": {
+        "summary": "Will move to OPS",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-150d",
+        "updated": "@now-1d"
+      }
+    },
+    {
+      "id": "90010",
+      "key": "APP-9010",
+      "project": "APP",
+      "fields": {
+        "summary": "Closed 89 days ago",
+        "status": {
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-1d"
+      },
+      "changed": "@now-89d"
+    },
+    {
+      "id": "90011",
+      "key": "APP-9011",
+      "project": "APP",
+      "fields": {
+        "summary": "Closed 91 days ago",
+        "status": {
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-1d"
+      },
+      "changed": "@now-91d"
+    },
+    {
+      "id": "90012",
+      "key": "OPS-9012",
+      "project": "OPS",
+      "fields": {
+        "summary": "Closed 10 days ago",
+        "status": {
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-1d"
+      },
+      "changed": "@now-10d"
+    },
+    {
+      "id": "90020",
+      "key": "APP-9020",
+      "project": "APP",
+      "fields": {
+        "summary": "Deep chain child",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-140d",
+        "updated": "@now-1d"
+      },
+      "parent": "90021"
+    },
+    {
+      "id": "90021",
+      "key": "WEB-21",
+      "project": "WEB",
+      "fields": {
+        "summary": "Chain level 1",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-240d",
+        "updated": "@now-1d"
+      },
+      "parent": "90022"
+    },
+    {
+      "id": "90022",
+      "key": "WEB-22",
+      "project": "WEB",
+      "fields": {
+        "summary": "Chain level 2",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-239d",
+        "updated": "@now-1d"
+      },
+      "parent": "90023"
+    },
+    {
+      "id": "90023",
+      "key": "WEB-23",
+      "project": "WEB",
+      "fields": {
+        "summary": "Chain level 3",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-238d",
+        "updated": "@now-1d"
+      }
+    },
+    {
+      "id": "90024",
+      "key": "APP-9024",
+      "project": "APP",
+      "fields": {
+        "summary": "Shares a parent",
+        "status": {
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-130d",
+        "updated": "@now-1d"
+      },
+      "parent": "90021"
+    }
+  ],
+  "links": [
+    {
+      "id": "30001",
+      "type": {
+        "id": "10200",
+        "name": "Blocks",
+        "inward": "is blocked by",
+        "outward": "blocks"
+      },
+      "from": "90002",
+      "to": "90003"
+    }
+  ],
+  "bulk_errors": [],
+  "bulk_missing": []
+}
