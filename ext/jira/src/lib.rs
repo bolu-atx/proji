@@ -6,6 +6,7 @@ pub mod account;
 pub mod adf;
 pub mod api;
 pub mod blockers;
+pub mod boards;
 pub mod check;
 pub mod config;
 pub mod credentials;
