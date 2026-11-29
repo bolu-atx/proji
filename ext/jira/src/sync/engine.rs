@@ -33,22 +33,28 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::api::{ApiError, Retry};
 use crate::check::{Failure, Prepared};
-use crate::report::{Problem, ProblemCode};
+use crate::report::Problem;
 use crate::store::read;
 use crate::store::save::{self, Step};
 use crate::store::{Store, StoreError, name};
 use crate::sync::cancel::Cancel;
-use crate::sync::clock::{self, Clock, Mono, Shown, Zone, parse_stamp, readable, stamp};
+use crate::sync::clock::{self, Clock, Mono, Shown, Zone, parse_stamp};
 use crate::sync::fetch::{self, Params};
 use crate::sync::kind::{Kind, Settings, choose, needs_full};
 use crate::sync::schedule::{self, Decision, Inputs, Origin};
-use crate::sync::status::{Live, SyncStatus, Wait, build};
-use crate::sync::{Progress, SyncError, delta, lock, problem};
+use crate::sync::status::{Live, SyncStatus, build};
+use crate::sync::{Progress, SyncError, delta, lock};
 
 pub mod boards;
 pub mod details;
+mod failure;
 pub mod reset;
 pub mod search;
+pub mod writes;
+pub mod writes_actions;
+pub mod writes_check;
+pub mod writes_read;
+pub mod writes_state;
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
@@ -70,6 +76,8 @@ pub enum Wake {
     Committed(i64),
     /// The status changed: progress, a failure, or the end of a sync.
     Status,
+    /// The changes to Jira were updated (stories 8.1 to 8.3). The number grows with each update.
+    Changes(u32),
 }
 
 /// Settings of an engine that tests change.
@@ -90,6 +98,8 @@ pub struct Options {
     pub details_hook: Option<details::DetailsHook>,
     /// A hook that runs after each step of a board save (the list, or one board's data).
     pub board_hook: Option<boards::BoardHook>,
+    /// A hook that runs at each step of a change to Jira. For tests: it can only fail or wait.
+    pub write_hook: Option<crate::store::outbox::WriteHook>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -154,6 +164,9 @@ pub struct Engine {
     /// Grows each time the settings or the token were saved (`reset.rs`). A sync that began under an
     /// older number used the old token and settings, and its end is not trusted.
     saved_generation: AtomicU64,
+    /// The outbox and the state of the change flows (stories 8.1 to 8.3).
+    writes: Mutex<writes_state::State>,
+    write_hook: Option<crate::store::outbox::WriteHook>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -240,6 +253,8 @@ impl Engine {
             board_asks: Mutex::new(boards::Asks::default()),
             board_hook: options.board_hook,
             saved_generation: AtomicU64::new(0),
+            writes: Mutex::new(writes_state::State::default()),
+            write_hook: options.write_hook,
         });
         Ok((engine, receiver))
     }
@@ -585,6 +600,8 @@ impl Engine {
                 Some((kind, manual)) => {
                     if let Some((ran, context)) = self.run(kind, manual) {
                         self.boards_after_sync(ran, manual, context);
+                        // A good sync means a good connection: unclear changes may be checked.
+                        self.checks_after_sync();
                     }
                 }
                 None => self.boards_asked(),
@@ -650,47 +667,6 @@ impl Engine {
                 None
             }
         }
-    }
-
-    /// Records a failed sync: the failure, and what the schedule does next.
-    fn fail(&self, error: &SyncError) {
-        let (now, mono) = ((self.clock)(), (self.mono)());
-        let mut found = problem::sync(error);
-        if pauses(error) {
-            // The person is about to fix the sign-in: never use the old token again.
-            self.drop_client();
-        }
-        let mut live = lock_live(&self.live);
-        live.last_end = Some(mono);
-        let until = |wait: Duration| Wait {
-            mono: mono + wait,
-            wall: now + wait,
-        };
-        let mut again = None;
-        match error {
-            SyncError::Api(ApiError::RateLimited { wait }, _) => {
-                // No request, not even a manual one, before the wait ends.
-                // Details and a sync can both be told to wait: the later end counts.
-                let new = until(*wait);
-                let hold = live.hold.filter(|old| old.mono > new.mono).unwrap_or(new);
-                live.hold = Some(hold);
-                again = Some(hold.wall);
-            }
-            // Details were told to wait while this sync ran. The hold that they set stays.
-            SyncError::Api(ApiError::Held, _) => again = live.hold.map(|hold| hold.wall),
-            _ if pauses(error) => live.paused = Some(found.clone()),
-            _ => {
-                live.failures += 1;
-                let wait = until(schedule::backoff(live.failures));
-                live.backoff = Some(wait);
-                again = Some(wait.wall);
-            }
-        }
-        if found.code == ProblemCode::RateLimited {
-            let time = again.map(|at| readable(at, now, &self.zone));
-            found = problem::rate_limited(time.as_deref());
-        }
-        live.failure = Some((stamp(now), found));
     }
 
     fn run_once(

@@ -11,6 +11,7 @@ import { Application } from "nsh/desktop";
 import { Find, Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
+import type { BoardsSession } from "../boards/session";
 import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
 import type { SettingsSession } from "../settings/controls";
@@ -24,7 +25,7 @@ import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession, RelationsSession, FindSession, SettingsSession {
+export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession, SettingsSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;

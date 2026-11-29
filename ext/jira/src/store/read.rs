@@ -194,77 +194,84 @@ ORDER BY l.id";
 
 /// Reads the saved issues and links in one snapshot.
 pub fn snapshot(store: &Store) -> Result<Snapshot, StoreError> {
-    store.read(|tx| {
-        let revision: i64 =
-            tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
-                row.get(0)
-            })?;
-        let issues = {
-            let mut statement = tx.prepare_cached(ISSUES_SQL)?;
-            statement
-                .query_map([], |row| {
-                    let labels: String = row.get(13)?;
-                    Ok(IssueRow {
-                        id: row.get(0)?,
-                        key: row.get(1)?,
-                        project_id: row.get(2)?,
-                        project_key: row.get(3)?,
-                        summary: row.get(4)?,
-                        status_name: row.get(5)?,
-                        status_category: row.get(6)?,
-                        type_id: row.get(7)?,
-                        type_name: row.get(8)?,
-                        type_level: row.get(9)?,
-                        type_subtask: row.get(10)?,
-                        parent_id: row.get(11)?,
-                        parent_unavailable: row.get(12)?,
-                        labels: serde_json::from_str(&labels).unwrap_or_default(),
-                        assignee_account_id: row.get(14)?,
-                        assignee_name: row.get(15)?,
-                        created: row.get(16)?,
-                        updated: row.get(17)?,
-                        due_date: row.get(18)?,
-                        start_date: row.get(19)?,
-                        start_field: row.get(20)?,
-                        is_context: row.get::<_, i64>(21)? == 1,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        let links = {
-            let mut statement = tx.prepare_cached(LINKS_SQL)?;
-            statement
-                .query_map([], |row| {
-                    Ok(LinkRow {
-                        id: row.get(0)?,
-                        type_id: row.get(1)?,
-                        type_name: row.get(2)?,
-                        inward: row.get(3)?,
-                        outward: row.get(4)?,
-                        source: LinkEnd {
-                            id: row.get(5)?,
-                            key: row.get(6)?,
-                            summary: row.get(7)?,
-                            status_name: row.get(8)?,
-                            status_category: row.get(9)?,
-                            saved: row.get(10)?,
-                        },
-                        target: LinkEnd {
-                            id: row.get(11)?,
-                            key: row.get(12)?,
-                            summary: row.get(13)?,
-                            status_name: row.get(14)?,
-                            status_category: row.get(15)?,
-                            saved: row.get(16)?,
-                        },
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?
-        };
-        Ok(Snapshot {
-            revision,
-            issues,
-            links,
+    store
+        .read(|tx| {
+            let revision: i64 =
+                tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
+                    row.get(0)
+                })?;
+            let issues = {
+                let mut statement = tx.prepare_cached(ISSUES_SQL)?;
+                statement
+                    .query_map([], |row| {
+                        let labels: String = row.get(13)?;
+                        Ok(IssueRow {
+                            id: row.get(0)?,
+                            key: row.get(1)?,
+                            project_id: row.get(2)?,
+                            project_key: row.get(3)?,
+                            summary: row.get(4)?,
+                            status_name: row.get(5)?,
+                            status_category: row.get(6)?,
+                            type_id: row.get(7)?,
+                            type_name: row.get(8)?,
+                            type_level: row.get(9)?,
+                            type_subtask: row.get(10)?,
+                            parent_id: row.get(11)?,
+                            parent_unavailable: row.get(12)?,
+                            labels: serde_json::from_str(&labels).unwrap_or_default(),
+                            assignee_account_id: row.get(14)?,
+                            assignee_name: row.get(15)?,
+                            created: row.get(16)?,
+                            updated: row.get(17)?,
+                            due_date: row.get(18)?,
+                            start_date: row.get(19)?,
+                            start_field: row.get(20)?,
+                            is_context: row.get::<_, i64>(21)? == 1,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let links = {
+                let mut statement = tx.prepare_cached(LINKS_SQL)?;
+                statement
+                    .query_map([], |row| {
+                        Ok(LinkRow {
+                            id: row.get(0)?,
+                            type_id: row.get(1)?,
+                            type_name: row.get(2)?,
+                            inward: row.get(3)?,
+                            outward: row.get(4)?,
+                            source: LinkEnd {
+                                id: row.get(5)?,
+                                key: row.get(6)?,
+                                summary: row.get(7)?,
+                                status_name: row.get(8)?,
+                                status_category: row.get(9)?,
+                                saved: row.get(10)?,
+                            },
+                            target: LinkEnd {
+                                id: row.get(11)?,
+                                key: row.get(12)?,
+                                summary: row.get(13)?,
+                                status_name: row.get(14)?,
+                                status_category: row.get(15)?,
+                                saved: row.get(16)?,
+                            },
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            Ok(Snapshot {
+                revision,
+                issues,
+                links,
+            })
         })
-    })
+        .map(|mut snapshot| {
+            if let Some(overlay) = store.overlay() {
+                overlay.apply_rows(&mut snapshot.issues, &mut snapshot.links);
+            }
+            snapshot
+        })
 }

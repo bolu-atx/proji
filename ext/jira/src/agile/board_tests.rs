@@ -37,6 +37,7 @@ fn input(
         members: members.iter().map(|id| (*id).to_owned()).collect(),
         issues,
         selected,
+        matching: None,
         times: times(),
     }
 }

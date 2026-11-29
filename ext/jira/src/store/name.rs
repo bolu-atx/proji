@@ -9,6 +9,10 @@ const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 const MAX_LABEL: usize = 48;
 
+/// How every test server's file name starts. [`label`] never makes a `_`, so a real site (such as
+/// `https://test-x.atlassian.net`, whose file is `jira-test-x...`) can never have this start.
+const TEST_PREFIX: &str = "jira-_test-";
+
 /// FNV-1a, 64 bit. Fixed forever: the file name depends on it.
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(FNV_OFFSET, |hash, byte| {
@@ -46,7 +50,38 @@ pub fn file_name(site: &str, test_base: Option<&str>) -> String {
         }
         Some(base) => {
             let hash = fnv1a(format!("proji-site|{site}|test|{base}").as_bytes());
-            format!("jira-test-{}-{hash:016x}.sqlite", label(base))
+            format!("{TEST_PREFIX}{}-{hash:016x}.sqlite", label(base))
         }
+    }
+}
+
+/// True if `name` is the file name of a local test server's data (see [`file_name`]). A real site
+/// never gives such a name. The change flows use it as their first check.
+pub fn is_test_name(name: &str) -> bool {
+    name.starts_with(TEST_PREFIX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_real_site_never_looks_like_a_test_server() {
+        for site in [
+            "https://example.atlassian.net",
+            "https://test.atlassian.net",
+            "https://test-acme.atlassian.net",
+            "https://_test-acme.atlassian.net",
+            "https://-_test-acme.atlassian.net",
+            "_test-acme",
+        ] {
+            let name = file_name(site, None);
+            assert!(!is_test_name(&name), "{name}");
+        }
+        let test = file_name(
+            "https://test-acme.atlassian.net",
+            Some("http://127.0.0.1:8080"),
+        );
+        assert!(is_test_name(&test), "{test}");
     }
 }

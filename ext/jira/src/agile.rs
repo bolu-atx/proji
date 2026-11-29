@@ -54,10 +54,12 @@ use crate::boards::{BoardColumn, BoardConfig, ConstraintType, Estimation};
 use crate::day::Day;
 use crate::views::blocks::Block;
 
+pub mod assemble;
 pub mod board;
 pub mod columns;
 pub mod days;
 pub mod epics;
+pub mod filters;
 pub mod limits;
 pub mod planning;
 pub mod points;

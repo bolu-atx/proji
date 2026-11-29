@@ -108,7 +108,7 @@ pub(super) enum Halt {
 pub(super) struct Parts {
     pub(super) outcome: RefreshOutcome,
     pub(super) text: Option<String>,
-    details: Option<DetailsView>,
+    pub(super) details: Option<DetailsView>,
 }
 
 /// Why `run` ended early.
@@ -245,11 +245,18 @@ impl Engine {
     pub fn read_details(&self, issue_id: &str) -> Result<DetailsRead, StoreError> {
         let found = saved::read(&self.store, issue_id)?;
         Ok(match found {
-            Some(found) => DetailsRead {
-                issue_id: issue_id.to_owned(),
-                details: Some(view::build(&found, &self.shown())),
-                text: None,
-            },
+            Some(found) => {
+                let mut details = view::build(&found, &self.shown());
+                // Open changes to Jira show on the pane, in words (`overlay.rs`).
+                if let Some(overlay) = self.store.overlay() {
+                    overlay.apply_details(issue_id, &mut details);
+                }
+                DetailsRead {
+                    issue_id: issue_id.to_owned(),
+                    details: Some(details),
+                    text: None,
+                }
+            }
             None => DetailsRead {
                 issue_id: issue_id.to_owned(),
                 details: None,

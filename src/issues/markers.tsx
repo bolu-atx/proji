@@ -6,7 +6,7 @@
 
 import { Text, View } from "nsh";
 
-import type { Marker, ViewRow } from "jira";
+import type { Marker } from "jira";
 
 import { Icon, type IconName, type IconTone } from "../ui/icon";
 import { TextTooltip } from "../ui/text-tooltip";
@@ -32,9 +32,18 @@ function Mark(props: MarkProps) {
   );
 }
 
+/** What the markers need from a row: Planning rows and Sprint cards have these fields too. */
+export interface MarkerRow {
+  id: string;
+  blocked?: Marker | null;
+  blockedUnknown?: Marker | null;
+  blocking?: Marker | null;
+  belowBlocked?: Marker | null;
+}
+
 /** The markers of a row, right-aligned in a fixed-width slot so that they line up from row to row
  * next to the labels and the date. Nothing shows for a row with no marker. */
-export function Markers(props: { row: () => ViewRow }) {
+export function Markers(props: { row: () => MarkerRow }) {
   const any = () => Boolean(props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
   return (
     <If when={any()}>

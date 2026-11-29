@@ -1,0 +1,71 @@
+//! The schema of the outbox file: its own migrations and its own `user_version`, counted from 1.
+//! Never edit an existing migration. A migration runs in its own transaction (see
+//! `store/schema.rs`, which does the work for the outbox too). The issue cache has other
+//! migrations and never touches this file.
+
+/// The outbox migrations. Migration `n` (counting from 1) takes the file from version `n - 1` to `n`.
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1];
+
+/// The newest outbox version this code knows.
+pub const LATEST: i64 = MIGRATIONS.len() as i64;
+
+// `application_id` is the same as the issue cache's (`store/schema.rs`): `Store` checks it on every open and
+// before each migration. The file NAME tells the two apart. A file of one kind under the other's name fails to
+// migrate or is "newer", and is not changed.
+//
+// Rows are in scope for ONE site and ONE account (`site` is the name of the issue-cache file, a
+// hash of the site; `account` is the Jira account ID). A reader never shows or sends a row of
+// another account.
+// - `changes.kind` and `changes.parts` are JSON that `outbox::codec` writes and
+//   `PendingChange::restore` checks. A row that does not restore is kept and never sent.
+// - `changes.shown` holds only display names (status or person), never an email or a token.
+// - Times are seconds since 1970 from the wall clock. `auto_boot` is the run of the app that last
+//   checked the change by itself. `draft_edit` is the edit number of the draft that a comment
+//   change posts.
+// - `drafts.edit_no` grows with every edit. A save with a lower number never replaces a higher one.
+// - `used_comments` says which comment IDs already proved a posted comment: one comment proves one
+//   change.
+const MIGRATION_1: &str = "
+PRAGMA application_id = 1886547818;
+
+CREATE TABLE changes (
+    local_id TEXT PRIMARY KEY,
+    site TEXT NOT NULL,
+    account TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('status', 'assignee', 'comment', 'move')),
+    kind TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    shown TEXT NOT NULL DEFAULT '{}',
+    message_title TEXT,
+    message_todo TEXT,
+    message_screen TEXT,
+    message_dismissed INTEGER NOT NULL DEFAULT 0 CHECK (message_dismissed IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    auto_boot TEXT,
+    last_check_at INTEGER,
+    draft_edit INTEGER
+) STRICT;
+CREATE INDEX changes_scope ON changes (site, account, issue_id);
+
+CREATE TABLE drafts (
+    site TEXT NOT NULL,
+    account TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    edit_no INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (site, account, issue_id)
+) STRICT;
+
+CREATE TABLE used_comments (
+    site TEXT NOT NULL,
+    account TEXT NOT NULL,
+    comment_id TEXT NOT NULL,
+    change_id TEXT NOT NULL,
+    used_at INTEGER NOT NULL,
+    PRIMARY KEY (site, account, comment_id)
+) STRICT;
+";

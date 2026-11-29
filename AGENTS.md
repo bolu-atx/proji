@@ -54,6 +54,7 @@ issue is one story. Do not start feature work without an agreed story.
 scripts/safe-env.sh nsh run --background         # dev app, does not take keyboard focus
 scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
+scripts/local-jira.sh        # mock Jira with a full made-up fixture + the packaged app "proji local" (never `nsh run`; docs/verification.md#local-jira)
 ```
 
 The app opens the user's real issue database, can start a sync and runs the setup check when a setup problem shows: that can read the user's
@@ -81,7 +82,9 @@ seconds.
 | `src/issues/` sort and filter | `list-filter-state.ts` (choices, layer), `filter-menu.tsx`, `sort-menu.tsx`, `filter-chips.tsx`; `src/ui/popup-menu.tsx` and `choice-list.tsx` wrap `Popover` and `Command`. Rust: `ext/jira/src/views/{sort,filter,choices}.rs`, `priorities.rs` |
 | `src/issues/details*.ts(x)`, `src/ui/rich-text.tsx` | The details pane (story 4.1). `RichText` is the only file that imports `TextView`: all Jira text goes through it |
 | `src/settings/` | The Settings view (story 6.3): state, actions, screen, stand-in and test app. Rust: `ext/jira/src/settings/`, called as `Session` members |
+| `src/boards/` | Planning and Sprint (stories 7.2 and 7.3, written, not run): the shared board choice, the two states, the lists, lanes, cards, the sidebars, the actions and a stand-in. Rust side: `ext/jira/src/agile/` (rules), `ext/jira/src/agile_view/` (what crosses), `ext/jira/src/store/boards/view.rs` (the one read) |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
+| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `writes_view.rs`, `library/changes.rs` | Changes to Jira (stories 8.1 to 8.3, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words. See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

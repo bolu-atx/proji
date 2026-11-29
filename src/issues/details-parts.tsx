@@ -4,7 +4,7 @@
 // Every sentence that depends on data is Rust's.
 
 import { Text, View } from "nsh";
-import type { BodyView, CommentView, Property, RelRow, StatusKind, ViewRow } from "jira";
+import type { BodyView, CommentView, Property, RelRow, StatusKind } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -12,7 +12,7 @@ import { Icon } from "../ui/icon";
 import { ProgressText } from "../ui/progress-text";
 import { RichText } from "../ui/rich-text";
 import { StatusIcon } from "../ui/status-icon";
-import type { DetailsHost, TimelineDates } from "./details-host";
+import type { DetailsHost, DetailsRow, TimelineDates } from "./details-host";
 import type { Details } from "./details-state";
 
 /** One row of the pane's list. `kind` says which part draws it, `key` identifies it. */
@@ -21,7 +21,7 @@ export type Item =
   | { kind: "state"; key: "state" }
   | { kind: "notes"; key: "notes"; lines: readonly string[] }
   | { kind: "dates"; key: "dates"; dates: TimelineDates }
-  | { kind: "facts"; key: "facts"; row: ViewRow }
+  | { kind: "facts"; key: "facts"; row: DetailsRow }
   | { kind: "props"; key: "props"; props: readonly Property[] }
   | { kind: "rel"; key: string; row: RelRow }
   | { kind: "description"; key: "description"; body: BodyView }
@@ -104,7 +104,7 @@ export function Notes(props: { lines: () => readonly string[] }) {
 }
 
 /** What the row says, until the details arrive. */
-export function Facts(props: { row: () => ViewRow }) {
+export function Facts(props: { row: () => DetailsRow }) {
   return (
     <View testID="details:facts" class="gap-0.5 px-4">
       <Fact label="Parent" value={props.row().parentKey} />
