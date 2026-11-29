@@ -375,6 +375,15 @@ test("a save that fails shows the problem and stays on the review", async () => 
   expect(app.enabled("id:onboarding-next")).toBe(true); // a second try is allowed
 });
 
+test("Esc during a save does nothing, and the result still shows", async () => {
+  const app = await launch({ saveMs: 200 });
+  await toReview(app);
+  await app.press("id:onboarding-next");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:onboarding-saved");
+  expect(texts(app)).toContain("You're ready");
+});
+
 test("in a test run the last screen says that nothing was saved", async () => {
   const app = await launch({ review: "test" });
   await toReview(app);

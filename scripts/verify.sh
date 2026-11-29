@@ -54,7 +54,7 @@ fi
 manifest=ext/jira/Cargo.toml
 # probes/ holds technical tests. Each probe is its own NSH app with its own Rust crates and
 # Cargo.lock files, so the gate checks each one by itself.
-probe_manifests=(probes/fixture/Cargo.toml probes/list/ext/list-native/Cargo.toml)
+probe_manifests=(probes/fixture/Cargo.toml probes/list/ext/list-native/Cargo.toml probes/timeline/ext/timeline-native/Cargo.toml)
 
 cargo fmt --manifest-path "$manifest" -- --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
@@ -64,6 +64,7 @@ for probe in "${probe_manifests[@]}"; do
 done
 nsh check # tsconfig.json leaves probes/ out: their native modules have no types here
 nsh check probes/list
+nsh check probes/timeline
 # tests/e2e is a test-only app for scripts/e2e/run.sh. It calls the real `jira` module.
 nsh check tests/e2e
 
@@ -74,6 +75,7 @@ trap 'rm -f "$build_log"' EXIT
 nsh build 2>&1 | tee "$build_log"
 # Without -o, `nsh build` writes to .nsh/out in the current folder, which is the root app's.
 nsh build probes/list -o probes/list/.nsh/out 2>&1 | tee -a "$build_log"
+nsh build probes/timeline -o probes/timeline/.nsh/out 2>&1 | tee -a "$build_log"
 nsh build tests/e2e -o tests/e2e/.nsh/out 2>&1 | tee -a "$build_log"
 if grep -Eq '(^|[[:space:]])warn(ing)?([[:space:]]|:)' "$build_log"; then
   echo "error: nsh build printed warnings (see above)" >&2
@@ -100,6 +102,10 @@ while IFS= read -r file; do
 done <<<"$root_tests"
 # probes/list/bench/ is not in the gate: it takes timings. See the comment in its file.
 for file in probes/list/tests/*.test.tsx; do
+  nsh test "$file"
+done
+# probes/timeline's tests are written but have not been run. The gate runs them like probes/list's.
+for file in probes/timeline/tests/*.test.tsx; do
   nsh test "$file"
 done
 

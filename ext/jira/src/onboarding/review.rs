@@ -401,6 +401,10 @@ impl Session {
         if plan.config.site != address || plan.config.email != email {
             return failed(not_reviewed());
         }
+        // Test mode changed since the review: what it showed is no longer what a save would do.
+        if inspection.is_none() != self.is_local() {
+            return failed(not_reviewed());
+        }
         if plan.needs_confirmation && !confirmed {
             return failed(problem_of(
                 ProblemCode::ConfirmNeeded,

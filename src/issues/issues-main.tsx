@@ -11,12 +11,12 @@ import { ViewHeader } from "./view-header";
 /** The main area: the view's header, then what its state calls for. Saved issues are never
  * hidden by a problem: a problem above them is a banner. With none saved, a setup problem reuses the
  * setup screen. */
-export function IssuesMain(props: { issues: Issues; shortcuts: Shortcuts; setup: SetupCheck }) {
+export function IssuesMain(props: { issues: Issues; shortcuts: Shortcuts; setup: SetupCheck; again: boolean }) {
   const mode = () => props.issues.mode();
   return (
     <View class="flex-1">
       <ViewHeader issues={props.issues} shortcuts={props.shortcuts} />
-      <Banner issues={props.issues} shortcuts={props.shortcuts} setup={props.setup} />
+      <Banner issues={props.issues} shortcuts={props.shortcuts} setup={props.setup} again={props.again} />
       <ReadError issues={props.issues} shortcuts={props.shortcuts} />
       <If when={mode() === "list"}>
         <RowList issues={props.issues} onWidth={props.issues.setWidth} />
@@ -28,7 +28,7 @@ export function IssuesMain(props: { issues: Issues; shortcuts: Shortcuts; setup:
         <Syncing issues={props.issues} />
       </If>
       <If when={mode() === "setup"}>
-        <SetupScreen check={props.setup} shortcuts={props.shortcuts} />
+        <SetupScreen check={props.setup} shortcuts={props.shortcuts} again={props.again} />
       </If>
       <If when={mode() === "error"}>
         <Problem issues={props.issues} shortcuts={props.shortcuts} />

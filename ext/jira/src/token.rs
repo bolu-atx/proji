@@ -112,12 +112,18 @@ pub fn resolve(sources: &Sources<'_>) -> Result<Token, TokenError> {
     }
 }
 
+/// True if `raw` can be sent as a token: not empty, and no control character inside.
+pub fn usable(raw: &str) -> bool {
+    let value = raw.trim();
+    !value.is_empty() && !value.chars().any(char::is_control)
+}
+
 fn accept(raw: &str, source: TokenSource) -> Result<Token, TokenError> {
     let value = raw.trim();
     if value.is_empty() {
         return Err(TokenError::Empty(source));
     }
-    if value.chars().any(char::is_control) {
+    if !usable(value) {
         return Err(TokenError::Invalid(source));
     }
     Ok(Token {

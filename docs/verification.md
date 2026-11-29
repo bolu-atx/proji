@@ -340,9 +340,13 @@ settings (`scripts/safe-env.sh --check`), it starts itself again under `scripts/
 parts protect the tests:
 
 - Tests open the real `App.tsx` only through `openRealApp` in `src/setup/open-app.ts`. It replaces
-  `Setup.check`, `Library.open`, `Views.issueUrl`, `openUrl` and `Clipboard.writeText` (`open`'s `modules`), and `open`
-  rejects if it cannot. A test that replaced only some of them could open the user's real database or a real browser,
-  so `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the five.
+  `Setup.check`, `Library.open`, `Views.issueUrl`, `Onboarding.status`, `Onboarding.open`, `openUrl` and
+  `Clipboard.writeText` (`open`'s `modules`), and `open` rejects if it cannot. A test that replaced only some of them
+  could open the user's real database, read the settings, save a token or open a real browser, so
+  `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the
+  seven. The defaults: `Onboarding.status` says `ready`, and `Onboarding.open` gives the stand-in of
+  `src/onboarding/fake-controls.ts`, whose save touches no file. A test passes its own with `onboardingStatus` and
+  `onboardingOpen`.
   It fails for any other file that opens `App.tsx`, renames `open`, or names a path to `App.tsx`
   outside `openRealApp(`. The files in `tests/e2e/` and `probes/` are not checked: `run.sh` starts the
   first, and each probe is its own app. The check reads text, so a path built from pieces of a string
@@ -415,6 +419,15 @@ in the normal app. The root commands do not cover a probe, so it has its own
 - A probe uses `ext/jira` code through a Cargo path dependency. That does not
   register the `jira` module in the probe. Only crates listed in `nsh.json`
   register.
+- `probes/timeline` is story 1.4's probe: 5,000 fake issues with 5 years of
+  dates and 2,000 blocker links, drawn as a Gantt timeline in two ways that can
+  be compared later. Both share one fixed name column and one list; the
+  `views` approach draws each visible row's bars as views, and the `canvas`
+  approach draws them on one canvas behind the list. Rust owns the dates, the
+  tree, the zoom anchor and everything a frame contains; TSX draws and takes
+  input. Its Rust and headless TSX tests are written but **have not been run**,
+  and no speed measurement of it has been run either. It has no `verify.sh` of
+  its own: the root gate checks, builds and tests it like `probes/list`.
 - `probes/packaged` has headless tests for the Rust folder rules, SQLite,
   the keychain seam and shortcut sequences. It fakes the keychain in every test. It is
   story 1.3's probe and keeps its own keychain code: the main app does not use it.

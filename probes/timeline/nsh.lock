@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "timeline-native",
+      "version": "0.1.0",
+      "path": "ext/timeline-native",
+      "module": "timeline-native"
+    }
+  ]
+}

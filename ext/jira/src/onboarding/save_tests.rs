@@ -475,3 +475,25 @@ fn the_owner_rules_work_on_the_facts_of_a_target() {
     let problem = save_problem(save::SaveError::Folder(F::FolderOwner), Path::new("/x"));
     assert_eq!(problem.title, "The config folder belongs to another user");
 }
+
+#[test]
+fn a_save_is_refused_if_test_mode_changed_after_the_review() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    for starts_local in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = primed(dir.path(), &[], &["APP"]);
+        let local = Arc::new(AtomicBool::new(starts_local));
+        let (flag, path) = (local.clone(), dir.path().as_os_str().to_owned());
+        Arc::get_mut(&mut session).unwrap().env = Arc::new(move |name| match name {
+            "PROJI_CONFIG_DIR" => Some(path.clone()),
+            "JIRA_API_BASE" if flag.load(Ordering::SeqCst) => Some("http://127.0.0.1:9".into()),
+            _ => None,
+        });
+        assert!(session.review(NEW_SITE, EMAIL).ok);
+        local.store(!starts_local, Ordering::SeqCst);
+        let result = session.save(NEW_SITE, EMAIL, true);
+        assert!(!result.ok && !result.saved);
+        assert!(!dir.path().join("credentials.json").exists());
+        assert!(!dir.path().join("config.toml").exists());
+    }
+}

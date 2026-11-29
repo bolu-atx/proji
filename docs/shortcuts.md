@@ -14,7 +14,12 @@ the next and previous pane, and wider and narrower for the focused pane. Stories
 anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
 Story 2.3 adds "Check setup again"
 (`setup.check`, `src/setup/setup-actions.ts`): it has no shortcut, because `Cmd+R` is for sync, and it is
-disabled while a check runs. Headless tests cover the cases below that
+disabled while a check runs. The connected onboarding adds "Set up again" (`setup.again`, group Setup, no keys, context
+`global`, `src/setup/setup-actions.ts`): it opens onboarding. A window without onboarding (a test app) has no such action.
+It shows as a button on the setup screen and in the banner when the problem is a setup problem. It reads
+`Onboarding.status()` when it runs, so the site and email are current, and starts no check and no sync. The onboarding
+screen binds its own actions (`onboarding.back`, Esc, in the `dialog` context) only while it is mounted: the Issues view
+and its keys are not mounted then. Headless tests (written, not run) cover the cases below that
 apply now. The palette, help, menus, tooltips and the other hint places do not
 exist yet. Scripted keys worked in a real
 window. No one has tried them by hand yet. The story 1.3 probe is separate: the

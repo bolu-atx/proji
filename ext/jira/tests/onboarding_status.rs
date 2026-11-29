@@ -237,6 +237,21 @@ fn a_broken_or_foreign_token_file_is_not_new() {
 }
 
 #[test]
+fn an_empty_or_unusable_saved_token_is_broken_not_ready() {
+    for token in ["", "  ", "FAKE\nsecond-line"] {
+        let dir = tempfile::tempdir().unwrap();
+        write_config(dir.path(), &config_text(&["APP"]));
+        let site = jira::config::load(dir.path(), false).unwrap();
+        let text = serde_json::json!({ "site": site.site, "email": site.email, "token": token })
+            .to_string();
+        write_credentials(dir.path(), &text);
+        let status = status_in(dir.path(), &[]);
+        assert_eq!(status.reason, StatusReason::BrokenToken, "{token:?}");
+        assert!(!status.needed && status.can_start_over);
+    }
+}
+
+#[test]
 fn nothing_in_a_status_repeats_a_file_value() {
     let dir = tempfile::tempdir().unwrap();
     write_config(

@@ -208,7 +208,8 @@ export function createOnboarding(options: {
 
   /** Esc, or the Back button. What was typed stays. While something runs, the answer is dropped. */
   function back() {
-    if (closed || step() === "done") return;
+    // A save that was agreed to cannot be stopped halfway: wait for its result.
+    if (closed || step() === "done" || busy() === "saving") return;
     if (busy() !== null) {
       attempt++;
       busy.set(null);
@@ -234,7 +235,7 @@ export function createOnboarding(options: {
 
   /** Whether Back does anything now. */
   function canGoBack(): boolean {
-    if (closed || step() === "done") return false;
+    if (closed || step() === "done" || busy() === "saving") return false;
     return step() !== "connect" || busy() !== null || options.onCancel !== undefined;
   }
 
