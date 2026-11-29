@@ -108,7 +108,7 @@ fn each_migration_runs_once_and_in_order_on_an_older_database() {
     let dir = tempfile::tempdir().unwrap();
     drop(Store::open_with(dir.path(), "test.sqlite", &ladder(0), &mut |_| {}).unwrap());
     // Upgrade by one version, then by one more.
-    for (upto, expected) in [(1, 2), (2, 3)] {
+    for (upto, expected) in [(1, schema::LATEST + 1), (2, schema::LATEST + 2)] {
         drop(Store::open_with(dir.path(), "test.sqlite", &ladder(upto), &mut |_| {}).unwrap());
         let conn = raw(&dir.path().join("test.sqlite"));
         let version: i64 = conn
@@ -143,7 +143,11 @@ fn a_failed_migration_rolls_back_alone_and_the_version_stays() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 2, "the migrations before the failed one stay done");
+    assert_eq!(
+        version,
+        schema::LATEST + 1,
+        "the migrations before the failed one stay done"
+    );
     let names: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
         .unwrap()
@@ -167,7 +171,7 @@ fn a_failed_migration_rolls_back_alone_and_the_version_stays() {
     let version: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, schema::LATEST + 2);
 }
 
 #[test]

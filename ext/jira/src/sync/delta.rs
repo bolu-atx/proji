@@ -64,5 +64,7 @@ pub async fn fetch_delta(p: &Params<'_>, since: SystemTime) -> Result<Batch, Syn
         unavailable,
         start_dates: Vec::new(),
         gone: Vec::new(),
+        // A delta never asks for the priority order.
+        priority_order: None,
     })
 }

@@ -74,6 +74,10 @@ pub struct FakeIssue {
     pub assignee: Option<(String, String)>,
     /// Replaces `issuelinks` as it is.
     pub links_json: Option<Value>,
+    /// The `priority` field as it is. `None`: the field is absent. `Some(Value::Null)`: null.
+    pub priority_json: Option<Value>,
+    /// The `fixVersions` field as it is. `None`: the field is absent.
+    pub versions_json: Option<Value>,
 }
 
 impl FakeIssue {
@@ -95,9 +99,30 @@ impl FakeIssue {
             labels: Vec::new(),
             assignee: None,
             links_json: None,
+            priority_json: None,
+            versions_json: None,
         }
     }
 
+    /// Sets the priority to `{id, name}`.
+    pub fn priority(mut self, id: &str, name: &str) -> Self {
+        self.priority_json = Some(json!({"id": id, "name": name}));
+        self
+    }
+
+    /// Sets the fix versions to `(id, name)` pairs.
+    pub fn versions(mut self, versions: &[(&str, &str)]) -> Self {
+        self.versions_json = Some(Value::Array(
+            versions
+                .iter()
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect(),
+        ));
+        self
+    }
+}
+
+impl FakeIssue {
     pub fn closed_days_ago(mut self, days: u64) -> Self {
         self.category = "done".to_owned();
         self.changed = days_ago(days);
@@ -194,6 +219,15 @@ pub struct State {
     pub omit_category_date: bool,
     /// IDs of issues whose reply has no `project`.
     pub omit_project: HashSet<String>,
+    /// The site's priorities, in the order that `priority/search` lists them. `None`: the route
+    /// answers 404 (a site where the read is not possible).
+    pub priorities: Option<Vec<(String, String)>>,
+    /// Makes `priority/search` fail with this status.
+    pub priorities_status: Option<u16>,
+    /// Priorities per page of `priority/search`.
+    pub priority_page_size: usize,
+    /// The query of each `priority/search` request, without the path.
+    pub priority_requests: Vec<String>,
 }
 
 /// The fake. Clone it to share the data with the server.
@@ -237,6 +271,10 @@ impl FakeJira {
                 bulk_fields: Vec::new(),
                 omit_category_date: false,
                 omit_project: HashSet::new(),
+                priorities: None,
+                priorities_status: None,
+                priority_page_size: 100,
+                priority_requests: Vec::new(),
             })),
         }
     }
@@ -258,6 +296,7 @@ impl FakeJira {
                 ("POST", "/rest/api/3/search/jql") => "search",
                 ("POST", "/rest/api/3/issue/bulkfetch") => "bulk",
                 ("GET", _) if path.starts_with("/rest/api/3/project/") => "project",
+                ("GET", "/rest/api/3/priority/search") => "priorities",
                 _ => "",
             };
             if let Some(rule) = state
@@ -278,6 +317,9 @@ impl FakeJira {
                 ),
                 ("POST", "/rest/api/3/search/jql") => search(&mut state, &body),
                 ("POST", "/rest/api/3/issue/bulkfetch") => bulk(&mut state, &body),
+                ("GET", "/rest/api/3/priority/search") => {
+                    priorities(&mut state, request.path.split_once('?').map_or("", |p| p.1))
+                }
                 ("GET", _) if path.starts_with("/rest/api/3/project/") => {
                     let key = &path["/rest/api/3/project/".len()..];
                     if state.fail_project.as_deref() == Some(key) {
@@ -347,6 +389,12 @@ fn render(state: &State, issue: &FakeIssue, wanted: &HashSet<String>) -> Value {
     fields.insert("updated".into(), json!(jira_stamp(issue.updated)));
     if let Some(due) = &issue.due {
         fields.insert("duedate".into(), due.clone());
+    }
+    if let Some(priority) = &issue.priority_json {
+        fields.insert("priority".into(), priority.clone());
+    }
+    if let Some(versions) = &issue.versions_json {
+        fields.insert("fixVersions".into(), versions.clone());
     }
     for (field, value) in &issue.start {
         fields.insert(field.clone(), value.clone());
@@ -573,4 +621,40 @@ fn bulk(state: &mut State, body: &Value) -> Reply {
     issues.sort_by_key(|(id, _)| *id);
     let issues: Vec<Value> = issues.into_iter().map(|(_, v)| v).collect();
     Reply::ok(&json!({"issues": issues, "issueErrors": errors}).to_string())
+}
+
+/// `GET /rest/api/3/priority/search?startAt=N&maxResults=M`. Only these two names, each once, are
+/// understood: any other query is a 400.
+fn priorities(state: &mut State, query: &str) -> Reply {
+    state.priority_requests.push(query.to_owned());
+    if let Some(status) = state.priorities_status {
+        return Reply::json(status, "{}");
+    }
+    let Some(list) = state.priorities.clone() else {
+        return Reply::json(404, "{}");
+    };
+    let mut start: Option<usize> = None;
+    let mut max: Option<usize> = None;
+    for pair in query.split('&') {
+        match pair.split_once('=') {
+            Some(("startAt", v)) if start.is_none() => start = v.parse().ok(),
+            Some(("maxResults", v)) if max.is_none() => max = v.parse().ok(),
+            _ => return Reply::json(400, r#"{"errorMessages":["unknown query"]}"#),
+        }
+    }
+    let (Some(start), Some(max)) = (start, max) else {
+        return Reply::json(400, "{}");
+    };
+    let size = max.min(state.priority_page_size);
+    let page: Vec<Value> = list
+        .iter()
+        .skip(start)
+        .take(size)
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
+    Reply::ok(
+        &json!({"values": page, "startAt": start, "maxResults": size,
+                "total": list.len(), "isLast": start + size >= list.len()})
+        .to_string(),
+    )
 }

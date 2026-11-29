@@ -13,7 +13,7 @@ use crate::store::StoreError;
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
 
 /// The migrations. Migration `n` (counting from 1) takes the database from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3];
 
 /// The newest version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -121,6 +121,24 @@ CREATE TABLE link_targets (
 const MIGRATION_2: &str = "
 ALTER TABLE sync_state ADD COLUMN last_full_finished_at TEXT;
 ALTER TABLE sync_state ADD COLUMN full_projects TEXT;
+";
+
+// Story 4.3. `priority_id` and `priority_name` are the issue's priority. `fix_versions` is a JSON
+// array of `{"id","name"}`: NULL means unknown (the issue was saved before this version), `[]` means
+// the issue has none. `priorities` is the site's priority order from the last full sync that could
+// read it: `position` 0 is the first. Rows from version 2 have no values yet, so the migration
+// clears the scope of the last full sync (`full_projects`): the next sync is a FULL one and fills
+// them. It removes no row.
+const MIGRATION_3: &str = "
+ALTER TABLE issues ADD COLUMN priority_id TEXT;
+ALTER TABLE issues ADD COLUMN priority_name TEXT;
+ALTER TABLE issues ADD COLUMN fix_versions TEXT;
+CREATE TABLE priorities (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    position INTEGER NOT NULL
+) STRICT;
+UPDATE sync_state SET full_projects = NULL;
 ";
 
 /// Checks, inside a transaction, that the file is ours or still empty, and that its version is not

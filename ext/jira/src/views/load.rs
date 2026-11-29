@@ -34,6 +34,28 @@ pub struct Node {
     pub due: Option<String>,
     /// True if saved only as a parent.
     pub is_context: bool,
+    /// The key of the issue's project.
+    pub project_key: Option<String>,
+    /// The assignee's display name.
+    pub assignee_name: Option<String>,
+    /// The priority ID.
+    pub priority_id: Option<String>,
+    /// The priority name.
+    pub priority_name: Option<String>,
+    /// The place of the priority in the site's order (0 is first), if proji knows that order.
+    pub priority_pos: Option<usize>,
+    /// The fix versions. `None` means unknown (never synced or unreadable), which is not the same
+    /// as `Some(vec![])`, no version.
+    pub versions: Option<Vec<VersionRef>>,
+}
+
+/// A fix version of an issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionRef {
+    /// The version ID. It is unique, also across projects.
+    pub id: String,
+    /// The name. Two projects can use the same name.
+    pub name: Option<String>,
 }
 
 /// A saved project.
@@ -65,8 +87,23 @@ pub struct Loaded {
 const ISSUES: &str = "
 SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i.parent_id,
        EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
-       i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context
-FROM issues i";
+       i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context,
+       i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions
+FROM issues i LEFT JOIN priorities pr ON pr.id = i.priority_id";
+
+/// The fix versions as saved: a JSON array of `{"id","name"}`. NULL or text that cannot be read is
+/// unknown, never "no version".
+fn parse_versions(text: Option<String>) -> Option<Vec<VersionRef>> {
+    let value: serde_json::Value = serde_json::from_str(&text?).ok()?;
+    let mut versions = Vec::new();
+    for item in value.as_array()? {
+        versions.push(VersionRef {
+            id: item.get("id")?.as_str()?.to_owned(),
+            name: item.get("name").and_then(|n| n.as_str()).map(str::to_owned),
+        });
+    }
+    Some(versions)
+}
 
 /// Reads the state, the projects and the issues.
 pub fn load(store: &Store) -> Result<Loaded, StoreError> {
@@ -105,6 +142,14 @@ pub fn load(store: &Store) -> Result<Loaded, StoreError> {
                     updated: row.get(11)?,
                     due: row.get(12)?,
                     is_context: row.get::<_, i64>(13)? == 1,
+                    project_key: row.get(14)?,
+                    assignee_name: row.get(15)?,
+                    priority_id: row.get(16)?,
+                    priority_name: row.get(17)?,
+                    priority_pos: row
+                        .get::<_, Option<i64>>(18)?
+                        .and_then(|p| usize::try_from(p).ok()),
+                    versions: parse_versions(row.get(19)?),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -139,7 +184,7 @@ pub fn ranks(nodes: &[Node]) -> Vec<usize> {
 }
 
 /// Jira IDs are numbers: `9` comes before `10`. Other text compares as text.
-fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
+pub(crate) fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
     if digits(a) && digits(b) {
         a.len().cmp(&b.len()).then_with(|| a.cmp(b))

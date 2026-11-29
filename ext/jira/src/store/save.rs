@@ -13,6 +13,7 @@ use rusqlite::{OptionalExtension, Transaction, named_params};
 use crate::account::{Account, ProjectInfo};
 use crate::day::Day;
 use crate::issue::{DateField, Direction, Field, Issue, IssueRef, Link};
+use crate::priorities::PriorityInfo;
 use crate::store::read::StoredState;
 use crate::store::{Store, StoreError, change, remove};
 use crate::sync::kind::Kind;
@@ -48,6 +49,9 @@ pub struct Batch {
     /// one becomes a context issue (with its fresh data from `context`, if Jira sent any) and stays
     /// only if a saved issue needs it as a parent. One that is also in `unavailable` never stays.
     pub gone: Vec<String>,
+    /// The site's priority order, first priority first, from a full sync that could read it.
+    /// `None` keeps the saved order (the read was refused, or this is a delta, which never asks).
+    pub priority_order: Option<Vec<PriorityInfo>>,
 }
 
 /// One step of the save. The hook runs after the step's work.
@@ -117,11 +121,13 @@ pub struct Saved {
 const UPSERT: &str = "
 INSERT INTO issues (id, key, project_id, project_key, summary, status_name, status_category,
     type_id, type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
-    assignee_name, created, updated, due_date, start_date, start_field, is_context, fetched_at)
+    assignee_name, created, updated, due_date, start_date, start_field, is_context, fetched_at,
+    priority_id, priority_name, fix_versions)
 VALUES (:id, :key, :project_id, :project_key, :summary, :status_name, :status_category,
     :type_id, :type_name, :type_level, :type_subtask, :parent_id, :labels, :assignee_account_id,
     :assignee_name, :created, :updated, :due_value, :start_value,
-    CASE WHEN :start_mode = 1 THEN :start_field END, :context, :fetched_at)
+    CASE WHEN :start_mode = 1 THEN :start_field END, :context, :fetched_at,
+    :priority_id, :priority_name, :fix_versions)
 ON CONFLICT (id) DO UPDATE SET
     key = excluded.key,
     project_id = CASE WHEN :has_project THEN excluded.project_id ELSE issues.project_id END,
@@ -146,7 +152,12 @@ ON CONFLICT (id) DO UPDATE SET
     start_field = CASE WHEN :start_mode = 1 THEN :start_field
         WHEN issues.start_field IS :start_field THEN issues.start_field END,
     is_context = CASE WHEN :context = 0 THEN 0 ELSE issues.is_context END,
-    fetched_at = excluded.fetched_at";
+    fetched_at = excluded.fetched_at,
+    priority_id = CASE WHEN :priority_mode = 1 THEN excluded.priority_id ELSE issues.priority_id END,
+    priority_name = CASE WHEN :priority_mode = 1 THEN excluded.priority_name
+        ELSE issues.priority_name END,
+    fix_versions = CASE WHEN :versions_mode = 1 THEN excluded.fix_versions
+        ELSE issues.fix_versions END";
 
 /// `(mode, value)`: mode 1 sets the date (the value may be empty), mode 0 keeps the saved one.
 fn date_args(field: &DateField) -> (i64, Option<String>) {
@@ -154,6 +165,31 @@ fn date_args(field: &DateField) -> (i64, Option<String>) {
         DateField::Day(day) => (1, Some(day.to_string())),
         DateField::Empty => (1, None),
         DateField::Absent | DateField::Invalid => (0, None),
+    }
+}
+
+/// `(mode, id, name)` of the priority: mode 1 sets it (`None`s clear it), mode 0 keeps the saved one.
+fn priority_args(field: &Field<crate::issue::Priority>) -> (i64, Option<String>, Option<String>) {
+    match field {
+        Field::Value(priority) => (1, priority.id.clone(), priority.name.clone()),
+        Field::Null => (1, None, None),
+        Field::Absent | Field::Invalid => (0, None, None),
+    }
+}
+
+/// `(mode, json)` of the fix versions: `null` and an empty list both save `[]`.
+fn versions_args(field: &Field<Vec<crate::issue::Version>>) -> (i64, Option<String>) {
+    let json = |list: &[crate::issue::Version]| {
+        let items: Vec<serde_json::Value> = list
+            .iter()
+            .map(|v| serde_json::json!({"id": v.id, "name": v.name}))
+            .collect();
+        serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_owned())
+    };
+    match field {
+        Field::Value(list) => (1, Some(json(list))),
+        Field::Null => (1, Some("[]".to_owned())),
+        Field::Absent | Field::Invalid => (0, None),
     }
 }
 
@@ -177,6 +213,8 @@ fn upsert_issue(
 ) -> Result<(), StoreError> {
     let (due_mode, due_value) = date_args(&issue.due);
     let (start_mode, start_value) = date_args(&issue.start);
+    let (priority_mode, priority_id, priority_name) = priority_args(&issue.priority);
+    let (versions_mode, fix_versions) = versions_args(&issue.versions);
     let labels = serde_json::to_string(&issue.labels).unwrap_or_else(|_| "[]".to_owned());
     let parent_id = parent_id_of(issue)?;
     let status = issue.status.as_ref();
@@ -210,6 +248,11 @@ fn upsert_issue(
         ":start_field": start_field,
         ":context": i64::from(context),
         ":fetched_at": fetched_at,
+        ":priority_mode": priority_mode,
+        ":priority_id": priority_id,
+        ":priority_name": priority_name,
+        ":versions_mode": versions_mode,
+        ":fix_versions": fix_versions,
     })?;
     Ok(())
 }
@@ -393,6 +436,9 @@ fn check_batch(batch: &Batch) -> Result<(), StoreError> {
     if batch.kind == Kind::Delta && !batch.gone.is_empty() {
         return Err(bad("a delta sync cannot remove issues"));
     }
+    if batch.kind == Kind::Delta && batch.priority_order.is_some() {
+        return Err(bad("a delta sync does not read the priority order"));
+    }
     Ok(())
 }
 
@@ -434,6 +480,17 @@ pub fn save(
                      last_synced_at = excluded.last_synced_at",
                 rusqlite::params![project.id, project.key, project.name, at],
             )?;
+        }
+        // The priority order is replaced as a whole, in this transaction. No order (the read was
+        // refused, or a delta) keeps the saved one.
+        if let Some(order) = &batch.priority_order {
+            tx.execute("DELETE FROM priorities", [])?;
+            for (position, priority) in order.iter().enumerate() {
+                tx.execute(
+                    "INSERT OR REPLACE INTO priorities (id, name, position) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![priority.id, priority.name, position as i64],
+                )?;
+            }
         }
         hook(Step::Projects)?;
 

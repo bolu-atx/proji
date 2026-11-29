@@ -1,0 +1,5 @@
+[
+  {"test": "list-filter-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "list-filter-restart.test.tsx"}
+]

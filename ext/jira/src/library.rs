@@ -21,6 +21,7 @@ use crate::sync::clock::{self, Shown};
 use crate::sync::engine::{Engine, Start, Wake};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
+use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{self, ViewQuery, ViewRead};
 
 /// A saved change. Read the issues again.
@@ -181,6 +182,31 @@ impl Session {
                 let problem = sync_problem::store(&error);
                 return Err(format!("{}. {}", problem.title, problem.fix));
             }
+        })
+    }
+
+    /// The values that a person can choose for one filter type: from the saved issues of the view,
+    /// ignoring every filter, sorted, with counts and ready-made text, and a search over long lists
+    /// (see `views/choices.rs`). It needs no network and no token. A store that could not open gives
+    /// an empty list. A failed read rejects with a sentence.
+    pub async fn read_choices(
+        this: Instance<Self>,
+        query: ChoicesQuery,
+    ) -> Result<ChoiceList, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(views::build_choices(
+                &views::load::Loaded::default(),
+                &query,
+            ));
+        };
+        let store = engine.store().clone();
+        let result = blocking(move || views::read_choices(&store, &query))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
         })
     }
 
