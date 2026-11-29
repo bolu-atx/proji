@@ -384,6 +384,9 @@ check_settings() {
   return 0
 }
 check_settings || die "the settings are not the safe ones, so the app was not started" 97
+# The bundle again, just before the start: it must still be the one that was checked after packaging.
+again="$(python3 -I "$here/local-jira-prep.py" bundle "$app" "$out")" || die "the packaged app changed, so it was not started" 97
+[ "$again" = "program=$program" ] || die "the packaged app changed, so it was not started" 97
 
 echo "Opening $APP_NAME. Close its window, or press Ctrl+C here, to stop everything."
 started=$SECONDS

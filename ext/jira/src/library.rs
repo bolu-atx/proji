@@ -5,9 +5,20 @@
 //! to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
 //! removes the listener.
 //!
+//! Changes to Jira (stories 8.1 to 8.3) are in `library/changes.rs`.
+//!
 //! Events: `onChange` fires once after a commit, with a revision and no issue data (read the
 //! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
 //! for the engine thread are combined into one. A failed sync fires no change event.
+
+mod boards;
+mod changes;
+mod deliver;
+mod reads;
+mod start;
+mod types;
+
+pub use types::{ChangeEvent, IssuesRead, StartOutcome, StartResult};
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -15,17 +26,20 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
-use crate::boards_view::{
-    BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
+use crate::agile_view;
+use crate::agile_view::wire::{
+    BoardCard, BoardChoicesQuery, BoardPicker, BoardStepRequest, BoardStepResult, IssueFacts,
+    PlanItem, PlanningQuery, PlanningRead, SprintQuery, SprintRead,
 };
-use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
-use crate::relations::{self, RelationsRead};
+use crate::boards_view::{BoardRefresh, WantedResult};
+use crate::detail_view::{DetailsRead, DetailsRefresh};
+use crate::finder::{FindQuery, FindRead};
+use crate::relations::RelationsRead;
+use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
-use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
-use crate::store::read::{self, IssueRow, LinkRow};
-use crate::sync::clock::{self, Shown};
-use crate::sync::engine::details::Mode;
-use crate::sync::engine::{Engine, Start, Wake};
+use crate::store::boards::read::{BoardRaw, BoardsRead};
+use crate::sync::engine::Engine;
+use crate::sync::engine::writes_actions::Target;
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
 use crate::timeline_view::{
@@ -33,68 +47,26 @@ use crate::timeline_view::{
     TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead,
 };
 use crate::views::choices::{ChoiceList, ChoicesQuery};
-use crate::views::{self, ViewQuery, ViewRead};
-
-/// A saved change. Read the issues again.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct ChangeEvent {
-    /// The revision of the saved data.
-    pub revision: u32,
-}
-
-/// What a request to start a sync did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum StartOutcome {
-    /// A sync runs now.
-    Started,
-    /// A sync already runs, here or in another process. Nothing started.
-    AlreadyRunning,
-    /// No sync is due: the last one finished and the start field has not changed.
-    NotNeeded,
-    /// The sync could not start. See `problem`.
-    Failed,
-    /// A delta runs, or Jira asked proji to wait: one full sync is queued and starts by itself.
-    Queued,
-    /// `startSyncing` was called before: the schedule is on, and nothing changed.
-    Scheduled,
-}
-
-/// The answer to a request to start a sync.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct StartResult {
-    /// What happened.
-    pub outcome: StartOutcome,
-    /// Why it did not start, if it did not.
-    pub problem: Option<Problem>,
-    /// The status after the request.
-    pub status: SyncStatus,
-}
-
-/// The saved issues, ready to draw.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct IssuesRead {
-    /// The revision these rows belong to.
-    pub revision: u32,
-    /// Every saved issue, oldest first. Context issues have `isContext` set.
-    pub issues: Vec<IssueRow>,
-    /// Every saved link, once.
-    pub links: Vec<LinkRow>,
-    /// Why nothing could be read, if so.
-    pub problem: Option<Problem>,
-}
+use crate::views::{ViewQuery, ViewRead};
+use crate::writes_view::{
+    AllowedChanges, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, WriteAnswer,
+};
 
 /// The saved issues of one site, and the sync that fills them.
 #[class]
 pub struct Session {
-    engine: Option<Arc<Engine>>,
+    pub(crate) engine: Option<Arc<Engine>>,
     problem: Option<Problem>,
     on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
     on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
+    pub(crate) on_changes: Rc<RefCell<Option<Callback<ChangesEvent>>>>,
     /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
     timeline: timeline_view::Service,
+    /// The prepared Planning and Sprint (stories 7.2 and 7.3). They live on the engine thread.
+    agile: agile_view::Service,
 }
 
-fn stopped<E>(_: E) -> String {
+pub(crate) fn stopped<E>(_: E) -> String {
     "the task stopped before it finished".to_owned()
 }
 
@@ -127,33 +99,7 @@ impl Session {
     /// Reads the saved issues and links in one snapshot, off the engine thread. It needs no
     /// network and no token.
     pub async fn read_issues(this: Instance<Self>) -> Result<IssuesRead, String> {
-        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
-        let Some(engine) = engine else {
-            return Ok(IssuesRead {
-                revision: 0,
-                issues: Vec::new(),
-                links: Vec::new(),
-                problem,
-            });
-        };
-        let store = engine.store().clone();
-        let snapshot = blocking(move || read::snapshot(&store))
-            .await
-            .map_err(stopped)?;
-        Ok(match snapshot {
-            Ok(snapshot) => IssuesRead {
-                revision: u32::try_from(snapshot.revision).unwrap_or(u32::MAX),
-                issues: snapshot.issues,
-                links: snapshot.links,
-                problem: None,
-            },
-            Err(error) => IssuesRead {
-                revision: 0,
-                issues: Vec::new(),
-                links: Vec::new(),
-                problem: Some(sync_problem::store(&error)),
-            },
-        })
+        Self::read_issues_now(this).await
     }
 
     /// Reads one view of the saved issues: the rows are ready to draw (see `views.rs`). It needs
@@ -161,41 +107,7 @@ impl Session {
     /// failed read rejects with a sentence, so the rows on screen stay. A failed sync is
     /// `attention` next to the rows: it never hides them.
     pub async fn read_view(this: Instance<Self>, query: ViewQuery) -> Result<ViewRead, String> {
-        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
-        let Some(engine) = engine else {
-            let problem = problem.unwrap_or_else(|| {
-                sync_problem::store(&crate::store::StoreError::Io {
-                    what: "closed".to_owned(),
-                })
-            });
-            return Ok(views::failed(&query, problem));
-        };
-        let store = engine.store().clone();
-        let asked = query.clone();
-        let result = blocking(move || {
-            let shown = Shown {
-                now: std::time::SystemTime::now(),
-                mono: std::time::Duration::ZERO,
-                zone: clock::local_zone(),
-            };
-            views::read_view(&store, &asked, views::text::this_year(), &shown)
-        })
-        .await
-        .map_err(stopped)?;
-        Ok(match result {
-            Ok(mut read) => {
-                read.attention = engine
-                    .status()
-                    .last_failure
-                    .map(|failure| views::attention::of(failure.problem));
-                read
-            }
-            // A rejection keeps the rows on screen. An answer with no rows would replace them.
-            Err(error) => {
-                let problem = sync_problem::store(&error);
-                return Err(format!("{}. {}", problem.title, problem.fix));
-            }
-        })
+        Self::read_view_now(this, query).await
     }
 
     /// Reads the saved details of one issue (properties, description, comments), ready to draw. It
@@ -205,22 +117,7 @@ impl Session {
         this: Instance<Self>,
         issue_id: String,
     ) -> Result<DetailsRead, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(DetailsRead {
-                issue_id,
-                details: None,
-                text: Some(detail_view::not_saved_text()),
-            });
-        };
-        let wanted = issue_id.clone();
-        let result = blocking(move || engine.read_details(&wanted))
-            .await
-            .map_err(stopped)?;
-        result.map_err(|error| {
-            let problem = sync_problem::store(&error);
-            format!("{}. {}", problem.title, problem.fix)
-        })
+        Self::read_details_now(this, issue_id).await
     }
 
     /// Reads the saved relationships of one issue (story 4.2): the parents, children, blockers and other
@@ -232,37 +129,7 @@ impl Session {
         this: Instance<Self>,
         issue_id: String,
     ) -> Result<RelationsRead, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(RelationsRead {
-                issue_id,
-                relations: None,
-                text: Some(relations::closed_text()),
-            });
-        };
-        let store = engine.store().clone();
-        let wanted = issue_id.clone();
-        let result = blocking(move || {
-            let shown = Shown {
-                now: std::time::SystemTime::now(),
-                mono: std::time::Duration::ZERO,
-                zone: clock::local_zone(),
-            };
-            relations::view(&store, &wanted, &shown)
-        })
-        .await
-        .map_err(stopped)?;
-        match result {
-            Ok(view) => Ok(RelationsRead {
-                issue_id,
-                relations: Some(view),
-                text: None,
-            }),
-            Err(error) => {
-                let problem = sync_problem::store(&error);
-                Err(format!("{}. {}", problem.title, problem.fix))
-            }
-        }
+        Self::read_relations_now(this, issue_id).await
     }
 
     /// Refreshes the details of one issue from Jira and saves them (story 4.1). With `explicit`
@@ -276,25 +143,66 @@ impl Session {
         issue_id: String,
         explicit: bool,
     ) -> Result<DetailsRefresh, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(DetailsRefresh {
-                issue_id,
-                outcome: RefreshOutcome::Failed,
-                text: Some("The saved issues are not open.".to_owned()),
-                details: None,
-            });
-        };
-        let mode = if explicit { Mode::Explicit } else { Mode::Auto };
-        background(async move { engine.refresh_details(issue_id, mode).await })
-            .await
-            .map_err(stopped)
+        Self::refresh_details_now(this, issue_id, explicit).await
     }
 
     /// Cancels the refresh that runs, if any: the pane shows something that is not an issue.
     pub async fn cancel_details(this: Instance<Self>) {
         if let Some(engine) = this.with(|s| s.engine.clone()) {
             engine.cancel_details();
+        }
+    }
+
+    /// Quick find (story 6.1): the saved issues by key or title, ready to draw (see `finder.rs`). It
+    /// needs no network and no token. The index of the revision is built once, off the engine thread,
+    /// and shared. A failed read rejects with a sentence, so the window can offer to try again.
+    pub async fn find(this: Instance<Self>, query: FindQuery) -> Result<FindRead, String> {
+        Self::find_now(this, query).await
+    }
+
+    /// Searches Jira for `text`, only because a person asked (story 6.2). It saves nothing. Every end is
+    /// an outcome with a ready sentence. See `sync/engine/search.rs` for the rules.
+    pub async fn start_jira_search(this: Instance<Self>, text: String) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(
+                0,
+                JiraOutcome::Stopped,
+                Some("The saved issues are not open.".to_owned()),
+            );
+        };
+        background(async move { engine.search_start(text).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(0, JiraOutcome::Stopped, None))
+    }
+
+    /// Loads the next page of search `number`, only because a person asked.
+    pub async fn more_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_more(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// The saved flags of the loaded Jira results again, by ID, for the current revision. It asks
+    /// Jira for nothing.
+    pub async fn recheck_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_recheck(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// Cancels the running Jira search and forgets it: the window closed or the text changed.
+    pub async fn cancel_jira_search(this: Instance<Self>) {
+        if let Some(engine) = this.with(|s| s.engine.clone()) {
+            engine.cancel_search();
         }
     }
 
@@ -306,46 +214,14 @@ impl Session {
         this: Instance<Self>,
         query: ChoicesQuery,
     ) -> Result<ChoiceList, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(views::build_choices(
-                &views::load::Loaded::default(),
-                &query,
-            ));
-        };
-        let store = engine.store().clone();
-        let result = blocking(move || views::read_choices(&store, &query))
-            .await
-            .map_err(stopped)?;
-        result.map_err(|error| {
-            let problem = sync_problem::store(&error);
-            format!("{}. {}", problem.title, problem.fix)
-        })
+        Self::read_choices_now(this, query).await
     }
 
     /// The boards that Jira listed for one project, as saved, with the availability of the list and
     /// of each board and a ready sentence for each. It needs no network and no token. A store that
     /// could not open gives an empty list. A failed read rejects with a sentence.
     pub async fn list_boards(this: Instance<Self>, project: String) -> Result<BoardsRead, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(BoardsRead {
-                revision: 0,
-                project,
-                list_state: ListState::Unknown,
-                listed_at: None,
-                list_text: None,
-                boards: Vec::new(),
-                wanted_limit: 0,
-            });
-        };
-        let result = blocking(move || engine.list_boards(&project))
-            .await
-            .map_err(stopped)?;
-        result.map_err(|error| {
-            let problem = sync_problem::store(&error);
-            format!("{}. {}", problem.title, problem.fix)
-        })
+        Self::list_boards_now(this, project).await
     }
 
     /// Says that a person wants a board synced (or no longer does). Only wanted, scrum boards are
@@ -356,42 +232,14 @@ impl Session {
         board: u32,
         wanted: bool,
     ) -> Result<WantedResult, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(WantedResult {
-                board,
-                outcome: WantedOutcome::NoSuchBoard,
-                text: wanted_text(WantedOutcome::NoSuchBoard),
-            });
-        };
-        let result = blocking(move || engine.set_board_wanted(board, wanted))
-            .await
-            .map_err(stopped)?;
-        result.map_err(|error| {
-            let problem = sync_problem::store(&error);
-            format!("{}. {}", problem.title, problem.fix)
-        })
+        Self::set_board_wanted_now(this, board, wanted).await
     }
 
     /// Reads one wanted board from Jira now, without the five minute wait. The answer comes at once
     /// (`started`, or `queued` behind a running sync or a wait that Jira asked for). The result is
     /// saved, and a change event follows if something changed. Read the board again then.
     pub async fn refresh_board(this: Instance<Self>, board: u32) -> Result<BoardRefresh, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(BoardRefresh {
-                board,
-                outcome: BoardRefreshOutcome::NotWanted,
-                text: refresh_text(BoardRefreshOutcome::NotWanted),
-            });
-        };
-        let result = blocking(move || engine.refresh_board(board))
-            .await
-            .map_err(stopped)?;
-        result.map_err(|error| {
-            let problem = sync_problem::store(&error);
-            format!("{}. {}", problem.title, problem.fix)
-        })
+        Self::refresh_board_now(this, board).await
     }
 
     /// Reads the raw saved structure of one board in one transaction: settings, columns, sprints,
@@ -420,32 +268,7 @@ impl Session {
         this: Instance<Self>,
         query: TimelineQuery,
     ) -> Result<TimelineRead, String> {
-        let (engine, number, now) =
-            this.with_mut(|s| (s.engine.clone(), s.timeline.next_id(), s.timeline.now()));
-        let Some(engine) = engine else {
-            let none = timeline_view::assemble(
-                &timeline_view::Data {
-                    loaded: views::load::Loaded::default(),
-                    links: Vec::new(),
-                    targets: Vec::new(),
-                },
-                &query,
-                now,
-                number,
-            );
-            return Ok(this.with_mut(|s| s.timeline.install(none)));
-        };
-        let store = engine.store().clone();
-        let built = blocking(move || timeline_view::build(&store, &query, now, number))
-            .await
-            .map_err(stopped)?;
-        match built {
-            Ok(prepared) => Ok(this.with_mut(|s| s.timeline.install(prepared))),
-            Err(error) => {
-                let problem = sync_problem::store(&error);
-                Err(format!("{}. {}", problem.title, problem.fix))
-            }
-        }
+        Self::prepare_timeline_now(this, query).await
     }
 
     /// One frame of the prepared timeline: the rows near the viewport, the visible dates, today's
@@ -475,34 +298,88 @@ impl Session {
         self.timeline.details(&request)
     }
 
+    /// The projects, the boards of one project and every board that is synced, as saved, with Rust's sentences (story 7.2).
+    pub async fn read_board_picker(
+        this: Instance<Self>,
+        project: Option<String>,
+    ) -> Result<BoardPicker, String> {
+        Self::read_board_picker_now(this, project).await
+    }
+
+    /// Prepares Planning for one board off the engine thread (story 7.2): the groups, the epics and the IDs of the items that show.
+    pub async fn prepare_planning(
+        this: Instance<Self>,
+        query: PlanningQuery,
+    ) -> Result<PlanningRead, String> {
+        Self::prepare_planning_now(this, query).await
+    }
+
+    /// One item of the prepared Planning, from memory (it is not `async`: a lookup in a map).
+    pub fn planning_item(&self, id: String) -> Option<PlanItem> {
+        self.agile.planning()?.item(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Planning. `stale` if the prepared answer is another one.
+    pub fn planning_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.planning() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Planning.
+    pub fn planning_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.planning()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Planning.
+    pub fn planning_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.planning() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
+    /// Prepares Sprint for one board off the engine thread (story 7.3). The cards come from `sprintCard`.
+    pub async fn prepare_sprint(
+        this: Instance<Self>,
+        query: SprintQuery,
+    ) -> Result<SprintRead, String> {
+        Self::prepare_sprint_now(this, query).await
+    }
+
+    /// One card of the prepared Sprint, from memory.
+    pub fn sprint_card(&self, id: String) -> Option<BoardCard> {
+        self.agile.sprint()?.card(&id, self.agile.today())
+    }
+
+    /// What a key does in the prepared Sprint: Rust's targets.
+    pub fn sprint_step(&self, request: BoardStepRequest) -> BoardStepResult {
+        match self.agile.sprint() {
+            Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
+            _ => agile_view::stale_step(),
+        }
+    }
+
+    /// The facts of one issue for the details pane, from the prepared Sprint.
+    pub fn sprint_facts(&self, issue: String) -> Option<IssueFacts> {
+        self.agile.sprint()?.facts(&issue)
+    }
+
+    /// The values of one filter type in the prepared Sprint.
+    pub fn sprint_choices(&self, query: BoardChoicesQuery) -> crate::views::choices::ChoiceList {
+        match self.agile.sprint() {
+            Some(prepared) => prepared.choices(query.kind, &query.selected, &query.text),
+            None => agile_view::no_choices(query),
+        }
+    }
+
     /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
     /// settings differs from the one the saved dates come from. It reads the settings file (off
     /// the engine thread), never a token. A problem with the settings is returned as `failed`
     /// with the problem, never as `notNeeded`.
     pub async fn start_sync_if_needed(this: Instance<Self>) -> Result<StartResult, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Self::start_sync(this).await;
-        };
-        let checked = {
-            let engine = engine.clone();
-            blocking(move || engine.needs_full_sync_now())
-                .await
-                .map_err(stopped)?
-        };
-        match checked {
-            Ok(true) => Self::start_sync(this).await,
-            Ok(false) => Ok(this.with(|s| StartResult {
-                outcome: StartOutcome::NotNeeded,
-                problem: None,
-                status: s.current_status(),
-            })),
-            Err(problem) => Ok(this.with(|s| StartResult {
-                outcome: StartOutcome::Failed,
-                problem: Some(problem),
-                status: s.current_status(),
-            })),
-        }
+        Self::start_sync_if_needed_now(this).await
     }
 
     /// Starts the schedule (story 3.1): the launch sync (a full sync if one is needed, else a delta),
@@ -528,38 +405,182 @@ impl Session {
     /// Starts a full sync, unless one runs. While a delta runs, or Jira asked proji to wait, it
     /// queues ONE full sync (outcome `queued`): more calls queue nothing more.
     pub async fn start_sync(this: Instance<Self>) -> Result<StartResult, String> {
-        let engine = this.with(|s| s.engine.clone());
-        let Some(engine) = engine else {
-            return Ok(this.with(|s| StartResult {
-                outcome: StartOutcome::Failed,
-                problem: s.problem.clone(),
-                status: s.current_status(),
-            }));
-        };
-        let started = {
-            let engine = engine.clone();
-            blocking(move || engine.start_full_sync())
+        Self::start_sync_now(this).await
+    }
+
+    /// Calls `listener` after the changes to Jira were updated (saved, sent, checked, closed or
+    /// dismissed). The event holds a number, no data: read the changes again.
+    pub fn on_changes(&mut self, listener: Callback<ChangesEvent>) -> Stop {
+        *self.on_changes.borrow_mut() = Some(listener);
+        let slot = self.on_changes.clone();
+        Stop::new(move || {
+            slot.borrow_mut().take();
+        })
+    }
+
+    /// The changes of one issue, or (`issue_id` empty) every open change, ready to draw. No network.
+    pub async fn read_changes(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<ChangesRead, String> {
+        let closed = Self::closed_changes(&issue_id);
+        Self::with_engine(this, closed, move |e| async move {
+            e.read_changes((!issue_id.is_empty()).then_some(issue_id))
                 .await
-                .map_err(stopped)?
-        };
-        let (outcome, problem) = match started {
-            Ok(Start::Started) => (StartOutcome::Started, None),
-            Ok(Start::AlreadyRunning | Start::Skipped) => (
-                StartOutcome::AlreadyRunning,
-                Some(sync_problem::already_running()),
-            ),
-            Ok(Start::Queued) => (StartOutcome::Queued, None),
-            Ok(Start::Stopped) => (
-                StartOutcome::Failed,
-                Some(sync_problem::sync(&crate::sync::SyncError::Stopped)),
-            ),
-            Err(error) => (StartOutcome::Failed, Some(sync_problem::store(&error))),
-        };
-        Ok(this.with(|s| StartResult {
-            outcome,
-            problem,
-            status: s.current_status(),
-        }))
+        })
+        .await
+    }
+
+    /// Reads the status changes that Jira allows now. Changes to Jira work only against a local test server.
+    pub async fn allowed_status_changes(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<AllowedChanges, String> {
+        let closed = Self::closed_allowed(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.allowed_status_changes(issue_id).await
+        })
+        .await
+    }
+
+    /// Changes the status with one change of the list that `allowedStatusChanges` returned.
+    pub async fn change_status(
+        this: Instance<Self>,
+        issue_id: String,
+        list: u32,
+        change_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.change_status(issue_id, list, change_id).await
+        })
+        .await
+    }
+
+    /// Searches the people who can be assigned to an issue, one page. A late answer is `stale`.
+    pub async fn search_people(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+        start_at: u32,
+    ) -> Result<PeoplePage, String> {
+        let closed = Self::closed_people(issue_id.clone(), query.clone(), start_at);
+        Self::with_engine(this, closed, move |e| async move {
+            e.search_people(issue_id, query, start_at).await
+        })
+        .await
+    }
+
+    /// Assigns an issue to an active person that `searchPeople` showed.
+    pub async fn assign_issue(
+        this: Instance<Self>,
+        issue_id: String,
+        account_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.assign(issue_id, Target::Person(account_id)).await
+        })
+        .await
+    }
+
+    /// Assigns an issue to the account that proji checked.
+    pub async fn assign_to_me(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.assign(issue_id, Target::Me).await
+        })
+        .await
+    }
+
+    /// Unassigns an issue (sends `null`).
+    pub async fn unassign_issue(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.assign(issue_id, Target::Nobody).await
+        })
+        .await
+    }
+
+    /// Saves the draft of a comment after an edit. A lower `edit_no` never replaces a higher one.
+    pub async fn save_draft(
+        this: Instance<Self>,
+        issue_id: String,
+        text: String,
+        edit_no: u32,
+    ) -> Result<DraftSaved, String> {
+        let closed = Self::closed_saved(issue_id.clone(), edit_no);
+        Self::with_engine(this, closed, move |e| async move {
+            e.save_draft(issue_id, text, edit_no).await
+        })
+        .await
+    }
+
+    /// Reads the saved draft of an issue's comment.
+    pub async fn read_draft(this: Instance<Self>, issue_id: String) -> Result<DraftRead, String> {
+        let closed = Self::closed_draft(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.read_draft(issue_id).await
+        })
+        .await
+    }
+
+    /// Posts the saved draft. If the comments cannot be read first, nothing is sent and the answer
+    /// is `needsConfirmation`: ask again with `accept_unchecked`. `accept_repost` accepts the warning about an earlier unclear post.
+    pub async fn post_comment(
+        this: Instance<Self>,
+        issue_id: String,
+        accept_unchecked: bool,
+        accept_repost: bool,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.post_comment(issue_id, accept_unchecked, accept_repost)
+                .await
+        })
+        .await
+    }
+
+    /// Checks an unclear change again, when a person asks.
+    pub async fn check_change(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.check_change(local_id, true).await
+        })
+        .await
+    }
+
+    /// Closes an unclear change without a check, after the person accepted the warning.
+    pub async fn close_unclear_change(
+        this: Instance<Self>,
+        local_id: String,
+        warning_accepted: bool,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.close_unclear_change(local_id, warning_accepted).await
+        })
+        .await
+    }
+
+    /// Dismisses the message of a change that did not work. True if it was dismissed.
+    pub async fn dismiss_change_message(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<bool, String> {
+        Self::with_engine(this, false, move |e| async move {
+            e.dismiss_message(local_id).await
+        })
+        .await
     }
 
     /// Stops a running sync (it saves nothing) and waits for the worker, without blocking the
@@ -567,6 +588,7 @@ impl Session {
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
         let engine = this.with_mut(|s| {
             s.timeline.clear();
+            s.agile.clear();
             s.engine.clone()
         });
         if let Some(engine) = engine {
@@ -616,7 +638,9 @@ impl Library {
                 problem: Some(problem),
                 on_change: Rc::new(RefCell::new(None)),
                 on_status: Rc::new(RefCell::new(None)),
+                on_changes: Rc::new(RefCell::new(None)),
                 timeline: timeline_view::Service::system(),
+                agile: agile_view::Service::system(),
             },
             Ok(opened) => {
                 let session = Session {
@@ -624,54 +648,20 @@ impl Library {
                     problem: None,
                     on_change: Rc::new(RefCell::new(None)),
                     on_status: Rc::new(RefCell::new(None)),
+                    on_changes: Rc::new(RefCell::new(None)),
                     timeline: timeline_view::Service::system(),
+                    agile: agile_view::Service::system(),
                 };
-                deliver(
+                deliver::deliver(
                     Arc::downgrade(&opened.engine),
                     opened.wakes,
                     session.on_change.clone(),
                     session.on_status.clone(),
+                    session.on_changes.clone(),
                 );
                 session
             }
         };
         Ok(session)
     }
-}
-
-/// The task on the engine thread. It turns what the worker sent into callbacks, one delivery for
-/// everything that waits. Only plain data comes through the channel.
-fn deliver(
-    engine: std::sync::Weak<Engine>,
-    mut wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
-    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
-    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
-) {
-    spawn(async move {
-        while let Some(first) = wakes.recv().await {
-            let mut committed = None;
-            let mut note = |wake: Wake| {
-                if let Wake::Committed(revision) = wake {
-                    committed = Some(revision);
-                }
-            };
-            note(first);
-            while let Ok(next) = wakes.try_recv() {
-                note(next);
-            }
-            let Some(engine) = engine.upgrade() else {
-                break;
-            };
-            if let Some(revision) = committed
-                && let Some(listener) = on_change.borrow().as_ref()
-            {
-                listener.post(ChangeEvent {
-                    revision: u32::try_from(revision).unwrap_or(u32::MAX),
-                });
-            }
-            if let Some(listener) = on_status.borrow().as_ref() {
-                listener.post(engine.status());
-            }
-        }
-    });
 }

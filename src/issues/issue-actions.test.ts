@@ -60,10 +60,10 @@ test("every action the story names exists, with the keys, contexts and key repea
   // Story 4.3: only "Filter issues" has a key. `f` is free: no other action uses it, and `g` is the only sequence.
   expect(keys("list.filter")).toEqual(["f"]);
   expect(list.get("list.filter")?.label).toBe("Filter issues");
-  expect(list.get("list.filter")?.contexts).toEqual(["list", "timeline"]);
+  expect(list.get("list.filter")?.contexts).toEqual(["list", "timeline", "planning", "sprint"]);
   for (const id of ["list.filter.clear", "list.sort.updated", "list.sort.created", "list.sort.priority", "list.sort.key", "list.sort.reverse"]) {
     expect(keys(id)).toEqual([]);
-    expect(list.get(id)?.contexts).toEqual(id === "list.filter.clear" ? ["list", "timeline"] : ["list"]);
+    expect(list.get(id)?.contexts).toEqual(id === "list.filter.clear" ? ["list", "timeline", "planning", "sprint"] : ["list"]);
   }
   expect(list.get("list.sort.updated")?.label).toBe("Sort by updated");
   expect(list.get("list.sort.reverse")?.label).toBe("Reverse the sort order");
@@ -72,8 +72,8 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(list.get("sync.now")?.label).toBe("Sync now");
   expect(list.get("sync.now")?.contexts).toEqual(["global"]);
   expect(list.get("sync.now")?.repeat).toBeUndefined(); // holding Cmd+R does not repeat
-  expect(list.get("issue.openInJira")?.contexts).toEqual(["list", "timeline", "details", "relations"]);
-  expect(list.get("issue.copyKey")?.contexts).toEqual(["list", "timeline", "details", "relations"]);
+  expect(list.get("issue.openInJira")?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
+  expect(list.get("issue.copyKey")?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   // Only movement repeats: holding Cmd+R does not start more syncs.
   expect([...list.values()].filter((a) => a.repeat === true).map((a) => a.id).sort()).toEqual(["list.next", "list.previous"]);
   // Space leaves a focused button alone: no `forFocus`.
@@ -113,7 +113,7 @@ test("Sync now can still run to refresh the open issue while no sync can start",
 
 test("Enter opens the details from the list, and Esc goes back from the details", () => {
   const list = new Map(issueActions(controls).map((a) => [a.id, a]));
-  expect(list.get("details.open")).toMatchObject({ keys: ["enter"], contexts: ["list", "timeline"], label: "Open issue details" });
-  expect(list.get("details.back")).toMatchObject({ keys: ["escape"], contexts: ["details", "timeline"] });
+  expect(list.get("details.open")).toMatchObject({ keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint"], label: "Open issue details" });
+  expect(list.get("details.back")).toMatchObject({ keys: ["escape"], contexts: ["details", "timeline", "planning", "sprint"] });
   expect(list.get("details.open")?.forFocus).toBeUndefined();
 });

@@ -374,6 +374,11 @@ fn each_site_and_each_test_server_has_its_own_file() {
         .data_files()
         .into_iter()
         .filter(|f| f.extension().is_some_and(|e| e == "sqlite"))
+        // The outbox (`changes-*.sqlite`) is another file for each site (story 8).
+        .filter(|f| {
+            f.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("jira-"))
+        })
         .collect();
     assert_eq!(files.len(), 3, "{files:?}");
 }

@@ -11,6 +11,8 @@ pub mod board_world;
 pub mod details;
 pub mod fake_boards;
 pub mod fake_jira;
+pub mod fake_writes;
+pub mod search;
 pub mod timeline;
 pub mod world;
 

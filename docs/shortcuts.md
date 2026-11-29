@@ -85,11 +85,13 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Make the focused pane wider or narrower | `Cmd+Option+→` / `Cmd+Option+←` | Global (works only in the sidebar and the details pane) |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
-| Search issues | `/` | Global |
+| Find an issue (story 6.1, written, not run) | `Cmd+F` | Global. Opens the find window from every view. It is in the palette. With the palette, the help or a menu open it does nothing (their layers block it); with the window open it closes it |
+| In the find window (stories 6.1 and 6.2, written, not run) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
 | Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. Written, not run. |
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
-| Go to a project | `g` `p`, then choose one | Global |
+| Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global. Written, not run (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
+| Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons) |
 | Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
@@ -244,6 +246,16 @@ The two actions are `palette.open` (`Cmd+K`) and `help.open` (`?`, written
   its key text, as `Kbd` shows it (`⌘K`, `G I`) and as a screen reader says it
   (`G then I`). It runs nothing: a row pressed or chosen with Return does
   nothing. `Up`, `Down`, `Page Up` and `Page Down` scroll it.
+
+## The find window (stories 6.1 and 6.2)
+
+**Status:** written and compiled, not run. It is a third layer (`LayerId` `find`, `src/palette/layers.ts`), made with the palette's dialog
+(`CommandDialog`, with a few optional props that the palette does not use). The layer allows only `find.open`, so `Cmd+F` closes the
+window, and `Cmd+K`, `?` and the keys of the panes do nothing while it is open. The palette, the help and a menu are layers too, and
+only one is open: with one of them open `Cmd+F` does nothing. Choosing "Find an issue" in the palette closes the palette and opens the
+window a frame later, as any palette action runs. `Up`, `Down`, `Enter` and `Esc` are `Command`'s own: `Esc` clears the text first and
+then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `find.previous`. The focus goes back to where it was
+(NSH does that when the dialog closes). A chosen result opens a frame after the window closed.
 
 ## The layer of the sort and filter menus (story 4.3)
 

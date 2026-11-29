@@ -227,7 +227,8 @@ impl WriteClient {
         };
         match reply.status {
             204 => WriteResult::done("Status changed", "The issue is in its new status."),
-            status if rejected(status, &[400, 401, 404]) => WriteResult::rejected(
+            status if rejected(status, &[400, 401, 404]) => WriteResult::rejected_by(
+                status,
                 "The change was rejected",
                 "Jira clearly said no before changing anything. The issue may not take this change.",
             ),
@@ -275,7 +276,8 @@ impl WriteClient {
         };
         match reply.status {
             204 => WriteResult::done("Assignee changed", "The issue shows its new assignee."),
-            status if rejected(status, &[400, 403, 404]) => WriteResult::rejected(
+            status if rejected(status, &[400, 403, 404]) => WriteResult::rejected_by(
+                status,
                 "The assignment was rejected",
                 "Jira clearly said no before changing anything. The person may not take this issue.",
             ),
@@ -314,6 +316,22 @@ impl WriteClient {
                 );
             }
         };
+        self.add_comment_adf(issue_id, &adf).await
+    }
+
+    /// Posts a comment whose ADF body is already made (the body of a saved comment change, which
+    /// `comment_adf` made). Same rules, same clear statuses as [`WriteClient::add_comment`]. A
+    /// body that is not a plain document of paragraphs is refused before anything is sent.
+    pub async fn add_comment_adf(&self, issue_id: &str, adf: &Value) -> WriteResult {
+        if let Some(no) = gate(self) {
+            return no;
+        }
+        if !is_issue_id(issue_id) || !crate::pending::bodies_equal(adf, adf) {
+            return WriteResult::not_sent(
+                "Bad comment",
+                "The issue must be an ID, and the comment a plain document.",
+            );
+        }
         let body = json!({"body": adf});
         let reply = match once(
             self,
@@ -334,7 +352,8 @@ impl WriteClient {
                 },
                 Err(unclear) => unclear,
             },
-            status if rejected(status, &[400, 401, 404, 413]) => WriteResult::rejected(
+            status if rejected(status, &[400, 401, 404, 413]) => WriteResult::rejected_by(
+                status,
                 "The comment was rejected",
                 "Jira clearly said no before adding anything. The issue may not take comments.",
             ),

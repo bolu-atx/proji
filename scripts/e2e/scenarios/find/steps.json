@@ -1,0 +1,5 @@
+[
+  {"test": "find-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "find-restart.test.tsx"}
+]

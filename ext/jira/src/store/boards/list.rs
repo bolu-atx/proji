@@ -3,7 +3,9 @@
 //!
 //! - Every listed board is saved once, with its name, type and location. A board that several
 //!   projects list is one row, with a row in `board_projects` for each project.
-//! - Types other than scrum are saved as `unsupported` (kanban is not in the first version).
+//! - Scrum boards and `simple` boards (team-managed projects) can have sprints. The other types are
+//!   saved as `unsupported` (kanban is not in the first version). A real site has a `simple` board
+//!   with sprints. One with no sprints is found when it is read (the problem `no_sprints`).
 //! - A board that no COMPLETE list (every project listed, every page, no truncation) names is not
 //!   deleted: it is marked not listed (`not_listed_since`), and keeps its data. It is deleted only if
 //!   no complete list named it since the cutoff (7 days, by the injected clock) AND it is not wanted.
@@ -107,7 +109,7 @@ fn upsert_board(tx: &Transaction<'_>, board: &Board, now: &str) -> Result<(), St
         ":project_key": project.and_then(|p| p.key.clone()),
         ":project_name": project.and_then(|p| p.name.clone()),
         ":now": now,
-        ":scrum": board.kind == BoardType::Scrum,
+        ":scrum": matches!(board.kind, BoardType::Scrum | BoardType::Simple),
     })?;
     Ok(())
 }

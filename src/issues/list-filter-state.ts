@@ -158,7 +158,10 @@ export function createListFilter(deps: FilterDeps) {
    * layer is open the app's keys are removed, except the actions the menus run. */
   const layer = computed<Layer | null>(() => (filterOpen() || sortOpen() ? { id: "list-menu", allow: MENU_ACTIONS } : null));
 
-  return { controls, load, sort, filters: current, active, filterClosed, filterOpen: filterOpen as () => boolean, sortOpen: sortOpen as () => boolean, layer };
+  /** The sort and the filters of any view, for a trial read of a view that does not show (story 6.1). */
+  const of = (view: string): { sort: Sort; filters: Filters } => ({ sort: untracked(sorts)[view] ?? DEFAULT_SORT, filters: untracked(filters)[view] ?? NO_FILTERS });
+
+  return { controls, load, of, sort, filters: current, active, filterClosed, filterOpen: filterOpen as () => boolean, sortOpen: sortOpen as () => boolean, layer };
 }
 
 /** The filter and sort state of the list. */

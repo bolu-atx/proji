@@ -1,0 +1,45 @@
+// One card of a Sprint lane. A card keeps no state: a `List` gives one component other cards as it scrolls, so every binding reads
+// `props.id()` through `sprint.cardOf` (Rust's memory), and the selection is read by ID. Rust writes every word, also the accessible name.
+
+import { Text, View } from "nsh";
+
+import { Markers } from "../issues/markers";
+import { Icon } from "../ui/icon";
+import { StatusIcon } from "../ui/status-icon";
+import { CARD_H } from "./sizes";
+import type { Sprint } from "./sprint-state";
+
+export function SprintCard(props: { id: () => string; sprint: Sprint }) {
+  const card = () => props.sprint.cardOf(props.id());
+  const selected = () => props.sprint.selectedId() === props.id();
+  return (
+    <If when={card()}>
+      {(now) => (
+        <View
+          testID={`card:${props.id()}`}
+          role="button"
+          accessibilityLabel={now().name}
+          accessibilityState={{ selected: selected() }}
+          class="mb-2 gap-1 rounded-md border border-border bg-card px-3 py-2"
+          classList={{ "bg-accent border-primary": selected(), "hover:bg-accent/50": !selected(), "opacity-60": now().unavailable }}
+          style={{ height: CARD_H - 8 }}
+          onPress={() => props.sprint.select(props.id())}
+        >
+          <View class="flex-row items-center gap-2">
+            <If when={now().unavailable} else={<StatusIcon kind={now().statusKind} />}>
+              <Icon name="circle-question-mark" tone="muted" />
+            </If>
+            <Text class="flex-1 truncate text-xs tabular-nums text-muted-foreground">{now().key}</Text>
+            <Text testID={`estimate:${props.id()}`} class="shrink-0 text-xs tabular-nums text-muted-foreground">{now().points ?? ""}</Text>
+          </View>
+          <Text class="truncate text-[13px] text-foreground">{now().title}</Text>
+          <Text class="truncate text-xs text-muted-foreground">{now().epic}</Text>
+          <View class="flex-row items-center gap-2">
+            <Text class="flex-1 truncate text-xs text-muted-foreground">{now().assignee}</Text>
+            <Markers row={now} />
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}
