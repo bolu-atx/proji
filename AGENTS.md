@@ -5,10 +5,11 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data and keychain access can
 depend on it.
 
-**Status:** foundation and the action list. The app shows the Rust core's
-version and a hint bar. Story 2.3 added Rust code for the settings file, the token and a mock Jira
-connection (written, not yet run). SQLite, sync and the setup screen do not exist yet. The docs describe
-the target unless they say that something works today.
+**Status:** foundation, the action list and the app layout (title bar, rail,
+sidebar, main area, details pane and hint bar, with no view and an empty main
+area). Story 2.3 added Rust code for the settings file, the token and a mock
+Jira connection. It compiles, but its tests have not been run. SQLite and sync do not exist yet in
+the app. The docs describe the target unless they say that something works today.
 
 ## Read first
 

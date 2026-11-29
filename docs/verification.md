@@ -277,8 +277,8 @@ codesign -dv .nsh/out/proji.app
 ```
 
 This builds an ad hoc signed app. We have tested the build and read its
-signature, but we have not launched the packaged app. Building it does not
-prove that it works, so launch it and check the changed behavior. Keychain
+signature. Story 1.3 launched the packaged probe, not a packaged build of the
+main app. Building it does not prove that it works, so launch it and check the changed behavior. Keychain
 access can depend on app identity and signing, so test it in the packaged app,
 not only with `nsh run`.
 
@@ -306,7 +306,8 @@ in the normal app. The root commands do not cover a probe, so it has its own
 - `probes/packaged` has headless tests for the Rust folder rules, SQLite,
   the keychain seam and shortcut sequences. It fakes the keychain in every test.
   Only a person can check the real keychain, the packaged app and a real
-  window. Its manual steps are on GitHub issue #3.
+  window. Its manual steps are on GitHub issue #3. The user reported on
+  2026-11-29 that the story is okay.
 
 ## Performance check
 

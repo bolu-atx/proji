@@ -11,6 +11,7 @@ import { windowState } from "nsh/desktop";
 
 import type { Action, Context, Layer } from "./action";
 import { candidates, hints, planBindings, type Hint } from "./plan";
+import { setSequenceCanceller } from "./focus";
 import { typesText } from "./keystroke";
 import { createSequence, type Pending } from "./sequence";
 
@@ -26,6 +27,12 @@ export interface Shortcuts {
   readonly run: (id: string) => void;
   /** Ends an open sequence. Call it when the focus moves to another control. */
   readonly cancelSequence: () => void;
+  /** The first key of an action, as written in the list (`mod+\\`), or `undefined` if it has
+   * none. Tooltips show it. */
+  readonly keyOf: (id: string) => string | undefined;
+  /** The label of an action. Buttons show it, so that the text is written once. It throws for an
+   * action that is not in the list. */
+  readonly labelOf: (id: string) => string;
 }
 
 /** Binds the actions while the calling component lives. `context` is the pane that has the focus
@@ -72,6 +79,8 @@ export function bindShortcuts(options: {
     if (windowState()?.focused === false) sequence.cancel();
   });
   cleanup(sequence.cancel);
+  // The shared controls of `src/ui/` end the sequence when they take the focus.
+  cleanup(setSequenceCanceller(sequence.cancel));
 
   return {
     pending: sequence.pending,
@@ -86,5 +95,11 @@ export function bindShortcuts(options: {
       runAction(action);
     },
     cancelSequence: sequence.cancel,
+    keyOf: (id) => actions.find((a) => a.id === id)?.keys[0],
+    labelOf(id) {
+      const action = actions.find((a) => a.id === id);
+      if (action === undefined) throw new Error(`no action "${id}"`);
+      return action.label;
+    },
   };
 }

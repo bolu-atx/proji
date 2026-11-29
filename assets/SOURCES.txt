@@ -1,0 +1,11 @@
+Third-party files in this folder. Copy files unchanged. Keep the license beside them.
+
+fonts/Inter-Regular.ttf, Inter-Medium.ttf, Inter-SemiBold.ttf
+  Inter 4.1, from https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+  (extras/ttf/). Zip SHA-256: 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
+  License: SIL Open Font License 1.1, fonts/LICENSE.txt.
+
+icons/*.svg
+  Lucide 1.84.0, from https://github.com/lucide-icons/lucide/releases/download/1.84.0/lucide-icons-1.84.0.zip
+  (icons/). Zip SHA-256: 3f054fd90b01336aac3f5a440a5b9e9adef78e0d4f36f54388a710f792dfee51
+  License: ISC (MIT for some icons), icons/LICENSE, from the same tag in the repository.

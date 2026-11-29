@@ -198,6 +198,41 @@ colors, corner radius, commit titles and AI attribution. Keep ours.
 - NSH also rejects `mod+alt+h` (already noted) and every key that `keystroke.ts` lists as
   reserved: a test binds them.
 
+## What we read for story 2.2
+
+These facts come from the NSH 0.7.2 source and types. No test has run them yet. The coordinator's
+test run and the manual check in the packaged app confirm or correct them.
+
+- **A resize handle takes no keys on macOS.** `nsh-base` `resizable/mod.rs:96-103` says that
+  keyboards do not move a handle (only a terminal build does). Screen readers adjust it. So the
+  keyboard resizes a pane through the app: `Pane`'s `size` follows a signal that actions change.
+- **`ResizablePanelGroup` limits.** Growing a panel takes from the panels after the handle, down to
+  their `minSize`. A group that is too small shrinks the panels that have a `size` and are not
+  `fixed`. So the app asks only for sizes the window can give (`src/layout/sizes.ts`).
+- **A font file import is its family name.** `import f from "./Inter-Regular.ttf"` registers the font
+  before the first frame and gives its family (`nsh-bundler` `plugin.rs:112-114`, `623-630`). The
+  family is name 16 if the font has it, else name 1 (`nsh-core` `text.rs:2119-2134`). All three
+  static Inter files give "Inter". `font-sans` goes in `cssVars.theme` of `theme.json`
+  (`nsh-base` `theme.rs:494-497`).
+- **`tint-<token>` colors an SVG.** `tintColor` masks the image with a color (`nsh-core`
+  `tailwind/utilities.rs:2749`, `nsh-platform-macos` `decor.rs:147`). Lucide SVGs draw
+  in `currentColor`, so `src/ui/icon.tsx` tints the image, which makes the icon follow the theme.
+- **A click on a `focusable` view moves the focus on macOS.** A press moves the keyboard focus to
+  the nearest `focusable` view above the pressed one, stopping at any view that takes presses
+  (`nsh-platform-macos` `input.rs:1228-1238` and `1891-1909`). So a click on empty pane content
+  focuses the pane, and a click on a button stays with the button. The headless `press` needs a
+  view that hears presses, so `native/pane-click.native.tsx` checks the click.
+- **Every handle of a `ResizablePanelGroup` has the same name.** `handleAccessibilityLabel` is one
+  prop of the group (`nsh-base` `resizable/panel.rs:56` and `176`, the handle built at `168-176`).
+  There is no label for one handle. A screen reader also hears the panel size as the handle's value
+  (`panel.rs:178-181`).
+- **`<Window minSize>`** sets the least size the user may give the window. A test cannot read it.
+- **A tooltip is the `tooltip` prop of a view.** A `Tooltip` shows after the pointer rests on the
+  view, and at once when the keyboard moves the focus there.
+- **The test driver has no "focused view" query.** A headless test sees focus only through what it
+  changes (`onFocusIn` handlers, tooltips). `app.viewStyle` gives the style as set, so it does not
+  show `focus-visible:` styles.
+
 ## Before you finish
 
 Name these in your report:

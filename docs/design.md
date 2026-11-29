@@ -5,9 +5,11 @@ density and keyboard use. Follow shadcn/ui for tokens and component style. Use
 our own name, icons and colors. Do not use Linear's logo, icons or other
 assets.
 
-**Works today:** the colors and radius in [`theme.json`](../theme.json). The
-shared components, icons, Inter font and app layout do not exist yet. We tried
-the colors, main sizes and focus styles in a temporary mockup, not in the app.
+**Works today (story 2.2):** the colors and radius in [`theme.json`](../theme.json),
+the app layout (`src/layout/`), the shared components in `src/ui/` (button, icon
+button, icon, rail item, pane group, title bar, empty state, `Kbd`) and Inter.
+No visual check has been done yet: the coordinator and the user do it in a real
+window. The list, the details and the other views do not exist yet.
 
 ## Principles
 
@@ -55,8 +57,12 @@ The app follows the system's light or dark setting.
 
 ## Type
 
-Use Inter. Until a story adds its font files and license, use the system font.
-Then set `font-sans` to `Inter, sans-serif` in `theme.json`.
+Use Inter 4.1: the Regular, Medium and SemiBold static files in `assets/fonts/`,
+with their license. `src/ui/fonts.ts` imports them, which registers the family
+"Inter" before the first frame, and `theme.json` sets `font-sans` to
+`Inter, sans-serif`. Add a weight there when a style first needs it. Whether
+macOS picks the right file for `font-medium` and `font-semibold` is a manual
+check in the packaged app.
 
 | Use | Size and weight |
 | --- | --- |
@@ -99,7 +105,16 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   The sidebar has 8.
 - Use `rounded-md` for controls. Issue rows use the full width and have no
   rounded corners.
-- Panes can be resized. The sizes above are their starting widths.
+- Panes can be resized by mouse (drag the divider) and by keyboard (the
+  "Make the pane wider" and "narrower" actions). The sizes above are their
+  starting widths. The sidebar is 180 to 360 wide and the details pane 280 to
+  480. The main area keeps at least 320 whatever the window or the panes do. The
+  widths a person chose are kept. What shows is fitted to the window: the
+  sidebar gives way first (down to 180), then the details pane (down to 280),
+  because the sidebar is navigation that reads fine narrow and the details pane
+  holds the issue text. The chosen widths come back when there is room. At
+  1000x640 the sidebar can reach 296 at most, with the details pane at 320.
+  `src/layout/sizes.ts` holds these numbers.
 - An app rail, 64 points wide, sits to the left of the sidebar. See
   [views.md](views.md). The sketch above does not show it. `Cmd+\` hides the
   sidebar.
@@ -115,8 +130,13 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. The probe in `probes/packaged` does this with
-  `titleBar={{ style: "hidden", height: 36 }}`. Headless tests check its
-  layout. Dragging, the window buttons and full screen are not checked yet.
+  `titleBar={{ style: "hidden", height: 36 }}`. The user reported on 2026-11-29
+  that story 1.3 is okay. There are no notes for each step (dragging, window
+  buttons and full screen are on its checklist). The app uses the same title bar
+  and also sets `minSize` to 1000x640. It spans the window and holds the sidebar
+  button. Headless tests for its layout are written but have not been run. In
+  the app, dragging, the window buttons, full screen and the minimum size are
+  not checked yet.
 - Keep surfaces solid. Do not use blurred or see-through sidebars.
 
 ## Components
@@ -155,8 +175,9 @@ have no style. Build shadcn-style versions in `src/ui/`:
 - **Use `outline-*` for focus, not `ring-*`.** In our macOS screenshots,
   `outline-2` appeared in both themes, but `ring-2` did not. NSH drew those
   images inside the app, so this does not prove that rings fail on screen. We
-  tested outlines that were always on. Test `focus-visible:` when you build the
-  first control.
+  tested outlines that were always on. Story 2.2 uses `focus-visible:outline-2`
+  on every control and on the panes, and `native/focus-visible.native.tsx`
+  checks it in a macOS window. That check has not been run yet.
 - Keep selection on the same issue ID after a refresh.
 - Do not hide important actions until hover. Icon-only buttons need a tooltip
   and an accessible name. The tooltip includes the shortcut, if there is one.

@@ -3,7 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { APP_ACTIONS } from "../app-actions";
+import { appActions } from "../app-actions";
 import type { Action } from "./action";
 import { checkActions } from "./check";
 
@@ -18,7 +18,9 @@ const action = (id: string, keys: string[], extra: Partial<Action> = {}): Action
 });
 
 test("the app's real action list passes every check", () => {
-  expect(checkActions(APP_ACTIONS)).toEqual([]);
+  // The layout gives the functions its actions call. The checks read only keys, contexts and IDs.
+  const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+  expect(checkActions(appActions(layout))).toEqual([]);
 });
 
 test("a good list passes: sequences, several keys, pane keys that say so", () => {

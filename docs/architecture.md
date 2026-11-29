@@ -197,8 +197,8 @@ Do not copy these behaviors:
 | List performance | A 5,000-issue tree and grouped list feel fast, using the targets in [vision.md](vision.md) as guidance |
 | Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
-| Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. Real window and packaged app: not checked yet. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
-| Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild |
+| Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
+| Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step, such as whether macOS showed keychain prompts |
 | `reqwest` in `background` | **Read in the source, not run yet** (story 2.3). `Setup.check()` runs its requests in `background(...)` and the end-to-end scenarios call it. See [nsh.md](nsh.md#what-we-learned-in-story-23) |
 
 If background updates or list performance fail, review this design before

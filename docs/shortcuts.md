@@ -4,10 +4,13 @@ Shortcuts are a core part of proji. Every user action can be run from the
 keyboard, and the app shows people which keys to use.
 
 **Status:** the action list works (story 2.1). It is in `src/shortcuts/`, with the
-hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has one action today:
-"Show or hide the hint bar", `Cmd+/`. Headless tests cover the cases below that
+hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions today: "Show or hide the hint bar"
+(`Cmd+/`) and, from story 2.2 (`src/layout/layout-actions.ts`), "Show or hide the sidebar",
+the next and previous pane, and wider and narrower for the focused pane. Headless tests cover the cases below that
 apply now. The palette, help, menus, tooltips and the other hint places do not
-exist yet. The real-window checks are manual.
+exist yet. Scripted keys worked in a real
+window. No one has tried them by hand yet. The story 1.3 probe is separate: the
+user reported on 2026-11-29 that 1.3 is okay.
 
 ## One action list
 
@@ -62,6 +65,8 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to Issues, Planning, Sprint or Gantt | `Cmd+1` to `Cmd+4` | Global |
 | Show or hide sidebar | `Cmd+\` | Global |
 | Show or hide the hint bar | `Cmd+/` | Global |
+| Go to the next or previous pane | `F6` / `Shift+F6` | Global |
+| Make the focused pane wider or narrower | `Cmd+Option+→` / `Cmd+Option+←` | Global (works only in the sidebar and the details pane) |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Search issues | `/` | Global |
@@ -138,7 +143,9 @@ NSH has no key sequences, so we build them:
 - NSH has no event for every focus change. The shortcut code sees pane, layer,
   window and app changes. A control that can take focus within a pane, such as a
   text field, must call `cancelSequence` from its `onFocus`. The shared controls
-  in `src/ui/` must do this, so that feature code does not have to.
+  in `src/ui/` do this in one place, `FocusEnd` (`src/ui/focus-end.tsx`), which calls
+  `controlFocused` (`src/shortcuts/focus.ts`), so that feature code does not have to.
+  Every new focusable control in `src/ui/` must use `FocusEnd`.
 
 In the temporary app, `g` added temporary bindings for the next key. This works
 because NSH uses the newest matching binding that can run. The app removed
