@@ -6,15 +6,17 @@
 import { signal } from "nsh";
 
 import type { Context, Layer } from "../shortcuts/action";
+import { FIND_ACTION_ID } from "../find/find-actions";
 import { HELP_ACTION_ID, PALETTE_ACTION_ID, type PaletteControls } from "./palette-actions";
 
 /** The layers that the app layout can open. */
-export type LayerId = "palette" | "help";
+export type LayerId = "palette" | "help" | "find";
 
 /** The layer of each id, with the one action that still runs while it is open. `?` closes the help
  * only when its search field does not have the focus: a text key does not run while a field edits
  * (docs/shortcuts.md, "Which action runs", rule 3). */
 export function layerFor(id: LayerId): Layer {
+  if (id === "find") return { id: "find", allow: [FIND_ACTION_ID] }; // `Cmd+F` closes it; its own keys are `dialog` actions
   return id === "palette" ? { id: "palette", allow: [PALETTE_ACTION_ID] } : { id: "help", allow: [HELP_ACTION_ID] };
 }
 

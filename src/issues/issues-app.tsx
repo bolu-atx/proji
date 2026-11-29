@@ -14,9 +14,11 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { Report } from "jira";
 
+import { findHost } from "../find/find-host";
+import { createFind } from "../find/find-state";
 import { AppLayout } from "../layout/app-layout";
 import type { RailView } from "../layout/rail";
 import { loadLastView, saveLastView } from "../layout/view-choice";
@@ -101,6 +103,31 @@ export function IssuesApp(props: {
     issues.controls.showList();
   }
 
+  /** The find window (stories 6.1 and 6.2). Opening a saved result shows it in the tree: in the timeline if its row
+   * shows there, else in the Issues list. A late answer changes nothing once the person did something else. */
+  let opening = 0;
+  async function openFound(id: string, key: string) {
+    const mine = ++opening;
+    const fromGantt = gantt();
+    if (fromGantt && timeline.selectIfShown(id)) {
+      timeline.controls.openDetails(); // one step of the timeline's history
+      return;
+    }
+    await issues.showFound(id, key, {
+      wanted: () => mine === opening && gantt() === fromGantt,
+      enter: () => {
+        if (gantt()) showIssues();
+      },
+    });
+  }
+  const find = createFind({
+    session: issues.session,
+    openSaved: (id, key) => void openFound(id, key),
+    openInJira: (key) => void issues.act.openKey(key),
+    copyKey: (key) => void issues.act.copyText(key),
+  });
+  cleanup(issues.onChange(() => find.changed()));
+
   /** What the actions do: the view that shows decides. Both views share the session, so Sync is one. */
   const pick = <T,>(onIssues: () => T, onGantt: () => T): T => (gantt() ? onGantt() : onIssues());
   const controls: IssueControls = {
@@ -170,6 +197,7 @@ export function IssuesApp(props: {
         timeline.focus.context = context;
       }}
       actions={actions}
+      find={findHost(find)}
       layer={() => (gantt() ? timeline.filter.layer() : issues.filter.layer())}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       detailsShown={() => !gantt() || timeline.detailsPane()}

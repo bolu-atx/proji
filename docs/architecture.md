@@ -443,6 +443,43 @@ Jira site.
   hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
   gives oldest first on every site; the look of the pane (screenshots are written, not taken).
 
+## Quick find and Jira search (stories 6.1 and 6.2)
+
+**Status:** written and compiled. **Not run:** no test of either story has been run.
+
+`Cmd+F` ("Find an issue", global, in the palette) opens one window, a layer like the palette (`src/palette/layers.ts`, `src/find/`).
+Rust owns everything else.
+
+- **Quick find (`ext/jira/src/finder.rs`, ranking in `find.rs`).** `finder::Service` keeps ONE `FindIndex` for the newest
+  revision. `index()` reads the saved issues in one read transaction with `views::load::read_in`, keeps the normal issues (no
+  context issue), builds the index, and shares it (`Arc`). It runs inside `blocking(...)`. A caller that comes while a build runs
+  waits for that build, so a key typed at once never builds twice. The index also keeps the IDs of the normal issues and the
+  project key of each. `Session.find({text})` gives rows with every text (the name for a screen reader, `meta`, the cut text
+  `Showing 50 of 312. 262 not shown.`, the empty text, the label `Search Jira for "..."`). TSX drops all but the newest text's
+  answer (`seq`) and any answer from an older revision (`find-state.ts`). A new revision asks again for the same text and keeps the
+  highlighted row by ID.
+- **Showing a result in the tree (`issues-state.ts`, `showFound`).** It reads the parents (`readRelations`), then makes trial
+  reads (`readView`) in this order: the view as it is, with its closed parents opened (saved rows, or the filter's temporary rows while
+  a filter is on, as `showInList` does); All Issues in the tree with its own filters; All Issues in the tree with its filters cleared
+  (only that view's). Nothing changes until a trial shows the row. Then one change is made and `Find.revealText` (Rust) says what
+  changed. If no trial shows it, only the details pane opens it (`Find.paneOnlyText`). A late answer changes nothing if the person did
+  something else since (`snapshot()`, `hooks.wanted`). In the timeline, a row that shows there is selected and its pane opens.
+- **Jira search (`sync/engine/search.rs`, client in `remote_search.rs`).** It runs only when the person asks (the row "Search Jira for
+  ...", `Cmd+Enter`, or the button). It follows the rules of the details of one issue and shares their code (`details_client`, `gated`,
+  `guarded`, `account_flow`, `api_flow`): the saved projects only, the account of the saved data (`/myself`), the kept or a newly
+  checked client, the gate before every send and retry, no request during a hold. It is "explicit", so a pause does not stop it. A
+  `Retry-After` sets the engine's hold (the later end wins, the sidebar shows it). A 401 pauses the automatic syncs and drops the kept
+  client, and that cancels a running search (`drop_client`). One search at a time: new text, a new search, `cancelJiraSearch` (the
+  window closed), `Engine::stop` and a changed account cancel the old one. The engine keeps the JQL and the page token in memory. TSX
+  gets a local search number (`JiraRead.number`). `searchMore(number)` checks that the account and the saved projects are the same, and
+  that the token is for the same search. Each next page loads only on request, and the count is "N loaded", never a total.
+- **Nothing is saved.** A search writes no issue, link, target, details, project, sync time, revision or removal, starts no sync, and does not
+  delay one. Whether a result is saved comes from the index of the current revision (an ID lookup, no SQL, `recheckJiraSearch` repeats it
+  when the revision changes). A context issue is not saved. The text lives only in memory, in the running search. It is in no log, error
+  or message, and not in Storage or SQLite. Results from Jira show as plain text.
+- **What TSX does.** Orders the calls, drops late answers, keeps the highlight, draws what Rust returned, and runs the window's keys
+  (`src/find/find-actions.ts`: `Cmd+F`; the `dialog` actions Ctrl+N, Ctrl+P, Cmd+Enter, Cmd+O, Cmd+Shift+C, enabled only while the window is open).
+
 ## The issue list (stories 2.5 and 2.6)
 
 Written and compiled, **not yet run**. Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,

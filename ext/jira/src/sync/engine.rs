@@ -42,6 +42,7 @@ use crate::sync::status::{Live, SyncStatus, Wait, build};
 use crate::sync::{Progress, SyncError, delta, lock, problem};
 
 pub mod details;
+pub mod search;
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
@@ -137,6 +138,8 @@ pub struct Engine {
     /// The state of the details of one issue (story 4.1).
     details: Mutex<details::Gate>,
     details_hook: Option<details::DetailsHook>,
+    /// The search of Jira on request (story 6.2) and the index of quick find.
+    search: search::Parts,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -219,6 +222,7 @@ impl Engine {
             save_hook: options.save_hook,
             details: details::new_gate(),
             details_hook: options.details_hook,
+            search: search::Parts::default(),
         });
         Ok((engine, receiver))
     }

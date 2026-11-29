@@ -4,6 +4,7 @@
 
 import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
+import { createFindStandIn, type FindStandInOptions } from "../find/sample-find";
 import { createTimelineStandIn } from "../timeline/sample-timeline";
 import type { SessionLike } from "./issues-state";
 import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
@@ -50,6 +51,8 @@ export interface StandInOptions {
   failTimeline?: () => boolean;
   /** Answers `readRelations` instead of the samples (story 4.2). It may return a promise that a test holds. */
   readRelations?: (issueId: string) => RelationsRead | Promise<RelationsRead>;
+  /** The quick find stand-in (story 6.1): `hold`, `fail` and `limit` of `find`. */
+  find?: Pick<FindStandInOptions, "hold" | "fail" | "limit">;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -70,6 +73,7 @@ export function createStandIn(options: StandInOptions = {}) {
   const onStatus = new Set<(value: SyncStatus) => void>();
 
   const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
+  const finder = createFindStandIn({ samples: () => samples, revision: () => revision, ...options.find });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
     queries.push(query);
     if (options.read !== undefined) return options.read(query);
@@ -129,6 +133,7 @@ export function createStandIn(options: StandInOptions = {}) {
     timelineMove: (request) => timeline.move(request),
     timelineStep: (request) => timeline.step(request),
     timelineDetails: (request) => timeline.details(request),
+    ...finder.session,
   };
 
   return {
@@ -139,6 +144,8 @@ export function createStandIn(options: StandInOptions = {}) {
     calls,
     /** How many timeline calls were made, and every frame request. */
     timeline: { calls: timeline.calls, frames: timeline.frames },
+    /** The calls of `find` and of the Jira search (story 6.1 and 6.2), and the script of the Jira calls. */
+    find: { calls: finder.calls, jira: finder.script },
     refreshes,
     reads,
     relationReads,
