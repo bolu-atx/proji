@@ -41,7 +41,7 @@ just because they say to.
 | Components | Build a core set before the first screen | Story 2.2 builds what M2 needs. Add others when a story needs them |
 | Focus | Choose a focus style | Use `outline-*`, not `ring-*` |
 | Platforms | Choose which to support | macOS only |
-| State | One side owns each piece of state | Rust owns Jira data. TSX owns view state. nsvim keeps all state in Rust. We do not |
+| State | One side owns each piece of state | Rust owns Jira data and all data logic, and returns rows that are ready to draw. TSX owns only view choices, such as the selected issue and open rows. nsvim keeps all state in Rust. We do not |
 | Shortcuts | Use `keymap` where needed | Only the action list calls `keymap.bind` |
 
 ## TSX mistakes to avoid
@@ -273,3 +273,48 @@ Each fact was seen in a test or in the NSH 0.7.2 source. Details are in `probes/
   target says 13pt. The Rust probe uses the same `text_sm`/`text_xs` presets as
   the existing TSX rows. Headless geometry tests compare both layouts; this
   does not replace a visual check.
+
+## What we learned in story 1.2
+
+- **The headless driver cannot set a cursor or a selected range.** `InputRef.setSelection` has no
+  effect there, `insertText` appends, and Backspace removes the last character (`nsh-testing`
+  `headless/mod.rs`, `headless/keyboard.rs`). A macOS test window (`nsh test --target macos`)
+  does it right: `abcdefghi`, `setSelection(2, 5)`, `insertText("X")` gives `abXfghi`. Put such
+  checks in `probes/list/native/`, outside the gate. Test everything else headless.
+- **Module signals outlive a window in the headless runner.** A test that sets the layout
+  leaves it set for the next test in the same file. Reset the state a test depends on when its
+  window starts.
+- **Pattern that worked.** The worker thread saves a batch in one transaction and sends the new
+  revision through a Tokio unbounded channel. `spawn(async { events.recv().await ... })`, started
+  from an async module function, drains what is waiting and calls `listener.post` once. The
+  event holds a revision, not data. TSX then reads changes since its revision in `blocking`.
+- **Stop.** The `Stop` of `on_*` runs on the engine thread. It clears the listener and asks the
+  worker to stop, then joins the thread on a plain `std::thread`. Never join on the engine
+  thread. The worker waits on `recv_timeout`, so a stop wakes a sleeping worker. A write in
+  progress finishes first.
+- **Scroll anchoring and momentum.** The native `List` anchors only some changes: the first row
+  that starts in the viewport of a list scrolled past its start (`nsh-core` `core/list.rs:615-650`,
+  `825-905`). It drops the anchor when that row is removed in one splice (`list.rs:629-636`), and it
+  lets rows that arrive at the very start show. A scroll command from the app (`scrollToIndex`
+  becomes `ScrollTo`) calls `interrupt` on macOS, which ends trackpad momentum
+  (`nsh-platform-macos` `scroll.rs:2003`, `649-660`). So the app must never send one while the user
+  scrolls. A trackpad sends `onScrollDragStart` and `End`, then `onMomentumStart` and `End`
+  (`scroll.rs:2367`, `2327`, `2521`, `2545`); a mouse wheel sends only `onScroll`, then
+  `onScrollEnd` when it rests (`scroll.rs:1205`). The probe tracks these events, measures with
+  `measureScrollPosition()` before and after publishing, and sends `scrollToIndex` only when the
+  row ended elsewhere, the rows did not change during the wait, and the user is not scrolling. The
+  headless driver sends `onScroll` and `onScrollEnd` for `app.scroll`, but it cannot make real
+  momentum.
+- **`onScroll` does not say why the offset changed.** The payload is the offset, the sizes and the
+  zoom (`ScrollEvent`); the platform sends the offset and a counter of its own to the core
+  (`nsh-platform-macos` `scroll.rs:951-976`), not to JS. Native anchoring, layout and a mouse wheel
+  look alike. The probe keeps the offsets reported while its own update runs (from `apply()` until a
+  frame after it) and accepts only an offset that its own change explains: the old offset plus how
+  far some row of the old viewport moved. Any other offset is the user's, and the update then sends
+  no command. Its own scroll commands (`scrollToIndex` for the selection, `scrollToOffset`) open the
+  same kind of window, so they do not count as the user's scrolling.
+- **`app.scroll` in a macOS test window waits for the app to be quiet.** A batch every 30 ms
+  never lets it finish. The native scroll test uses 250 ms.
+- **A fixed-height button row hides buttons.** In a test surface, put many buttons in a
+  `flex-wrap` row. A button pushed out of the view cannot be pressed, and the error says only
+  that no pressable view matches.

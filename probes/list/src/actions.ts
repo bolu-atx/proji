@@ -2,6 +2,8 @@
 // differ. A selection and an open row are kept by ID. Nothing here moves a row's state to a
 // signal inside a row.
 
+import { updateBackground100 } from "./background";
+
 import { batch } from "nsh";
 import { rustCommand } from "./rust-list";
 
@@ -173,6 +175,7 @@ function without(set: ReadonlySet<string>, id: string): Set<string> {
 
 /** Changes the next repeatable 100 issues in the active version. */
 export function update100() {
+  if (updateBackground100(() => { void reveal(selectedId()); })) return;
   if (treeImpl() === "rust-list") rustCommand("update");
   else { updateIssues(); reveal(selectedId()); }
 }
