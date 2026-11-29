@@ -17,6 +17,9 @@
 //!   sends requests only if the details are missing, are older than [`FRESH_FOR`], or the saved
 //!   issue's `updated` is newer than the one the details were fetched with ([`needs_refresh`]).
 //!   An explicit refresh skips the wait and these checks.
+//! - **Known issues only.** Only a saved issue, or an end of a saved link (story 4.2: the pane opens
+//!   linked issues that are not saved), is fetched. Anything else is `NotSaved`, with no request. The
+//!   same account, hold, pause, one-fetch, wait and save rules apply to both.
 //! - **Save.** One transaction, after every request worked (`store/details.rs`). A failed or
 //!   cancelled fetch changes nothing. The save never touches the issue rows or the revision.
 //! - **Stop.** `Engine::stop` cancels the wait, the request and the save at once. Nothing is left
@@ -303,7 +306,7 @@ impl Engine {
         let Some(account) = fresh.account_id.clone() else {
             return Err(said(RefreshOutcome::NoAccount, view::no_account_text()));
         };
-        if !fresh.issue_saved {
+        if !fresh.issue_saved && !fresh.link_end {
             return Err(said(RefreshOutcome::NotSaved, view::issue_not_saved_text()));
         }
         if mode == Mode::Auto && !needs_refresh(&fresh, (self.clock)()) {

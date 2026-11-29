@@ -13,7 +13,7 @@ import type { SetupControls } from "../setup/setup-actions";
 import { IconButton } from "../ui/icon-button";
 import { Pane, PaneGroup } from "../ui/pane-group";
 import { AppTitleBar } from "../ui/title-bar";
-import { createLayout } from "./layout-state";
+import { createLayout, type Layout } from "./layout-state";
 import { NO_VIEW } from "./sidebar-choice";
 import { PaneBody } from "./pane-body";
 import { Rail, type RailView } from "./rail";
@@ -30,25 +30,38 @@ export function AppLayout(props: {
   views: readonly RailView[];
   currentView: () => string | null;
   mainContext: () => Context;
+  /** The context while the details pane has the focus. Default `details`. A view with a focus place inside the pane (the
+   * relationships of story 4.2) says so here. */
+  detailsContext?: () => Context;
+  /** Called once with the function that gives the context that has the focus now. */
+  onContext?: (context: () => Context) => void;
   actions?: readonly Action[];
   /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
   setup?: SetupControls;
-  main?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
+  /** Whether the details pane shows. Default: always. */
+  detailsShown?: () => boolean;
+  /** Whether a view starts with its sidebar hidden, given the width of the panes together. */
+  sidebarHiddenAtStart?: (view: string, groupWidth: number) => boolean;
+  main?: (shortcuts: Shortcuts, focusMain: () => void, layout: Layout) => JSX.Element;
   sidebar?: JSX.Element;
   details?: JSX.Element;
   /** A sidebar or details pane that needs the shortcuts (to run an action by ID) and the way to move
    * the focus to the main area. Instead of `sidebar` and `details`. */
-  sidebarOf?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
-  detailsOf?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
+  sidebarOf?: (shortcuts: Shortcuts, focusMain: () => void, layout: Layout) => JSX.Element;
+  detailsOf?: (shortcuts: Shortcuts, focusMain: () => void, layout: Layout) => JSX.Element;
   children?: JSX.Element;
 }) {
   const layout = createLayout({
     viewKey: () => props.currentView() ?? NO_VIEW,
     knownViews: [NO_VIEW, ...props.views.map((view) => view.id)],
     mainContext: props.mainContext,
+    detailsShown: props.detailsShown,
+    sidebarHiddenAtStart: props.sidebarHiddenAtStart,
+    detailsContext: props.detailsContext,
   });
+  props.onContext?.(layout.context);
   const layers = createLayers(layout.context);
   const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.actions ?? [])];
   const shortcuts = bindShortcuts({
@@ -87,12 +100,12 @@ export function AppLayout(props: {
             class="bg-sidebar"
           >
             <PaneBody pane="sidebar" label="Sidebar" layout={layout} sidebar>
-              {props.sidebarOf === undefined ? props.sidebar : props.sidebarOf(shortcuts, layout.focusMain)}
+              {props.sidebarOf === undefined ? props.sidebar : props.sidebarOf(shortcuts, layout.focusMain, layout)}
             </PaneBody>
           </Pane>
           <Pane testID="pane:main" minSize={MAIN_MIN} class="bg-background">
             <PaneBody pane="main" label="Main" layout={layout}>
-              {props.main === undefined ? props.children : props.main(shortcuts, layout.focusMain)}
+              {props.main === undefined ? props.children : props.main(shortcuts, layout.focusMain, layout)}
             </PaneBody>
           </Pane>
           <Pane
@@ -101,11 +114,12 @@ export function AppLayout(props: {
             minSize={DETAILS.min}
             maxSize={layout.detailsMax()}
             fixed
+            visible={layout.detailsShown()}
             onResize={layout.setDetailsWidth}
             class="bg-background"
           >
             <PaneBody pane="details" label="Details" layout={layout}>
-              {props.detailsOf === undefined ? props.details : props.detailsOf(shortcuts, layout.focusMain)}
+              {props.detailsOf === undefined ? props.details : props.detailsOf(shortcuts, layout.focusMain, layout)}
             </PaneBody>
           </Pane>
         </PaneGroup>

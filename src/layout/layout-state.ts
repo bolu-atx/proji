@@ -16,15 +16,32 @@ export type Layout = ReturnType<typeof createLayout>;
 
 /** Makes the layout state. `viewKey` is the current view's key (`none` until a view exists).
  * `knownViews` are the keys of every view, with `none`: their saved sidebar choices load at start.
- * `mainContext` is the action context of the main area: its view's. Call it in a component. */
-export function createLayout(options: { viewKey: () => string; knownViews: readonly string[]; mainContext: () => Context }) {
+ * `mainContext` is the action context of the main area: its view's. `detailsContext` is the context while the
+ * details pane has the focus (`details`, or `relations` while its relationships have it). Call it in a component. */
+export function createLayout(options: {
+  viewKey: () => string;
+  knownViews: readonly string[];
+  mainContext: () => Context;
+  detailsContext?: () => Context;
+  /** Whether the details pane shows. Default: it always shows. The timeline starts with it closed. */
+  detailsShown?: () => boolean;
+  /** Whether a view starts with its sidebar hidden, given the width of the panes together (a person's choice wins). */
+  sidebarHiddenAtStart?: (view: string, groupWidth: number) => boolean;
+}) {
   const focused = signal<FocusPlace>("main");
   const refs: Partial<Record<PaneId, ViewRef>> = {};
-  const sidebar = createSidebarChoice(options.viewKey, options.knownViews);
+  const groupWidth = signal(0);
+  // The default is decided once, when the panes first have a width: a window that grows later keeps it.
+  let startWidth = 0;
+  const sidebar = createSidebarChoice(options.viewKey, options.knownViews, (view) => {
+    const width = groupWidth(); // read here, so that the choice is made again when the first width comes
+    if (startWidth === 0) startWidth = width;
+    return options.sidebarHiddenAtStart?.(view, startWidth) ?? false;
+  });
+  const detailsShown = () => options.detailsShown?.() ?? true;
   // The widths the person chose. They are kept, and what shows is `fitted`.
   const wantedSidebar = signal(SIDEBAR.initial);
   const wantedDetails = signal(DETAILS.initial);
-  const groupWidth = signal(0);
   /** The widths that show: the chosen ones, kept inside the window (see `fitWidths`). Computed, so
    * a smaller window, a shown sidebar or a new width cannot leave the main area too narrow. */
   const fitted = computed(() => fitWidths(groupWidth(), { sidebar: wantedSidebar(), details: wantedDetails() }, sidebar.shown()));
@@ -35,12 +52,17 @@ export function createLayout(options: { viewKey: () => string; knownViews: reado
   const detailsMax = computed(() => limitWidth(DETAILS, DETAILS.max, groupWidth(), fitted().sidebar));
 
   /** The panes that show, in F6 order. The details pane always shows. */
-  const visiblePanes = computed<PaneId[]>(() => (sidebar.shown() ? ["sidebar", "main", "details"] : ["main", "details"]));
+  const visiblePanes = computed<PaneId[]>(() => {
+    const panes: PaneId[] = ["main"];
+    if (sidebar.shown()) panes.unshift("sidebar");
+    if (detailsShown()) panes.push("details");
+    return panes;
+  });
 
   /** The action context: the focused pane's. The sidebar has none of its own. */
   const context = computed<Context>(() => {
     const at = focused();
-    return at === "main" ? options.mainContext() : at === "details" ? "details" : "global";
+    return at === "main" ? options.mainContext() : at === "details" ? (options.detailsContext?.() ?? "details") : "global";
   });
 
   /** Moves the focus to a pane. Only `onFocusIn` sets `focused`, so it always tells where the focus
@@ -99,6 +121,9 @@ export function createLayout(options: { viewKey: () => string; knownViews: reado
     context,
     focused: focused as () => FocusPlace,
     sidebarShown: sidebar.shown,
+    detailsShown,
+    /** The panes together have this width (0 until laid out). */
+    groupWidth: groupWidth as () => number,
     sidebarWidth,
     detailsWidth,
     sidebarMax,

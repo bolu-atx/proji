@@ -30,7 +30,7 @@ function Section(props: { title: string }) {
  * does not say. A quiet delta changes no field that shows here (`busy` stays false). The live region
  * speaks `announcement`, which changes only when the kind of state changes: not on progress, and not
  * every 30 seconds. */
-function SyncPanel(props: { issues: Issues; shortcuts: Shortcuts }) {
+export function SyncPanel(props: { issues: Issues; shortcuts: Shortcuts }) {
   const status = () => props.issues.status();
   const sidebar = () => status()?.sidebarText ?? "";
   /** A line of the status that `sidebarText` does not already say. */

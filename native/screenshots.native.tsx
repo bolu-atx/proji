@@ -1,5 +1,5 @@
 // NOT IN THE GATE, and not run by the author. It takes screenshots of the rail test app, of the
-// setup screen (every state) and of the issue list (every main state, both layouts) at 1280x800 and
+// setup screen (every state), of the issue list (every main state, both layouts) and of the project timeline (Gantt) at 1280x800 and
 // 1000x640, in light and dark, for the visual checks of stories 2.2, 2.3, 2.5 and 2.6. Its name has no `.test.`, so `scripts/verify.sh` does not find it. Run it from the
 // repository root in a real macOS window, then look at every image:
 //
@@ -135,6 +135,36 @@ for (const [name, width, height] of SIZES) {
       await grouped.screenshot(`.nsh/shots/details-group-${name}-${colorScheme}.png`);
     });
 
+    // Story 4.2: the relationships in the details pane. Made-up data (sample-data.ts, sample-relations.ts). Look for: the
+    // sections in order (Parents as a path, Children with a done count, Blocked by with "Open" or "Not known whether it is done"
+    // in words next to the status, Blocks, Other links in groups named for their direction), an issue that is not saved with
+    // its "Not saved here" line, the cursor on one entry (fill and a bar at its left edge, not only colour) after `r`, the
+    // Back and Forward buttons (disabled before there is a step), a pane that fits 1000x640 in both themes, and the pane
+    // that shows an issue the view does not (with Rust's sentence about it).
+    test(`screenshot: relationships, ${name}, ${colorScheme}`, async () => {
+      const window = await open("../src/issues/test-app.tsx", {
+        host: { params: { scenario: "details" } },
+        storage: { "issues.view": "all", "issues.layout.all": "tree" },
+      });
+      await window.setViewport(width, height);
+      await window.setColorScheme(colorScheme);
+      await window.waitFor("id:details:list");
+      await window.waitFor("id:rel:children:120");
+      await window.screenshot(`.nsh/shots/relations-children-${name}-${colorScheme}.png`);
+      await window.press("id:row:151"); // a blocker, links, one of them not saved
+      await window.waitFor("id:rel:blocked-by:144");
+      await window.screenshot(`.nsh/shots/relations-blockers-${name}-${colorScheme}.png`);
+      await window.keyboard.press("r");
+      await window.keyboard.press("j");
+      await window.screenshot(`.nsh/shots/relations-cursor-${name}-${colorScheme}.png`);
+      await window.press("id:rel:link:151>800"); // not saved: what the link says
+      await window.waitFor("id:details:notes");
+      await window.screenshot(`.nsh/shots/relations-unsaved-${name}-${colorScheme}.png`);
+      await window.keyboard.press("mod+[");
+      await window.waitFor("id:rel:blocked-by:144");
+      await window.screenshot(`.nsh/shots/relations-back-${name}-${colorScheme}.png`);
+    });
+
     // Story 4.3: sorted, filtered and no-match lists, and the open menus. Made-up data (sample-data.ts).
     // Look for: the chips row with a remove button on each chip and "Clear filters", the header count
     // "3 of 25 issues", dimmed parents of matches, the filter button filled while a filter is on, the
@@ -199,6 +229,47 @@ for (const [name, width, height] of SIZES) {
       await menu.press("id:sort-button");
       await menu.waitFor("id:sort-menu");
       await menu.screenshot(`.nsh/shots/sort-menu-${name}-${colorScheme}.png`);
+    });
+
+    // Stories 5.1 to 5.3: the project timeline (Gantt), at both sizes and in both themes, with made-up data that has a
+    // bar, a diamond (due only), a start marker, a start after its due day, a done issue, a late issue, parents with no
+    // dates (a thin bracket), a blocker that conflicts, a marker for an issue with no dates and one in another project.
+    // Look for: the name column that stays while the dates scroll, rows 36 high that line up with their bars, bars
+    // in the status colors AND the status icon in the name column, today's line in front, weekend bands behind the bars
+    // in the week zoom, the warning icons next to the bars with their words, the elbow blocker lines (and the icon of a
+    // conflict at the blocked bar), markers with the other issue's key, the date headings that stay at the top, "Today"
+    // above its line, the notice about old closed issues (always there), the filter chips, the details over the dates at
+    // 1000x640 and beside them at 1280x800, the sidebar hidden at 1000x640, and each state with its one button.
+    test(`screenshot: project timeline, ${name}, ${colorScheme}`, async () => {
+      const base = { "app.view": "gantt", "gantt.project": "1" };
+      const cases: [string, string, Record<string, string>, string[]][] = [
+        ["month", "list", base, []],
+        ["month-selected-blockers", "list", base, ["j", "j", "j", "j", "j", "j", "b"]],
+        ["week", "list", { ...base, "gantt.view.1": JSON.stringify({ zoom: "week", position: null, names: 320, blockers: true, noDates: false }) }, []],
+        ["quarter", "list", { ...base, "gantt.view.1": JSON.stringify({ zoom: "quarter", position: null, names: 320, blockers: false, noDates: false }) }, []],
+        ["closed-rows", "list", { ...base, "gantt.closed.1": JSON.stringify(["100", "110"]) }, []],
+        ["no-dates-only", "list", { ...base, "gantt.view.1": JSON.stringify({ zoom: "month", position: null, names: 320, blockers: false, noDates: true }) }, []],
+        ["filtered-label", "list", { ...base, "gantt.filters.1": JSON.stringify({ labels: ["label:sync"] }) }, []],
+        ["no-match", "list", { ...base, "gantt.filters.1": JSON.stringify({ labels: ["label:nothing"] }) }, []],
+        ["wide-names", "list", { ...base, "gantt.view.1": JSON.stringify({ zoom: "month", position: null, names: 480, blockers: false, noDates: false }) }, []],
+        ["details", "list", base, ["j", "j", "j", "enter"]],
+        ["sidebar", "list", { ...base, "sidebar.gantt": "shown" }, []],
+        ["choose-project", "list", { "app.view": "gantt" }, []],
+        ["loading", "loading", base, []],
+        ["syncing", "syncing", base, []],
+        ["empty-store", "empty-store", base, []],
+        ["error-saved", "error-saved", base, []],
+        ["error-none", "error-none", base, []],
+        ["sync-failed", "sync-failed", { ...base, "sidebar.gantt": "shown" }, []],
+      ];
+      for (const [label, scenario, storage, keys] of cases) {
+        const window = await open("../src/issues/test-app.tsx", { host: { params: { scenario } }, storage });
+        await window.setViewport(width, height);
+        await window.setColorScheme(colorScheme);
+        await window.waitUntil(() => ["gantt-body", "state:loading", "state:syncing", "state:empty", "state:error", "state:choose", "state:failed"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
+        for (const key of keys) await window.keyboard.press(key);
+        await window.screenshot(`.nsh/shots/gantt-${label}-${name}-${colorScheme}.png`);
+      }
     });
 
     test(`screenshot: setup screen, every state, ${name}, ${colorScheme}`, async () => {

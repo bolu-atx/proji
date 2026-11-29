@@ -19,6 +19,7 @@ use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
 use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
+use crate::relations::{self, RelationsRead};
 use crate::report::Problem;
 use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
 use crate::store::read::{self, IssueRow, LinkRow};
@@ -27,6 +28,10 @@ use crate::sync::engine::details::Mode;
 use crate::sync::engine::{Engine, Start, Wake};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
+use crate::timeline_view::{
+    self, DetailsRequest, FrameRequest, MoveRequest, Moved, StepRequest, StepResult,
+    TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead,
+};
 use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{self, ViewQuery, ViewRead};
 
@@ -85,6 +90,8 @@ pub struct Session {
     problem: Option<Problem>,
     on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
     on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
+    /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
+    timeline: timeline_view::Service,
 }
 
 fn stopped<E>(_: E) -> String {
@@ -214,6 +221,48 @@ impl Session {
             let problem = sync_problem::store(&error);
             format!("{}. {}", problem.title, problem.fix)
         })
+    }
+
+    /// Reads the saved relationships of one issue (story 4.2): the parents, children, blockers and other
+    /// links, ready to draw, in one read transaction. It needs no network and no token, and it does
+    /// not wait for the details: it works for an issue whose details were never fetched, and for an
+    /// issue that is not saved (it then shows what a link says). `relations.revision` is the revision
+    /// it was read at: read again after a change. A failed read rejects with a sentence.
+    pub async fn read_relations(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<RelationsRead, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(RelationsRead {
+                issue_id,
+                relations: None,
+                text: Some(relations::closed_text()),
+            });
+        };
+        let store = engine.store().clone();
+        let wanted = issue_id.clone();
+        let result = blocking(move || {
+            let shown = Shown {
+                now: std::time::SystemTime::now(),
+                mono: std::time::Duration::ZERO,
+                zone: clock::local_zone(),
+            };
+            relations::view(&store, &wanted, &shown)
+        })
+        .await
+        .map_err(stopped)?;
+        match result {
+            Ok(view) => Ok(RelationsRead {
+                issue_id,
+                relations: Some(view),
+                text: None,
+            }),
+            Err(error) => {
+                let problem = sync_problem::store(&error);
+                Err(format!("{}. {}", problem.title, problem.fix))
+            }
+        }
     }
 
     /// Refreshes the details of one issue from Jira and saves them (story 4.1). With `explicit`
@@ -362,6 +411,70 @@ impl Session {
         })
     }
 
+    /// Prepares one project's timeline from the saved issues, off the engine thread (story 5.1), and
+    /// keeps it in memory for `timelineFrame`, `timelineMove`, `timelineStep` and `timelineDetails`. The
+    /// answer holds the counts, the filters and the words, never every issue. It replaces the data
+    /// that was prepared before: ask again after a new revision or when the project, the closed rows or
+    /// the filters change. It needs no network and no token. A failed read rejects with a sentence.
+    pub async fn prepare_timeline(
+        this: Instance<Self>,
+        query: TimelineQuery,
+    ) -> Result<TimelineRead, String> {
+        let (engine, number, now) =
+            this.with_mut(|s| (s.engine.clone(), s.timeline.next_id(), s.timeline.now()));
+        let Some(engine) = engine else {
+            let none = timeline_view::assemble(
+                &timeline_view::Data {
+                    loaded: views::load::Loaded::default(),
+                    links: Vec::new(),
+                    targets: Vec::new(),
+                },
+                &query,
+                now,
+                number,
+            );
+            return Ok(this.with_mut(|s| s.timeline.install(none)));
+        };
+        let store = engine.store().clone();
+        let built = blocking(move || timeline_view::build(&store, &query, now, number))
+            .await
+            .map_err(stopped)?;
+        match built {
+            Ok(prepared) => Ok(this.with_mut(|s| s.timeline.install(prepared))),
+            Err(error) => {
+                let problem = sync_problem::store(&error);
+                Err(format!("{}. {}", problem.title, problem.fix))
+            }
+        }
+    }
+
+    /// One frame of the prepared timeline: the rows near the viewport, the visible dates, today's
+    /// line and the blocker lines. It answers from memory, at once, in the same turn (it is not
+    /// `async`: it does bounded work for the rows and days in view, and never reads SQLite). With
+    /// old data or after a change of day it is `stale` and draws nothing.
+    pub fn timeline_frame(&self, request: FrameRequest) -> TimelineFrame {
+        self.timeline.frame(&request)
+    }
+
+    /// Moves the dates, zooms, or goes to today or to the selected issue, from the prepared timeline
+    /// (the rules are in `timeline/scroll.rs`). It answers from memory.
+    pub fn timeline_move(&self, request: MoveRequest) -> Moved {
+        self.timeline.mv(&request)
+    }
+
+    /// A key of the tree in the timeline: the next row, the previous one, open, close, and where a row is.
+    /// It answers from memory.
+    pub fn timeline_step(&self, request: StepRequest) -> StepResult {
+        self.timeline.step(&request)
+    }
+
+    /// The words about one issue of the timeline: its dates, the problems with them and its date
+    /// conflicts, also when nothing of it is drawn. It answers from memory. `None` for old data or an
+    /// issue that is not in the timeline.
+    pub fn timeline_details(&self, request: DetailsRequest) -> Option<TimelineDetails> {
+        self.timeline.details(&request)
+    }
+
     /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
     /// settings differs from the one the saved dates come from. It reads the settings file (off
     /// the engine thread), never a token. A problem with the settings is returned as `failed`
@@ -452,7 +565,10 @@ impl Session {
     /// Stops a running sync (it saves nothing) and waits for the worker, without blocking the
     /// UI. Call it when the app quits.
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
-        let engine = this.with(|s| s.engine.clone());
+        let engine = this.with_mut(|s| {
+            s.timeline.clear();
+            s.engine.clone()
+        });
         if let Some(engine) = engine {
             engine.stop();
             blocking(move || engine.join_all()).await.map_err(stopped)?;
@@ -500,6 +616,7 @@ impl Library {
                 problem: Some(problem),
                 on_change: Rc::new(RefCell::new(None)),
                 on_status: Rc::new(RefCell::new(None)),
+                timeline: timeline_view::Service::system(),
             },
             Ok(opened) => {
                 let session = Session {
@@ -507,6 +624,7 @@ impl Library {
                     problem: None,
                     on_change: Rc::new(RefCell::new(None)),
                     on_status: Rc::new(RefCell::new(None)),
+                    timeline: timeline_view::Service::system(),
                 };
                 deliver(
                     Arc::downgrade(&opened.engine),

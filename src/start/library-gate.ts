@@ -33,6 +33,12 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       readDetails: (issueId) => session.readDetails(issueId),
       refreshDetails: (issueId, explicit) => session.refreshDetails(issueId, explicit),
       cancelDetails: () => session.cancelDetails(),
+      prepareTimeline: (query) => session.prepareTimeline(query),
+      timelineFrame: (request) => session.timelineFrame(request),
+      timelineMove: (request) => session.timelineMove(request),
+      timelineStep: (request) => session.timelineStep(request),
+      timelineDetails: (request) => session.timelineDetails(request),
+      readRelations: (issueId) => session.readRelations(issueId),
       close: () => track((async () => session.close())()),
     };
   };

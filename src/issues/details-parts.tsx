@@ -4,7 +4,7 @@
 // Every sentence that depends on data is Rust's.
 
 import { Text, View } from "nsh";
-import type { BodyView, CommentView, Property, ViewRow } from "jira";
+import type { BodyView, CommentView, Property, RelRow, StatusKind, ViewRow } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -12,14 +12,18 @@ import { Icon } from "../ui/icon";
 import { ProgressText } from "../ui/progress-text";
 import { RichText } from "../ui/rich-text";
 import { StatusIcon } from "../ui/status-icon";
+import type { DetailsHost, TimelineDates } from "./details-host";
 import type { Details } from "./details-state";
 
 /** One row of the pane's list. `kind` says which part draws it, `key` identifies it. */
 export type Item =
-  | { kind: "head"; key: "head"; row: ViewRow }
+  | { kind: "head"; key: "head"; head: HeadData }
   | { kind: "state"; key: "state" }
+  | { kind: "notes"; key: "notes"; lines: readonly string[] }
+  | { kind: "dates"; key: "dates"; dates: TimelineDates }
   | { kind: "facts"; key: "facts"; row: ViewRow }
   | { kind: "props"; key: "props"; props: readonly Property[] }
+  | { kind: "rel"; key: string; row: RelRow }
   | { kind: "description"; key: "description"; body: BodyView }
   | { kind: "comments"; key: "comments"; title: string }
   | { kind: "comment"; key: string; comment: CommentView };
@@ -37,22 +41,64 @@ function Fact(props: { label: string; value: string; testID?: string }) {
   );
 }
 
-/** The key, the title and the status of the row, and the two buttons. It shows at once, from the row. */
-export function Head(props: { row: () => ViewRow; shortcuts: Shortcuts }) {
+/** What the header shows: the list's row for the issue, or what Rust says about an issue that the list does not show. */
+export interface HeadData {
+  key: string;
+  title: string;
+  statusKind: StatusKind;
+  statusName: string;
+}
+
+/** The key, the title and the status of the shown issue, and the buttons. It shows at once, from the row.
+ * The buttons act on the shown issue, whatever has the keyboard focus. Back and forward are actions of the
+ * list (`nav.back`, `nav.forward`): they are disabled when there is no step. */
+export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues: DetailsHost }) {
+  const keys = (id: string) => props.shortcuts.keyOf(id);
   return (
     <View testID="details:summary" class="gap-3 px-4 pt-4">
       <View class="gap-1">
-        <Text class="text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
-        <Text testID="details:title" class="text-lg font-semibold leading-6 text-foreground">{props.row().title}</Text>
+        <Text class="text-xs tabular-nums text-muted-foreground">{props.head().key}</Text>
+        <Text testID="details:title" class="text-lg font-semibold leading-6 text-foreground">{props.head().title}</Text>
       </View>
       <View class="flex-row items-center gap-2">
-        <StatusIcon kind={props.row().statusKind} />
-        <Text class="text-[13px] text-foreground">{props.row().statusName}</Text>
+        <StatusIcon kind={props.head().statusKind} />
+        <Text class="text-[13px] text-foreground">{props.head().statusName}</Text>
       </View>
       <View class="flex-row flex-wrap gap-2">
-        <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} onPress={() => props.shortcuts.run("issue.openInJira")} />
-        <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} onPress={() => props.shortcuts.run("issue.copyKey")} />
+        <Button testID="details:back" label={props.shortcuts.labelOf("nav.back")} keys={keys("nav.back")} disabled={!props.issues.shown.canBack()} onPress={() => props.shortcuts.run("nav.back")} />
+        <Button testID="details:forward" label={props.shortcuts.labelOf("nav.forward")} keys={keys("nav.forward")} disabled={!props.issues.shown.canForward()} onPress={() => props.shortcuts.run("nav.forward")} />
+        <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
+        <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
       </View>
+    </View>
+  );
+}
+
+/** The timeline's words: the dates, then each problem with the dates and each date conflict, as text with an
+ * icon, not color alone. Rust writes every sentence. They are for the issue that the pane SHOWS. */
+export function Dates(props: { dates: () => TimelineDates }) {
+  return (
+    <View testID="details:dates" class="gap-1 px-4">
+      <Fact label="Dates" value={props.dates().dates} testID="details:dates:text" />
+      <Each of={[...props.dates().warnings, ...props.dates().conflicts]} key={(text) => text}>
+        {(text) => (
+          <View testID="details:dates:problem" role="group" accessibilityLabel={text()} class="flex-row items-start gap-2">
+            <Icon name="triangle-alert" tone="warning" small />
+            <Text class="flex-1 text-xs leading-4 text-muted-foreground">{text()}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+/** Rust's sentences about the shown issue: it is not saved here, and the list does not show it. */
+export function Notes(props: { lines: () => readonly string[] }) {
+  return (
+    <View testID="details:notes" class="gap-1 px-4">
+      <Each of={props.lines()} key={(line) => line}>
+        {(line) => <Text class="text-xs leading-4 text-muted-foreground">{line()}</Text>}
+      </Each>
     </View>
   );
 }

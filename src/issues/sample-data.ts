@@ -30,8 +30,16 @@ export interface Sample {
   versions?: { id: string; name: string }[];
   /** The assignee. Left out: nobody. */
   assignee?: { id: string; name: string };
+  /** The start day, `YYYY-MM-DD` (the timeline). Left out: none. */
+  start?: string;
+  /** The due day, `YYYY-MM-DD`. Left out: none. */
+  due?: string;
+  /** The issue type's level: 1 is an epic. Left out: 0. */
+  level?: number;
   /** The IDs of the issues that block this one. An ID that is not a sample is a blocker that is not saved: its state is not known. */
   blockedBy?: string[];
+  /** Other links, from this issue's side: Jira's name for the direction and the other issue's ID (an ID that is not a sample is not saved). */
+  related?: { name: string; id: string }[];
 }
 
 /** A query for tests: the view and layout, no sort change, no filter. */
@@ -43,13 +51,13 @@ const long = "Make the nightly export of archived project reports retry after a 
 
 /** A varied project: epics, stories and subtasks, a deep chain, long titles, a context parent, an
  * unavailable parent, statuses with the same name in two categories. */
-export const SAMPLES: readonly Sample[] = [
+const BASE: readonly Sample[] = [
   { id: "100", key: "APP-100", title: "Faster sync", status: "In Progress", category: "indeterminate", project: "1", day: 2, mine: true },
   { id: "120", key: "APP-120", title: "Store issues by ID", status: "Done", category: "done", project: "1", day: 3, parent: "100", mine: true, labels: ["data"], blockedBy: ["31"] },
   { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true, priority: "Highest", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true, priority: "Low", versions: [] },
-  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"] },
+  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"], related: [{ name: "relates to", id: "133" }, { name: "is duplicated by", id: "800" }] },
   { id: "110", key: "APP-110", title: "New navigation", status: "In Review", category: "indeterminate", project: "1", day: 8 },
   { id: "112", key: "APP-112", title: "Switch views from the rail", status: "In Review", category: "indeterminate", project: "1", day: 9, parent: "110", mine: true, labels: ["ui"] },
   { id: "115", key: "APP-115", title: "Show hints for each view", status: "To Do", category: "new", project: "1", day: 10, parent: "110", labels: ["ui"], blockedBy: ["999"] },
@@ -71,6 +79,39 @@ export const SAMPLES: readonly Sample[] = [
   { id: "900", key: "OPS-900", title: "Platform migration", status: "In Progress", category: "indeterminate", project: "2", day: 30, context: true },
   { id: "60", key: "APP-60", title: "Child of a parent in another project", status: "To Do", category: "new", project: "1", day: 20, parent: "900", mine: true },
 ];
+
+/** The dates and links of the made-up timeline (today is 2026-11-29 in the stand-in). Varied on purpose: a bar, a
+ * diamond (due only), a start marker, a start after its due day, a done issue, a late issue, parents with no dates.
+ * The links are `blockedBy` (APP-144 blocks APP-151 and conflicts with it; OPS-31 is in another project; APP-999 is not
+ * saved; APP-133 has no dates). */
+const TIMELINE: Record<string, Pick<Sample, "start" | "due" | "level">> = {
+  "100": { level: 1 },
+  "110": { start: "2026-11-09", due: "2027-01-15", level: 1 },
+  "120": { start: "2026-11-02", due: "2026-11-13" },
+  "142": { start: "2026-11-16", due: "2026-12-11" },
+  "143": { due: "2026-11-20" },
+  "144": { start: "2026-12-02", due: "2026-12-09" },
+  "151": { start: "2026-12-07", due: "2026-12-23" },
+  "112": { start: "2026-11-09", due: "2026-11-27" },
+  "115": { start: "2026-12-07" },
+  "160": { start: "2026-12-10", due: "2026-12-03" },
+  "170": { start: "2026-11-23", due: "2026-12-30" },
+  "171": { start: "2026-11-23", due: "2026-12-02" },
+  "172": { start: "2026-12-03", due: "2026-12-09" },
+  "173": { start: "2026-12-10", due: "2026-12-14" },
+  "174": { start: "2026-12-15", due: "2026-12-18" },
+  "175": { start: "2026-12-21", due: "2026-12-23" },
+  "176": { start: "2026-12-28", due: "2026-12-30" },
+  "30": { start: "2026-11-16", due: "2026-12-04", level: 1 },
+  "31": { start: "2026-11-30", due: "2026-12-04" },
+  "32": { start: "2026-11-16", due: "2026-11-27" },
+  "40": { due: "2026-11-25" },
+  "41": { start: "2026-10-26", due: "2026-11-06" },
+  "60": { start: "2026-12-14", due: "2027-01-08" },
+};
+
+/** The made-up issues, with the timeline's dates. */
+export const SAMPLES: readonly Sample[] = BASE.map((sample) => ({ ...sample, ...TIMELINE[sample.id] }));
 
 const MONTH = "Nov";
 const dateText = (day: number) => `${MONTH} ${day}`;

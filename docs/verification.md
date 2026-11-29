@@ -220,6 +220,14 @@ bulk fetch confirms, and an out-of-date search that removes nothing). The Rust t
 `ext/jira/tests/common/fake_jira.rs` cover the rest (`api_retry.rs`, `sync_delta.rs`, `sync_remove.rs`,
 `sync_schedule.rs`, `store_remove.rs`).
 
+**The relationships (story 4.2, written, not run).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
+paths, loops, context and unavailable parents, counts, blockers, both directions, saved data winning, old link data,
+the query plans, 500 children, a delta, no token or email) and `relations_load.rs` (loading an issue that a saved link names,
+under the 4.1 rules). Headless: `src/issues/relations.test.tsx`, `relations-actions.test.ts` and `history.test.ts`.
+End to end: the scenario `relations` (`relations-first`, shutdown, `relations-restart`) on the fixture `jira-multi.json`: it
+follows a parent, a child and a blocker link into another project, goes back, and restarts with no server. Screenshots:
+`native/screenshots.native.tsx` ("relationships").
+
 **The mock server for the details (story 4.1, written, not run).** Two more GET routes, by the issue's numeric ID
 only: `/rest/api/3/issue/<ID>` (one query name: `fields`) and `/rest/api/3/issue/<ID>/comment` (the names `startAt`,
 `maxResults` and `orderBy`, which must be `created`). Each name may appear once. A key (`/issue/APP-1`), another query

@@ -26,6 +26,7 @@ const issues: IssueControls = {
   toggleLayout: () => {},
   goTo: () => {},
   showList: () => {},
+  showGantt: () => {},
   reload: () => {},
   syncNow: () => {},
   openInJira: () => {},
@@ -39,6 +40,7 @@ const issues: IssueControls = {
   closeDetails: () => {},
   canRefresh: () => true,
   hasIssue: () => true,
+  hasTarget: () => true,
   canToggle: () => true,
   canSync: () => true,
 };

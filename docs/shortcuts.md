@@ -46,7 +46,7 @@ Each action has:
 | `label` | Short text that starts with a verb, such as "Copy issue key" |
 | `group` | Section in the palette and help |
 | `keys` | One or more shortcuts. Each is a single keystroke or a sequence. Can be empty |
-| `contexts` | Where it works: one or more of global, list, planning, sprint, timeline, details or dialog. An action in several panes (such as "Copy issue key" in the list and details) lists them all. Global and dialog cannot be mixed with a pane |
+| `contexts` | Where it works: one or more of global, list, planning, sprint, timeline, details, relations or dialog (`relations` is the details pane while its relationships have the focus; an action of the pane that should work there lists both). An action in several panes (such as "Copy issue key" in the list and details) lists them all. Global and dialog cannot be mixed with a pane |
 | `enabled` | Whether it can run now |
 | `run` | The code that the keyboard, mouse and palette all call |
 
@@ -90,26 +90,33 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to a project | `g` `p`, then choose one | Global |
-| Go to the project timeline | `Cmd+4` or `g` `t` | Global |
+| Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
 | Scroll dates | `Shift+←` / `Shift+→` | Timeline |
-| Zoom out or in | `-` / `=` | Timeline |
+| Relationships (`r`, "Open the parent / first child / first open blocker") and `Cmd+[` / `Cmd+]` | as in the list | Also in the timeline, only while its details pane is open (it has its own history). While the pane is open over the dates, its relationships take `j`, `k`, `Enter` and `Esc` one step at a time (context `relations`) |
+| `o`, `Cmd+Shift+C`, the refresh of `Cmd+R` | as in the list | Act on the issue the pane shows while the details or relationships have the focus, else on the selected row, in both views |
+| Zoom out or in | `-` / `=` | Timeline (NSH names the `=` key `plus`) |
 | Go to today | `.` | Timeline |
 | Scroll to selected issue's dates | `z` | Timeline |
 | Show or hide all blocker lines | `b` | Timeline |
+| Show only issues without dates | No key | Timeline (palette and button) |
+| Make the name column wider or narrower | No key | Timeline (palette and buttons) |
 | Filter timeline | `f` | Timeline |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List. Not in the details pane: there the arrow keys, Page Up and Down, Home and End scroll it |
 | Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). Written, not run. |
 | Collapse or expand group or tree row | `Space` | List |
 | Expand row or go to first child; collapse row or go to parent | `→` / `←` | List (tree) |
 | Switch between tree and status layouts | `t` | List |
-| Go to relationships | `r` | List, details |
-| Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships) |
+| Go to relationships (story 4.2, written, not run) | `r` | List, details, relationships. Disabled when the issue has none |
+| Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships): the context `relations`, which exists only while they have the focus. Repeats |
 | Open relationship | `Enter` | Details (relationships) |
+| Leave the relationships | `Esc` | Details (relationships). The next `Esc` is `details.back` |
+| Go back, go forward | `Cmd+[` / `Cmd+]` | Global. Disabled with no step. macOS apps use these for back and forward; the list and details use neither |
+| Open the parent, the first child, the first open blocker | none | List, details, relationships. Each is disabled if Rust has no such issue |
 | Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
-| Open in Jira | `o` | List, details |
-| Copy issue key | `Cmd+Shift+C` | List, details |
+| Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
+| Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search, and none of the last two exist yet) |
 
 Save `s` (status), `a` (assignee) and `c` (comment) for the later write
