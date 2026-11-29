@@ -151,6 +151,16 @@ fn describe(which: Which, found: &Found, unchanged: bool, dir: &Path) -> FileLin
 }
 
 impl Session {
+    /// Keeps a review, unless a newer connection or a close came while it read the files.
+    fn keep(&self, mine: u64, snapshot: Snapshot) -> bool {
+        let mut inner = self.lock();
+        let current = !inner.closed && inner.attempt == mine;
+        if current {
+            inner.snapshot = Some(snapshot);
+        }
+        current
+    }
+
     fn located(&self) -> Result<Located, Problem> {
         folders::locate(Kind::Config, &*self.env, self.home.as_deref())
             .map_err(|error| problem::folder(&error))
@@ -169,7 +179,7 @@ impl Session {
             notes: Vec::new(),
             local_test: false,
         };
-        let (address, email, _) = match self.connection_for(site, email) {
+        let (address, email, mine) = match self.connection_for(site, email) {
             Ok(found) => found,
             Err(problem) => return fail(problem),
         };
@@ -213,16 +223,21 @@ impl Session {
                     "This is a test. proji does not read or write it.",
                 )
             });
-            self.lock().snapshot = Some(Snapshot {
-                inspection: None,
-                plan: Plan {
-                    config,
-                    config_unchanged: false,
-                    notes: Vec::new(),
-                    needs_confirmation: false,
-                    located: None,
+            if !self.keep(
+                mine,
+                Snapshot {
+                    inspection: None,
+                    plan: Plan {
+                        config,
+                        config_unchanged: false,
+                        notes: Vec::new(),
+                        needs_confirmation: false,
+                        located: None,
+                    },
                 },
-            });
+            ) {
+                return fail(not_reviewed());
+            }
             return ReviewState {
                 ok: true,
                 problem: None,
@@ -310,16 +325,21 @@ impl Session {
                 replaced.join(" and ")
             )
         });
-        self.lock().snapshot = Some(Snapshot {
-            inspection: Some(inspection),
-            plan: Plan {
-                config,
-                config_unchanged: unchanged,
-                notes: notes.clone(),
-                needs_confirmation,
-                located: Some(located),
+        if !self.keep(
+            mine,
+            Snapshot {
+                inspection: Some(inspection),
+                plan: Plan {
+                    config,
+                    config_unchanged: unchanged,
+                    notes: notes.clone(),
+                    needs_confirmation,
+                    located: Some(located),
+                },
             },
-        });
+        ) {
+            return fail(not_reviewed());
+        }
         ReviewState {
             ok: true,
             problem: None,
@@ -352,7 +372,8 @@ impl Session {
             problem: Some(problem),
             saved: false,
             local_test: false,
-            title: "Nothing was saved".to_owned(),
+            // A failed save can have replaced credentials.json: the problem says which files changed.
+            title: "The settings could not be saved".to_owned(),
             summary: String::new(),
             files: Vec::new(),
             notes: Vec::new(),

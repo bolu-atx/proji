@@ -5,6 +5,10 @@
 end-to-end scenarios exist, but the coordinator has not run them yet. Nothing here has been
 tried against a real Jira site or a real `credentials.json`.
 
+**Written, not yet run:** story 2.4 added the SQLite store, the first full sync and the `Library`
+module (`ext/jira/src/{store,sync,library}*`). Its Rust tests and end-to-end scenarios exist, but the
+coordinator has not run them. Nothing here has been tried against a real Jira site.
+
 **Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
 1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
 the target design. The last section lists what is still not tested.
@@ -54,8 +58,8 @@ missing or stale.
   [relationships.md](relationships.md).
 - Save start and due dates as calendar days. The start date field is chosen for
   each site. See [timeline.md](timeline.md).
-- Planned tables: `projects`, `issues`, `details` (including comments),
-  `links`, `versions` and `sync_state`.
+- Tables: `projects`, `issues` (with `is_context`), `parent_unavailable`, `links`, `link_targets`
+  and `sync_state` exist (story 2.4). Planned: `details` (including comments) and `versions`.
 - SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
   that exists nowhere else.
 
@@ -116,6 +120,122 @@ the rules above now. Then benchmark these in a release build with 5,000 issues: 
 issue's details, saving a batch of changes, reads during that save, and the
 time from a commit to the change event. Report the median and slowest result.
 Include the time to send results to TSX, or say that it is left out.
+
+## Store and full sync (story 2.4)
+
+Written, not yet run. Files: `store.rs` and `store/` (open, schema, save, read), `sync.rs` and
+`sync/` (jql, fetch, plan, engine, lock, status, problem, open), `library.rs` (the TSX module).
+
+**Store.** One SQLite file for each site in the data folder (`folders.rs`; no fallback). The name
+is `jira-<host>-<hash>.sqlite`, and while `JIRA_API_BASE` is set it is `jira-test-<base>-<hash>.sqlite`,
+so test data never mixes with real data (`store/name.rs`). One writer connection and read
+connections that can only read, WAL, foreign keys on, a 5-second busy timeout. The schema version is
+`user_version`, each migration runs in its own transaction, and `application_id` marks the file as
+proji's. A file that is not ours, is damaged, is newer than this code, is a link, is not a regular
+file or is owned by another user is a clear error and is **never changed or followed**. Order of
+opening: links and owners are checked with `symlink_metadata` (database, `-wal`, `-shm`, and the
+`.lock` file, which is opened with `O_NOFOLLOW`); a read-only connection inspects an old file; a
+read-write connection checks the application ID and version inside a transaction that is rolled
+back; only then WAL mode is set (SQLite cannot set it inside a transaction); and every migration
+transaction repeats the check, also when there is nothing to migrate. SQLite opens with
+`SQLITE_OPEN_NOFOLLOW`, so the data folder is resolved once with `canonicalize` first (on macOS
+`/var` is a link). Races that are left: a file can be swapped between the check and SQLite's open of
+`-wal`, and between the check in a transaction and the switch to WAL mode (that sets one header flag
+of the swapped file, not its data). The checks repeat before every write. Files are 0600 (set
+through the open file, never by following a link). Folders: proji's own normal folder and a chosen
+folder that proji has just created are set to 0700. An existing chosen folder is **never changed**:
+it is refused if another user owns it or the group or others can write to it, and a 0755 folder is
+fine (`folders::prepare_private`). Tables: `sync_state` (one row: revision, account,
+start field, start and end time of the last good sync, counts, link warnings), `projects`, `issues`
+(Jira's issue ID is the key), `parent_unavailable`, `links` (once, by link ID, with real source and
+target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
+sync is kept in memory only: it writes nothing to the file.
+
+**Full sync.** `sync/engine.rs` runs one sync at a time on its own thread (own small runtime), never
+on the engine thread. A flag gives one sync for each engine, and an OS file lock (`flock`, released
+when the process dies) gives one for each database across processes. A second request gets
+"already running". The start time is taken before the first request. The network work
+(`sync/fetch.rs`) reads the account, the projects, every page of every project, the missing
+parents and, after a start field change, the dates. It returns a finished batch. Then
+`store/save.rs` saves everything and the new revision in one short transaction, and the engine
+sends one change event after the commit (a revision, no issue data). Anything that fails, is stopped
+or reads bad data saves nothing, not even the sync time. A stop (the app quits) ends a request at
+once and rolls back a save at its next step. No issue is removed (story 3.3), except context issues
+that nothing needs.
+
+**The 90-day rule** (`sync/jql.rs`). JQL: `project = "KEY" AND (statusCategory != Done OR
+statusCategoryChangedDate >= "-Nm") ORDER BY created ASC, key ASC`. An issue is kept if it is open, or
+became Done in the last 90 days. `statusCategoryChangedDate` is the field that Atlassian documents as
+the time a status category changed (`resolutiondate` can be empty for a closed issue, and `updated`
+moves with every edit, so an old closed issue would stay for ever). It changes only when the
+*category* changes. The cutoff is one instant for the sync (start time minus 90 days). It is sent as a
+relative time in minutes (no time zone: an absolute time would be read in the account's profile
+zone, which proji does not know), re-computed for each project from the same instant. Jira counts a
+relative time from each request, so the window slides while pages are read: the minutes include a
+**margin of 60** (`-129660m` at the start). The read of each project is timed with a clock that cannot
+go backwards (`Instant`), and if it takes longer than the margin the sync fails (`syncTooSlow`) and
+saves nothing, so no issue that was inside the 90 days at the start is lost. The window can hold
+issues up to the margin older than 90 days. Not checked against a real site: that Jira accepts
+this JQL and that `statusCategoryChangedDate` is set for old issues.
+
+**Start field.** `needsFullSync` compares the saved start field with the field of the CURRENT
+settings. `startSyncIfNeeded` reads the settings in `blocking` (no token, no network); a settings
+problem is a `failed` result with the problem, never `notNeeded`. After a sync the status uses the field
+that the sync really used. If the field changed (also if none was saved), every saved issue, normal or
+context, that the sync did not return is looked up by ID in batches (not on the first sync).
+
+**Accounts.** The sync reads the account first and saves its ID. A different account ID on the same
+file is refused (`accountChanged`) before the big reads, and again inside the save. Two accounts see
+different issues and "My issues" needs the saved ID, so proji never mixes them. Starting over with a
+new account is a later story.
+
+**API for TSX** (`library.rs`). `Library.open()` returns a `Session` and never rejects for a store
+problem (its status then has state `closed` and the problem). `status()`, `readIssues()`,
+`startSync()`, `startSyncIfNeeded()`, `close()`, `onChange` and `onStatus`. Reading needs only the
+site, to find the file: no network, no token. Results and errors carry a stable code
+(`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
+
+## The issue list (stories 2.5 and 2.6)
+
+Written and compiled, **not yet run**. Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
+`select`, `attention`, `url`). TSX files: `src/issues/`.
+
+**One read gives rows that are ready to draw.** `Session.readView(query)` takes the choices (the view `mine`, `all` or
+`project:<ID>`; the layout `tree` or `status`; the closed row and group IDs; the selected ID and its place) and returns one
+consistent snapshot, read in one SQLite read transaction in `blocking`: the revision, the rows (flat, in order, only the
+ones that show), the title and count, the row to select, the IDs of every row that can open (for "close all"), the
+sidebar entries and counts, an empty-state sentence with its one action, an `attention` (a problem and whether the setup
+check can help) and `staleText`. Each row has its ID, kind, level, indent, level number, open state, parent row and
+first child (for the arrow keys), key, title, status icon kind and name, labels, dates, count text with its tooltip,
+dimmed flag, warning and accessible name. TSX calculates none of it.
+
+**Rules in Rust.** The status layout groups by status name AND category (ID `status:<category>:<name>`), in the order to
+do, in progress, done, unknown, then by name, with context issues left out, and oldest first inside a group. The tree
+follows [relationships.md](relationships.md): any depth, 20 points a level up to 5 levels, then the level number (`L6`),
+dimmed parents, "Parent not available" (the `parent_unavailable` marker wins over a saved copy), loops cut at the oldest
+issue of the ring with a warning and no issue hidden, counts of direct saved children in the view, siblings oldest first
+(numeric ID breaks ties). New parents start open: TSX saves only the CLOSED IDs for each view. My Issues uses the account
+ID saved by the sync, so it works offline. If the selected row is hidden by a closed parent or group, Rust selects the
+outermost one. If it is gone, Rust selects the row in the same place. Every step is linear in the number of issues, and
+the tree is walked without recursion.
+
+**What TSX owns.** The view, the layout for each view, the closed IDs for each view, the selected ID, and the order of
+calls. They are saved in NSH `Storage` as `issues.view`, `issues.layout.<view>` and `issues.closed.<view>`: IDs and
+choices only, never issue text, at most 2,000 closed IDs, and every value is checked when it is read
+(`src/issues/choices.ts`). `j`, `k` and the arrows move to the next or previous row that TSX already has, so they never
+wait for Rust. Everything that needs data starts a read (`src/issues/read-loop.ts`): one at a time, with one more if
+something changed meanwhile, old answers dropped by request and revision, old rows kept until the new ones arrive, a
+failed read keeps them and shows Rust's error.
+
+**Startup.** `Library.open()` opens the store (no network, no token). The first read shows the saved issues at once.
+Then `startSyncIfNeeded()` lets Rust decide whether a full sync is due. That sync reads the settings and the token itself,
+so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
+settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
+reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
+issues. Each window has one `Session`, closed with the window and when the app quits.
+
+**"Open in Jira" and "Copy issue key".** `Views.issueUrl(key)` builds `<site>/browse/<encoded key>` from the config file's
+site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views.resultText` writes the message.
 
 ## Credentials
 

@@ -103,6 +103,8 @@ export function createLayout(options: { viewKey: () => string; knownViews: reado
     detailsWidth,
     sidebarMax,
     detailsMax,
+    /** Moves the keyboard focus to the main area. */
+    focusMain: () => focusPane("main"),
     /** A pane takes its view, so that F6 can focus it. */
     setRef(pane: PaneId, ref: ViewRef) {
       refs[pane] = ref;

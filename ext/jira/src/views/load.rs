@@ -1,0 +1,149 @@
+//! Reads the saved issues into plain nodes, in one read transaction. Only the columns that a row
+//! needs: no description, no links.
+
+use crate::store::{Store, StoreError};
+
+/// One saved issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Node {
+    /// Jira's issue ID.
+    pub id: String,
+    /// The key.
+    pub key: String,
+    /// The project ID.
+    pub project_id: Option<String>,
+    /// The title.
+    pub summary: String,
+    /// The status name.
+    pub status_name: Option<String>,
+    /// The status category key.
+    pub status_category: Option<String>,
+    /// The parent's issue ID, also if the parent is not available.
+    pub parent_id: Option<String>,
+    /// True if Jira said that the parent is not available. It wins over a saved copy.
+    pub parent_unavailable: bool,
+    /// The labels.
+    pub labels: Vec<String>,
+    /// The assignee's account ID.
+    pub assignee_id: Option<String>,
+    /// UTC `YYYY-MM-DDTHH:MM:SSZ`.
+    pub created: Option<String>,
+    /// UTC `YYYY-MM-DDTHH:MM:SSZ`.
+    pub updated: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub due: Option<String>,
+    /// True if saved only as a parent.
+    pub is_context: bool,
+}
+
+/// A saved project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Project {
+    /// The project ID.
+    pub id: String,
+    /// The key.
+    pub key: String,
+    /// The name.
+    pub name: Option<String>,
+}
+
+/// Everything one read returns.
+#[derive(Debug, Clone, Default)]
+pub struct Loaded {
+    /// The revision.
+    pub revision: i64,
+    /// The account of the saved data. My Issues needs it, and not the network.
+    pub account_id: Option<String>,
+    /// When the last good sync started.
+    pub last_started_at: Option<String>,
+    /// The saved projects, by key.
+    pub projects: Vec<Project>,
+    /// The issues, in no useful order. Layouts sort them with `rank`.
+    pub nodes: Vec<Node>,
+}
+
+const ISSUES: &str = "
+SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i.parent_id,
+       EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
+       i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context
+FROM issues i";
+
+/// Reads the state, the projects and the issues.
+pub fn load(store: &Store) -> Result<Loaded, StoreError> {
+    store.read(|tx| {
+        let (revision, account_id, last_started_at) = tx.query_row(
+            "SELECT revision, account_id, last_started_at FROM sync_state WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        let projects = tx
+            .prepare_cached("SELECT id, key, name FROM projects ORDER BY key")?
+            .query_map([], |row| {
+                Ok(Project {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    name: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let nodes = tx
+            .prepare_cached(ISSUES)?
+            .query_map([], |row| {
+                let labels: String = row.get(8)?;
+                Ok(Node {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    project_id: row.get(2)?,
+                    summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                    status_name: row.get(4)?,
+                    status_category: row.get(5)?,
+                    parent_id: row.get(6)?,
+                    parent_unavailable: row.get(7)?,
+                    labels: serde_json::from_str(&labels).unwrap_or_default(),
+                    assignee_id: row.get(9)?,
+                    created: row.get(10)?,
+                    updated: row.get(11)?,
+                    due: row.get(12)?,
+                    is_context: row.get::<_, i64>(13)? == 1,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(Loaded {
+            revision,
+            account_id,
+            last_started_at,
+            projects,
+            nodes,
+        })
+    })
+}
+
+/// The order of issues: oldest first, then by ID (numbers by value). Gives each node its place
+/// in that order, so that sorting a list of children is a sort of small numbers.
+pub fn ranks(nodes: &[Node]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..nodes.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (x, y) = (&nodes[a], &nodes[b]);
+        // An issue with no creation date goes last.
+        x.created
+            .is_none()
+            .cmp(&y.created.is_none())
+            .then_with(|| x.created.cmp(&y.created))
+            .then_with(|| id_order(&x.id, &y.id))
+    });
+    let mut rank = vec![0; nodes.len()];
+    for (place, &index) in order.iter().enumerate() {
+        rank[index] = place;
+    }
+    rank
+}
+
+/// Jira IDs are numbers: `9` comes before `10`. Other text compares as text.
+fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    if digits(a) && digits(b) {
+        a.len().cmp(&b.len()).then_with(|| a.cmp(b))
+    } else {
+        a.cmp(b)
+    }
+}

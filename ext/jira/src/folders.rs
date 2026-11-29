@@ -89,6 +89,14 @@ pub enum FolderError {
         /// What the system said.
         reason: String,
     },
+    /// A folder that was chosen with a variable is not safe: another user owns it, or the group
+    /// or others can write to it. proji does not change it, and does not use it.
+    Unsafe {
+        /// The path.
+        path: PathBuf,
+        /// Why.
+        reason: String,
+    },
     /// No variable is set and the home folder is unknown.
     NoHome,
 }
@@ -108,6 +116,9 @@ impl fmt::Display for FolderError {
             }
             FolderError::NotWritable { path, reason } => {
                 write!(f, "cannot write to {}: {reason}", path.display())
+            }
+            FolderError::Unsafe { path, reason } => {
+                write!(f, "{} is not safe to use: {reason}", path.display())
             }
             FolderError::NoHome => write!(f, "the home folder is unknown"),
         }
@@ -184,6 +195,49 @@ pub fn prepare(located: &Located) -> Result<PathBuf, FolderError> {
     // The check passed. A failed cleanup does not make the folder unusable.
     let _ = fs::remove_file(&scratch);
     Ok(path.clone())
+}
+
+/// [`prepare`] for the folder of the issue database, which must be private.
+///
+/// - The normal folder (`overridden` is false) is proji's own: it is created and set to mode 0700.
+/// - A folder chosen with a variable that does not exist yet is created by [`prepare`] and its
+///   last part is set to 0700. Its parents keep their default mode.
+/// - A chosen folder that already exists is **never changed**. Its mode stays as it is. It is
+///   refused if another user owns it, or if the group or others can write to it (they could swap
+///   the database files). A folder with mode 0755 is fine: it is only readable. The files in it
+///   are 0600 anyway.
+///
+/// The check of an existing folder comes first, so a refused folder is not even written to. The
+/// race that is left: the folder can change between the check and the use.
+pub fn prepare_private(located: &Located) -> Result<PathBuf, FolderError> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let existed = fs::metadata(&located.path).ok();
+    if located.overridden
+        && let Some(meta) = &existed
+        && meta.is_dir()
+    {
+        let owner = rustix::process::geteuid().as_raw();
+        let unsafe_folder = |reason: &str| FolderError::Unsafe {
+            path: located.path.clone(),
+            reason: reason.to_owned(),
+        };
+        if meta.uid() != owner {
+            return Err(unsafe_folder("another user owns it"));
+        }
+        if meta.permissions().mode() & 0o022 != 0 {
+            return Err(unsafe_folder("the group or others can write to it"));
+        }
+    }
+    let path = prepare(located)?;
+    if !located.overridden || existed.is_none() {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).map_err(|error| {
+            FolderError::NotWritable {
+                path: path.clone(),
+                reason: reason(&error),
+            }
+        })?;
+    }
+    Ok(path)
 }
 
 fn reason(error: &io::Error) -> String {

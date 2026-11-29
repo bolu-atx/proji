@@ -42,3 +42,12 @@ impl Setup {
         }
     }
 }
+
+/// Opens the issue store with the real environment. Blocking: call it inside `blocking(...)`.
+pub(crate) fn open_system() -> Result<crate::sync::open::Opened, crate::report::Problem> {
+    use crate::sync::open::{SharedEnv, open_with, prepare_with};
+    let env: SharedEnv = std::sync::Arc::new(|name| std::env::var_os(name));
+    let home = std::env::home_dir();
+    let prepare = prepare_with(env.clone(), home.clone());
+    open_with(env, home, prepare, Default::default())
+}

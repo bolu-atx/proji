@@ -48,10 +48,38 @@ pub enum ProblemCode {
     FileChanged,
     /// Onboarding: the files could not be saved.
     SaveFailed,
+    /// The data folder cannot be used.
+    StoreFolder,
+    /// The database file is not a proji database. It is left as it is.
+    StoreNotOurs,
+    /// The database file cannot be read. It is left as it is.
+    StoreDamaged,
+    /// The database file is from a newer proji. It is left as it is.
+    StoreNewer,
+    /// A database file is a link, not a regular file, or owned by another user. It is not used.
+    StoreUnsafe,
+    /// Another database problem.
+    StoreFailed,
+    /// The token belongs to another Jira account than the saved data.
+    AccountChanged,
+    /// The site or test server changed since proji opened its database.
+    SettingsChanged,
+    /// Jira sent data that proji refuses to save, such as a parent with no ID.
+    SyncBadData,
+    /// A lookup of parents or dates failed, so nothing was saved.
+    SyncLookupFailed,
+    /// The parent chain is longer than proji follows.
+    SyncChainTooDeep,
+    /// Reading one project took longer than the margin of the 90-day window, so nothing was saved.
+    SyncTooSlow,
+    /// The sync was stopped before it saved anything.
+    SyncStopped,
+    /// A sync is already running.
+    SyncRunning,
 }
 
 /// One problem. It says what is wrong and how to fix it.
-#[derive(Debug, Clone, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct Problem {
     /// The stable code.
     pub code: ProblemCode,

@@ -14,6 +14,21 @@ with "unknown mock request:" and the runner fails the scenario):
                                       orderBy and action, each at most once
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
+  POST /__e2e/rules                   test control: replace the scenario rules (no sign-in)
+  POST /__e2e/mutate                  test control: change the data (no sign-in)
+  POST /__e2e/shutdown                test control: stop the server (no sign-in)
+
+The search checks the WHOLE JQL: the one form that a full sync sends,
+  project = "KEY" AND (statusCategory != Done OR statusCategoryChangedDate >= "-Nm")
+  ORDER BY created ASC, key ASC
+It applies the project, the filter (open, or the status category changed within the last N
+minutes of the request time) and the order to the fixture's data. N must hold the 90 days and the
+sync's margin of 60 minutes (129660), and at most one day more (a slow sync): any other N, and any
+other JQL, is an UNKNOWN request (400).
+A fixture may list "generate" entries to make many issues from a seed (no huge file):
+{"project": "APP", "first_id": 10000, "count": 450, "seed": 1}. Issue i is open, or closed
+recently (changed 20 days ago: every 5th), or closed long ago (changed 150 days ago: every
+7th, which wins). An issue may have "changed" (a time) for its status category change.
 
 An unknown request is logged BEFORE the sign-in check, so an unknown path with
 a bad token is still caught. These are unknown: a path that is not a route, a
@@ -29,8 +44,10 @@ b64-url-pad or b64-url-nopad. The Base64 forms encode `E:token` (default: the
 fixture's email).
 
 Scenario rules (--scenario FILE, JSON): {"rules": [{"match": "GET /path",
-"status": 401, "body": {...}, "delay": 3.0, "bad_json": true, "unknown": true}],
-"leak": {"form": "plain"}}. `match` is "METHOD PATH" with no query. Fixture
+"status": 401, "body": {...}, "delay": 3.0, "bad_json": true, "unknown": true,
+"when": {"project": "OPS", "page": 2}, "after_page": {...}}],
+"leak": {"form": "plain"}}. `when` limits a search rule to one project and/or one page (counted
+from 1). `after_page` ({"insert": {issue}}) changes the data once, after that page is served. `match` is "METHOD PATH" with no query. Fixture
 values like "@now-3h" become Jira timestamps at request time.
 """
 import argparse
@@ -49,6 +66,12 @@ from urllib.parse import urlsplit
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
 PAGE_TOKEN = re.compile(r"^page-(\d+)$")
+# 90 days and the margin of 60 minutes that the sync adds (ext/jira/src/sync/jql.rs).
+MIN_MINUTES = 90 * 24 * 60 + 60
+FULL_JQL = re.compile(
+    r'^project = "([A-Za-z][A-Za-z0-9_]*)" AND \(statusCategory != Done OR '
+    r'statusCategoryChangedDate >= "-(\d+)m"\) ORDER BY created ASC, key ASC$'
+)
 NOW_FIELD = re.compile(r"^@now(?:([+-])(\d+)([mhd]))?$")
 
 
@@ -73,6 +96,52 @@ def resolve_now(value, now):
     steps = {"m": timedelta(minutes=1), "h": timedelta(hours=1), "d": timedelta(days=1)}
     delta = steps[unit] * int(amount)
     return jira_stamp(now + delta if sign == "+" else now - delta)
+
+
+def moment(value, now):
+    """A fixture time as a datetime: `@now-3h` or a Jira stamp."""
+    match = NOW_FIELD.match(value)
+    if match:
+        sign, amount, unit = match.groups()
+        if not sign:
+            return now
+        steps = {"m": timedelta(minutes=1), "h": timedelta(hours=1), "d": timedelta(days=1)}
+        delta = steps[unit] * int(amount)
+        return now + delta if sign == "+" else now - delta
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.000+0000").replace(tzinfo=UTC)
+
+
+def generate(spec):
+    """Issues made from a seed: deterministic, ascending creation, many pages."""
+    project, first, count = spec["project"], spec["first_id"], spec["count"]
+    seed = spec.get("seed", 1)
+    made = []
+    for i in range(count):
+        done_old = i % 7 == 6
+        done_recent = (not done_old) and i % 5 == 4
+        category = "done" if (done_old or done_recent) else ("new" if (i + seed) % 3 == 0 else "indeterminate")
+        name = {"done": "Done", "new": "To Do", "indeterminate": "In Progress"}[category]
+        created = f"@now-{200 * 1440 + (count - i) * 3}m"
+        issue = {
+            "id": str(first + i),
+            "key": f"{project}-{i + 1}",
+            "project": project,
+            "fields": {
+                "summary": f"Generated issue {i + 1} of {project}",
+                "status": {"name": name, "statusCategory": {"key": category}},
+                "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": False},
+                "labels": [],
+                "assignee": None,
+                "created": created,
+                "updated": created,
+            },
+        }
+        if done_old:
+            issue["changed"] = "@now-150d"
+        elif done_recent:
+            issue["changed"] = "@now-20d"
+        made.append(issue)
+    return made
 
 
 def leak_text(form, token, email):
@@ -101,11 +170,50 @@ def authorized(header, auth):
     return pair == f"{auth['email']}:{auth['token']}"
 
 
+def deep_update(target, patch):
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            deep_update(target[key], value)
+        else:
+            target[key] = value
+
+
 class Fixture:
     def __init__(self, data):
         self.data = data
-        self.issues = {issue["id"]: issue for issue in data["issues"]}
-        self.by_key = {issue["key"]: issue for issue in data["issues"]}
+        self.lock = threading.RLock()
+        self.issues = {}
+        for issue in data["issues"]:
+            self.issues[issue["id"]] = issue
+        for spec in data.get("generate", []):
+            for issue in generate(spec):
+                self.issues[issue["id"]] = issue
+
+    @property
+    def by_key(self):
+        return {issue["key"]: issue for issue in self.issues.values()}
+
+    def mutate(self, ops):
+        """Test control: change the data. Returns an error text or None."""
+        for op in ops:
+            kind = op.get("op")
+            if kind == "add":
+                self.issues[op["issue"]["id"]] = op["issue"]
+            elif kind == "patch":
+                target = self.issues.get(op["id"])
+                if target is None:
+                    return "no such issue"
+                deep_update(target, op["patch"])
+            elif kind == "myself":
+                self.data["myself"] = op["value"]
+            elif kind == "bulk":
+                self.data["bulk_errors"] = op.get("errors", [])
+                self.data["bulk_missing"] = op.get("missing", [])
+            elif kind == "link":
+                self.data.setdefault("links", []).append(op["link"])
+            else:
+                return "unknown op"
+        return None
 
     def short(self, issue):
         """An issue as another issue names it: id, key and a few fields."""
@@ -139,41 +247,88 @@ class Fixture:
         differs from null."""
         fields = dict(issue["fields"])
         fields["project"] = self.data["projects"][issue["project"]]["short"]
+        fields.setdefault("labels", [])
         if issue.get("parent"):
-            fields["parent"] = self.short(self.issues[issue["parent"]])
+            parent = self.issues.get(issue["parent"])
+            fields["parent"] = (
+                self.short(parent) if parent else {"id": issue["parent"], "key": f"GONE-{issue['parent']}"}
+            )
         fields["issuelinks"] = self.links_of(issue)
         if wanted:
             fields = {name: value for name, value in fields.items() if name in wanted}
         return {"id": issue["id"], "key": issue["key"], "fields": fields}
 
 
-def search(fixture, body, log):
+def changed_at(issue, now):
+    """When the status category of the issue last changed."""
+    return moment(issue.get("changed", issue["fields"]["updated"]), now)
+
+
+def search(fixture, body, log, rule=None):
+    """The paged search. It checks the whole JQL, filters, sorts and pages."""
     if not isinstance(body, dict):
         return 400, {"errorMessages": ["unreadable search body"]}
     jql = str(body.get("jql", ""))
-    match = PROJECT_JQL.search(jql)
+    match = FULL_JQL.match(jql)
     if not match or match.group(1) not in fixture.data["projects"]:
-        return 400, {"errorMessages": ["unknown project in the JQL"]}
+        text = "unknown mock request: POST /rest/api/3/search/jql (unexpected JQL)"
+        log(text)
+        print(text, file=sys.stderr, flush=True)
+        return 400, {"errorMessages": ["unexpected JQL"]}
+    project, minutes = match.group(1), int(match.group(2))
+    if not MIN_MINUTES <= minutes <= MIN_MINUTES + 24 * 60:
+        text = "unknown mock request: POST /rest/api/3/search/jql (window outside the 90 days plus margin)"
+        log(text)
+        print(text, file=sys.stderr, flush=True)
+        return 400, {"errorMessages": ["unexpected window"]}
     wanted = [name for name in body.get("fields", []) if isinstance(name, str)]
-    selected = [issue for issue in fixture.data["issues"] if issue["project"] == match.group(1)]
-    size = int(fixture.data.get("page_size", 2))
-    start = 0
-    token = body.get("nextPageToken")
-    if token is not None:
-        found = PAGE_TOKEN.fullmatch(str(token))
-        if not found:
-            return 400, {"errorMessages": ["unknown nextPageToken"]}
-        start = (int(found.group(1)) - 1) * size
-        if start >= len(selected) or start < 0:
-            return 400, {"errorMessages": ["unknown nextPageToken"]}
-    chunk = selected[start : start + size]
-    reply = {"issues": [fixture.render(issue, wanted) for issue in chunk]}
-    if start + size < len(selected):
-        reply["nextPageToken"] = f"page-{start // size + 2}"
-        reply["isLast"] = False
-    else:
-        reply["isLast"] = True
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(minutes=minutes)
+    with fixture.lock:
+        selected = [
+            issue
+            for issue in fixture.issues.values()
+            if issue["project"] == project
+            and (
+                issue["fields"]["status"]["statusCategory"]["key"] != "done"
+                or changed_at(issue, now) >= cutoff
+            )
+        ]
+        selected.sort(key=lambda issue: (moment(issue["fields"]["created"], now), issue["key"]))
+        size = int(fixture.data.get("page_size", 2))
+        start = 0
+        token = body.get("nextPageToken")
+        if token is not None:
+            found = PAGE_TOKEN.fullmatch(str(token))
+            if not found:
+                return 400, {"errorMessages": ["unknown nextPageToken"]}
+            start = (int(found.group(1)) - 1) * size
+            if start >= len(selected) or start < 0:
+                return 400, {"errorMessages": ["unknown nextPageToken"]}
+        chunk = selected[start : start + size]
+        reply = {"issues": [fixture.render(issue, wanted) for issue in chunk]}
+        if start + size < len(selected):
+            reply["nextPageToken"] = f"page-{start // size + 2}"
+            reply["isLast"] = False
+        else:
+            reply["isLast"] = True
+        after = (rule or {}).get("after_page")
+        if after and not after.get("done"):
+            after["done"] = True
+            if "insert" in after:
+                fixture.issues[after["insert"]["id"]] = after["insert"]
     return 200, reply
+
+
+def search_context(raw):
+    """The project and the page (from 1) of a search request, for rules with `when`."""
+    try:
+        body = json.loads(raw) if raw else {}
+        project = FULL_JQL.match(str(body.get("jql", "")))
+        token = PAGE_TOKEN.fullmatch(str(body.get("nextPageToken"))) if body.get("nextPageToken") else None
+        return {"project": project.group(1) if project else None, "page": int(token.group(1)) if token else 1}
+    except (ValueError, AttributeError):
+        return {}
 
 
 def bulk(fixture, body):
@@ -184,14 +339,19 @@ def bulk(fixture, body):
         return 400, {"errorMessages": ["too many issues"]}
     wanted = [name for name in body.get("fields", []) if isinstance(name, str)]
     failing = set(fixture.data.get("bulk_errors", []))
+    missing = set(fixture.data.get("bulk_missing", []))
     issues, errors = [], []
-    for item in ids:
-        if item in failing:
-            errors.append({"id": item, "errorMessage": "try again later"})
-            continue
-        issue = fixture.issues.get(item) or fixture.by_key.get(item)
-        if issue is not None:
-            issues.append(fixture.render(issue, wanted))
+    with fixture.lock:
+        by_key = fixture.by_key
+        for item in ids:
+            if item in failing:
+                errors.append({"id": item, "errorMessage": "try again later"})
+                continue
+            if item in missing:
+                continue
+            issue = fixture.issues.get(item) or by_key.get(item)
+            if issue is not None:
+                issues.append(fixture.render(issue, wanted))
     issues.sort(key=lambda issue: int(issue["id"]))
     return 200, {"issues": issues, "issueErrors": errors}
 
@@ -202,6 +362,7 @@ ROUTES = [
     ("GET", PROJECT_PATH),
     ("POST", re.compile(r"^/rest/api/3/search/jql$")),
     ("POST", re.compile(r"^/rest/api/3/issue/bulkfetch$")),
+    ("POST", re.compile(r"^/__e2e/(rules|mutate|shutdown)$")),
 ]
 
 
@@ -243,7 +404,7 @@ def project_search(fixture, query):
     }
 
 
-def route(fixture, method, path, body, log, query=""):
+def route(fixture, method, path, body, log, rule=None, query=""):
     """(status, payload) for a known request."""
     if method == "GET" and path == SEARCH_PATH:
         return project_search(fixture, query)
@@ -258,16 +419,21 @@ def route(fixture, method, path, body, log, query=""):
             return 404, {"errorMessages": ["No project could be found with key"]}
         return 200, found["full"]
     if method == "POST" and path == "/rest/api/3/search/jql":
-        return search(fixture, body, log)
+        return search(fixture, body, log, rule)
     if method == "POST" and path == "/rest/api/3/issue/bulkfetch":
         return bulk(fixture, body)
     return 404, {"errorMessages": ["unsupported fixture request"]}
 
 
-def find_rule(rules, method, path):
+def find_rule(rules, method, path, context=None):
+    """The first rule for this request. A rule with `when` needs every key to be equal."""
     for rule in rules:
-        if rule.get("match") == f"{method} {path}":
-            return rule
+        if rule.get("match") != f"{method} {path}":
+            continue
+        when = rule.get("when")
+        if when and any((context or {}).get(key) != value for key, value in when.items()):
+            continue
+        return rule
     return None
 
 
@@ -282,7 +448,8 @@ def main():
         scenario = json.loads(Path(args.scenario).read_text()) if args.scenario else {}
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(f"cannot read the fixture or scenario: {error}") from error
-    rules = scenario.get("rules", [])
+    state = {"rules": scenario.get("rules", [])}
+    holder = {}
     lock = threading.Lock()
 
     def log(text):
@@ -303,7 +470,8 @@ def main():
                 # Only for a scenario that must fail: one deliberate leak.
                 email = leak.get("email", fixture.data["auth"]["email"])
                 log("mock leak: " + leak_text(leak["form"], fixture.data["auth"]["token"], email))
-            rule = find_rule(rules, self.command, path)
+            context = search_context(raw) if path == "/rest/api/3/search/jql" else None
+            rule = find_rule(state["rules"], self.command, path, context)
             # Unknown requests are logged before anything else, also with a bad
             # token. The log never holds a query value.
             if (rule and rule.get("unknown")) or not is_known(self.command, path, parts.query):
@@ -312,6 +480,24 @@ def main():
                 log(text)
                 print(text, file=sys.stderr, flush=True)
                 status, payload, bad_json = 404, {"errorMessages": ["unsupported fixture request"]}, False
+            elif path.startswith("/__e2e/"):
+                # Test control, from a scenario's client script. No sign-in: the server only
+                # listens on 127.0.0.1 and serves made-up data.
+                bad_json = False
+                try:
+                    body = json.loads(raw) if raw else {}
+                except ValueError:
+                    body = {}
+                status, payload = 200, {"ok": True}
+                if path == "/__e2e/rules":
+                    state["rules"] = body.get("rules", [])
+                elif path == "/__e2e/mutate":
+                    with fixture.lock:
+                        problem = fixture.mutate(body.get("ops", []))
+                    if problem:
+                        status, payload = 400, {"error": problem}
+                elif path == "/__e2e/shutdown":
+                    threading.Thread(target=lambda: holder["server"].shutdown()).start()
             else:
                 if not authorized(header, fixture.data["auth"]):
                     status, payload = 401, {"errorMessages": ["You are not authenticated"]}
@@ -320,7 +506,7 @@ def main():
                         body = json.loads(raw) if raw else {}
                     except ValueError:
                         body = None
-                    status, payload = route(fixture, self.command, path, body, log, parts.query)
+                    status, payload = route(fixture, self.command, path, body, log, rule, parts.query)
                 bad_json = False
                 if rule:
                     status = rule.get("status", status)
@@ -352,6 +538,7 @@ def main():
         do_OPTIONS = handle_request
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    holder["server"] = server
     server.daemon_threads = True
     port_file = Path(args.port_file)
     temporary = port_file.with_name(port_file.name + ".tmp")

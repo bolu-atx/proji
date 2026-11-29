@@ -212,6 +212,7 @@ export function createOnboarding(options: {
     if (busy() !== null) {
       attempt++;
       busy.set(null);
+      held.set(controls.tokenHeld()); // Rust may hold the token that was just handed over
       return;
     }
     problem.set(null);

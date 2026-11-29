@@ -1,0 +1,6 @@
+[
+  {"test": "sync-first.test.tsx"},
+  {"mutate": [{"op": "add", "issue": {"id": "90100", "key": "APP-9100", "project": "APP", "fields": {"summary": "New after the first sync", "status": {"name": "To Do", "statusCategory": {"key": "new"}}, "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": false}, "labels": [], "assignee": null, "created": "@now-1h", "updated": "@now-1h"}}}]},
+  {"rules": [{"match": "POST /rest/api/3/search/jql", "when": {"project": "OPS", "page": 2}, "status": 500, "body": {"errorMessages": ["page 2 of OPS fails"]}}]},
+  {"test": "sync-after-failure.test.tsx"}
+]

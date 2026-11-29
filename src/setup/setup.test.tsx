@@ -181,11 +181,15 @@ test("a second press during a check starts no second check", async () => {
   expect(state.calls).toBe(2);
 });
 
-test("the keyboard rechecks: Tab to the button, then Return", async () => {
-  // Tab stops before the button: the sidebar button, the sidebar, the main area and the scroll view.
+test("the keyboard rechecks: F6 to the main area, Tab to the button, then Return", async () => {
+  // F6 goes details, sidebar, main (the sidebar shows). In the main area Tab stops at the two layout
+  // buttons of the view header (the open-all and close-all buttons are off with no rows), the setup
+  // screen's scroll view, and then the button. Counted from the source: the Tab count is the part of
+  // this test to check first if it fails.
   const { app, state } = await openScripted([goodReport()]);
   await app.waitFor("id:setup-report");
-  for (let i = 0; i < 5; i++) await app.keyboard.press("tab");
+  for (let i = 0; i < 3; i++) await app.keyboard.press("f6");
+  for (let i = 0; i < 4; i++) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitUntil(() => state.calls === 2);
   await app.waitUntil(() => app.enabled("id:setup-check"));
