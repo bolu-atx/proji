@@ -11,7 +11,8 @@
 // in the way (`takeOver`), at most once for each launch. `brokenConfig` and `brokenToken` never start
 // onboarding: the setup screen and the banner offer "Set up again" (the `setup.again` action).
 // "Not now" goes to the issues and does not ask again in this launch. After a real save a NEW
-// `IssuesApp` opens the saved issues and starts the sync with `startSync()`.
+// `IssuesApp` opens the saved issues and calls `startSyncing()`, like every start: the new session has no
+// pause, and Rust runs a full sync at once if the projects or the start field changed (`kind::needs_full`).
 
 import { cleanup, openUrl, signal, View } from "nsh";
 import type { OnboardingCopy, Report, Status } from "jira";
@@ -41,7 +42,7 @@ function OnboardingHost(props: {
   open: () => Promise<OnboardingControls>;
   copy: () => OnboardingCopy;
   initial: Initial;
-  onDone: (saved: boolean) => void;
+  onDone: () => void;
   onCancel: () => void;
 }) {
   const controls = signal<OnboardingControls | null>(null);
@@ -74,14 +75,14 @@ function OnboardingBody(props: {
   controls: OnboardingControls;
   copy: () => OnboardingCopy;
   initial: Initial;
-  onDone: (saved: boolean) => void;
+  onDone: () => void;
   onCancel: () => void;
 }) {
   const onboarding = createOnboarding({
     controls: props.controls,
     copy: props.copy(),
     openLink: openUrl,
-    onDone: (result) => props.onDone(result.saved),
+    onDone: () => props.onDone(),
     onCancel: props.onCancel,
     initial: props.initial,
   });
@@ -103,7 +104,6 @@ export function StartApp(props: {
   // Plain values, read when a phase mounts. A phase never reads them again.
   let known: Status | null = null;
   let initial: Initial = fromStatus(null);
-  let syncNow = false;
   let onboardingShown = false; // once shown in this launch, nothing starts it again by itself
   let gone = false;
   let reading = false;
@@ -116,8 +116,7 @@ export function StartApp(props: {
     onboardingShown = true;
     phase.set("onboarding");
   }
-  function showIssues(fresh: boolean) {
-    syncNow = fresh;
+  function showIssues() {
     phase.set("issues");
   }
 
@@ -126,10 +125,10 @@ export function StartApp(props: {
       if (gone) return;
       known = status;
       if (status.reason === "notSetUp") showOnboarding(fromStatus(status));
-      else showIssues(false);
+      else showIssues();
     },
     () => {
-      if (!gone) showIssues(false); // saved issues first, whatever went wrong
+      if (!gone) showIssues(); // saved issues first, whatever went wrong
     },
   );
 
@@ -168,12 +167,12 @@ export function StartApp(props: {
           open={props.openOnboarding}
           copy={props.copy}
           initial={initial}
-          onDone={(saved) => showIssues(saved)}
-          onCancel={() => showIssues(false)}
+          onDone={() => showIssues()}
+          onCancel={() => showIssues()}
         />
       </If>
       <If when={phase() === "issues"}>
-        <IssuesApp open={openLibrary} check={props.check} syncNow={syncNow} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} />
+        <IssuesApp open={openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} />
       </If>
       <If when={phase() === "checking"}>
         <View testID="root" class="flex-1 bg-background" />

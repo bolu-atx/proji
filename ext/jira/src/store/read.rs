@@ -117,6 +117,11 @@ pub struct StoredState {
     pub unreadable_links: i64,
     /// Issues whose link list was not complete.
     pub incomplete_link_lists: i64,
+    /// When the last FULL sync's network work ended. `None` if no full sync was saved.
+    pub last_full_finished_at: Option<String>,
+    /// The project keys, as written in the settings, of the last full sync (sorted). `None` for a
+    /// file that has no full sync, or an unreadable list: both need a full sync.
+    pub full_projects: Option<Vec<String>>,
 }
 
 /// Reads the sync state.
@@ -125,7 +130,7 @@ pub fn state(store: &Store) -> Result<StoredState, StoreError> {
         Ok(tx.query_row(
             "SELECT revision, account_id, account_name, start_field, last_started_at,
                     last_finished_at, issue_count, context_count, project_count,
-                    unreadable_links, incomplete_link_lists
+                    unreadable_links, incomplete_link_lists, last_full_finished_at, full_projects
              FROM sync_state WHERE id = 1",
             [],
             |row| {
@@ -141,6 +146,10 @@ pub fn state(store: &Store) -> Result<StoredState, StoreError> {
                     project_count: row.get(8)?,
                     unreadable_links: row.get(9)?,
                     incomplete_link_lists: row.get(10)?,
+                    last_full_finished_at: row.get(11)?,
+                    full_projects: row
+                        .get::<_, Option<String>>(12)?
+                        .and_then(|text| serde_json::from_str(&text).ok()),
                 })
             },
         )?)

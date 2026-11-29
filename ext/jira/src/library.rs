@@ -17,6 +17,7 @@ use nsh_core::prelude::*;
 
 use crate::report::Problem;
 use crate::store::read::{self, IssueRow, LinkRow};
+use crate::sync::clock::{self, Shown};
 use crate::sync::engine::{Engine, Start, Wake};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
@@ -40,6 +41,10 @@ pub enum StartOutcome {
     NotNeeded,
     /// The sync could not start. See `problem`.
     Failed,
+    /// A delta runs, or Jira asked proji to wait: one full sync is queued and starts by itself.
+    Queued,
+    /// `startSyncing` was called before: the schedule is on, and nothing changed.
+    Scheduled,
 }
 
 /// The answer to a request to start a sync.
@@ -153,9 +158,16 @@ impl Session {
         };
         let store = engine.store().clone();
         let asked = query.clone();
-        let result = blocking(move || views::read_view(&store, &asked, views::text::this_year()))
-            .await
-            .map_err(stopped)?;
+        let result = blocking(move || {
+            let shown = Shown {
+                now: std::time::SystemTime::now(),
+                mono: std::time::Duration::ZERO,
+                zone: clock::local_zone(),
+            };
+            views::read_view(&store, &asked, views::text::this_year(), &shown)
+        })
+        .await
+        .map_err(stopped)?;
         Ok(match result {
             Ok(mut read) => {
                 read.attention = engine
@@ -202,7 +214,28 @@ impl Session {
         }
     }
 
-    /// Starts a full sync, unless one runs.
+    /// Starts the schedule (story 3.1): the launch sync (a full sync if one is needed, else a delta),
+    /// then a delta every 30 seconds (the `sync_interval_seconds` setting) and a full sync every 30
+    /// minutes. Rust owns the schedule. Call it once when the app is ready: a second call changes
+    /// nothing and returns the status with outcome `scheduled`. It never blocks the engine thread.
+    /// Closing the session stops the schedule at once.
+    pub async fn start_syncing(this: Instance<Self>) -> StartResult {
+        this.with(|s| {
+            let (outcome, problem) = match &s.engine {
+                None => (StartOutcome::Failed, s.problem.clone()),
+                Some(engine) if engine.start_syncing() => (StartOutcome::Started, None),
+                Some(_) => (StartOutcome::Scheduled, None),
+            };
+            StartResult {
+                outcome,
+                problem,
+                status: s.current_status(),
+            }
+        })
+    }
+
+    /// Starts a full sync, unless one runs. While a delta runs, or Jira asked proji to wait, it
+    /// queues ONE full sync (outcome `queued`): more calls queue nothing more.
     pub async fn start_sync(this: Instance<Self>) -> Result<StartResult, String> {
         let engine = this.with(|s| s.engine.clone());
         let Some(engine) = engine else {
@@ -220,10 +253,11 @@ impl Session {
         };
         let (outcome, problem) = match started {
             Ok(Start::Started) => (StartOutcome::Started, None),
-            Ok(Start::AlreadyRunning) => (
+            Ok(Start::AlreadyRunning | Start::Skipped) => (
                 StartOutcome::AlreadyRunning,
                 Some(sync_problem::already_running()),
             ),
+            Ok(Start::Queued) => (StartOutcome::Queued, None),
             Ok(Start::Stopped) => (
                 StartOutcome::Failed,
                 Some(sync_problem::sync(&crate::sync::SyncError::Stopped)),
@@ -243,7 +277,7 @@ impl Session {
         let engine = this.with(|s| s.engine.clone());
         if let Some(engine) = engine {
             engine.stop();
-            blocking(move || engine.join()).await.map_err(stopped)?;
+            blocking(move || engine.join_all()).await.map_err(stopped)?;
         }
         Ok(())
     }
@@ -266,7 +300,7 @@ impl Drop for Session {
         if let Some(engine) = self.engine.take() {
             engine.stop();
             // Never join on the engine thread.
-            std::thread::spawn(move || engine.join());
+            std::thread::spawn(move || engine.join_all());
         }
     }
 }

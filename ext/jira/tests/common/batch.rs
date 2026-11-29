@@ -5,6 +5,7 @@ use jira::account::{Account, ProjectInfo};
 use jira::issue::{Issue, parse_issue};
 use jira::store::Store;
 use jira::store::save::{Batch, Step, save};
+use jira::sync::kind::Kind;
 use rusqlite::types::Value as Sql;
 use serde_json::{Value, json};
 
@@ -68,6 +69,9 @@ pub fn in_link(id: &str, other: &str, key: &str) -> Value {
 /// A batch with no context issues, the account `acc-1` and one project.
 pub fn batch(started: &str, issues: Vec<Issue>) -> Batch {
     Batch {
+        kind: Kind::Full,
+        config_projects: vec!["APP".to_owned()],
+        gone: Vec::new(),
         started_at: started.to_owned(),
         finished_at: "2027-01-15T10:05:00Z".to_owned(),
         account: Account {

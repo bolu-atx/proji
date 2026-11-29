@@ -57,7 +57,7 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
     { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.openInJira() },
     { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["mod+shift+c"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.copyKey() },
-    // Cmd+R is for the sync story (3.1): this action has no key yet.
-    { id: "sync.now", label: "Sync now", group: "Sync", keys: [], contexts: ["global"], enabled: () => issues.canSync(), run: () => issues.syncNow() },
+    // No `repeat`: holding Cmd+R does not start more syncs.
+    { id: "sync.now", label: "Sync now", group: "Sync", keys: ["mod+r"], contexts: ["global"], enabled: () => issues.canSync(), run: () => issues.syncNow() },
   ];
 }

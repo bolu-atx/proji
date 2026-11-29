@@ -39,6 +39,11 @@ const LIST_STATES = [
   ["error-saved", "all"],
   ["error-none", "mine"],
   ["stale", "all"],
+  ["sync-busy", "all"],
+  ["sync-queued", "all"],
+  ["sync-paused", "all"],
+  ["sync-waiting", "all"],
+  ["sync-failed", "all"],
 ] as const;
 
 for (const [name, width, height] of SIZES) {
@@ -87,7 +92,7 @@ for (const [name, width, height] of SIZES) {
         await window.setViewport(width, height);
         await window.setColorScheme(colorScheme);
         // Every state shows one of these (the loading state never leaves "state:loading").
-        await window.waitUntil(() => ["state:loading", "state:syncing", "state:empty", "state:error", "setup-summary", "banner"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
+        await window.waitUntil(() => ["state:loading", "state:syncing", "state:empty", "state:error", "setup-summary", "banner", "list"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
         await window.screenshot(`.nsh/shots/state-${scenario}-${name}-${colorScheme}.png`);
       }
     });

@@ -9,6 +9,11 @@ tried against a real Jira site or a real `credentials.json`.
 module (`ext/jira/src/{store,sync,library}*`). Its Rust tests and end-to-end scenarios exist, but the
 coordinator has not run them. Nothing here has been tried against a real Jira site.
 
+**Written, not yet run:** stories 3.1 to 3.4 added the Rust half of background sync: the schedule,
+the delta sync, retries and `Retry-After`, removal, and the queue for "sync now" (see "Background
+sync" below). Their Rust tests and end-to-end scenarios exist, but nobody has run them. The TSX
+half (the sidebar, `Cmd+R`) comes later. Nothing here has been tried against a real Jira site.
+
 **Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
 1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
 the target design. The last section lists what is still not tested.
@@ -67,10 +72,10 @@ missing or stale.
 
 | Trigger | Action |
 | --- | --- |
-| Launch | Show the cache. Then run a delta sync, or a full sync if there is no previous sync |
-| Every 30 seconds | Delta sync with a 3-minute overlap. The interval is configurable |
+| Launch | Show the cache. Then run a full sync if one is needed, else a delta sync (`Session.startSyncing()`) |
+| Every 30 seconds | Delta sync with a 3-minute overlap. The interval is `sync_interval_seconds` (10 to 3600) |
 | Every 30 minutes | Full sync |
-| `Cmd+R` | Full sync, plus the open issue and versions |
+| `Cmd+R` | Full sync, plus the open issue and versions (the open issue and versions come with the details story) |
 
 By default, sync covers open issues and issues closed in the last 90 days.
 
@@ -95,7 +100,7 @@ These rules must always hold. Each one needs a test:
    not prove that Jira deleted it.
 5. If a moved issue keeps its ID, update its row. Do not create a second one.
 6. Every request has a timeout. Retries have a limit. All requests, including
-   `Cmd+R`, obey `Retry-After`.
+   `Cmd+R`, obey `Retry-After`. (Written in 3.2: see "Requests".)
 7. The cache stays readable during a sync and after an error.
 
 ## Backend speed
@@ -146,7 +151,8 @@ through the open file, never by following a link). Folders: proji's own normal f
 folder that proji has just created are set to 0700. An existing chosen folder is **never changed**:
 it is refused if another user owns it or the group or others can write to it, and a 0755 folder is
 fine (`folders::prepare_private`). Tables: `sync_state` (one row: revision, account,
-start field, start and end time of the last good sync, counts, link warnings), `projects`, `issues`
+start field, start and end time of the last good sync of any kind, saved totals, link warnings, and
+since migration 2 the end time of the last FULL sync and the project keys of that sync), `projects`, `issues`
 (Jira's issue ID is the key), `parent_unavailable`, `links` (once, by link ID, with real source and
 target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
 sync is kept in memory only: it writes nothing to the file.
@@ -160,8 +166,8 @@ parents and, after a start field change, the dates. It returns a finished batch.
 `store/save.rs` saves everything and the new revision in one short transaction, and the engine
 sends one change event after the commit (a revision, no issue data). Anything that fails, is stopped
 or reads bad data saves nothing, not even the sync time. A stop (the app quits) ends a request at
-once and rolls back a save at its next step. No issue is removed (story 3.3), except context issues
-that nothing needs.
+once and rolls back a save at its next step. Only a full sync removes issues, after a lookup by ID
+(story 3.3, see "Removal").
 
 **The 90-day rule** (`sync/jql.rs`). JQL: `project = "KEY" AND (statusCategory != Done OR
 statusCategoryChangedDate >= "-Nm") ORDER BY created ASC, key ASC`. An issue is kept if it is open, or
@@ -181,8 +187,11 @@ this JQL and that `statusCategoryChangedDate` is set for old issues.
 **Start field.** `needsFullSync` compares the saved start field with the field of the CURRENT
 settings. `startSyncIfNeeded` reads the settings in `blocking` (no token, no network); a settings
 problem is a `failed` result with the problem, never `notNeeded`. After a sync the status uses the field
-that the sync really used. If the field changed (also if none was saved), every saved issue, normal or
-context, that the sync did not return is looked up by ID in batches (not on the first sync).
+that the sync really used. If the field changed (also if none was saved), every saved issue that the
+sync did not return is looked up by ID in batches (not on the first sync). Since story 3.3 this is the
+same lookup that decides removals (one request for each batch, never two), and saved context issues
+are refreshed with the parents. An issue whose lookup gives an error keeps its row and loses its old
+date (a date from another field is never shown).
 
 **Accounts.** The sync reads the account first and saves its ID. A different account ID on the same
 file is refused (`accountChanged`) before the big reads, and again inside the save. Two accounts see
@@ -191,9 +200,105 @@ new account is a later story.
 
 **API for TSX** (`library.rs`). `Library.open()` returns a `Session` and never rejects for a store
 problem (its status then has state `closed` and the problem). `status()`, `readIssues()`,
-`startSync()`, `startSyncIfNeeded()`, `close()`, `onChange` and `onStatus`. Reading needs only the
+`startSync()`, `startSyncIfNeeded()`, `startSyncing()` (story 3.1), `close()`, `onChange` and `onStatus`. Reading needs only the
 site, to find the file: no network, no token. Results and errors carry a stable code
 (`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
+
+## Background sync (stories 3.1 to 3.4, Rust half)
+
+Written, not yet run. Files: `api/retry.rs`, `sync/{kind,schedule,delta,removal}.rs`,
+`store/{remove,change}.rs`, `search/confirm.rs`, and changes in `sync/engine.rs`, `sync/fetch.rs`,
+`sync/status.rs` and `store/save.rs`. The TSX half is a later story.
+
+**Requests (3.2).** A `Client` retries only if it holds a `Retry` policy (`api/retry.rs`). The setup
+check and onboarding never do. The sync turns it on, because every request of a sync only reads data
+(a search and a bulk fetch are POSTs, but they read), so a retry is safe. Timeouts, network errors and the
+statuses 429, 502, 503 and 504 are tried at most 3 times in all, after about 1 s and then 2 s, with up to
+20 percent jitter. 400, 401, 403, 404, any other status and bad JSON are never retried. `Retry-After`
+counts on 429 and 503 only, as seconds or as an HTTP date. A value that cannot be read counts as absent.
+A wait of 30 s or less is waited for, in place of the normal wait. A longer wait is not waited for in the
+request: the request fails with `ApiError::RateLimited { wait }` (at most 1 hour), the engine holds ALL
+requests until then (also a manual sync, which is queued: see below), and the problem code is
+`rateLimited`, with text that says when proji tries again. A 429 that stays after the tries gives the
+same code. The waits are part of the request's future, so a stop ends them at once. The hold is on the
+monotonic clock (`Mono`). Every failure, also on page 2 and in each lookup, saves nothing.
+
+**Schedule (3.1).** `Session.startSyncing()` starts it, once for each session. Rust owns it:
+`sync/schedule.rs` is a pure decision, `engine.rs` runs it on one plain thread that sleeps on a channel
+with a timeout (nothing blocks the engine thread). Launch: a full sync if one is needed, else a delta. Then
+a delta `sync_interval_seconds` (default 30) after the END of the last sync of any kind, and a full sync 30
+minutes after the end of the last FULL sync (the saved time, so a restart does not skip an overdue full
+sync, and a saved time in the future counts as overdue). If both are due, only the full sync runs. A Mac
+that wakes from sleep runs one sync, not a burst, because the next time counts from the end of a sync.
+After a failure the next automatic try waits 1, 2, then 5 minutes (a success resets it). 401, 403 and any
+settings or token problem (also another account) PAUSE automatic syncs until a manual sync succeeds, or the
+session restarts: repeated bad sign-ins could lock the person's Jira account. A manual sync may always be
+tried, except during a hold. If another process holds the file lock, the turn is skipped with no error.
+`Session.close()` and dropping the session stop the schedule at once and join its thread. Tests use an
+injected clock (`Clock`, `Mono`) and `Engine::tick()`.
+
+**Which kind (`sync/kind.rs`).** A full sync is needed if no sync has succeeded, the start field changed,
+or the configured project keys (as a set, as written) differ from the keys of the last full sync. That list is
+saved (`sync_state.full_projects`, migration 2): the `projects` table is not used, because Jira can return
+a renamed key. A version 1 file has no list, so it needs a full sync. A delta also gives way to a full sync if
+the last sync is more than 24 hours old or in the future, or the last full sync is 30 minutes old or more.
+
+**Delta (3.1, `sync/delta.rs`).** For each project: `project = "KEY" AND (the scope of a full sync) AND updated
+>= "-Nm" ORDER BY created ASC, key ASC`. `N` is the time since the last successful sync STARTED, rounded up,
+plus the overlap (3 minutes) and a margin (5 minutes). Jira counts a relative time from each request, so the
+window slides while the pages of one project are read. The read of a project is timed with the monotonic
+clock and fails (`syncTooSlow`) if it takes more than the 5-minute margin. So every request starts at most
+5 minutes after `N` was worked out, and the window still reaches back to `since - 3 minutes`. The 60-minute
+margin of the 90-day rule is not used for `updated`: it would make every delta read an hour of changes. The
+account check (`/myself`) stays in every sync. A delta reads no project, looks up only NEW missing parents (not
+a saved context issue, not a parent that is known to be unavailable), refreshes no context issue and REMOVES
+NOTHING: no issue, no context issue. It saves the changed issues with their parents, links and dates (a cleared
+date too) and the new sync time in one transaction. A link goes only under the existing complete-list rule.
+**Known gap:** Jira's search can lag. A change that shows only after the overlap is missed by the delta. The
+next full sync corrects it (tested), as it corrects a parent, link or date change that a delta missed.
+If nothing changed that a screen shows (the fingerprint of `store/change.rs` ignores `fetched_at`), the new
+time is saved, the revision stays and no change event is sent, so the UI does not read the list every 30 seconds.
+The status counts are the saved totals (normal issues, context issues), not the size of the reply.
+
+**Removal (3.3, `sync/removal.rs`, `store/remove.rs`).** Only a full sync that read every page of every
+project removes issues. A candidate is a saved normal issue that the sync did not return, also in a project
+that is no longer in the settings. It is never confirmed with a search. It is looked up by ID (`bulkfetch`,
+100 at a time, with `statuscategorychangedate`, which no other request asks for):
+
+| Jira says | Result |
+| --- | --- |
+| an error for the ID (`issueErrors`), or an entry that cannot be understood | keep, unchanged |
+| neither found nor an error, in a reply that names only the IDs asked for | not available: it goes |
+| found, in a project that is not one of this sync's projects (by ID) | outside the scope: it goes |
+| found, category Done, and a readable change date older than the widest search window (90 days, the 60-minute margin and the rounding minute) | it goes |
+| found, in scope (the search was out of date, or the issue moved between pages) | keep, saved fresh as a normal issue |
+| found, but project, category or date is missing or unreadable | keep; the fresh copy is saved only if its parent is readable |
+
+A reply that names an ID that was not asked for, or one twice, is a bad reply. A lookup request that fails as a
+whole fails the sync. Either way nothing is saved. In the save, an issue that goes becomes a context issue
+(with its fresh data, if Jira sent any) and stays only while a saved issue needs it as a parent, directly or
+through other context issues. This is worked out after every other change of the same transaction. An issue
+that is not available cannot stay: its children follow the `parent_unavailable` rule. A link of a removed issue
+stays if its other end is still a saved issue (and `link_targets` keeps the removed issue's last key, title and
+status, unless a newer copy is there). It goes if neither end is a saved issue. The save uses set-based SQL
+(`json_each`), so a large removal is not quadratic. The status says `3 issues are no longer in scope.` in
+plain words. No text says "deleted": proji only knows that Jira no longer shows the issue.
+
+**Sync now (3.4, Rust half).** `startSync()` is always a full sync. If a delta runs, it queues ONE full sync
+(outcome `queued`, and more presses queue nothing more). If a full sync runs, the outcome is `alreadyRunning`.
+The queued sync starts as soon as the running one ends, also if that one failed, unless a hold is on or the
+session is closed. It counts as manual, so a pause does not stop it. `SyncStatus` also says, with every word
+from Rust: `kind` (`full` or `delta`), `manual`, `busy`, `queued`, `paused` and `pausedText`, `nextTryText`,
+`sidebarText`, and `startedText`, `finishedText` and `atText` as local times (`10:32`, with the date if it is
+not today). The times in the data stay UTC. A quiet delta is `state` running but NOT `busy`, and it sends no
+status when it starts, so the sidebar does not flicker: draw a running sync only if `busy`.
+
+**Config.** `sync_interval_seconds` is a whole number from 10 to 3600 (default 30). Onboarding keeps a valid
+old value when it rewrites `config.toml`.
+
+**Not checked:** all of the above against a real Jira site; that a real `bulkfetch` always sends `issueErrors`
+(if it leaves the list out when it is empty, nothing is removed, because the reply is then not understood); that
+`statuscategorychangedate` is in a real reply.
 
 ## The issue list (stories 2.5 and 2.6)
 
@@ -228,11 +333,19 @@ something changed meanwhile, old answers dropped by request and revision, old ro
 failed read keeps them and shows Rust's error.
 
 **Startup.** `Library.open()` opens the store (no network, no token). The first read shows the saved issues at once.
-Then `startSyncIfNeeded()` lets Rust decide whether a full sync is due. That sync reads the settings and the token itself,
+Then `startSyncing()` (once for each mounted `Session`, after the first read was asked for, never before the saved issues show) starts Rust's
+schedule: the launch sync (full if one is due, else a delta), then deltas and full syncs. The sync reads the settings and the token itself,
 so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
 settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
 reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
 issues. Each window has one `Session`, closed with the window and when the app quits.
+
+**Sync status and Cmd+R (TSX side, written, not run).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
+the presence of `lastFailure` or `paused` changes: a quiet delta (`running`, not `busy`) causes no read, and a commit comes through `onChange`. The "syncing"
+main screen needs `busy` (a first sync is full, so it is busy). `sync.now` (`Cmd+R`, the sidebar button) calls `startSync()`; it is off when there is no status,
+the store is closed, a full sync runs or one is queued. For `queued` and for `alreadyRunning` with a busy status TSX adds no message: the sidebar
+shows Rust's `sidebarText`. The sidebar draws `sidebarText`, and only the `pausedText`, `nextTryText`, `removedText`, warnings and the failure (`atText`, `fix`) that
+it does not already say. Its live region speaks Rust's `sidebarText` only when the kind of state changes (busy, queued, paused, failed, idle).
 
 **"Open in Jira" and "Copy issue key".** `Views.issueUrl(key)` builds `<site>/browse/<encoded key>` from the config file's
 site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views.resultText` writes the message.
@@ -388,9 +501,11 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
      (`setup.again`). It reads the status again, opens onboarding, and starts no check and no sync. It works after "Not
      now" too. `canStartOver` is not used to hide it: onboarding asks before it replaces a real file.
   5. "Not now" goes to a new `IssuesApp` and onboarding does not start again by itself in this launch.
-  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSync()` instead of
-     `startSyncIfNeeded()` (the projects may have changed). No `Setup.check()`: the sync checks the settings. With
-     `saved: false` (a test server is in use) it is a normal start.
+  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSyncing()`, as every start does. No special case is
+     needed: the engine reads the saved settings when it opens (`open.rs`, `Settings::of`), the launch sync picks a full sync when the
+     projects or the start field differ from the last full sync (`kind.rs` `needs_full`, used by `choose`; `engine.rs` `begin`), and a new session has no pause
+     (`Live::new`). A save that changes only the token, or nothing, gets a delta, or a full sync if one is overdue. No `Setup.check()`: the sync
+     checks the settings.
   7. `IssuesApp` closes its session when it unmounts, and `close()` joins the sync worker. `src/start/library-gate.ts` keeps
      those promises, and the next `Library.open` waits for them, so the new sync never meets the old one's file lock
      ("already running").

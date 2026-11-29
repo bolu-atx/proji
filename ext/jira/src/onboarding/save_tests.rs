@@ -282,6 +282,21 @@ fn a_valid_old_config_keeps_token_command_and_start_date_field_and_says_which_co
 }
 
 #[test]
+fn a_valid_old_sync_interval_is_kept_when_config_toml_is_rewritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = format!("{}sync_interval_seconds = 120\n", old_config());
+    write(dir.path(), "config.toml", &old, 0o644);
+    let session = primed(dir.path(), &[], &["APP"]);
+    let review = session.review(NEW_SITE, EMAIL);
+    let notes = review.notes.join(" ");
+    assert!(notes.contains("sync_interval_seconds"), "{notes}");
+    assert!(session.save(NEW_SITE, EMAIL, true).saved);
+    let loaded = config::load(dir.path(), false).unwrap();
+    assert_eq!(loaded.sync_interval_seconds, Some(120));
+    assert_eq!(loaded.projects, vec!["APP".to_owned()]);
+}
+
+#[test]
 fn a_config_that_already_says_the_same_is_left_alone_byte_for_byte() {
     let dir = tempfile::tempdir().unwrap();
     let same = format!(

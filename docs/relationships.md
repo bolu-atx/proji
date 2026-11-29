@@ -62,7 +62,11 @@ and one issue can have many.
   side of a link has been fetched, do not remove the link because of old data
   from the other side.
 - We do not know whether a relationship change always updates the `updated`
-  time of both issues. The full sync must correct anything a delta sync misses.
+  time of both issues. The full sync must correct anything a delta sync misses (tested in
+  `ext/jira/tests/sync_delta.rs`, written, not run).
+- When a full sync removes an issue (story 3.3), a link stays while its other end is a saved
+  issue, and `link_targets` keeps the removed issue's last key, title and status (unless a newer
+  copy is there). A link goes if neither end is a saved issue.
 
 ## What story 2.3 found
 
@@ -119,7 +123,8 @@ their place.
   not in counts, the status layout or quick find.
 - Refresh context issues during a full sync. Remove one when no saved issue
   needs it. If a synced issue leaves the sync scope but is still needed as a
-  parent, change it to a context issue.
+  parent, change it to a context issue (story 3.3, written, not run). A delta sync refreshes
+  none and removes none: it looks up only parents that are new.
 - If Jira confirms that a parent is not available, show its children at the top
   level. Mark them "Parent not available". If a lookup fails for another
   reason, such as a timeout or rate limit, the whole sync fails and saves

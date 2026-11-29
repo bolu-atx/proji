@@ -77,6 +77,19 @@ pub fn already_running() -> Problem {
     )
 }
 
+/// Jira asked proji to slow down. `again` is the time (ready to read) when proji tries again, if
+/// it is known.
+pub fn rate_limited(again: Option<&str>) -> Problem {
+    let fix = match again {
+        Some(time) => format!(
+            "Jira asked proji to slow down. proji tries again at {time}. Nothing was saved."
+        ),
+        None => "Jira asked proji to slow down. proji tries again after a short wait. Nothing was saved."
+            .to_owned(),
+    };
+    make(ProblemCode::RateLimited, "Jira asks proji to wait", &fix)
+}
+
 /// Why a sync saved nothing.
 pub fn sync(error: &SyncError) -> Problem {
     match error {

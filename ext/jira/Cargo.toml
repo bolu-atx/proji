@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 nsh-core = "=0.7.2"
 # Jira sends `created` and `updated` with a time zone. Only the parsing is used.
-chrono = { version = "0.4", default-features = false, features = ["std"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 # Jira Cloud over HTTPS. rustls checks certificates through the macOS system
 # verifier. No `json` or `http2` feature: the code builds its own JSON bodies.
 # Every client calls `no_proxy()`: proji has no proxy support, whatever the
