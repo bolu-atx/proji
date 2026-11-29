@@ -260,6 +260,9 @@ def board_page(section, values):
 def sprint_page(section, board, values):
     """`GET /rest/agile/1.0/board/<id>/sprint`: the board's sprints in those states, in Jira's
     order."""
+    if board.get("sprints_status"):
+        # A fixture board that answers its sprint request with this status (a guess for a board without sprints).
+        return board["sprints_status"], {"errorMessages": ["This board does not have sprints"]}
     states = chosen_states(values["state"])
     if states is None:
         return 400, {"errorMessages": ["bad sprint state"]}

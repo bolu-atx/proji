@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Prepares the fixture for scripts/local-jira.sh. Standard library only. It runs no server.
+"""Helpers of scripts/local-jira.sh. Standard library only. It runs no server and no app.
 
+    local-jira-prep.py bundle APP OUTDIR     checks the packaged app before the launcher starts it
     local-jira-prep.py FIXTURE OUT [--fixed-dates]
 
 Reads FIXTURE (a mock Jira fixture), checks what scripts/local-jira.sh needs, writes OUT, and prints
@@ -20,6 +21,7 @@ soon" stay true. `--fixed-dates` keeps them as written. Relative times (`@now-3d
 the mock resolves them.
 """
 import json
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -35,7 +37,59 @@ def fail(text):
     sys.exit(2)
 
 
+APP_ID = "com.boluatx.proji.local"
+
+
+def check_bundle(app, outdir):
+    """Stops (exit 2) unless APP is the one bundle that the launcher may start. Prints `program=<path>`.
+
+    The bundle ID decides where NSH keeps Storage and logs (nsh-engine storage.rs and logging.rs), so both
+    IDs must be exactly APP_ID, the real app's ID must not be there, and app.json must not move the data
+    or log folder (`dataDir`, `logDir`) or hold an update source. The program must be a real file of the
+    bundle that is inside OUTDIR after symbolic links are resolved."""
+    import plistlib
+
+    out = os.path.realpath(outdir)
+    if os.path.islink(app) or not app.endswith(".app") or not os.path.isdir(app):
+        fail("the packaged app is not a plain .app folder")
+    real = os.path.realpath(app)
+    if not real.startswith(out + os.sep):
+        fail("the packaged app is not inside the output folder")
+    try:
+        with open(os.path.join(real, "Contents", "Info.plist"), "rb") as handle:
+            plist = plistlib.load(handle)
+        with open(os.path.join(real, "Contents", "Resources", "nsh", "app.json"), encoding="utf-8") as handle:
+            info = json.load(handle)
+    except (OSError, ValueError) as error:
+        fail(f"cannot read the bundle's Info.plist or app.json: {error}")
+    if plist.get("CFBundleIdentifier") != APP_ID:
+        fail("Info.plist does not hold exactly the bundle ID " + APP_ID)
+    if not isinstance(info, dict) or info.get("id") != APP_ID:
+        fail("Resources/nsh/app.json does not hold exactly the bundle ID " + APP_ID)
+    for key in ("dataDir", "logDir"):
+        if key in info:
+            fail(f"app.json has {key}: the data or log folder would not follow the bundle ID")
+    if "CFBundleURLTypes" in plist:
+        fail("Info.plist registers URL schemes")
+    if os.path.lexists(os.path.join(real, "Contents", "Resources", "nsh", "assets", "nsh-updater.json")):
+        fail("the bundle has an update source (nsh-updater.json)")
+    exe = plist.get("CFBundleExecutable", "")
+    if not isinstance(exe, str) or not exe or "/" in exe or exe.startswith("."):
+        fail("Info.plist has no usable CFBundleExecutable")
+    program = os.path.join(real, "Contents", "MacOS", exe)
+    if os.path.islink(program) or not os.path.isfile(program) or not os.access(program, os.X_OK):
+        fail("the program of the bundle is not a plain executable file")
+    if not os.path.realpath(program).startswith(out + os.sep):
+        fail("the program is not inside the output folder")
+    print(f"program={program}")
+
+
 def main():
+    if sys.argv[1:2] == ["bundle"]:
+        if len(sys.argv) != 4:
+            fail("usage: local-jira-prep.py bundle APP OUTDIR")
+        check_bundle(sys.argv[2], sys.argv[3])
+        return
     args = [a for a in sys.argv[1:] if a != "--fixed-dates"]
     fixed = "--fixed-dates" in sys.argv[1:]
     if len(args) != 2:

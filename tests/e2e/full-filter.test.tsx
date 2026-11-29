@@ -60,17 +60,17 @@ test("the Blocked choices count what the rows mark, and a chosen state shows onl
   const app = await openAllIssues();
   await app.waitFor("id:row:20001", { timeout: 120000 });
   await openFilter(app, "Blocked");
-  // 14 issues have an open blocker (a done issue with an open blocker, APP-44, is not one of them), 15 block
-  // unfinished work, and APP-51 has only blockers of unknown state.
-  expect(app.shows("label:Blocked (Has an open blocker), 14 issues")).toBe(true);
-  expect(app.shows("label:Blocking (Blocks unfinished work), 15 issues")).toBe(true);
-  expect(app.shows("label:Unknown (Blocked state is not known), 1 issue")).toBe(true);
-  await app.press("label:Unknown (Blocked state is not known), 1 issue");
-  await app.waitUntil(() => app.texts().includes(`1 of ${FULL_ISSUES} issues`), { timeout: 30000 });
+  // 16 issues have an open blocker (a done issue with an open blocker, APP-44, is not one of them), 17 block
+  // unfinished work, and APP-51 and APP-77 have only blockers of unknown state (a status without a known category, and a stub that has no status).
+  expect(app.shows("label:Blocked (Has an open blocker), 16 issues")).toBe(true);
+  expect(app.shows("label:Blocking (Blocks unfinished work), 17 issues")).toBe(true);
+  expect(app.shows("label:Unknown (Blocked state is not known), 2 issues")).toBe(true);
+  await app.press("label:Unknown (Blocked state is not known), 2 issues");
+  await app.waitUntil(() => app.texts().includes(`2 of ${FULL_ISSUES} issues`), { timeout: 30000 });
   await closeFilter(app);
   expect(app.texts()).toContain("Blocked: Unknown");
-  expectRows(app, ids(["APP-51", "APP-52", "APP-44"]), ids(["APP-51"]));
-  expect(app.shows("id:unknown:20051")).toBe(true);
+  expectRows(app, ids(["APP-51", "APP-77", "APP-52", "APP-44"]), ids(["APP-51", "APP-77"]));
+  expect(app.shows("id:unknown:20051") && app.shows("id:unknown:20077")).toBe(true);
   expect(app.shows("id:blocked:20051")).toBe(false);
   expectNoToken(app);
 });

@@ -2,7 +2,7 @@
 // context issues, the 90-day rule, dates, assignees and every link, read from the store that Rust filled. The
 // numbers are worked out by hand from the fixture ("note" in it lists each case). NONE OF THIS HAS BEEN RUN.
 import { expect, test } from "nsh/test";
-import { FULL_CONTEXT, FULL_ISSUES, FULL_LINKS, FULL_ROWS } from "./full-common";
+import { FULL_CONTEXT, FULL_ISSUES, FULL_LINKS, FULL_PROJECTS, FULL_ROWS } from "./full-common";
 import { expectNoToken, line, openSync, waitForStart } from "./syncCommon";
 
 test("the first sync of the full fixture saves both projects, the context issues and every link", async () => {
@@ -10,7 +10,7 @@ test("the first sync of the full fixture saves both projects, the context issues
   await waitForStart(app, 1);
   await app.waitUntil(() => app.texts().includes(`Rows: ${FULL_ROWS} Links: ${FULL_LINKS}`), { timeout: 240000 });
   expect(app.texts()).toContain("Account: acc-e2e-0001");
-  expect(line(app, "Last success:")).toMatch(new RegExp(`issues=${FULL_ISSUES} context=${FULL_CONTEXT} projects=2$`));
+  expect(line(app, "Last success:")).toMatch(new RegExp(`issues=${FULL_ISSUES} context=${FULL_CONTEXT} projects=${FULL_PROJECTS}$`));
   expect(line(app, "Last failure:")).toBe("Last failure: none");
   expect(app.texts()).toContain("Store problem: none");
 
@@ -52,6 +52,14 @@ test("the first sync of the full fixture saves both projects, the context issues
   expect(line(app, "Issue 20006 ")).toContain("who=-"); // unassigned
   expect(line(app, "Issue 30016 ")).toContain("labels=i18n,🚀");
 
+  // TEAM and LAB (team-managed projects, IDs 70001 and 80001): epic > story > subtask, no assignees, no versions.
+  expect(line(app, "Issue 70003 ")).toContain("TEAM-3 p=TEAM parent=70001 ctx=false");
+  expect(line(app, "Issue 70006 ")).toContain("TEAM-6 p=TEAM parent=70003 ctx=false");
+  expect(line(app, "Issue 70014 ")).toContain("TEAM-14 p=TEAM parent=- ctx=false"); // a subtask with no parent
+  expect(line(app, "Issue 70001 ")).toContain("due=2026-12-14 start=");
+  expect(line(app, "Issue 70004 ")).toContain("who=-");
+  expect(line(app, "Issue 80001 ")).toContain("LAB-1 p=LAB parent=- ctx=false");
+
   // Links: each is saved once. An end that is not saved shows as unsaved with the key that the link gave.
   const links = [
     "Link 60001 Blocks APP-23 > APP-22 saved/saved",
@@ -67,6 +75,12 @@ test("the first sync of the full fixture saves both projects, the context issues
     "Link 60026 Cloners APP-52 > APP-59 saved/saved",
     "Link 60027 Documents APP-52 > WEB-2 saved/unsaved",
     "Link 60029 Blocks WEB-7 > OPS-1003 unsaved/saved",
+    // A blocker that Jira does not show: the link has only its ID (49998) and its key, no status.
+    "Link 60032 Blocks HID-7 > APP-77 unsaved/saved",
+    "Link 60033 Blocks TEAM-11 > TEAM-12 saved/saved",
+    "Link 60035 Cloners TEAM-14 > TEAM-10 saved/saved",
+    "Link 60036 Duplicate TEAM-10 > TEAM-12 saved/saved",
+    "Link 60037 Relates TEAM-1 > TEAM-2 saved/saved",
   ];
   for (const text of links) expect(app.texts()).toContain(text);
   expectNoToken(app);

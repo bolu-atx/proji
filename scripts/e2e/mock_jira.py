@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """A fake Jira Cloud for proji's end-to-end tests. Standard library only.
 
-Adapted from ghit's scripts/e2e/mock_jira.py. It listens on 127.0.0.1 and a free
-port, and writes that port to the file given with --port-file. Everything it
-serves is made-up data and a clearly fake token.
-
+Adapted from ghit's scripts/e2e/mock_jira.py. It listens on 127.0.0.1 and a free port (or --port N),
+and writes the port to --port-file. Everything it serves is made-up data and a clearly fake token.
 Routes (anything else is an UNKNOWN request: the server logs a line that starts
 with "unknown mock request:" and the runner fails the scenario):
   GET  /rest/api/3/myself
@@ -313,12 +311,16 @@ class Fixture:
         entries = []
         for link in self.data.get("links", []):
             if link["from"] == issue["id"]:
-                other = self.issues[link["to"]]
-                entries.append({"id": link["id"], "type": link["type"], "outwardIssue": self.short(other)})
+                entries.append({"id": link["id"], "type": link["type"], "outwardIssue": self.end(link, "to")})
             elif link["to"] == issue["id"]:
-                other = self.issues[link["from"]]
-                entries.append({"id": link["id"], "type": link["type"], "inwardIssue": self.short(other)})
+                entries.append({"id": link["id"], "type": link["type"], "inwardIssue": self.end(link, "from")})
         return entries
+
+    def end(self, link, side):
+        """The far end of a link. An ID that is not in the fixture is an issue that Jira does not show: a
+        stub with its ID and the link's `<side>_key` (default GONE-<ID>)."""
+        found = self.issues.get(link[side])
+        return self.short(found) if found else {"id": link[side], "key": link.get(f"{side}_key", f"GONE-{link[side]}")}
 
     def render(self, issue, wanted, now=None):
         """One issue as the API returns it. Only the requested fields are in
@@ -643,6 +645,7 @@ def main():
     parser.add_argument("--port-file", required=True)
     parser.add_argument("--fixture", required=True)
     parser.add_argument("--scenario")
+    parser.add_argument("--port", type=int, default=0)  # 0: a free port. Always 127.0.0.1
     args = parser.parse_args()
     try:
         fixture = Fixture(json.loads(Path(args.fixture).read_text()))
@@ -779,7 +782,10 @@ def main():
         do_HEAD = handle_request
         do_OPTIONS = handle_request
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    except (OSError, OverflowError) as error:
+        raise SystemExit(f"cannot listen on 127.0.0.1:{args.port}: {error}") from error
     holder["server"] = server
     server.daemon_threads = True
     port_file = Path(args.port_file)

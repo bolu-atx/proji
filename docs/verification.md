@@ -443,61 +443,77 @@ For Rust tests that need the whole UI, use `nsh_testing::Headless`. See
 
 ## Local Jira
 
-**Written, not run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the
-dev app on it. Use it to try every relationship, status, date and board case by hand. It is not live Jira: it
+**Written, not run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the real
+app on it. Use it to try every relationship, status, date, board and write case by hand. It is not live Jira: it
 proves nothing about a real site.
 
 ```bash
-scripts/local-jira.sh                        # the mock + the dev app. Close the window or press Ctrl+C to stop
-scripts/local-jira.sh --server-only          # only the mock; prints the exact settings for the app
+scripts/local-jira.sh                        # package the app, start the mock, open the app. Close the window or press Ctrl+C
+scripts/local-jira.sh --server-only          # only the mock: prints its address and log path, starts no app
 scripts/local-jira.sh --keep-data DIR --port 18080   # keep the app's data in DIR across runs
 scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fixtures
 ```
 
-- **The fixture** is `scripts/e2e/fixtures/jira-full.json`. Its top-level `note` lists each case and the keys that
-  show it. APP is a Scrum project and OPS a Kanban project (both synced). WEB is not synced: it is only the far end
-  of parents and links. OPS also has 300 generated issues, for scrolling and paging. Labels that start with `lj-`
-  give a test a few rows to look at.
-- **Dates.** `duedate` and the start field are fixed days (the mock does not resolve `@now` in them). The fixture
-  names the day it was written (`anchor_date`). The launcher moves these days to today (`--fixed-dates` stops
-  that), so "overdue" stays true. The end-to-end runner does not move them, so its numbers are exact.
-- **Safe settings.** The script starts again under `scripts/safe-env.sh`, which clears every `JIRA*`, `ATLASSIAN*` and
-  `PROJI*` variable (exit 97 if it cannot) and makes two new empty folders. It then refuses to go on unless
-  `safe-env.sh --check` holds, writes a made-up `config.toml` there, and sets exactly four variables:
-  `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` (the mock on `127.0.0.1`) and `JIRA_API_TOKEN` (the
-  fixture's fake token: the script refuses any token that does not start with `FAKE`). It checks this again just
-  before the app starts. It never writes a `credentials.json`. The app never reads one while `JIRA_API_BASE` is set.
-- **Stopping.** On exit, Ctrl+C, TERM and HUP the script stops only the process groups that it started, by ID, and
-  removes only its own temporary folder (`safe-env.sh` removes the other two). It prints the mock's log path while it
-  runs, and at the end every `unknown mock request:` line: they show what the mock cannot serve yet.
-- **`--keep-data DIR`.** DIR must be empty or hold the marker file `.local-jira-keep` that this script wrote. It can
-  never be in `~/Library`, in the repository, or be `/` or your home folder (symbolic links are resolved first, and
-  the check ignores case). The app names its database file after the mock's address, port included: a restart finds
-  its data only with the same `--port`. That needs a `--port` option in `mock_jira.py` (not there yet: the script
-  stops with the exact change).
-- **Not confirmed.** That `nsh run` passes the environment to the app, and that it stays in the foreground. Both are
-  assumed from `nsh test` and from `scripts/safe-env.sh`, which relies on the first for `nsh run` too. If `nsh run`
-  returns in under 5 seconds, the script says so.
+- **Never `nsh run`.** The CLI is closed source, and nothing proves that it gives its environment to the app. If it did
+  not, the app would open the real settings, token and database. So the launcher packages the repository's own app with
+  `nsh package --target macos --id com.boluatx.proji.local --name "proji local"` (the flags replace the ID and name of
+  `nsh.json`; the app code is the same). A nested app with its own `nsh.json` does not work: NSH refuses an asset
+  (`assets/fonts/*.ttf`) that is outside the app's folder. The launcher then checks the bundle (`local-jira-prep.py bundle`):
+  the ID in `Contents/Info.plist` and in `Resources/nsh/app.json` must be exactly `com.boluatx.proji.local`, `app.json` has no
+  `dataDir` or `logDir`, there is no `nsh-updater.json` and no URL scheme, and the program is a real file inside
+  `.nsh/local-out` after symbolic links are resolved. It starts that program directly (never `open`, `nsh run` or Launch
+  Services) with `/usr/bin/env -i` and only `HOME`, a fixed `PATH`, `TMPDIR`, `USER`, `LANG` and the four settings below.
+- **Storage.** NSH keeps its `Storage`, logs and saved window position under
+  `$HOME/Library/Application Support/<bundle ID>/` (`nsh-engine` `storage.rs`, `lib.rs` `data_dir`), and `PROJI_DATA_DIR` does not
+  change that. With the ID `com.boluatx.proji.local` it is a separate folder. It stays between runs, and the launcher never
+  deletes it. (Delete it by hand if you want a clean start.) The data of the app's own Rust core (the issue database, the
+  config) uses `PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` only (`ext/jira/src/folders.rs`).
+- **The fixture** is `scripts/e2e/fixtures/jira-full.json`. Its top-level `note` lists each case and the keys that show it. APP
+  (Scrum) and OPS (Kanban, 300 generated issues for scrolling and paging) are classic projects; TEAM and LAB are small
+  team-managed projects (board type `simple`; TEAM's board has an active and a future sprint, LAB's sprint request answers 400,
+  a GUESS that has not been seen on a real site); WEB is not synced: it is only the far end of parents and links. Labels that
+  start with `lj-` give a test a few rows to look at. Its `writes` section makes the write routes of the mock work (status
+  changes, assignment, comments, moves between sprints, backlog and columns).
+- **Dates.** `duedate` and the start field are fixed days (the mock cannot resolve `@now` in them). The fixture names the day it
+  was written (`anchor_date`). The launcher moves the days to today (`--fixed-dates` stops that), so "overdue" stays true. The
+  runner does not, so its numbers are exact. The timeline scenarios draw bars only near today, so they need today to be within
+  20 days of 2026-11-29 (as the older `timeline` scenario does). A `@date+N` form in `resolve_now` would fix both.
+- **Safe settings.** The script starts again under `scripts/safe-env.sh` (clears every `JIRA*`, `ATLASSIAN*` and `PROJI*` variable,
+  exit 97 if it cannot; makes two new empty folders) and refuses to go on unless `safe-env.sh --check` holds. It writes a made-up
+  `config.toml` there and passes exactly `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` (the mock on `127.0.0.1`) and
+  `JIRA_API_TOKEN` (the fixture's fake token; anything that does not start with `FAKE` is refused). It checks the values again just
+  before it starts the app, and never writes a `credentials.json`. The Rust core accepts `JIRA_API_BASE` only as a loopback address
+  and then reads the token only from `JIRA_API_TOKEN` (`endpoint.rs`, `token.rs`).
+- **Stopping.** TERM, HUP, Ctrl+C, the close of the app, or a mock that dies stop the app, the package step and the mock (each in its own
+  process group, by ID, never by name) and remove the script's temporary folder; `safe-env.sh` removes its two. The outer script
+  turns INT into TERM, because a shell cannot trap a signal that was ignored at start, and `safe-env.sh` starts its command with `&`.
+  It prints the mock's log path while it runs, and at the end every `unknown mock request:` line. A SIGKILL of the launcher cannot
+  be handled.
+- **`--keep-data DIR`.** DIR must be empty or hold the marker file `.local-jira-keep` that this script wrote. It can never be in
+  `~/Library`, in the repository, or be `/` or your home folder (symbolic links are resolved first, and the check ignores case).
+  The app names its database file after the mock's address, port included: a restart finds its data only with the same `--port`.
+  A port that is in use is an error.
 
 Scenarios on this fixture (the real app code, written, not run; each folder is in `scripts/e2e/scenarios/`):
 
 | Scenario | What it should catch |
 | --- | --- |
-| `full-sync` | Wrong row count (356: 354 issues and 2 context issues), a parent in a project that is not synced, a parent closed long ago, a parent that Jira does not find, the 90-day rule (89 days in, 91 days out), dates, people, and every saved link (31) with its saved or unsaved ends |
-| `full-tree` | Wrong parent for a row, wrong level (down to level 7), blocked, blocking and "below" markers, counts, a loop that is cut in the wrong place, and the status groups (two statuses named Blocked, an unknown category) |
-| `full-relations` | The sections of APP-52: parent path, child, blockers in order (open, unknown, done), and one group for each other link type, and the links that lead to issues that are not saved |
-| `full-filter` | A version name in two projects, a status name in two categories, and the counts of the Blocked choices |
-| `full-details` | 17 comments over four pages, no description and no comments, and HTML or Markdown that must show as plain text |
+| `full-sync` | Wrong row count (375: 373 issues and 2 context issues, in 4 projects), a parent in a project that is not synced, a parent closed long ago, a parent that Jira does not find, the 90-day rule, dates, people, a link whose far end Jira does not show, and every saved link (37) |
+| `full-tree` | Wrong parent for a row, wrong level (down to level 7), blocked, blocking and "below" markers, counts, a loop that is cut in the wrong place, and the status groups |
+| `full-relations` | The sections of APP-52: parent path, child, blockers in order (open, unknown, done), one group for each other link type, and links to issues that are not saved |
+| `full-filter` | A version name in two projects, a status name in two categories, and the Blocked choices (16, 17, 2) |
+| `full-details` | 17 comments over four pages, no description and no comments, and HTML or Markdown shown as plain text |
+| `full-board` | Board 11 of APP after the sync: sprint order (2 active, 2 future, 4 closed), every list, every estimate state, board issues outside the sync |
+| `full-timeline` | Bars, diamonds, a start marker, a warning for start after due, "No dates", a calculated bracket, a child outside its parent's dates, overdue, a blocker line with a date conflict |
 
-**Scenarios to add when these stories merge** (keys and results are from the fixture; each needs a new scenario folder
-that uses `jira-full.json`):
+**Scenarios still to add** (keys and results are from the fixture):
 
 | Story | Scenario to add |
 | --- | --- |
-| Board sync (7.1 TSX) | After the first sync, the store holds boards 11, 12 (APP) and 13 (OPS). Board 11 has 4 closed, 2 active and 2 future sprints, and 16 backlog issues. WEB-6 and APP-12 are board issues that are not in the sync scope. APP-26 is in sprints 22 and 23 and APP-17 in 21 and 23. Column limits: "In Progress" (max 3) holds 7 cards of sprint 23, so it is broken. "In Review" (1 to 2) holds APP-26 and APP-38, so it holds. "Staging" is empty. APP-41 and APP-45 have unmapped statuses. Points: APP-16 is 5, APP-23 is 2.5, APP-24 is 0, APP-27 and APP-42 are null (shown as "no estimate"). Board 12 counts issues, board 13 has no sprints and no estimates |
-| Timeline | APP-2 is a bar from 2026-11-02 to 2026-12-18. APP-24 is a diamond, APP-35 a start marker, APP-33 a warning (start after due), APP-32 "No dates". APP-3 has no dates and its bracket is calculated from its children, 2026-11-10 to 2026-12-20, ignoring APP-33. APP-30 and APP-31 are outside APP-2's range. APP-26 and APP-41 are overdue. A blocker line from APP-23 (due 12-01) to APP-22 (start 11-16) is a date conflict, and from OPS-1024 to OPS-1025 too. Use `--fixed-dates` or the runner for exact days |
-| Quick find | "Rotate" finds OPS-1002 only. A search for an emoji finds OPS-1016. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. The two Alex Kim accounts are told apart |
-| Writes | Only with the write mock (8.x): a status change of APP-23, an assignment to the signed-in user (acc-e2e-0001), a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. Each needs its route in `mock_jira.py` first |
+| Board sync of the `simple` boards (needs PR #65) | Board 31 (TEAM, type `simple`) is saved with sprint 41 (active: TEAM-4, TEAM-7), sprint 42 (future, empty) and a backlog of TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15. TEAM-3 and TEAM-6 are on the board and in no list. Estimates: TEAM-5, 9, 14 are null. Board 32 (LAB) answers 400 to the sprint request, so the app saves the problem code `no_sprints` (the 400 is a guess). `Sync.tsx` reads only board 11 of APP: it needs a board and project argument first |
+| Planning and Sprint screens | Planning: sprints 23 and 24 first, then 25 and 26, then the backlog of 16. Sprint 23: "In Progress" holds 7 cards (max 3: broken), "In Review" holds 2 (limit 1 to 2: met), "Staging" is empty, APP-41 and APP-45 are unmapped, the points total of the estimates. Needs those screens in main |
+| Quick find | "Rotate" finds OPS-1002 only. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. Needs the quick find in main |
+| Writes | The `writes` section is ready: a status change of APP-23, an assignment to acc-e2e-0001, a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. Needs a TSX that sends them |
 
 ## Live Jira
 

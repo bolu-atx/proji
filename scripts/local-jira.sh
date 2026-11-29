@@ -1,41 +1,44 @@
 #!/usr/bin/env bash
-# A local Jira for proji: the mock server with a full fixture, and the dev app wired to it.
+# A local Jira for proji: the mock server with a full fixture, and the real app wired to it.
 # Works with macOS Bash 3.2. See docs/verification.md ("Local Jira").
 #
-#   scripts/local-jira.sh                       start the mock with jira-full.json and open the dev app
+#   scripts/local-jira.sh                       start the mock with jira-full.json and open the app
 #   scripts/local-jira.sh --fixture NAME        use scripts/e2e/fixtures/NAME(.json) instead
-#   scripts/local-jira.sh --server-only         start only the mock, print the safe settings, wait
+#   scripts/local-jira.sh --server-only         start only the mock; print its address and log; wait
 #   scripts/local-jira.sh --keep-data DIR       keep the app's data folder in DIR (to test restarts)
-#   scripts/local-jira.sh --port N              listen on this port (needed with --keep-data: see below)
+#   scripts/local-jira.sh --port N              listen on this port (needed with --keep-data)
 #   scripts/local-jira.sh --fixed-dates         do not move the fixture's calendar days to today
 #
-# It never uses the real settings, the real credentials.json, the keychain or a real Jira site:
+# It never uses the real settings, the real credentials.json, the keychain or a real Jira site, and it
+# never runs `nsh run`, `open` or Launch Services:
 #   1. It starts again under scripts/safe-env.sh. That script removes every JIRA*, ATLASSIAN* and
-#      PROJI* variable (and stops with exit 97, so nothing starts, if it cannot), and makes two new
-#      empty temporary folders. This script then refuses to go on unless `safe-env.sh --check` holds.
-#   2. It writes a made-up config.toml into the new config folder and sets exactly four variables:
-#      PROJI_CONFIG_DIR, PROJI_DATA_DIR, JIRA_API_BASE (the mock on 127.0.0.1) and JIRA_API_TOKEN
-#      (the fixture's fake token, which must start with FAKE). It checks this again just before the
-#      app starts. The app accepts a JIRA_API_BASE only if it is a loopback address, and then reads
-#      the token only from JIRA_API_TOKEN (never credentials.json): see ext/jira/src/endpoint.rs and
-#      token.rs.
-#   3. On exit, Ctrl+C, TERM or HUP it stops only the process groups that it started (by their IDs,
-#      as scripts/e2e/run.sh does: never pkill, killall or a name) and removes only its own
-#      temporary folder. safe-env.sh removes its two folders. A --keep-data folder is never removed.
-#   4. It prints where the mock's log is, and at the end every "unknown mock request:" line: they
-#      show what the mock cannot serve yet.
+#      PROJI* variable (exit 97, so nothing starts, if it cannot) and makes two new empty folders. This
+#      script then refuses to go on unless `safe-env.sh --check` holds.
+#   2. It packages the repository's own app (`nsh package --target macos`) with the bundle ID
+#      com.boluatx.proji.local and the name "proji local". NSH keeps its Storage, logs and saved state by
+#      bundle ID, so a run is separate from the real app (com.boluatx.proji). Before anything starts it
+#      checks that bundle: the ID in Info.plist and in app.json must be exactly that ID, app.json must have no
+#      dataDir or logDir, there must be no update source, and the program must be inside our output folder.
+#   3. It starts the program INSIDE the bundle directly, with `env -i` and only the variables listed below,
+#      so the program has exactly that environment. Nothing in between can change it.
+#   4. On exit, TERM, HUP or Ctrl+C (the outer part turns INT into TERM), or when the app closes, it stops
+#      the app, the mock and a running package step, by process group ID as scripts/e2e/run.sh does (never
+#      pkill, killall or a name), and removes only its own temporary folder. safe-env.sh removes its two
+#      folders. A --keep-data folder, and the Storage of com.boluatx.proji.local, are never removed.
+#   5. It prints where the mock's log is, and at the end every "unknown mock request:" line.
 #
-# --keep-data DIR: DIR must be empty or hold the marker file that this script wrote. It can never
-# be in ~/Library, in the repository, or be your home folder or / (symbolic links are resolved
-# first). The app names its database file after the mock's address, port included, so a restart
-# finds its data only if the port is the same: give --port too (the mock needs a --port option for
-# that: see the report of the change that added this script).
+# --keep-data DIR: DIR must be empty or hold the marker file that this script wrote. It can never be in
+# ~/Library, in the repository, or be your home folder or / (symbolic links are resolved first). The app
+# names its database file after the mock's address, port included, so a restart finds its data only if the
+# port is the same: give --port too. A port that is in use is an error.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
 self="$here/local-jira.sh"
 MARKER="proji local-jira data folder"
 MARKER_FILE=".local-jira-keep"
+APP_ID="com.boluatx.proji.local"
+APP_NAME="proji local"
 
 usage() {
   sed -n '2,10p' "$self" | sed 's/^# \{0,1\}//'
@@ -47,24 +50,31 @@ die() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Outer part: run the real work under safe-env.sh, and pass signals on to it.
+# Outer part: run the real work under safe-env.sh. A non-interactive shell starts a command with `&`
+# with SIGINT ignored, and a shell cannot trap a signal that was ignored when it started. So the inner
+# script (started by safe-env.sh with `&`) can never trap INT. This part is a normal foreground
+# script: it gets Ctrl+C, and passes it on as TERM, which the inner script does trap. It waits until
+# everything has ended, and exits with 130, 143 or 129 after such a signal.
 # ---------------------------------------------------------------------------------------------
 if [ "${1:-}" != "--inner" ]; then
   case "${1:-}" in -h | --help) usage; exit 0 ;; esac
   child=""
+  got=""
   forward() { [ -z "$child" ] || kill -"$1" "$child" 2>/dev/null || true; }
-  trap 'forward TERM' TERM
-  trap 'forward INT' INT
-  trap 'forward HUP' HUP
+  trap 'got=130; forward TERM' INT
+  trap 'got=143; forward TERM' TERM
+  trap 'got=129; forward HUP' HUP
   bash "$here/safe-env.sh" bash "$self" --inner "$@" <&0 &
   child=$!
+  # A signal that came before $child was saved.
+  [ -z "$got" ] || forward TERM
   wait "$child"
   status=$?
-  # A signal that this script caught ends `wait` early. Wait for the child itself.
   while kill -0 "$child" 2>/dev/null; do
     wait "$child"
     status=$?
   done
+  [ -z "$got" ] || exit "$got"
   exit "$status"
 fi
 shift
@@ -117,9 +127,6 @@ case "$port" in
   *) [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || die "--port must be from 1024 to 65535" ;;
 esac
 mock="$here/e2e/mock_jira.py"
-if [ -n "$port" ] && ! grep -q '"--port"' "$mock"; then
-  die "scripts/e2e/mock_jira.py has no --port option yet. Change needed: add parser.add_argument(\"--port\", type=int, default=0) and bind ThreadingHTTPServer((\"127.0.0.1\", args.port), Handler)."
-fi
 command -v python3 >/dev/null 2>&1 || die "python3 not found"
 [ "$server_only" -eq 1 ] || command -v nsh >/dev/null 2>&1 || die "nsh not found (use --server-only to start only the mock)"
 
@@ -174,11 +181,14 @@ keep_made=0
 # Processes and folders. Only ours: each child starts in its own process group (job control).
 # ---------------------------------------------------------------------------------------------
 own_pgid="$(ps -o pgid= -p $$ | tr -d ' ')"
+pkg_pid=""
 mock_pid=""
-nsh_pid=""
+app_pid=""
 work=""
 done_cleanup=0
 
+# Stops the process group that the child with this ID leads. It signals only if some process has this
+# group ID, and never this script's own group.
 stop_group() {
   local pid="$1" i
   [ -n "$pid" ] || return 0
@@ -209,21 +219,26 @@ report_unknown() {
   fi
 }
 
+# Runs on every way out. Signals are ignored while it runs, so a second one cannot cut it short. It stops
+# the app first, then the package step, then the mock; and then every other job of this shell, so that
+# a child that was started a moment before its ID was saved is stopped too.
 cleanup() {
   [ "$done_cleanup" -eq 0 ] || return 0
   done_cleanup=1
   trap '' INT TERM HUP
-  stop_group "$nsh_pid"
+  stop_group "$app_pid"
+  stop_group "$pkg_pid"
   stop_group "$mock_pid"
+  local job
+  for job in $(jobs -p); do stop_group "$job"; done
   report_unknown
   if [ -n "$work" ]; then
     rm -rf "$work"
     work=""
   fi
-  # A folder that this script made for --keep-data stays: it holds the marker, not secrets.
 }
 trap cleanup EXIT
-trap 'exit 130' INT
+trap 'exit 130' INT # never runs when INT was ignored at start: the outer part sends TERM instead
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
@@ -250,7 +265,39 @@ EOF
 [ -n "$email" ] && [ -n "$projects" ] && [ -n "$token" ] || die "the fixture settings could not be read"
 case "$token" in FAKE*) ;; *) die "the fixture token is not a fake one" 97 ;; esac
 
-# The mock, in its own process group.
+# ---- Package the app and check the bundle, before any server or app starts. ----
+program=""
+if [ "$server_only" -eq 0 ]; then
+  out="$repo/.nsh/local-out"
+  # Our own output folder (git-ignored): an old bundle must never be started by mistake.
+  case "$out" in "$repo"/.nsh/local-out) rm -rf "$out" ;; *) die "unexpected output folder" 97 ;; esac
+  echo "Packaging $APP_NAME ($APP_ID). The first time takes a minute or two (log: $work/package.log)."
+  set -m
+  (cd "$repo" && nsh package --target macos --id "$APP_ID" --name "$APP_NAME" -o "$out") </dev/null >"$work/package.log" 2>&1 &
+  pkg_pid=$!
+  set +m
+  status=0
+  wait "$pkg_pid" || status=$?
+  pkg_pid=""
+  if [ "$status" -ne 0 ]; then
+    echo "error: packaging failed (exit $status). The end of its log:" >&2
+    tail -20 "$work/package.log" >&2
+    exit 1
+  fi
+  app=""
+  count=0
+  for found in "$out"/*.app; do
+    [ -d "$found" ] || continue
+    app="$found"
+    count=$((count + 1))
+  done
+  [ "$count" -eq 1 ] || die "expected exactly one .app in $out, found $count" 97
+  checked="$(python3 -I "$here/local-jira-prep.py" bundle "$app" "$out")" || die "the packaged app is not the one that may be started, so nothing was started" 97
+  case "$checked" in program=/*) program="${checked#program=}" ;; *) die "the bundle check gave no program" 97 ;; esac
+  [ -x "$program" ] || die "the program of the bundle is not executable" 97
+fi
+
+# ---- The mock, in its own process group. ----
 set -- --port-file "$work/port" --fixture "$work/fixture.json"
 [ -z "$port" ] || set -- "$@" --port "$port"
 set -m
@@ -272,8 +319,9 @@ while [ ! -s "$work/port" ]; do
 done
 mock_port="$(cat "$work/port")"
 case "$mock_port" in '' | *[!0-9]*) die "the mock wrote a bad port" 1 ;; esac
+api_base="http://127.0.0.1:$mock_port"
 
-# Made-up settings for the app. The config folder is the empty one that safe-env.sh made.
+# ---- Made-up settings for the app. The config folder is the empty one that safe-env.sh made. ----
 config_dir="$PROJI_CONFIG_DIR"
 if [ -n "$keep_real" ]; then
   data_dir="$keep_real"
@@ -295,60 +343,71 @@ IFS="$old_ifs"
 } >"$config_dir/config.toml"
 chmod 600 "$config_dir/config.toml"
 
-api_base="http://127.0.0.1:$mock_port"
-
-# The last check before anything can run app code: only these four settings, nothing real.
-check_settings() {
-  local names bad
-  names="$(compgen -e)" || return 1
-  bad="$(printf '%s\n' "$names" | grep -Ei '^(JIRA|ATLASSIAN|PROJI)' | grep -Evx 'JIRA_API_BASE|JIRA_API_TOKEN|PROJI_CONFIG_DIR|PROJI_DATA_DIR')"
-  [ -z "$bad" ] || return 1
-  case "${JIRA_API_BASE-}" in "http://127.0.0.1:$mock_port") ;; *) return 1 ;; esac
-  case "${JIRA_API_TOKEN-}" in FAKE*) ;; *) return 1 ;; esac
-  case "${PROJI_CONFIG_DIR-}" in /*) ;; *) return 1 ;; esac
-  case "${PROJI_DATA_DIR-}" in /*) ;; *) return 1 ;; esac
-  case "$(lower "${PROJI_CONFIG_DIR-}")$(lower "${PROJI_DATA_DIR-}")" in
-    *"/library/application support/"*) return 1 ;;
-  esac
-  return 0
-}
-
 echo "=== local Jira: fixture $fixture_name on $api_base"
 echo "mock log:    $work/mock.log"
-echo "config dir:  $config_dir (a made-up config.toml; no credentials.json)"
-echo "data dir:    $data_dir"
 [ "${shifted:-0}" = "0" ] || echo "dates:       the fixture's calendar days moved by $shifted days, to today"
 [ -z "$keep_real" ] || [ -n "$port" ] || echo "note:        --keep-data without --port: the app names its database after the port, so a restart will not find this data"
 
 if [ "$server_only" -eq 1 ]; then
-  echo "Only the mock is running. Start the app with exactly these settings (env -i clears every other one):"
-  printf 'env -i HOME=%q PATH=%q PROJI_CONFIG_DIR=%q PROJI_DATA_DIR=%q JIRA_API_BASE=%q JIRA_API_TOKEN=%q nsh run\n' \
-    "$HOME" "$PATH" "$config_dir" "$data_dir" "$api_base" "$token"
-  echo "Press Ctrl+C to stop the mock. The temporary folders are removed then."
-  wait "$mock_pid"
-  status=$?
-  mock_pid=""
-  echo "error: the mock server stopped (exit $status). Its error output:" >&2
+  echo "Only the mock is running at $api_base. The app is not started. To open the app on this data, stop this"
+  echo "and run scripts/local-jira.sh (it starts its own mock and the checked app). Press Ctrl+C to stop."
+  while kill -0 "$mock_pid" 2>/dev/null; do sleep 0.5; done
+  echo "error: the mock server stopped. Its error output:" >&2
   tail -20 "$work/mock.err" >&2
   exit 1
 fi
 
-export PROJI_CONFIG_DIR="$config_dir" PROJI_DATA_DIR="$data_dir" JIRA_API_BASE="$api_base" JIRA_API_TOKEN="$token"
+# ---- The environment of the app: exactly these variables, and nothing else. ----
+# HOME: NSH keeps Storage, logs and saved window state under it, by bundle ID (so under
+#   ~/Library/Application Support/com.boluatx.proji.local, not the real app's folder), and macOS needs it.
+# PATH: a fixed system path. The app starts no helper that needs the user's own tools.
+# TMPDIR: the system's temporary folder (the one safe-env.sh left), for scratch files.
+# USER and LANG: the name of the person and the locale, for system calls and text formats.
+# PROJI_CONFIG_DIR, PROJI_DATA_DIR, JIRA_API_BASE, JIRA_API_TOKEN: the four made-up settings.
+user="${USER:-$(id -un)}"
+lang="${LANG:-en_US.UTF-8}"
+tmp="${TMPDIR:-/tmp}"
+
+# The last check before anything can run app code. It reads the values that will be passed on.
+check_settings() {
+  case "$HOME" in /*) [ -d "$HOME" ] || return 1 ;; *) return 1 ;; esac
+  case "$api_base" in "http://127.0.0.1:$mock_port") ;; *) return 1 ;; esac
+  case "$token" in FAKE*) ;; *) return 1 ;; esac
+  [ -d "$config_dir" ] && [ -d "$data_dir" ] && [ -f "$config_dir/config.toml" ] || return 1
+  case "$config_dir" in /*) ;; *) return 1 ;; esac
+  case "$data_dir" in /*) ;; *) return 1 ;; esac
+  case "$(lower "$config_dir")$(lower "$data_dir")" in
+    *"/library/application support/"*) return 1 ;;
+  esac
+  [ -n "$program" ] && [ -x "$program" ] || return 1
+  case "$program" in "$repo"/.nsh/local-out/*) ;; *) return 1 ;; esac
+  return 0
+}
 check_settings || die "the settings are not the safe ones, so the app was not started" 97
 
-echo "Opening the dev app. Close its window, or press Ctrl+C here, to stop everything."
+echo "Opening $APP_NAME. Close its window, or press Ctrl+C here, to stop everything."
 started=$SECONDS
 set -m
-(cd "$repo" && nsh run) </dev/null &
-nsh_pid=$!
+/usr/bin/env -i \
+  HOME="$HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" TMPDIR="$tmp" USER="$user" LANG="$lang" \
+  PROJI_CONFIG_DIR="$config_dir" PROJI_DATA_DIR="$data_dir" JIRA_API_BASE="$api_base" JIRA_API_TOKEN="$token" \
+  "$program" </dev/null &
+app_pid=$!
 set +m
+
+# Wait for the app, and stop if the mock dies. Polling keeps a signal's latency under half a second.
 status=0
-wait "$nsh_pid" || status=$?
-while kill -0 "$nsh_pid" 2>/dev/null; do
-  wait "$nsh_pid" || status=$?
+while kill -0 "$app_pid" 2>/dev/null; do
+  if ! kill -0 "$mock_pid" 2>/dev/null; then
+    echo "error: the mock server stopped, so the app is stopped. Its error output:" >&2
+    tail -20 "$work/mock.err" >&2
+    status=1
+    break
+  fi
+  sleep 0.5
 done
-nsh_pid=""
-if [ "$status" -eq 0 ] && [ $((SECONDS - started)) -lt 5 ]; then
-  echo "note: nsh run returned after less than 5 seconds. If the app is still open, it runs on its own now and this script has stopped the mock. Use --server-only and start the app yourself." >&2
+if [ "$status" -eq 0 ]; then
+  wait "$app_pid" || status=$?
+  [ $((SECONDS - started)) -ge 3 ] || echo "note: the app ended after less than 3 seconds (exit $status). See its output above." >&2
 fi
 exit "$status"

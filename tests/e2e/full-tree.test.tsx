@@ -1,6 +1,6 @@
 // The tree and status layouts on the full local Jira (fixture jira-full.json, made-up data), with the real Rust
 // core: which issues show under which parent, the levels, the blocked, blocking and below markers, the counts and
-// the status groups. The list has 354 issues, so each test narrows it with a label that the fixture gives to a few
+// the status groups. The list has 355 issues, so each test narrows it with a label that the fixture gives to a few
 // issues (lj-tree-a and so on, see "note" in the fixture). Parents of a match stay, dimmed. The numbers are worked
 // out by hand. NONE OF THIS HAS BEEN RUN.
 import { expect, test } from "nsh/test";
@@ -12,7 +12,7 @@ const level = (app: Awaited<ReturnType<typeof openAllIssues>>, key: string) => a
 test("the sidebar counts the saved issues, not the context issues, and the issues of the signed-in user", async () => {
   const app = await openAllIssues();
   await app.waitFor("id:row:20001", { timeout: 120000 });
-  // 354 issues (WEB-1 and APP-10 are context issues). The account owns APP-3, 28, 29, 52, 60, OPS-1003 and OPS-1013.
+  // 355 issues (WEB-1 and APP-10 are context issues). The account owns APP-3, 28, 29, 52, 60, OPS-1003 and OPS-1013.
   expect(app.accessibility("id:sidebar:all")?.name).toBe(`All Issues, ${FULL_ISSUES} issues`);
   expect(app.accessibility("id:sidebar:mine")?.name).toBe("My Issues, 7 issues");
   expectNoToken(app);

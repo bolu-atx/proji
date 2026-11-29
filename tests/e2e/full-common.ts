@@ -4,13 +4,14 @@
 import { expect } from "nsh/test";
 import { type E2eApp } from "./common";
 
-/** What a first sync of jira-full.json saves: 96 hand-written issues in the scope (70 in APP, 26 in OPS)
- * plus 258 generated ones in OPS (300 made, 42 closed long ago) are 354 issues. WEB-1 and APP-10 are
- * context issues, so there are 356 rows. The fixture has 31 links. */
-export const FULL_ISSUES = 354;
+/** What a first sync of jira-full.json saves: 115 hand-written issues in the scope (71 in APP, 26 in OPS, 15 in TEAM, 3 in LAB)
+ * plus 258 generated ones in OPS (300 made, 42 closed long ago) are 355 issues (APP has 71). TEAM (15 issues) and LAB (3) are synced too: 373 issues in 4 projects. WEB-1 and APP-10 are
+ * context issues, so there are 375 rows. The fixture has 37 links (60032 has a stub for one end; 60033 to 60037 are TEAM's). */
+export const FULL_ISSUES = 373;
+export const FULL_PROJECTS = 4;
 export const FULL_CONTEXT = 2;
-export const FULL_ROWS = 356;
-export const FULL_LINKS = 31;
+export const FULL_ROWS = 375;
+export const FULL_LINKS = 37;
 
 /** The issue ID of a key of the fixture: APP-n is 20000+n, OPS-10nn is 300nn, WEB-n is 40000+n. */
 export function id(key: string): string {
