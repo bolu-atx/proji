@@ -16,8 +16,9 @@ export type Layout = ReturnType<typeof createLayout>;
 
 /** Makes the layout state. `viewKey` is the current view's key (`none` until a view exists).
  * `knownViews` are the keys of every view, with `none`: their saved sidebar choices load at start.
- * `mainContext` is the action context of the main area: its view's. Call it in a component. */
-export function createLayout(options: { viewKey: () => string; knownViews: readonly string[]; mainContext: () => Context }) {
+ * `mainContext` is the action context of the main area: its view's. `detailsContext` is the context while the
+ * details pane has the focus (`details`, or `relations` while its relationships have it). Call it in a component. */
+export function createLayout(options: { viewKey: () => string; knownViews: readonly string[]; mainContext: () => Context; detailsContext?: () => Context }) {
   const focused = signal<FocusPlace>("main");
   const refs: Partial<Record<PaneId, ViewRef>> = {};
   const sidebar = createSidebarChoice(options.viewKey, options.knownViews);
@@ -40,7 +41,7 @@ export function createLayout(options: { viewKey: () => string; knownViews: reado
   /** The action context: the focused pane's. The sidebar has none of its own. */
   const context = computed<Context>(() => {
     const at = focused();
-    return at === "main" ? options.mainContext() : at === "details" ? "details" : "global";
+    return at === "main" ? options.mainContext() : at === "details" ? (options.detailsContext?.() ?? "details") : "global";
   });
 
   /** Moves the focus to a pane. Only `onFocusIn` sets `focused`, so it always tells where the focus

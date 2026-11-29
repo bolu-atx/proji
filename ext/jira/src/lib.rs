@@ -22,6 +22,7 @@ pub mod library;
 pub mod onboarding;
 pub mod priorities;
 pub mod problem;
+pub mod relations;
 pub mod report;
 pub mod search;
 pub mod secret;

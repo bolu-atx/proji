@@ -1,0 +1,5 @@
+[
+  {"test": "relations-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "relations-restart.test.tsx"}
+]

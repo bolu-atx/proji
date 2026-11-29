@@ -426,8 +426,19 @@ Jira site.
   (it opens nothing: `nsh-base` `text_view/view.rs` `link_press` is the only `open_url` call and needs `links="open"`), and
   `RichText` opens a link only through the app's `openUrl` and only for http and https. The pane is one `List` (only the rows
   near the viewport exist, so many comments keep selection quick) that is focusable and scrolls with the keyboard.
-- **Place for story 4.2.** `DetailsView` gets a `relationships` field that Rust fills, and `details-parts.tsx` a row kind
-  between the properties and the description. Nothing of it is built.
+- **Relationships (story 4.2, written and compiled, not run).** They are NOT a field of `DetailsView`. `Session.readRelations(id)`
+  (`relations.rs`, `relations/read.rs`) is its own read: one SQLite read transaction, no network, no token, no migration. It
+  uses only indexes (`issues` and `link_targets` by primary key, children by `issues_parent`, links by `links_source` and
+  `links_target`; plan tests in `ext/jira/tests/relations.rs`), and `blockers.rs` for every blocker rule and order. The pane
+  reads it for the shown issue and again when the list's revision changes; late answers are dropped by issue, request and
+  revision. **Loading an issue that is not saved:** `store/details.rs` now accepts an issue that is a row of `issues` OR an end
+  of a saved link (one extra `EXISTS` on `links_source` / `links_target`), and `Freshness.link_end` lets the engine fetch it. Every
+  4.1 rule is unchanged for it (account first, hold, pause, one fetch, 300 ms, freshness, one transaction, no issue row, no
+  revision change), `remove_orphans` already keeps the details of a link end and deletes them with the link in a full sync
+  (`ext/jira/tests/relations_load.rs`). A parent that is not saved is "not available", so it is never loaded. **TSX:**
+  `relations-state.ts` keeps the shown issue, the cursor and the history (`history.ts`); `details.tsx` draws the rows. The
+  action context `relations` (the details pane while the relationships have the focus) is chosen by `AppLayout`'s
+  `detailsContext` prop; `onFocusOut` of the pane ends it.
 - **Not checked:** all of the above against a real Jira site; that a `List` of variable-height `TextView` rows scrolls well with
   hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
   gives oldest first on every site; the look of the pane (screenshots are written, not taken).

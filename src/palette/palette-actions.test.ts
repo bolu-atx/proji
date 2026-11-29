@@ -39,6 +39,7 @@ const issues: IssueControls = {
   closeDetails: () => {},
   canRefresh: () => true,
   hasIssue: () => true,
+  hasTarget: () => true,
   canToggle: () => true,
   canSync: () => true,
 };

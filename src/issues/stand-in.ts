@@ -2,10 +2,11 @@
 // (`sample-data.ts`), records what was asked, and lets a test send change and status events and
 // hold or fail reads. It never touches the network, a file, a token or a database.
 
-import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
+import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import type { SessionLike } from "./issues-state";
 import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
+import { sampleRelations } from "./sample-relations";
 
 export const CONFIG_MISSING: Problem = {
   code: "configMissing",
@@ -42,6 +43,8 @@ export interface StandInOptions {
   readDetails?: (issueId: string) => DetailsRead | Promise<DetailsRead>;
   /** Answers `refreshDetails`. The default says `fresh`: nothing to do. It may return a promise that a test holds. */
   refreshDetails?: (issueId: string, explicit: boolean) => DetailsRefresh | Promise<DetailsRefresh>;
+  /** Answers `readRelations` instead of the samples (story 4.2). It may return a promise that a test holds. */
+  readRelations?: (issueId: string) => RelationsRead | Promise<RelationsRead>;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -56,6 +59,8 @@ export function createStandIn(options: StandInOptions = {}) {
   const refreshes: { issueId: string; explicit: boolean }[] = [];
   /** Every call of `readDetails`, in order. */
   const reads: string[] = [];
+  /** Every call of `readRelations`, in order. */
+  const relationReads: string[] = [];
   const onChange = new Set<(value: { revision: number }) => void>();
   const onStatus = new Set<(value: SyncStatus) => void>();
 
@@ -105,6 +110,10 @@ export function createStandIn(options: StandInOptions = {}) {
       if (options.refreshDetails !== undefined) return Promise.resolve(options.refreshDetails(issueId, explicit));
       return Promise.resolve({ issueId, outcome: "fresh", text: null, details: null });
     },
+    readRelations(issueId) {
+      relationReads.push(issueId);
+      return Promise.resolve(options.readRelations === undefined ? sampleRelations(issueId, samples, revision) : options.readRelations(issueId));
+    },
     cancelDetails() {
       calls.cancelDetails++;
       return Promise.resolve();
@@ -119,6 +128,7 @@ export function createStandIn(options: StandInOptions = {}) {
     calls,
     refreshes,
     reads,
+    relationReads,
     /** The saved data changed: a new revision, and listeners hear a change. */
     change(next: readonly Sample[], newRevision = revision + 1) {
       samples = next;
