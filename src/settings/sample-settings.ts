@@ -84,6 +84,8 @@ export function samplePlan(over: Partial<DisconnectPlan> = {}): DisconnectPlan {
   const dir = "/Users/made-up/Library/Application Support/proji";
   return {
     blocked: null,
+    warnings: [],
+    fingerprint: "fp-none",
     removes: [
       { what: "The saved token (credentials.json)", path: `${dir}/credentials.json` },
       { what: "The settings (config.toml)", path: `${dir}/config.toml` },
@@ -108,7 +110,7 @@ export interface SettingsScript {
   checkToken?: (length: number) => TokenCheck | Promise<TokenCheck>;
   saveToken?: (confirmed: boolean) => SaveOutcome | Promise<SaveOutcome>;
   plan?: () => DisconnectPlan | Promise<DisconnectPlan>;
-  disconnect?: (confirmed: boolean) => DisconnectOutcome | Promise<DisconnectOutcome>;
+  disconnect?: (shown: string) => DisconnectOutcome | Promise<DisconnectOutcome>;
 }
 
 export function sampleReview(over: Partial<ChangeReview> = {}): ChangeReview {
@@ -166,9 +168,9 @@ export function createSettingsStandIn(script: SettingsScript = {}) {
       calls.push("disconnectPlan");
       return Promise.resolve(script.plan === undefined ? samplePlan() : script.plan());
     },
-    disconnect(confirmed) {
-      calls.push(`disconnect ${confirmed}`);
-      if (script.disconnect !== undefined) return Promise.resolve(script.disconnect(confirmed));
+    disconnect(shown) {
+      calls.push(`disconnect ${shown}`);
+      if (script.disconnect !== undefined) return Promise.resolve(script.disconnect(shown));
       connected = false;
       return Promise.resolve({
         done: true,
@@ -177,6 +179,7 @@ export function createSettingsStandIn(script: SettingsScript = {}) {
         left: [],
         text: "The connection is removed. The token still works at Atlassian until you revoke it there.",
         notes: [],
+        plan: null,
       });
     },
   };

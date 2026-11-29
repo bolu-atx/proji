@@ -8,8 +8,9 @@ use nsh_core::prelude::blocking;
 use crate::store::read;
 use crate::sync::engine::Engine;
 
-use super::disconnect::{self, unsent_work};
+use super::disconnect;
 use super::hold::Hold;
+use super::unsent::unsent_work;
 use super::view::{DisconnectOutcome, DisconnectPlan, SettingsView, TokenCheck};
 use super::{Ctx, stopped, token};
 
@@ -42,30 +43,38 @@ pub async fn check_token(
     token::check_token(&Ctx::system(), &hold, saved, typed).await
 }
 
-/// The plan of Disconnect. It reads files only.
-pub async fn plan() -> Result<DisconnectPlan, String> {
-    blocking(|| disconnect::plan(&Ctx::system(), &unsent_work))
+/// The plan of Disconnect. It reads files only. `own_sync` says that this app's own sync may hold
+/// the sync lock (that is not another copy).
+pub async fn plan(engine: Option<Arc<Engine>>) -> Result<DisconnectPlan, String> {
+    let own_sync = engine.is_some_and(|engine| engine.holds_sync_lock());
+    blocking(move || disconnect::plan(&Ctx::system(), own_sync, &unsent_work))
         .await
         .map_err(stopped)
 }
 
-/// Disconnects. Refusals come first, before anything is stopped. `take_engine` takes the engine out
-/// of the session (and clears what the session holds); it is called once, after the refusals.
+/// Disconnects. Refusals come first, before anything is stopped. `shown` is the person's yes: the
+/// fingerprint of the warnings that the panel showed. `take_engine` takes the engine out of the
+/// session (and clears what the session holds); it is called once, after the refusals. `engine` is
+/// the engine before that, to know whether the sync lock is our own.
 pub async fn disconnect(
-    confirmed: bool,
+    shown: String,
+    engine: Option<Arc<Engine>>,
     take_engine: impl FnOnce() -> Option<Arc<Engine>>,
 ) -> Result<DisconnectOutcome, String> {
-    let refusal = blocking(move || disconnect::refusal(&Ctx::system(), confirmed, &unsent_work))
-        .await
-        .map_err(stopped)?;
-    if let Some(problem) = refusal {
-        return Ok(disconnect::refused(problem));
+    let own_sync = engine.is_some_and(|engine| engine.holds_sync_lock());
+    let said = shown.clone();
+    let refusal =
+        blocking(move || disconnect::refusal(&Ctx::system(), &said, own_sync, &unsent_work))
+            .await
+            .map_err(stopped)?;
+    if let Some(answer) = refusal {
+        return Ok(answer);
     }
     if let Some(engine) = take_engine() {
         engine.stop();
         blocking(move || engine.join_all()).await.map_err(stopped)?;
     }
-    blocking(move || disconnect::run(&Ctx::system(), confirmed, &unsent_work, &|_| Ok(())))
+    blocking(move || disconnect::run(&Ctx::system(), &shown, &unsent_work, &|_| Ok(())))
         .await
         .map_err(stopped)
 }

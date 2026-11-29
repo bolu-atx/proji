@@ -13,8 +13,8 @@ const MAX_LABEL: usize = 48;
 /// `https://test-x.atlassian.net`, whose file is `jira-test-x...`) can never have this start.
 const TEST_PREFIX: &str = "jira-_test-";
 
-/// FNV-1a, 64 bit. Fixed forever: the file name depends on it.
-fn fnv1a(bytes: &[u8]) -> u64 {
+/// FNV-1a, 64 bit. Fixed forever: the file name depends on it (and Disconnect's fingerprint).
+pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(FNV_OFFSET, |hash, byte| {
         (hash ^ u64::from(*byte)).wrapping_mul(FNV_PRIME)
     })

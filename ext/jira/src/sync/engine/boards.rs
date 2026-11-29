@@ -27,6 +27,13 @@
 //!   (30 s) and one retry wait (30 s).
 //! - **Save.** One transaction for the list, one for each board, after every page worked. A failed or
 //!   stopped read changes nothing. One change event follows a commit that moved the revision.
+//! - **A save of the settings or the token** (`Engine::settings_saved`, `reset.rs`) ends the step. The
+//!   step is tied to the settings generation from BEFORE its sync began (`Context::generation`), or from
+//!   its own start if no sync led to it. When the generation moves on: the gate closes (no further
+//!   request with the old client, also one that a person asked for), an answer that comes after is
+//!   dropped (nothing is saved or noted, no ask is forgotten, a 401 pauses and drops nothing), and
+//!   the boards are read again soon: a step after a sync queues one full sync, a step for asked boards
+//!   runs again at once. A `Retry-After` still counts: it comes from the server, not from the token.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -64,6 +71,9 @@ pub struct Context {
     pub projects: Vec<String>,
     /// The saved account ID.
     pub account_id: String,
+    /// The settings generation from BEFORE the sync began (`Engine::run`). The client was made with
+    /// the settings of that time.
+    pub generation: u64,
 }
 
 /// The boards that a person asked for.
@@ -73,6 +83,8 @@ pub struct Asks {
     pending: BTreeSet<u64>,
     /// What was pending when the last step started.
     seen: BTreeSet<u64>,
+    /// A save of the settings ended the last step before it was done: run it again.
+    again: bool,
 }
 
 /// Why a step runs.
@@ -237,7 +249,7 @@ impl Engine {
     /// True if a person asked for a board after the last step started.
     pub(super) fn new_board_asks(&self) -> bool {
         let asks = self.asks();
-        asks.pending.iter().any(|id| !asks.seen.contains(id))
+        asks.again || asks.pending.iter().any(|id| !asks.seen.contains(id))
     }
 
     /// The step after a sync that committed.
@@ -258,6 +270,9 @@ impl Engine {
         if self.cancel.is_set() {
             return;
         }
+        let generation = context
+            .as_ref()
+            .map_or_else(|| self.generation(), |found| found.generation);
         {
             // The sidebar draws no sync for this step: not busy, no progress.
             let mut live = lock_live(&self.live);
@@ -271,7 +286,15 @@ impl Engine {
         else {
             return;
         };
-        runtime.block_on(self.board_run(why, context));
+        runtime.block_on(self.board_run(why, context, generation));
+        if self.generation() != generation {
+            // The settings or the token were saved during the step. See the module text.
+            match why {
+                Why::Sync { .. } => lock_live(&self.live).queued = true,
+                Why::Asked => self.asks().again = true,
+            }
+            let _ = self.poke.send(());
+        }
     }
 
     // ---- The step ----
@@ -291,22 +314,31 @@ impl Engine {
             .is_some_and(|end| now >= end + interval + YIELD_AFTER)
     }
 
-    /// `client` with the gate of the step: closed during a hold, when a sync is due, and, for an
-    /// automatic step, while automatic syncs are paused.
-    fn board_gated(self: &Arc<Self>, client: &Client, manual: bool) -> Client {
+    /// `client` with the gate of the step: closed when the settings or the token were saved since
+    /// `generation`, during a hold, when a sync is due, and, for an automatic step, while automatic
+    /// syncs are paused.
+    fn board_gated(self: &Arc<Self>, client: &Client, manual: bool, generation: u64) -> Client {
         let engine = self.clone();
         client.clone().with_gate(Arc::new(move || {
-            engine.hold().is_none()
+            engine.generation() == generation
+                && engine.hold().is_none()
                 && !engine.board_yield()
                 && (manual || engine.pause_why().is_none())
         }))
     }
 
     /// What every request shares: a pause for 401 and for a settings or account problem, a hold for
-    /// a wait that Jira asked for. It touches nothing of the issue sync's result.
-    fn board_halt(&self, error: &SyncError) {
+    /// a wait that Jira asked for. It touches nothing of the issue sync's result. An error that
+    /// would pause, from a step that began under an older settings `generation`, is IGNORED (it may
+    /// be the old token's, and the pause or the dropped client would hit the new one). The check
+    /// runs under the lock of the state, as in `fail_at`. A wait from Jira always counts.
+    fn board_halt(&self, error: &SyncError, generation: u64) {
         let (now, mono) = ((self.clock)(), (self.mono)());
+        let stale = || self.generation() != generation;
         if pauses(error) {
+            if stale() {
+                return;
+            }
             self.drop_client();
         }
         {
@@ -319,7 +351,12 @@ impl Engine {
                     };
                     live.hold = Some(live.hold.filter(|old| old.mono > new.mono).unwrap_or(new));
                 }
-                other if pauses(other) => live.paused = Some(problem::sync(other)),
+                other if pauses(other) => {
+                    if stale() {
+                        return;
+                    }
+                    live.paused = Some(problem::sync(other));
+                }
                 _ => {}
             }
         }
@@ -334,11 +371,12 @@ impl Engine {
         }
     }
 
-    fn save_hook(&self, step: BoardStep) -> Result<(), StoreError> {
+    fn save_hook(&self, step: BoardStep, generation: u64) -> Result<(), StoreError> {
         if let Some(hook) = &self.board_hook {
             hook(step)?;
         }
-        if self.cancel.is_set() {
+        // A read made with the old sign-in is not saved: the save rolls back at its next step.
+        if self.cancel.is_set() || self.generation() != generation {
             return Err(StoreError::Cancelled);
         }
         Ok(())
@@ -352,8 +390,8 @@ impl Engine {
         }
     }
 
-    async fn board_run(self: &Arc<Self>, why: Why, context: Option<Context>) {
-        if self.cancel.is_set() {
+    async fn board_run(self: &Arc<Self>, why: Why, context: Option<Context>, generation: u64) {
+        if self.cancel.is_set() || self.generation() != generation {
             return;
         }
         let manual = match why {
@@ -362,6 +400,7 @@ impl Engine {
         };
         let asked: Vec<u64> = {
             let mut asks = self.asks();
+            asks.again = false;
             asks.seen = asks.pending.clone();
             asks.pending.iter().copied().collect()
         };
@@ -394,10 +433,12 @@ impl Engine {
         }
         let (client, projects, account) = match context {
             Some(found) => (found.client, found.projects, found.account_id),
-            None => match self.board_client(&saved_account, manual).await {
+            None => match self.board_client(&saved_account, manual, generation).await {
                 Ok(found) => found,
                 Err(code) => {
-                    if let Some(code) = code {
+                    if let Some(code) = code
+                        && self.generation() == generation
+                    {
                         let at = stamp((self.clock)());
                         for id in &due {
                             if let Ok(saved) = data::note_failure(
@@ -416,15 +457,19 @@ impl Engine {
                 }
             },
         };
-        let client = self.board_gated(&client, manual);
-        if need_list && !self.board_list(&client, &projects, &account).await {
+        let client = self.board_gated(&client, manual, generation);
+        if need_list
+            && !self
+                .board_list(&client, &projects, &account, generation)
+                .await
+        {
             return;
         }
         for id in due {
             if self.cancel.is_set() {
                 return;
             }
-            match self.board_one(&client, &account, id).await {
+            match self.board_one(&client, &account, id, generation).await {
                 Flow::Next => {
                     self.forget_asks(&[id]);
                 }
@@ -441,46 +486,52 @@ impl Engine {
         self: &Arc<Self>,
         saved: &str,
         manual: bool,
+        generation: u64,
     ) -> Result<(Client, Vec<String>, String), Option<&'static str>> {
         let prepared = match (self.prepare)() {
             Ok(prepared) => prepared,
             Err(failure) => {
-                self.board_halt(&SyncError::Setup(Box::new(failure.problem)));
+                self.board_halt(&SyncError::Setup(Box::new(failure.problem)), generation);
                 return Err(None);
             }
         };
+        if self.generation() != generation {
+            // Saved while the files were read: this client may hold the old token. The step ends
+            // and runs again (`board_step`).
+            return Err(None);
+        }
         let endpoint = prepared.client.endpoint();
         let wanted = name::file_name(
             &prepared.config.site,
             endpoint.local.then(|| endpoint.base()),
         );
         if wanted != self.db_name {
-            self.board_halt(&SyncError::SettingsChanged);
+            self.board_halt(&SyncError::SettingsChanged, generation);
             return Err(None);
         }
         let settings = Settings::of(&prepared.config);
         self.set_configured(settings);
         self.drop_client_unless(&prepared.client);
         let client = prepared.client.clone().with_retry(self.retry.clone());
-        let asking = self.board_gated(&client, manual);
+        let asking = self.board_gated(&client, manual, generation);
         match self.cancel.guard(asking.myself()).await {
             Err(_) => Err(None),
             Ok(Ok(who)) if who.account_id == saved => {
                 Ok((client, prepared.config.projects.clone(), saved.to_owned()))
             }
             Ok(Ok(_)) => {
-                self.board_halt(&SyncError::AccountChanged);
+                self.board_halt(&SyncError::AccountChanged, generation);
                 Err(None)
             }
             Ok(Err(ApiError::Held)) => Err(None),
             Ok(Err(
                 error @ (ApiError::Unauthorized | ApiError::Forbidden | ApiError::NotFound),
             )) => {
-                self.board_halt(&SyncError::Api(error, Where::Account));
+                self.board_halt(&SyncError::Api(error, Where::Account), generation);
                 Err(None)
             }
             Ok(Err(error @ ApiError::RateLimited { .. })) => {
-                self.board_halt(&SyncError::Api(error, Where::Account));
+                self.board_halt(&SyncError::Api(error, Where::Account), generation);
                 Err(None)
             }
             Ok(Err(ApiError::Timeout | ApiError::Network)) => Err(Some("offline")),
@@ -496,6 +547,7 @@ impl Engine {
         client: &Client,
         projects: &[String],
         account: &str,
+        generation: u64,
     ) -> bool {
         let started = (self.clock)();
         let mut lists: Vec<ProjectList> = Vec::new();
@@ -521,7 +573,7 @@ impl Engine {
                 Err(ReadFail::Api(
                     error @ (ApiError::Unauthorized | ApiError::RateLimited { .. }),
                 )) => {
-                    self.board_halt(&SyncError::Api(error, Where::Account));
+                    self.board_halt(&SyncError::Api(error, Where::Account), generation);
                     return false;
                 }
                 Err(ReadFail::Api(ApiError::Timeout | ApiError::Network)) => {
@@ -551,10 +603,16 @@ impl Engine {
             skipped: lists.len() < projects.len(),
             lists,
         };
-        match list::save_list(&self.store, &input, &mut |step| self.save_hook(step)) {
+        if self.generation() != generation {
+            // Read with the old sign-in and the old projects: not saved.
+            return false;
+        }
+        match list::save_list(&self.store, &input, &mut |step| {
+            self.save_hook(step, generation)
+        }) {
             Ok(saved) => self.committed(saved),
             Err(StoreError::AccountMismatch) => {
-                self.board_halt(&SyncError::AccountChanged);
+                self.board_halt(&SyncError::AccountChanged, generation);
                 return false;
             }
             Err(_) => return false,
@@ -563,21 +621,33 @@ impl Engine {
     }
 
     /// Records a failed try for one board and goes on or stops.
-    fn note(&self, account: &str, board: u64, note: &Note) {
+    fn note(&self, account: &str, board: u64, note: &Note, generation: u64) {
         let at = stamp((self.clock)());
         match data::note_failure(&self.store, account, board, &at, note) {
             Ok(saved) => self.committed(saved),
-            Err(StoreError::AccountMismatch) => self.board_halt(&SyncError::AccountChanged),
+            Err(StoreError::AccountMismatch) => {
+                self.board_halt(&SyncError::AccountChanged, generation);
+            }
             Err(_) => {}
         }
     }
 
-    async fn board_one(self: &Arc<Self>, client: &Client, account: &str, board: u64) -> Flow {
+    async fn board_one(
+        self: &Arc<Self>,
+        client: &Client,
+        account: &str,
+        board: u64,
+        generation: u64,
+    ) -> Flow {
         let started = stamp((self.clock)());
         let read = match read_board(client, &self.cancel, board).await {
             Ok(read) => read,
-            Err(fail) => return self.board_failed(account, board, fail),
+            Err(fail) => return self.board_failed(account, board, fail, generation),
         };
+        if self.generation() != generation {
+            // Read with the old sign-in: not saved. The step ends and runs again.
+            return Flow::Stop;
+        }
         let input = DataSave {
             account_id: account.to_owned(),
             started_at: started,
@@ -588,7 +658,9 @@ impl Engine {
             closed_more: read.closed_more,
             lists: read.lists,
         };
-        match data::save_data(&self.store, &input, &mut |step| self.save_hook(step)) {
+        match data::save_data(&self.store, &input, &mut |step| {
+            self.save_hook(step, generation)
+        }) {
             Ok(DataSaved::Saved(saved)) => {
                 self.committed(saved);
                 Flow::Next
@@ -596,18 +668,31 @@ impl Engine {
             Ok(DataSaved::BoardMissing) => Flow::Next,
             Err(StoreError::Cancelled) => Flow::Stop,
             Err(StoreError::AccountMismatch) => {
-                self.board_halt(&SyncError::AccountChanged);
+                self.board_halt(&SyncError::AccountChanged, generation);
                 Flow::Stop
             }
             // The save rolled back. The old data stays. Say so, and go on to the next board.
             Err(_) => {
-                self.note(account, board, &Note::Problem("reply".to_owned()));
+                self.note(
+                    account,
+                    board,
+                    &Note::Problem("reply".to_owned()),
+                    generation,
+                );
                 Flow::Next
             }
         }
     }
 
-    fn board_failed(&self, account: &str, board: u64, fail: ReadFail) -> Flow {
+    fn board_failed(&self, account: &str, board: u64, fail: ReadFail, generation: u64) -> Flow {
+        if self.generation() != generation {
+            // The answer is the old sign-in's: nothing is noted, no ask is forgotten, no pause. A
+            // wait that Jira asked for still counts. The step ends and runs again.
+            if let ReadFail::Api(error @ ApiError::RateLimited { .. }) = fail {
+                self.board_halt(&SyncError::Api(error, Where::Account), generation);
+            }
+            return Flow::Stop;
+        }
         let problem = |code: &str| Note::Problem(code.to_owned());
         match fail {
             ReadFail::Stopped | ReadFail::Api(ApiError::Held) => return Flow::Stop,
@@ -616,25 +701,31 @@ impl Engine {
                 if error == ApiError::Unauthorized {
                     self.forget_asks(&[board]);
                 }
-                self.board_halt(&SyncError::Api(error, Where::Account));
+                self.board_halt(&SyncError::Api(error, Where::Account), generation);
                 return Flow::Stop;
             }
-            ReadFail::NotPermitted => self.note(account, board, &Note::NotPermitted),
-            ReadFail::NotAvailable => self.note(account, board, &Note::NotAvailable),
+            ReadFail::NotPermitted => self.note(account, board, &Note::NotPermitted, generation),
+            ReadFail::NotAvailable => self.note(account, board, &Note::NotAvailable, generation),
             ReadFail::Api(ApiError::Timeout | ApiError::Network) => {
                 // Jira cannot be reached: the next board would fail the same way. This board was
                 // tried, so its ask ends. Otherwise the schedule would start it again at once.
                 self.forget_asks(&[board]);
-                self.note(account, board, &problem("offline"));
+                self.note(account, board, &problem("offline"), generation);
                 return Flow::Stop;
             }
-            ReadFail::Api(ApiError::Status(_)) => self.note(account, board, &problem("status")),
-            ReadFail::Api(_) => self.note(account, board, &problem("reply")),
-            ReadFail::Moved => self.note(account, board, &problem("moved")),
-            ReadFail::Contradiction => self.note(account, board, &problem("contradiction")),
-            ReadFail::NoSprints => self.note(account, board, &problem("no_sprints")),
-            ReadFail::TooBig => self.note(account, board, &problem("too_big")),
-            ReadFail::TooManySprints => self.note(account, board, &problem("too_many_sprints")),
+            ReadFail::Api(ApiError::Status(_)) => {
+                self.note(account, board, &problem("status"), generation)
+            }
+            ReadFail::Api(_) => self.note(account, board, &problem("reply"), generation),
+            ReadFail::Moved => self.note(account, board, &problem("moved"), generation),
+            ReadFail::Contradiction => {
+                self.note(account, board, &problem("contradiction"), generation);
+            }
+            ReadFail::NoSprints => self.note(account, board, &problem("no_sprints"), generation),
+            ReadFail::TooBig => self.note(account, board, &problem("too_big"), generation),
+            ReadFail::TooManySprints => {
+                self.note(account, board, &problem("too_many_sprints"), generation);
+            }
         }
         Flow::Next
     }

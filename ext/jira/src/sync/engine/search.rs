@@ -173,7 +173,7 @@ impl Engine {
             state.number = state.number.wrapping_add(1);
         }
         state.serial += 1;
-        let mine = Arc::new(Cancel::new());
+        let mine = self.new_cancel();
         state.current = Some((state.serial, mine.clone()));
         (state.serial, number.unwrap_or(state.number), mine)
     }
@@ -281,7 +281,7 @@ impl Engine {
                 old.cancel();
             }
             state.serial += 1;
-            let mine = Arc::new(Cancel::new());
+            let mine = self.new_cancel();
             state.current = Some((state.serial, mine.clone()));
             let run = state.run.take();
             (state.serial, mine, run)
@@ -459,14 +459,14 @@ impl Engine {
         match error {
             SearchError::Unauthorized => {
                 let flow =
-                    self.account_flow(SyncError::Api(ApiError::Unauthorized, Where::Account));
+                    self.account_flow(SyncError::Api(ApiError::Unauthorized, Where::Account), mine);
                 Ok(match flow {
                     Flow::Done(parts) => client_outcome(parts.outcome, parts.text),
                     Flow::Halt(halt) => return Err(halt),
                 })
             }
             SearchError::RateLimited { wait: Some(wait) } => {
-                let flow = self.api_flow(ApiError::RateLimited { wait: *wait }, false, None);
+                let flow = self.api_flow(ApiError::RateLimited { wait: *wait }, false, None, mine);
                 Ok(match flow {
                     Flow::Done(parts) => client_outcome(parts.outcome, parts.text),
                     Flow::Halt(halt) => return Err(halt),

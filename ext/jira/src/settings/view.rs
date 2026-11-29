@@ -181,6 +181,12 @@ pub struct PlanLine {
 pub struct DisconnectPlan {
     /// Why it cannot be done now, or `None`.
     pub blocked: Option<String>,
+    /// What the person must read before the yes: unsent work that stays on this Mac, or that proji
+    /// cannot look at. Empty if there is none. It never blocks.
+    pub warnings: Vec<String>,
+    /// The short fingerprint of `warnings`. The call `disconnect` sends it back: the yes is for these
+    /// warnings. Empty if `blocked`.
+    pub fingerprint: String,
     /// What will be removed, in this order.
     pub removes: Vec<PlanLine>,
     /// What stays.
@@ -202,4 +208,7 @@ pub struct DisconnectOutcome {
     pub text: String,
     /// What stays, and the note about revoking the token.
     pub notes: Vec<String>,
+    /// The new plan, when the warnings were not the ones that the person said yes to. Nothing was
+    /// removed. The panel shows this plan instead of the old one.
+    pub plan: Option<DisconnectPlan>,
 }

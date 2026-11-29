@@ -15,15 +15,25 @@
 //! copy of the token is gone. It needs the person's yes to "stored as plain text". After the save the
 //! engine forgets every request and client made with the old token (`Engine::settings_saved`).
 //!
+//! Hard links: `credentials.json` must have ONE hard link, both when the token is checked and when it is
+//! saved ([`inspect_one_link`]). That is the rule of `credentials::check_file`, the strictest of the
+//! two that exist: onboarding replaces a target that is a regular file of this user with any number of
+//! links (`onboarding::save::check_target`), and the token that proji READS must have one link. A file
+//! with a second name would keep the old token under that name after the replace, so Settings refuses.
+//! Onboarding is not changed.
+//!
 //! Stops: before the rename nothing changed, the old token still works; after it the new token is
 //! in place (the site and email in it are those of `config.toml`, so it is read at once).
 
 use std::sync::Arc;
 
 use nsh_core::prelude::{background, blocking};
+use rustix::fs::{AtFlags, statat};
+use rustix::io::Errno;
 
 use crate::api::Client;
 use crate::config::{self, Config};
+use crate::credentials::{CredentialsFailure, Facts};
 use crate::endpoint::{self, API_BASE_VAR};
 use crate::onboarding::review::save_problem;
 use crate::onboarding::save::{self, Files, Hook, Inspection, SaveError, Which};
@@ -39,6 +49,29 @@ use super::review::other_account;
 use super::save::{outcome_failed, test_run};
 use super::view::{SaveOutcome, TokenCheck};
 use super::{Ctx, problem_of};
+
+/// [`save::inspect`] and the rule that `credentials.json` has one hard link. See the module text.
+fn inspect_one_link(folder: &save::Folder) -> Result<Inspection, Problem> {
+    let dir = folder.path.clone();
+    let inspection = save::inspect(folder).map_err(|error| save_problem(error, &dir))?;
+    match statat(
+        &folder.fd,
+        Which::Credentials.name(),
+        AtFlags::SYMLINK_NOFOLLOW,
+    ) {
+        Ok(stat) if Facts::from_stat(&stat).links != 1 => Err(problem_of(
+            ProblemCode::SaveFailed,
+            "credentials.json cannot be replaced",
+            "credentials.json has more than one hard link, so the other name would keep the old token. Remove the extra link yourself, then try again. Nothing was saved.",
+            Some("credentials.json"),
+        )),
+        Ok(_) | Err(Errno::NOENT) => Ok(inspection),
+        Err(_) => Err(save_problem(
+            SaveError::Refused(Which::Credentials, CredentialsFailure::Unreadable),
+            &dir,
+        )),
+    }
+}
 
 fn stale() -> TokenCheck {
     TokenCheck {
@@ -121,9 +154,7 @@ pub async fn check_token(
         }
         let dir = located.path.clone();
         let inspection = match save::open_folder(&located, false) {
-            Ok(Some(folder)) => {
-                Some(save::inspect(&folder).map_err(|error| save_problem(error, &dir))?)
-            }
+            Ok(Some(folder)) => Some(inspect_one_link(&folder)?),
             Ok(None) => None,
             Err(error) => return Err(save_problem(error, &dir)),
         };
@@ -246,9 +277,9 @@ pub fn save_token(
         Err(error) => return outcome_failed(save_problem(error, &dir)),
     };
     // Both files must be the ones that were looked at, and the token must still be replaceable.
-    let now = match save::inspect(&folder) {
+    let now = match inspect_one_link(&folder) {
         Ok(now) => now,
-        Err(error) => return outcome_failed(save_problem(error, &dir)),
+        Err(problem) => return outcome_failed(problem),
     };
     if now.credentials.identity != agreed.credentials.identity {
         return outcome_failed(save_problem(SaveError::Changed(Which::Credentials), &dir));

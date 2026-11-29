@@ -251,7 +251,7 @@ test("Disconnect shows what goes and what stays first, and Return on the focused
   await app.waitUntil(() => !app.shows("id:settings-disconnect-panel"));
   const calls = await record(app);
   expect(calls).toContain("disconnectPlan");
-  expect(calls).not.toContain("disconnect true");
+  expect(calls).not.toContain("disconnect fp-");
   expect(app.texts()).not.toContain("disconnected");
 });
 
@@ -272,7 +272,41 @@ test("confirming Disconnect runs it once and hands the window back to onboarding
   await app.press("id:settings-disconnect-confirm");
   await app.waitUntil(() => app.texts().includes("disconnected"));
   const calls = await record(app);
-  expect(count(calls, "disconnect true")).toBe(1);
+  expect(count(calls, "disconnect fp-none")).toBe(1);
+});
+
+test("unsent work shows as warnings above the buttons, as text with an icon, and the yes carries their fingerprint", async () => {
+  const app = await launch({ plan: "warn" });
+  await app.press("id:settings-disconnect");
+  await app.waitFor("id:settings-disconnect-warnings");
+  expect(has(app, "Read this before you disconnect")).toBe(true);
+  expect(has(app, "1 comment draft that you have not sent")).toBe(true);
+  expect(has(app, "does not show it while it is disconnected")).toBe(true);
+  expect(app.accessibility("id:settings-disconnect-warnings")?.role).toBe("alert");
+  // Above the buttons.
+  const warnings = app.layout("id:settings-disconnect-warnings");
+  const confirm = app.layout("id:settings-disconnect-confirm");
+  expect(warnings !== null && confirm !== null && warnings.y < confirm.y).toBe(true);
+  await app.press("id:settings-disconnect-confirm");
+  await app.waitUntil(() => app.texts().includes("disconnected"));
+  // What the person said yes to is the fingerprint of the warnings that the panel showed.
+  expect(await record(app)).toContain("disconnect fp-warn");
+});
+
+test("other warnings when Disconnect runs remove nothing, and the panel shows the new ones", async () => {
+  const app = await launch({ plan: "changed" });
+  await app.press("id:settings-disconnect");
+  await app.waitFor("id:settings-disconnect-warnings");
+  expect(has(app, "2 changes to Jira are still open")).toBe(false);
+  await app.press("id:settings-disconnect-confirm");
+  await app.waitFor("id:settings-plan-changed");
+  expect(has(app, "The warnings changed")).toBe(true);
+  expect(has(app, "2 changes to Jira are still open")).toBe(true);
+  expect(app.texts()).not.toContain("disconnected");
+  expect(app.shows("id:settings-disconnect-panel")).toBe(true);
+  // A press on Disconnect again says yes to the NEW warnings.
+  await app.press("id:settings-disconnect-confirm");
+  expect(await record(app)).toContain("disconnect fp-new");
 });
 
 test("a Disconnect that stops part way says what was removed and what is left", async () => {

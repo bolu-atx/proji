@@ -367,19 +367,24 @@ export function createSettings(options: {
 
   const canConfirmDisconnect = () => plan() !== null && plan()?.blocked == null && busy() === null;
 
-  /** Disconnects. Only the confirm button and its action reach this: the panel asked first. */
+  /** Disconnects. Only the confirm button and its action reach this: the panel asked first. The yes is the fingerprint of the
+   * plan that the panel shows: if Rust finds other warnings when it runs, nothing is removed and the answer carries the new
+   * plan, which the panel then shows. */
   async function confirmDisconnect() {
     if (!canConfirmDisconnect()) return;
     const session = current();
     if (session === null) return;
     const number = begin("disconnect");
+    const shown = untracked(plan)?.fingerprint ?? "";
     try {
-      const answer = await session.disconnect(true);
+      const answer = await session.disconnect(shown);
       if (closed) return;
       outcome.set(answer);
       if (answer.done) {
         forget();
         options.onDisconnected();
+      } else if (answer.plan != null) {
+        plan.set(answer.plan); // the panel stays, with the warnings that are true now
       } else {
         problem.set(answer.problem == null ? null : { title: answer.problem.title, fix: answer.problem.fix });
         plan.set(null);

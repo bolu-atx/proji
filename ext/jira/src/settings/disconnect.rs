@@ -3,41 +3,70 @@
 //! # What is removed, in this order
 //!
 //! First `credentials.json` (the token), then `config.toml` (the settings), then `<db>-wal`,
-//! `<db>-shm`, `<db>` (the saved issues of this site) and `<db>.lock`. `<db>` is the file that
-//! `store/name.rs` makes from the saved site. Nothing else: no wildcard, no folder, no other site's
-//! or account's database, no file that proji does not know (so the drafts and pending-changes file of
-//! a later version stays until [`unsent_work`] learns about it), and nothing through a link.
+//! `<db>-shm` and `<db>` (the saved issues of this site). `<db>` is the file that `store/name.rs`
+//! makes from the saved site. Nothing else: no wildcard, no folder, no other site's or account's
+//! database, no file that proji does not know, and nothing through a link.
+//!
+//! # What is never removed
+//!
+//! - **Both lock files** (`<db>.lock` and `changes-<site>.sqlite.lock`). A lock belongs to an open
+//!   file. If a lock file were deleted while a process holds it, another process could make a new file
+//!   with the same name and lock it: two processes would then both hold "the lock". An empty lock
+//!   file that stays is harmless.
+//! - **The unsent work** (`changes-<site>.sqlite`, its `-wal` and `-shm` files and its lock file):
+//!   the changes to Jira and the comment drafts of every account of this site. The person is WARNED
+//!   (`unsent.rs` makes the sentences), not refused: the work stays on this Mac and shows again if the
+//!   same site and the same account are connected again.
 //!
 //! The token goes first, so that a stop never leaves an old token next to other settings. The
 //! settings go second: from then on the app is "not set up" and starts no sync. The `-wal` file goes
 //! before the database: a stale `-wal` next to a new database could be replayed into it.
 //!
-//! # Every stop
+//! # Every stop (what a crash or a failed step leaves)
 //!
 //! | Stopped after | On disk | The next start |
 //! | --- | --- | --- |
 //! | nothing | all | as before |
-//! | `credentials.json` | settings and issues | the settings have no token: onboarding asks for one |
-//! | `config.toml` | issues only | not set up: onboarding. The same site later finds its issues (the account check protects them) |
-//! | `-wal`, `-shm`, `<db>` | a database, or none | not set up: onboarding |
-//! | all but the lock | an empty lock file | not set up |
+//! | `credentials.json` | settings, issues, unsent work | the settings have no token: onboarding asks for one |
+//! | `config.toml` | issues, unsent work | not set up: onboarding. The same site later finds its issues and its unsent work (the account check protects them) |
+//! | `-wal`, `-shm`, `<db>` | maybe a database, unsent work | not set up: onboarding |
+//! | all of them | the lock files, unsent work | not set up |
 //!
 //! A step that fails stops the run and says what was removed and what is left. Running it again
-//! removes what is left (a name that is gone is skipped), so repeating is safe.
+//! removes what is left (a name that is gone is skipped), so repeating is safe. The locks are released
+//! by the system when the process ends, so a crash never leaves one held.
 //!
-//! # The lock
+//! # The two locks
 //!
-//! The caller has stopped this app's sync and requests (`Engine::stop`, `join_all`). Disconnect takes
-//! the sync lock of the database (`sync/lock.rs`). If it is held, another copy of the app is
-//! syncing the same data: nothing is changed. The lock is held until the end, and its file goes last.
-//! The lock only shows a SYNC in another copy: an idle second copy that has the database open is not
-//! seen (it will find no files at its next sync). Deleting the lock file while holding it is safe:
-//! a copy that starts later makes a new file, and finds no settings.
+//! There are two locks, both `flock` on a file (`sync/lock.rs`), and nothing ever WAITS for either:
+//! every taker uses `try_lock`. The order is always: the sync lock of `<db>`, then the write lock of
+//! the changes file. (The sync worker holds the sync lock and, in its checks of unclear changes,
+//! takes the write lock in the same order. A change that is being sent holds only the write lock.)
+//! With no waiting there is no deadlock, whatever the order.
+//!
+//! - The **sync lock** shows a sync of this database in another copy of the app. This app's own sync
+//!   holds it too: [`refusal`] is told that (`own_sync`), so that our own sync is never reported as
+//!   another copy. After the caller stopped the engine, [`run`] takes it for real.
+//! - The **write lock** is held while a change is being sent. If it is held, Disconnect refuses with
+//!   words, BEFORE anything is stopped or removed. If the changes file does not exist, nothing is
+//!   locked, and neither the file nor its lock file is made.
+//!
+//! [`run`] holds both to the end. It checks the person's yes AGAIN under the locks: the yes is for
+//! the warnings that the panel showed (`fingerprint`). If they differ, nothing is removed and the new
+//! plan comes back.
 //!
 //! # Refusals before anything is touched
 //!
-//! No yes; a test run; the settings cannot be read; `token_command` or `JIRA_API_TOKEN` (proji never
-//! removes either, and the app would connect again by itself); and unsent work ([`unsent_work`]).
+//! No yes; a yes for other warnings; a test run; the settings cannot be read; `token_command` or
+//! `JIRA_API_TOKEN` (proji never removes either, and the app would connect again by itself); a sync in
+//! another copy; a change that is being sent.
+//!
+//! # A refusal after the stop
+//!
+//! `Session::disconnect` stops this app's engine after the refusals above and before [`run`]. If
+//! [`run`] then refuses (a race: another copy started a sync, a change began to be sent), this app
+//! has no engine. The words say so: pressing Disconnect again works (it needs no engine), and if the
+//! person does not disconnect, a restart brings the sync back. Nothing restarts the engine by itself.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -47,7 +76,7 @@ use crate::credentials::FILE_NAME as CREDENTIALS;
 use crate::onboarding::review::save_problem;
 use crate::onboarding::save::{self, Folder};
 use crate::report::{Problem, ProblemCode};
-use crate::store::name;
+use crate::store::{name, outbox};
 use crate::sync::lock;
 
 use super::read::disconnect_blocked;
@@ -55,18 +84,9 @@ use super::remove::{Refused, Removed, exists, remove_regular};
 use super::view::{DisconnectOutcome, DisconnectPlan, PlanLine};
 use super::{Ctx, problem_of};
 
-/// Looks for work that is not on Jira yet. It returns one sentence for each kind that it finds.
-/// Disconnect refuses while it returns any.
-///
-/// **This is the one place for the drafts and pending changes of the Jira-changes work.** That work
-/// keeps them in its own database file next to the issue cache. It must read that file here and
-/// return a sentence if anything is unsent. Until then it returns nothing, and the plan says that
-/// such a file stays.
-pub fn unsent_work(_data_dir: &Path) -> Vec<String> {
-    Vec::new()
-}
-
-/// A check for unsent work. The real one is [`unsent_work`]. A test passes its own.
+/// Looks for work that is not on Jira yet in the changes file at the given path. It returns one
+/// sentence for each thing that it finds, and nothing if there is none. It only warns.
+/// [`super::unsent::unsent_work`] is the real one. A test passes its own.
 pub type UnsentCheck<'a> = &'a dyn Fn(&Path) -> Vec<String>;
 
 /// Runs before the removal of each file, with its name. A test makes one fail.
@@ -107,12 +127,7 @@ fn targets(site: &str) -> Vec<Target> {
             format!("{db}-shm"),
             "The shared-memory file of the saved issues",
         ),
-        t(true, db.clone(), "The saved issues of this site"),
-        t(
-            true,
-            format!("{db}.lock"),
-            "The sync lock file of this site",
-        ),
+        t(true, db, "The saved issues of this site"),
     ]
 }
 
@@ -135,15 +150,20 @@ fn text_line(what: &str) -> PlanLine {
 }
 
 /// What stays. It is the same in the plan and after the run.
-fn stays(data_dir: &Path) -> Vec<PlanLine> {
+fn stays(data_dir: &Path, db: &str) -> Vec<PlanLine> {
+    let changes = outbox::file_name(db);
     vec![
         text_line(&format!(
             "The saved issues of other sites and accounts, and any other file in {}.",
             data_dir.display()
         )),
-        text_line(
-            "Files that proji does not know, such as the drafts and pending changes of a later version. They are never removed here.",
-        ),
+        text_line(&format!(
+            "The unsent changes and comment drafts of this site: {changes}, its -wal and -shm files and {changes}.lock. They are never removed here."
+        )),
+        text_line(&format!(
+            "The sync lock file {db}.lock. It is empty. It stays so that two copies of proji can never hold a lock on two different files with one name."
+        )),
+        text_line("Files that proji does not know. They are never removed here."),
         text_line("Your own environment variables and commands. proji never changes them."),
         text_line(
             "The view choices of this app (the last view, the sidebar, the hint bar). They hold no site data.",
@@ -161,6 +181,35 @@ fn blocked_problem(why: &str) -> Problem {
     )
 }
 
+/// What the person must do after a refusal. After the stop, this app has no engine.
+fn after(stopped: bool) -> &'static str {
+    if stopped {
+        "This copy of proji has already stopped its own sync. Press Disconnect again when you can. If you do not disconnect, restart proji to sync again. Nothing was removed."
+    } else {
+        "Nothing was stopped or removed."
+    }
+}
+
+fn other_copy(stopped: bool) -> Problem {
+    blocked_problem(&format!(
+        "Another copy of proji is syncing these saved issues. Close it, then try again. {}",
+        after(stopped)
+    ))
+}
+
+fn sending(stopped: bool) -> Problem {
+    blocked_problem(&format!(
+        "A change to Jira is being sent now, here or in another copy of proji. Wait until it ends, then try again. {}",
+        after(stopped)
+    ))
+}
+
+fn lock_unusable(what: &str) -> Problem {
+    blocked_problem(&format!(
+        "The {what} lock cannot be used, so proji cannot be sure that nothing else runs. Nothing was removed."
+    ))
+}
+
 fn read_config(ctx: &Ctx) -> Result<(Config, PathBuf, PathBuf), Problem> {
     let config_dir = ctx.config_folder()?.path;
     let data_dir = ctx.data_folder()?.path;
@@ -169,61 +218,152 @@ fn read_config(ctx: &Ctx) -> Result<(Config, PathBuf, PathBuf), Problem> {
     Ok((config, config_dir, data_dir))
 }
 
-/// Why nothing can be removed now, before anything is touched. `confirmed` is the person's yes.
-pub fn refusal(ctx: &Ctx, confirmed: bool, unsent: UnsentCheck<'_>) -> Option<Problem> {
+/// True if a name exists (a link counts), looked at without following a link.
+fn there(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
+/// What a call needs after the checks: the settings, the folders and the two paths.
+struct Ready {
+    config: Config,
+    config_dir: PathBuf,
+    data_dir: PathBuf,
+    db: String,
+    db_path: PathBuf,
+    changes_path: PathBuf,
+}
+
+/// The short fingerprint of the warnings that the panel shows. The call sends it back as the yes.
+/// With no warnings it is still a fixed text, so that "no warnings" can be confirmed too.
+pub fn fingerprint(warnings: &[String]) -> String {
+    format!("{:016x}", name::fnv1a(warnings.join("\n").as_bytes()))
+}
+
+/// The checks that need no yes. They probe the two locks and let them go at once (see the module
+/// text). `own_sync` says that this app's own sync may hold the sync lock: that is not "another
+/// copy". `stopped` says that the engine was already stopped (it changes the words).
+fn check(ctx: &Ctx, own_sync: bool, stopped: bool) -> Result<Ready, Problem> {
     if ctx.is_local() {
-        return Some(blocked_problem(
+        return Err(blocked_problem(
             "This is a test: JIRA_API_BASE is set, so proji removes no file.",
         ));
     }
-    let (config, _, data_dir) = match read_config(ctx) {
-        Ok(found) => found,
-        Err(problem) => return Some(problem),
-    };
+    let (config, config_dir, data_dir) = read_config(ctx)?;
     if let Some(why) = disconnect_blocked(ctx, &config) {
-        return Some(blocked_problem(&why));
+        return Err(blocked_problem(&why));
     }
-    let pending = unsent(&data_dir);
-    if !pending.is_empty() {
-        return Some(blocked_problem(&format!(
-            "There is work that is not on Jira yet: {} Send or discard it first. Nothing was removed.",
-            pending.join(" ")
-        )));
+    let db = name::file_name(&config.site, None);
+    let db_path = data_dir.join(&db);
+    let changes_path = data_dir.join(outbox::file_name(&db));
+    // The sync lock first, then the write lock. Only a file that is there is locked: a lock must
+    // never make a file (or a lock file) that the connection did not have.
+    if there(&db_path) {
+        match lock::try_lock(&db_path) {
+            Ok(Some(_released)) => {}
+            Ok(None) if own_sync => {}
+            Ok(None) => return Err(other_copy(stopped)),
+            Err(_) => return Err(lock_unusable("sync")),
+        }
     }
-    if !confirmed {
-        return Some(problem_of(
+    if there(&changes_path) {
+        match lock::try_lock(&changes_path) {
+            Ok(Some(_released)) => {}
+            Ok(None) => return Err(sending(stopped)),
+            Err(_) => return Err(lock_unusable("write")),
+        }
+    }
+    Ok(Ready {
+        config,
+        config_dir,
+        data_dir,
+        db,
+        db_path,
+        changes_path,
+    })
+}
+
+fn plan_of(ready: &Ready, warnings: Vec<String>) -> DisconnectPlan {
+    let removes = targets(&ready.config.site)
+        .iter()
+        .filter(|target| {
+            std::fs::symlink_metadata(path_of(target, &ready.config_dir, &ready.data_dir)).is_ok()
+        })
+        .map(|target| line(target, &ready.config_dir, &ready.data_dir))
+        .collect();
+    DisconnectPlan {
+        blocked: None,
+        fingerprint: fingerprint(&warnings),
+        warnings,
+        removes,
+        stays: stays(&ready.data_dir, &ready.db),
+    }
+}
+
+fn changed_problem(stopped: bool) -> Problem {
+    problem_of(
+        ProblemCode::ConfirmNeeded,
+        "The warnings changed",
+        format!(
+            "What stays on this Mac is not what the panel showed. Read the new warnings, then confirm again. {}",
+            after(stopped)
+        ),
+        None,
+    )
+}
+
+/// Every check, the yes included. `Err` is the answer that refuses (boxed: it is big).
+fn gate(
+    ctx: &Ctx,
+    shown: &str,
+    own_sync: bool,
+    stopped: bool,
+    unsent: UnsentCheck<'_>,
+) -> Result<Ready, Box<DisconnectOutcome>> {
+    let ready = check(ctx, own_sync, stopped).map_err(|p| Box::new(refused(p)))?;
+    let warnings = unsent(&ready.changes_path);
+    if shown.is_empty() {
+        return Err(Box::new(refused(problem_of(
             ProblemCode::ConfirmNeeded,
             "Disconnect needs your yes",
             "Confirm that you want to disconnect, or cancel. Nothing was removed.",
             None,
-        ));
+        ))));
     }
-    None
+    if shown != fingerprint(&warnings) {
+        let mut answer = refused(changed_problem(stopped));
+        answer.plan = Some(plan_of(&ready, warnings));
+        return Err(Box::new(answer));
+    }
+    Ok(ready)
 }
 
-/// What Disconnect would remove and what stays. It changes nothing, and runs nothing. Blocking.
-pub fn plan(ctx: &Ctx, unsent: UnsentCheck<'_>) -> DisconnectPlan {
-    let nothing = |why: String| DisconnectPlan {
-        blocked: Some(why),
-        removes: Vec::new(),
-        stays: Vec::new(),
-    };
-    if let Some(problem) = refusal(ctx, true, unsent) {
-        return nothing(problem.fix);
-    }
-    let (config, config_dir, data_dir) = match read_config(ctx) {
-        Ok(found) => found,
-        Err(problem) => return nothing(problem.fix),
-    };
-    let removes = targets(&config.site)
-        .iter()
-        .filter(|target| std::fs::symlink_metadata(path_of(target, &config_dir, &data_dir)).is_ok())
-        .map(|target| line(target, &config_dir, &data_dir))
-        .collect();
-    DisconnectPlan {
-        blocked: None,
-        removes,
-        stays: stays(&data_dir),
+/// Why nothing can be removed now, before anything is touched, as a ready answer. `shown` is the
+/// person's yes: the fingerprint of the warnings that the panel showed (empty is no yes).
+/// `own_sync` says that this app's own sync may hold the sync lock.
+pub fn refusal(
+    ctx: &Ctx,
+    shown: &str,
+    own_sync: bool,
+    unsent: UnsentCheck<'_>,
+) -> Option<DisconnectOutcome> {
+    gate(ctx, shown, own_sync, false, unsent).err().map(|b| *b)
+}
+
+/// What Disconnect would remove, what stays and what it warns about. It changes nothing, and runs
+/// nothing. Blocking.
+pub fn plan(ctx: &Ctx, own_sync: bool, unsent: UnsentCheck<'_>) -> DisconnectPlan {
+    match check(ctx, own_sync, false) {
+        Err(problem) => DisconnectPlan {
+            blocked: Some(problem.fix),
+            fingerprint: String::new(),
+            warnings: Vec::new(),
+            removes: Vec::new(),
+            stays: Vec::new(),
+        },
+        Ok(ready) => {
+            let warnings = unsent(&ready.changes_path);
+            plan_of(&ready, warnings)
+        }
     }
 }
 
@@ -233,7 +373,7 @@ fn outcome(
     removed: Vec<PlanLine>,
     left: Vec<PlanLine>,
     text: String,
-    data_dir: &Path,
+    ready: &Ready,
 ) -> DisconnectOutcome {
     DisconnectOutcome {
         done,
@@ -241,7 +381,11 @@ fn outcome(
         removed,
         left,
         text,
-        notes: stays(data_dir).into_iter().map(|l| l.what).collect(),
+        notes: stays(&ready.data_dir, &ready.db)
+            .into_iter()
+            .map(|l| l.what)
+            .collect(),
+        plan: None,
     }
 }
 
@@ -253,25 +397,19 @@ pub fn refused(problem: Problem) -> DisconnectOutcome {
         removed: Vec::new(),
         left: Vec::new(),
         notes: Vec::new(),
+        plan: None,
     }
 }
 
 /// Removes the connection. The caller has stopped this app's sync and requests. Blocking. See the
-/// module text for the order, the lock and every stop.
-pub fn run(
-    ctx: &Ctx,
-    confirmed: bool,
-    unsent: UnsentCheck<'_>,
-    hook: Hook<'_>,
-) -> DisconnectOutcome {
-    if let Some(problem) = refusal(ctx, confirmed, unsent) {
-        return refused(problem);
-    }
-    let (config, config_dir, data_dir) = match read_config(ctx) {
+/// module text for the order, the two locks and every stop.
+pub fn run(ctx: &Ctx, shown: &str, unsent: UnsentCheck<'_>, hook: Hook<'_>) -> DisconnectOutcome {
+    // The engine is stopped: its own sync is gone, so a held sync lock is another copy.
+    let ready = match gate(ctx, shown, false, true, unsent) {
         Ok(found) => found,
-        Err(problem) => return refused(problem),
+        Err(answer) => return *answer,
     };
-    let list = targets(&config.site);
+    let list = targets(&ready.config.site);
     // The folders, opened once. A folder that is not there holds nothing of ours.
     let config_located = match ctx.config_folder() {
         Ok(located) => located,
@@ -283,31 +421,39 @@ pub fn run(
     };
     let config_folder = match save::open_folder(&config_located, false) {
         Ok(folder) => folder,
-        Err(error) => return refused(save_problem(error, &config_dir)),
+        Err(error) => return refused(save_problem(error, &ready.config_dir)),
     };
     let data_folder = match save::open_folder(&data_located, false) {
         Ok(folder) => folder,
-        Err(error) => return refused(save_problem(error, &data_dir)),
+        Err(error) => return refused(save_problem(error, &ready.data_dir)),
     };
-    // The lock of the database: held until the end.
-    let db_path = data_dir.join(name::file_name(&config.site, None));
-    let _held = if data_folder.is_some() {
-        match lock::try_lock(&db_path) {
+    // The two locks, held until the end, never waited for, and never removed.
+    let _sync = if data_folder.is_some() {
+        match lock::try_lock(&ready.db_path) {
             Ok(Some(held)) => Some(held),
-            Ok(None) => {
-                return refused(blocked_problem(
-                    "Another copy of proji is syncing these saved issues. Close it, then restart proji and try again. Nothing was removed.",
-                ));
-            }
-            Err(_) => {
-                return refused(blocked_problem(
-                    "The sync lock of the saved issues cannot be used. Nothing was removed.",
-                ));
-            }
+            Ok(None) => return refused(other_copy(true)),
+            Err(_) => return refused(lock_unusable("sync")),
         }
     } else {
         None
     };
+    let _write = if data_folder.is_some() && there(&ready.changes_path) {
+        match lock::try_lock(&ready.changes_path) {
+            Ok(Some(held)) => Some(held),
+            Ok(None) => return refused(sending(true)),
+            Err(_) => return refused(lock_unusable("write")),
+        }
+    } else {
+        None
+    };
+    // The yes was for the warnings that the panel showed. Nobody can write the changes file now, so
+    // this look is the last one.
+    let warnings = unsent(&ready.changes_path);
+    if shown != fingerprint(&warnings) {
+        let mut answer = refused(changed_problem(true));
+        answer.plan = Some(plan_of(&ready, warnings));
+        return answer;
+    }
     let mut removed: Vec<PlanLine> = Vec::new();
     for (index, target) in list.iter().enumerate() {
         let folder: Option<&Folder> = if target.in_data {
@@ -322,7 +468,9 @@ pub fn run(
             .map_err(|_| Refused::Failed)
             .and_then(|()| remove_regular(folder, &target.name));
         match result {
-            Ok(Removed::Yes) => removed.push(line(target, &config_dir, &data_dir)),
+            Ok(Removed::Yes) => {
+                removed.push(line(target, &ready.config_dir, &ready.data_dir));
+            }
             Ok(Removed::Absent) => {}
             Err(why) => {
                 let left: Vec<PlanLine> = list[index..]
@@ -335,7 +483,7 @@ pub fn run(
                         };
                         folder.is_some_and(|f| exists(f, &t.name))
                     })
-                    .map(|t| line(t, &config_dir, &data_dir))
+                    .map(|t| line(t, &ready.config_dir, &ready.data_dir))
                     .collect();
                 let reason = match why {
                     Refused::NotRegular => {
@@ -360,7 +508,7 @@ pub fn run(
                     removed,
                     left,
                     "Disconnect did not finish.".to_owned(),
-                    &data_dir,
+                    &ready,
                 );
             }
         }
@@ -371,5 +519,5 @@ pub fn run(
         "The connection is removed. The token still works at Atlassian until you revoke it there."
             .to_owned()
     };
-    outcome(true, None, removed, Vec::new(), text, &data_dir)
+    outcome(true, None, removed, Vec::new(), text, &ready)
 }

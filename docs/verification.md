@@ -225,10 +225,12 @@ issues left out, 5,000 issues counted by rows), `ext/jira/tests/finder.rs` (one 
 at once, nothing written) and `ext/jira/tests/engine_search.rs` (on request only, saved projects, pages, the 400 rule, special characters, every
 error, 401, pause, account, site, hold and its sidebar text, the gate between two pages, one search at a time, cancel by new text, by closing the
 window and by `stop`, nothing saved, saved and unsaved results). Headless: `src/find/find.test.tsx`, `jira-search.test.tsx` and
-`find-actions.test.ts`. End to end: the scenario `find` (`find-first`, shutdown, `find-restart`): quick find offline after a first sync. There
-is NO end-to-end scenario for Jira search: `scripts/e2e/mock_jira.py` answers a text JQL with "unknown mock request". It needs a rule for
-`project IN (...) AND text ~ "..." ORDER BY updated DESC, key DESC` (and the `key = "..." OR text ~ ...` form) that answers a page and
-accepts `nextPageToken`; then a scenario can press the "Search Jira" row. Screenshots: `native/screenshots.native.tsx` ("find window").
+`find-actions.test.ts`. End to end: the scenario `find` (`find-first`, shutdown, `find-restart`): quick find offline after a first sync, and the
+scenario `find-jira`, which presses "Search Jira" (`find-jira`): page 1 of a word search, the "load more" page, an issue that is not saved
+(closed 150 days ago, so the sync leaves it out), and nothing written. `scripts/e2e/mock_search.py` answers that route: it accepts only
+the two JQL forms above (`project IN (...) AND text ~ "..."` and the `key = "..." OR text ~ ...` one) with the field list and `maxResults`
+that the app sends, and its page tokens (`find-<digest>-<page>`) only work for the same JQL, never for a sync's `page-N` and never the
+other way around. Screenshots: `native/screenshots.native.tsx` ("find window").
 
 **The relationships (story 4.2, written, not run).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
 paths, loops, context and unavailable parents, counts, blockers, both directions, saved data winning, old link data,
@@ -250,6 +252,10 @@ shows the saved details, with Rust's offline sentence above them. The Rust tests
 `details_auto.rs` and `details_store.rs` (with the fake server in `tests/common/{fake_jira,details}.rs`) and the unit
 tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.tsx` and `src/ui/safe-link.test.ts`.
 `native/screenshots.native.tsx` takes the states of the pane. **None of these has been run.**
+
+**The mock server's modules.** `mock_jira.py` owns the routes, the fixture and the scenario rules. The board, sprint and
+board-issue routes are in `mock_boards.py`, the write routes in `mock_writes.py`, the remote text search in `mock_search.py`, and
+the fixture's times (`@now-3h`, `@date+2`) in `mock_times.py`; `mock_jira.py` imports all four.
 
 **The mock server for the boards and sprints (story 7.1, written, not run).** Six GET routes live in
 `scripts/e2e/mock_boards.py`, which `mock_jira.py` imports and calls; `mock_jira.py` owns no board route of its
@@ -488,10 +494,11 @@ scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fi
   a GUESS that has not been seen on a real site); WEB is not synced: it is only the far end of parents and links. Labels that
   start with `lj-` give a test a few rows to look at. Its `writes` section makes the write routes of the mock work (status
   changes, assignment, comments, moves between sprints, backlog and columns).
-- **Dates.** `duedate` and the start field are fixed days (the mock cannot resolve `@now` in them). The fixture names the day it
-  was written (`anchor_date`). The launcher moves the days to today (`--fixed-dates` stops that), so "overdue" stays true. The
-  runner does not, so its numbers are exact. The timeline scenarios draw bars only near today, so they need today to be within
-  20 days of 2026-11-29 (as the older `timeline` scenario does). A `@date+N` form in `resolve_now` would fix both.
+- **Dates.** `duedate` and the start field are `@date`, `@date+N` or `@date-N`: a calendar day, counted on this Mac's local
+  calendar (`scripts/e2e/mock_times.py`, `resolve_now`), so the mock resolves them at request time the way it resolves
+  `@now-3h`, and the runner's numbers move with today. `anchor_date` names the day the fixture was written on, and the
+  launcher's `local-jira-prep.py` still moves a plain `YYYY-MM-DD` day by it; after this form there is no such day left, so
+  nothing moves twice. The timeline scenarios draw bars only near today and no longer need a date window.
 - **Safe settings.** The script starts again under `scripts/safe-env.sh` (clears every `JIRA*`, `ATLASSIAN*` and `PROJI*` variable,
   exit 97 if it cannot; makes two new empty folders) and refuses to go on unless `safe-env.sh --check` holds. It writes a made-up
   `config.toml` there and passes exactly `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` (the mock on `127.0.0.1`) and
@@ -519,12 +526,12 @@ Scenarios on this fixture (the real app code, written, not run; each folder is i
 | `full-details` | 17 comments over four pages, no description and no comments, and HTML or Markdown shown as plain text |
 | `full-board` | Board 11 of APP after the sync: sprint order (2 active, 2 future, 4 closed), every list, every estimate state, board issues outside the sync |
 | `full-timeline` | Bars, diamonds, a start marker, a warning for start after due, "No dates", a calculated bracket, a child outside its parent's dates, overdue, a blocker line with a date conflict |
+| `full-simple-board` | Board 31 of TEAM (type `simple`): sprints 41 (active, TEAM-4 and TEAM-7) and 42 (future, empty), the backlog of TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15, the estimates (TEAM-5, 9 and 14 null), and board 32 of LAB saving the problem code `no_sprints` for a 400 sprint request |
 
 **Scenarios still to add** (keys and results are from the fixture):
 
 | Story | Scenario to add |
 | --- | --- |
-| Board sync of the `simple` boards (needs PR #65) | Board 31 (TEAM, type `simple`) is saved with sprint 41 (active: TEAM-4, TEAM-7), sprint 42 (future, empty) and a backlog of TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15. TEAM-3 and TEAM-6 are on the board and in no list. Estimates: TEAM-5, 9, 14 are null. Board 32 (LAB) answers 400 to the sprint request, so the app saves the problem code `no_sprints` (the 400 is a guess). `Sync.tsx` reads only board 11 of APP: it needs a board and project argument first |
 | Planning and Sprint screens | Planning: sprints 23 and 24 first, then 25 and 26, then the backlog of 16. Sprint 23: "In Progress" holds 7 cards (max 3: broken), "In Review" holds 2 (limit 1 to 2: met), "Staging" is empty, APP-41 and APP-45 are unmapped, the points total of the estimates. Needs those screens in main |
 | Quick find | "Rotate" finds OPS-1002 only. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. Needs the quick find in main |
 | Writes | The `writes` section is ready: a status change of APP-23, an assignment to acc-e2e-0001, a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. Needs a TSX that sends them |
@@ -627,6 +634,63 @@ crate ignores it on macOS. A variable that is set but unusable is an error. It
 never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
 data. The normal app does not save any data yet.
+
+## Release (read-only)
+
+Story 6.4 prepares a release that only reads. Nothing here publishes,
+uploads, signs or releases anything. Signing, notarization and
+distribution are the user's decisions and are not done. Changes to Jira
+are refused for real sites (writes only target the local test server, in
+stories 8.1 to 8.3, written, not run), so this release is read-only for
+them.
+
+```bash
+nsh package --target macos
+python3 -I scripts/check-bundle.py .nsh/out/proji.app
+```
+
+Building runs no app code. The bundle check only reads and never starts
+anything in the `.app`. Any scripted launch of the built app goes through
+`scripts/safe-env.sh`, as above.
+
+- **Build:** `nsh package --target macos` gives `.nsh/out/proji.app`, ad hoc
+  signed.
+- **Check:** the bundle check above. It must end with `ok` and exit 0.
+- **Install:** copy `proji.app` to `/Applications` (or run it from anywhere).
+- **First start:** onboarding asks for the Jira site and sign-in, then runs
+  the first sync.
+- **Update:** replace the app file. Data stays: it lives outside the bundle.
+- **Remove:** in Settings use Disconnect first (after #19 is merged), then
+  delete the app. What stays: the config folder (`config.toml`, and
+  `credentials.json` unless Disconnect removed it), the data folder (the
+  issue database and `changes-<site>.sqlite`), and NSH's `Storage`, logs
+  and window position under
+  `~/Library/Application Support/com.boluatx.proji/`.
+
+The app is ad hoc signed and not notarized. On another Mac, macOS may refuse
+to open it. The person can then decide, for this one app, in System Settings >
+Privacy & Security ("Open Anyway"). On a managed Mac, this may not be allowed. Do
+not turn off Gatekeeper and do not strip the quarantine flag.
+
+### Release checklist
+
+Every result is `not checked yet`. Speed targets are in
+[vision.md](vision.md#performance-targets); measure them at the end, in a
+packaged release build, and never claim live Jira was tested.
+
+| Check | How it is checked | By whom | Result |
+| --- | --- | --- | --- |
+| Light and dark themes | Visual check, 1280x800 and 1000x640 | coordinator | not checked yet |
+| Keyboard-only use | Every action from the keyboard, focus always visible | coordinator | not checked yet |
+| Shortcuts | Palette, hint bar and `?` help show the right keys | coordinator | not checked yet |
+| Accessibility | Focus outline, spoken names, no color-only status | user | not checked yet |
+| Offline use with the mock | `scripts/local-jira.sh`, then stop the mock | coordinator | not checked yet |
+| Install | Copy to Applications, first open on another Mac | user | not checked yet |
+| Restart | View, selection and sync time survive a restart | coordinator | not checked yet |
+| Issue tree | Indent, collapse, counts, status groups | coordinator | not checked yet |
+| Relationship navigation | Parent path, child and blocker links, back and forward | coordinator | not checked yet |
+| Blocker markers | Markers in the list and in the details pane | coordinator | not checked yet |
+| Timeline with its filters | Bars, dates, warnings, label and epic filters | coordinator | not checked yet |
 
 ## Probes
 

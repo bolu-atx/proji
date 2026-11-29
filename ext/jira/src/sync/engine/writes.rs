@@ -44,7 +44,6 @@ use crate::pending::{
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
 use crate::store::{StoreError, name, read};
-use crate::sync::cancel::Cancel;
 use crate::sync::{SyncError, Where, lock};
 use crate::writes::{WriteClient, WriteOutcome, WriteResult};
 use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
@@ -290,7 +289,7 @@ impl Engine {
                 unavailable,
             ))
         })?;
-        let mine = Arc::new(Cancel::new());
+        let mine = self.new_cancel();
         let client = match self.details_client(&scope.account, None, mode, &mine).await {
             Ok((client, _)) => self.gated(&client, mode),
             Err(Flow::Halt(_)) => return Err(Box::new(no(say::gate_closed()))),
