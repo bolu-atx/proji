@@ -32,6 +32,7 @@ pub mod setup;
 pub mod store;
 pub mod sync;
 pub mod timeline;
+pub mod timeline_view;
 pub mod token;
 pub mod views;
 pub mod writes;

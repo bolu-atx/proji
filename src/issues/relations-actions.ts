@@ -44,7 +44,7 @@ export function relationsActions(c: RelationsControls): Action[] {
     overFocused: true,
     run: () => c.moveActive(step),
   });
-  const here = ["list", "details", "relations"] as const;
+  const here = ["list", "timeline", "details", "relations"] as const;
   return [
     { id: "relations.focus", label: "Go to relationships", group: "Relationships", keys: ["r"], contexts: [...here], enabled: () => c.canFocusRelations(), run: () => c.focusRelations() },
     move("relations.next", "Go to the next relationship", ["j", "down"], 1),

@@ -51,6 +51,9 @@ export function createShown(options: {
   showInList: (id: string, ancestors: readonly string[]) => Promise<boolean>;
   /** Moves the keyboard focus to the details pane. */
   focusDetails: () => void;
+  /** False while the pane is not in use (another view shows, or the timeline's pane is closed): the state then
+   * reads no relationships and adds no history step. When it turns on it catches up once. Default: on. */
+  enabled?: () => boolean;
 }) {
   const shownId = signal<string | null>(null);
   const view = signal<RelationsView | null>(null);
@@ -66,6 +69,10 @@ export function createShown(options: {
   let moves = 0; // counts the moves to another issue: an older one stops when a newer starts
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastRevision = untracked(options.revision);
+  const on = () => options.enabled?.() ?? true;
+  /** A selection or a revision came while the state was off: do it once when it turns on. */
+  let missedSelection = false;
+  let missedRevision = false;
   cleanup(() => {
     clearTimeout(timer);
     moves++;
@@ -130,6 +137,10 @@ export function createShown(options: {
   /** The list selection is `id` (an issue), or no issue. Called when the selection changes and when a row is
    * pressed again, so that the pane shows the selected row again. */
   function fromSelection(id: string | null) {
+    if (!untracked(on)) {
+      missedSelection = true;
+      return;
+    }
     if (id === untracked(shownId)) return;
     moves++;
     clearTimeout(timer);
@@ -138,13 +149,14 @@ export function createShown(options: {
     // A person moved the selection: it becomes a step only if the issue stays shown for a moment.
     if (id !== null) {
       timer = setTimeout(() => {
-        if (untracked(shownId) === id) record();
+        if (untracked(shownId) === id && untracked(on)) record();
       }, DWELL_MS);
     }
   }
 
   /** Records the shown issue as a step now (an issue that was opened on purpose). */
   function record() {
+    if (!untracked(on)) return;
     const id = untracked(shownId);
     if (id !== null) trail.update((now) => history.record(now, id));
   }
@@ -197,9 +209,35 @@ export function createShown(options: {
     const revision = options.revision();
     untracked(() => {
       if (revision === lastRevision) return;
+      if (!on()) {
+        missedRevision = true;
+        return;
+      }
       lastRevision = revision;
       const id = shownId();
       if (id !== null) void load(id);
+    });
+  });
+  // The state turns off: what is under way stops, and the 700 ms timer ends, so a hidden view adds no step. It turns on:
+  // it catches up ONCE with the selection and the revision that it missed (nothing, if nothing changed).
+  effect(() => {
+    const now = on();
+    untracked(() => {
+      if (!now) {
+        moves++;
+        clearTimeout(timer);
+        return;
+      }
+      if (missedSelection || untracked(shownId) === null) {
+        missedSelection = false;
+        fromSelection(options.selected());
+      }
+      if (missedRevision) {
+        missedRevision = false;
+        lastRevision = options.revision();
+        const id = shownId();
+        if (id !== null) void load(id);
+      }
     });
   });
 
