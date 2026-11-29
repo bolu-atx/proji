@@ -52,6 +52,7 @@ export function IssuesApp(props: {
     hasIssue: issues.hasIssue,
     canToggle: issues.canToggle,
     canSync: issues.canSync,
+    canRefresh: issues.canRefresh,
   });
   return (
     <AppLayout

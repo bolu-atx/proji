@@ -15,9 +15,11 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
+use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
 use crate::report::Problem;
 use crate::store::read::{self, IssueRow, LinkRow};
 use crate::sync::clock::{self, Shown};
+use crate::sync::engine::details::Mode;
 use crate::sync::engine::{Engine, Start, Wake};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
@@ -182,6 +184,64 @@ impl Session {
                 return Err(format!("{}. {}", problem.title, problem.fix));
             }
         })
+    }
+
+    /// Reads the saved details of one issue (properties, description, comments), ready to draw. It
+    /// needs no network and no token, and converts the saved documents off the engine thread. With
+    /// nothing saved, `details` is empty and `text` says so. A failed read rejects with a sentence.
+    pub async fn read_details(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<DetailsRead, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(DetailsRead {
+                issue_id,
+                details: None,
+                text: Some(detail_view::not_saved_text()),
+            });
+        };
+        let wanted = issue_id.clone();
+        let result = blocking(move || engine.read_details(&wanted))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Refreshes the details of one issue from Jira and saves them (story 4.1). With `explicit`
+    /// false (the pane opened the issue) it waits 300 ms first and asks only if the saved details
+    /// are missing or old. With `explicit` true (Cmd+R) it asks at once. At most one refresh runs:
+    /// a new one cancels the old. Every end is an outcome with a ready sentence (never a rejection
+    /// for a failed request), and it says which issue it is for. A request never goes out during a
+    /// `Retry-After` wait, and an automatic refresh sends none while automatic syncs are paused.
+    pub async fn refresh_details(
+        this: Instance<Self>,
+        issue_id: String,
+        explicit: bool,
+    ) -> Result<DetailsRefresh, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(DetailsRefresh {
+                issue_id,
+                outcome: RefreshOutcome::Failed,
+                text: Some("The saved issues are not open.".to_owned()),
+                details: None,
+            });
+        };
+        let mode = if explicit { Mode::Explicit } else { Mode::Auto };
+        background(async move { engine.refresh_details(issue_id, mode).await })
+            .await
+            .map_err(stopped)
+    }
+
+    /// Cancels the refresh that runs, if any: the pane shows something that is not an issue.
+    pub async fn cancel_details(this: Instance<Self>) {
+        if let Some(engine) = this.with(|s| s.engine.clone()) {
+            engine.cancel_details();
+        }
     }
 
     /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT

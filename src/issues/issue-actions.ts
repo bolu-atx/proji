@@ -26,6 +26,12 @@ export interface IssueControls {
   canToggle(): boolean;
   /** Whether "Sync now" can run. */
   canSync(): boolean;
+  /** Moves the keyboard focus to the details pane. */
+  openDetails(): void;
+  /** Moves the keyboard focus back to the list. */
+  closeDetails(): void;
+  /** Whether an issue is open in the details pane, so that "Sync now" can refresh it. */
+  canRefresh(): boolean;
 }
 
 /** The actions. Movement repeats and beats a focused list. */
@@ -57,7 +63,13 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
     { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.openInJira() },
     { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["mod+shift+c"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.copyKey() },
-    // No `repeat`: holding Cmd+R does not start more syncs.
-    { id: "sync.now", label: "Sync now", group: "Sync", keys: ["mod+r"], contexts: ["global"], enabled: () => issues.canSync(), run: () => issues.syncNow() },
+    // No `repeat`: holding Cmd+R does not start more syncs. It also refreshes the open issue (once), so
+    // it can run while no sync can start (a full sync runs or is queued): `syncNow` starts a sync only if
+    // `canSync` and never a second one.
+    { id: "sync.now", label: "Sync now", group: "Sync", keys: ["mod+r"], contexts: ["global"], enabled: () => issues.canSync() || issues.canRefresh(), run: () => issues.syncNow() },
+    // Enter needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Enter.
+    { id: "details.open", label: "Open issue details", group: "Issues", keys: ["enter"], contexts: ["list"], enabled: () => issues.hasIssue(), run: () => issues.openDetails() },
+    // Esc cancels an open sequence first (the shortcut code), and no layer or search exists yet.
+    { id: "details.back", label: "Go back to the list", group: "Issues", keys: ["escape"], contexts: ["details"], run: () => issues.closeDetails() },
   ];
 }

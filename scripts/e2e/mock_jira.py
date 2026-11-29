@@ -10,6 +10,9 @@ with "unknown mock request:" and the runner fails the scenario):
   GET  /rest/api/3/myself
   GET  /rest/api/3/project/<KEY>
   GET  /rest/api/3/field
+  GET  /rest/api/3/issue/<ID>          one issue by its numeric ID (story 4.1). One query name: `fields`
+  GET  /rest/api/3/issue/<ID>/comment  its comments, oldest first. Query names: startAt, maxResults and
+                                       orderBy (which must be `created`). Each name at most once
   GET  /rest/api/3/project/search     onboarding's project list: startAt, maxResults,
                                       orderBy and action, each at most once
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
@@ -76,6 +79,12 @@ from urllib.parse import urlsplit
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
 PAGE_TOKEN = re.compile(r"^page-(\d+)$")
+# The details of one issue (story 4.1): by ID only. A key is not a route.
+ISSUE_PATH = re.compile(r"^/rest/api/3/issue/(\d+)$")
+COMMENT_PATH = re.compile(r"^/rest/api/3/issue/(\d+)/comment$")
+# The query names of those two routes, and no others.
+ISSUE_QUERY = {"fields"}
+COMMENT_QUERY = {"startAt", "maxResults", "orderBy"}
 # 90 days and the margin of 60 minutes that the sync adds (ext/jira/src/sync/jql.rs).
 MIN_MINUTES = 90 * 24 * 60 + 60
 FULL_JQL = re.compile(
@@ -417,6 +426,8 @@ ROUTES = [
     ("GET", re.compile(r"^/rest/api/3/myself$")),
     ("GET", re.compile(r"^/rest/api/3/field$")),
     ("GET", PROJECT_PATH),
+    ("GET", ISSUE_PATH),
+    ("GET", COMMENT_PATH),
     ("POST", re.compile(r"^/rest/api/3/search/jql$")),
     ("POST", re.compile(r"^/rest/api/3/issue/bulkfetch$")),
     ("POST", re.compile(r"^/__e2e/(rules|mutate|shutdown)$")),
@@ -435,6 +446,10 @@ def is_known(method, path, query):
     if method == "GET" and path == SEARCH_PATH:
         names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
         return len(names) == len(set(names)) and set(names) <= SEARCH_QUERY
+    if method == "GET" and (ISSUE_PATH.fullmatch(path) or COMMENT_PATH.fullmatch(path)):
+        allowed = ISSUE_QUERY if ISSUE_PATH.fullmatch(path) else COMMENT_QUERY
+        names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
+        return len(names) == len(set(names)) and set(names) <= allowed
     if query:
         return False
     return any(method == known and pattern.fullmatch(path) for known, pattern in ROUTES)
@@ -461,6 +476,43 @@ def project_search(fixture, query):
     }
 
 
+def issue_detail(fixture, issue_id, query):
+    """`GET /rest/api/3/issue/<ID>?fields=a,b`: one issue with the requested fields. A field that the
+    fixture leaves out stays out (absent is not null)."""
+    values = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
+    wanted = {name for name in values.get("fields", "").split(",") if name}
+    with fixture.lock:
+        issue = fixture.issues.get(issue_id)
+        if issue is None:
+            return 404, {"errorMessages": ["Issue does not exist or you do not have permission to see it."]}
+        return 200, fixture.render(issue, wanted, datetime.now(UTC))
+
+
+def issue_comments(fixture, issue_id, query):
+    """`GET /rest/api/3/issue/<ID>/comment`: a page of the issue's `comments` (a list in the fixture),
+    oldest first, at most `comment_page` (default 100) to a page."""
+    values = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
+    try:
+        start = int(values.get("startAt", "0"))
+        size = int(values.get("maxResults", "50"))
+    except ValueError:
+        return 400, {"errorMessages": ["bad paging"]}
+    if start < 0 or size < 1 or values.get("orderBy") != "created":
+        return 400, {"errorMessages": ["bad paging"]}
+    with fixture.lock:
+        issue = fixture.issues.get(issue_id)
+        if issue is None:
+            return 404, {"errorMessages": ["Issue does not exist or you do not have permission to see it."]}
+        everything = issue.get("comments", [])
+        size = min(size, int(fixture.data.get("comment_page", 100)))
+        return 200, {
+            "startAt": start,
+            "maxResults": size,
+            "total": len(everything),
+            "comments": everything[start : start + size],
+        }
+
+
 def route(fixture, method, path, body, log, rule=None, query=""):
     """(status, payload) for a known request."""
     if method == "GET" and path == SEARCH_PATH:
@@ -469,6 +521,12 @@ def route(fixture, method, path, body, log, rule=None, query=""):
         return 200, fixture.data["myself"]
     if method == "GET" and path == "/rest/api/3/field":
         return 200, fixture.data["fields"]
+    issue = ISSUE_PATH.fullmatch(path)
+    if method == "GET" and issue:
+        return issue_detail(fixture, issue.group(1), query)
+    comments = COMMENT_PATH.fullmatch(path)
+    if method == "GET" and comments:
+        return issue_comments(fixture, comments.group(1), query)
     project = PROJECT_PATH.fullmatch(path)
     if method == "GET" and project:
         found = fixture.data["projects"].get(project.group(1))

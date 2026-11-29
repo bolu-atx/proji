@@ -12,12 +12,13 @@ import { Views } from "jira";
 import type { ChangeEvent, Layout, StartResult, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
+import { createDetails, type DetailsSession } from "./details-state";
 import { createReader } from "./read-loop";
 import { preserveAnchor, reveal } from "./scroll-hooks";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike {
+export interface SessionLike extends DetailsSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
@@ -56,7 +57,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
   let scrollToSelection = false;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window sets this: it moves the keyboard focus to the list. */
-  const focus = { main: () => {} };
+  const focus = { main: () => {}, details: () => {} };
 
   const rows = computed<readonly ViewRow[]>(() => read()?.rows ?? []);
   const index = computed(() => {
@@ -71,6 +72,15 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     const id = selectedId();
     const at = id === null ? undefined : index().get(id);
     return at === undefined ? null : (rows()[at] ?? null);
+  });
+  /** The details pane (story 4.1): the selected issue's saved and fresh details, from Rust. */
+  const details = createDetails({
+    session: () => session,
+    target: () => {
+      const row = selectedRow();
+      return row !== null && row.kind === "issue" ? row.id : null;
+    },
+    revision: () => read()?.revision ?? 0,
   });
   const attention = computed(() => read()?.attention ?? null);
   const needsSetup = computed(() => attention()?.setup === true);
@@ -236,6 +246,12 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     void reveal(id);
   }
 
+  /** Whether a sync can start now: see `canSync` in the result. */
+  const canSync = () => {
+    const now = status();
+    return now !== null && now.state !== "closed" && !(now.state === "running" && now.kind === "full") && !now.queued;
+  };
+
   const controls = {
     /** Next (1) or previous (-1) row. It uses the rows on screen: no call to Rust. */
     move(step: 1 | -1) {
@@ -302,6 +318,10 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     async syncNow() {
       const open = session;
       if (open === null) return;
+      // Cmd+R also refreshes the open issue, once, and does it when no sync can start (a full sync
+      // runs or is queued). A sync starts only if `canSync`, so there is never a second one.
+      details.refresh();
+      if (!canSync()) return;
       try {
         const result = await open.startSync();
         if (closed) return;
@@ -314,6 +334,14 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       } catch (error) {
         say(message(error));
       }
+    },
+    /** Enter in the list: the keyboard focus goes to the details pane. */
+    openDetails() {
+      if (untracked(selectedRow)?.kind === "issue") focus.details();
+    },
+    /** Esc in the details pane: the keyboard focus goes back to the list. */
+    closeDetails() {
+      focus.main();
     },
     async openInJira() {
       const row = untracked(selectedRow);
@@ -379,10 +407,10 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     announcement: announcement as () => string,
     /** Whether "Sync now" can run. A quiet delta or a wait does not stop it (Rust queues one full sync).
      * Not: no status yet, the store is closed, a full sync runs, or one is queued already. */
-    canSync: () => {
-      const now = status();
-      return now !== null && now.state !== "closed" && !(now.state === "running" && now.kind === "full") && !now.queued;
-    },
+    canSync,
+    /** Whether an issue is open in the pane, so that Cmd+R can refresh it. */
+    canRefresh: () => details.canRefresh(),
+    details,
   };
 }
 

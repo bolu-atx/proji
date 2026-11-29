@@ -2,7 +2,7 @@
 // (`sample-data.ts`), records what was asked, and lets a test send change and status events and
 // hold or fail reads. It never touches the network, a file, a token or a database.
 
-import type { Attention, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
+import type { Attention, DetailsRead, DetailsRefresh, DetailsView, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import type { SessionLike } from "./issues-state";
 import { sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
@@ -34,6 +34,12 @@ export interface StandInOptions {
   read?: (query: ViewQuery) => ViewRead | Promise<ViewRead>;
   /** What `startSync` and `startSyncing` answer. */
   started?: StartResult;
+  /** The saved details by issue ID. An issue that is not here has none saved. */
+  details?: Record<string, DetailsView>;
+  /** Answers `readDetails` instead of the saved details. It may return a promise that a test holds. */
+  readDetails?: (issueId: string) => DetailsRead | Promise<DetailsRead>;
+  /** Answers `refreshDetails`. The default says `fresh`: nothing to do. It may return a promise that a test holds. */
+  refreshDetails?: (issueId: string, explicit: boolean) => DetailsRefresh | Promise<DetailsRefresh>;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -42,7 +48,11 @@ export function createStandIn(options: StandInOptions = {}) {
   let status = options.status ?? sampleStatus();
   let revision = status.revision;
   const queries: ViewQuery[] = [];
-  const calls = { startSyncing: 0, startSync: 0, close: 0 };
+  const calls = { startSyncing: 0, startSync: 0, close: 0, cancelDetails: 0 };
+  /** Every call of `refreshDetails`, in order. */
+  const refreshes: { issueId: string; explicit: boolean }[] = [];
+  /** Every call of `readDetails`, in order. */
+  const reads: string[] = [];
   const onChange = new Set<(value: { revision: number }) => void>();
   const onStatus = new Set<(value: SyncStatus) => void>();
 
@@ -77,12 +87,29 @@ export function createStandIn(options: StandInOptions = {}) {
       calls.close++;
       return Promise.resolve();
     },
+    readDetails(issueId) {
+      reads.push(issueId);
+      if (options.readDetails !== undefined) return Promise.resolve(options.readDetails(issueId));
+      const saved = options.details?.[issueId] ?? null;
+      return Promise.resolve({ issueId, details: saved, text: saved === null ? "The details of this issue are not saved yet." : null });
+    },
+    refreshDetails(issueId, explicit) {
+      refreshes.push({ issueId, explicit });
+      if (options.refreshDetails !== undefined) return Promise.resolve(options.refreshDetails(issueId, explicit));
+      return Promise.resolve({ issueId, outcome: "fresh", text: null, details: null });
+    },
+    cancelDetails() {
+      calls.cancelDetails++;
+      return Promise.resolve();
+    },
   };
 
   return {
     session,
     queries,
     calls,
+    refreshes,
+    reads,
     /** The saved data changed: a new revision, and listeners hear a change. */
     change(next: readonly Sample[], newRevision = revision + 1) {
       samples = next;

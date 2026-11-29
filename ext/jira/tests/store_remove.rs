@@ -72,7 +72,6 @@ fn migration_2_keeps_a_version_1_file_and_asks_for_a_full_sync() {
         .read(|tx| Ok(tx.pragma_query_value(None, "user_version", |r| r.get(0))?))
         .unwrap();
     assert_eq!(version, schema::LATEST);
-    assert_eq!(schema::LATEST, 2);
     let state = read::state(&migrated).unwrap();
     assert_eq!(
         (state.revision, state.issue_count),

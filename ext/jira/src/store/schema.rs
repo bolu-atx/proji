@@ -13,7 +13,7 @@ use crate::store::StoreError;
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
 
 /// The migrations. Migration `n` (counting from 1) takes the database from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_DETAILS];
 
 /// The newest version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -121,6 +121,38 @@ CREATE TABLE link_targets (
 const MIGRATION_2: &str = "
 ALTER TABLE sync_state ADD COLUMN last_full_finished_at TEXT;
 ALTER TABLE sync_state ADD COLUMN full_projects TEXT;
+";
+
+// Story 4.1: the details of an issue and its comments. They are a cache that the details pane fills,
+// separate from `issues`: saving them never changes an issue row or the sync revision. The
+// description and each comment are the RAW ADF JSON, converted when they are read. A document past
+// the size limit is not saved: its kind is `large`. `props` is a JSON object that holds only the
+// properties that Jira sent (a missing key is unknown, `null` is known to be empty). `fetched_at` is
+// when the fetch started and `issue_updated` the `updated` value of the issue that was fetched.
+// Comments are deleted with their details. No email is saved here.
+const MIGRATION_DETAILS: &str = "
+CREATE TABLE details (
+    issue_id TEXT PRIMARY KEY,
+    key TEXT NOT NULL,
+    fetched_at TEXT NOT NULL,
+    issue_updated TEXT,
+    props TEXT NOT NULL,
+    description_kind TEXT NOT NULL CHECK (description_kind IN ('unknown', 'none', 'doc', 'large')),
+    description TEXT
+) STRICT;
+
+CREATE TABLE comments (
+    issue_id TEXT NOT NULL REFERENCES details (issue_id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    author_id TEXT,
+    author_name TEXT,
+    created TEXT,
+    body_kind TEXT NOT NULL CHECK (body_kind IN ('unknown', 'none', 'doc', 'large')),
+    body TEXT,
+    PRIMARY KEY (issue_id, id)
+) STRICT;
+CREATE INDEX comments_order ON comments (issue_id, position);
 ";
 
 /// Checks, inside a transaction, that the file is ours or still empty, and that its version is not

@@ -73,6 +73,7 @@ seconds.
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
 | `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
+| `src/issues/details*.ts(x)`, `src/ui/rich-text.tsx` | The details pane (story 4.1). `RichText` is the only file that imports `TextView`: all Jira text goes through it |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

@@ -9,6 +9,8 @@ pub mod check;
 pub mod config;
 pub mod credentials;
 pub mod day;
+pub mod detail;
+pub mod detail_view;
 pub mod endpoint;
 pub mod fields;
 pub mod folders;

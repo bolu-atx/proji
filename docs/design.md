@@ -181,6 +181,13 @@ have no style. Build shadcn-style versions in `src/ui/`:
   on every control and on the panes, and `native/focus-visible.native.tsx`
   checks it in a macOS window. That check has not been run yet.
 - Keep selection on the same issue ID after a refresh.
+- The details pane (story 4.1): the issue's key, title and status show at once from the row. Below them: a state line
+  (a small progress line, Rust's sentence for the last refresh with a warning icon, when the details were fetched), the
+  properties (`Unknown` in `muted-foreground` for one that Jira did not send), the description, then the comments (author in
+  medium weight, date in `muted-foreground`, a top border between comments). A failed refresh never hides saved details. The
+  texts use the one rich text component: 13 on a 20 line, headings semibold, no images, math, alerts or raw HTML. The pane is a
+  focusable `List` with the focus outline of the panes. Scroll position: kept for a refresh, top for a new issue. Tokens used:
+  `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`.
 - Do not hide important actions until hover. Icon-only buttons need a tooltip
   and an accessible name. The tooltip includes the shortcut, if there is one.
 

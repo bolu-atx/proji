@@ -41,6 +41,8 @@ use crate::sync::schedule::{self, Decision, Inputs, Origin};
 use crate::sync::status::{Live, SyncStatus, Wait, build};
 use crate::sync::{Progress, SyncError, delta, lock, problem};
 
+pub mod details;
+
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
 pub type Prepare = Arc<dyn Fn() -> Result<Prepared, Box<Failure>> + Send + Sync>;
@@ -74,8 +76,11 @@ pub struct Options {
     pub monotonic: Option<Mono>,
     /// The zone for the words about time. The zone of this Mac if `None`.
     pub zone: Option<Zone>,
-    /// The retry policy of the sync's requests. The standard one if `None`.
+    /// The retry policy of the sync's requests. The standard one if `None`. Details use its sleeper
+    /// for their 300 ms wait.
     pub retry: Option<Retry>,
+    /// A hook that runs after each step of a details save.
+    pub details_hook: Option<details::DetailsHook>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -129,6 +134,9 @@ pub struct Engine {
     zone: Zone,
     retry: Retry,
     save_hook: Option<SaveHook>,
+    /// The state of the details of one issue (story 4.1).
+    details: Mutex<details::Gate>,
+    details_hook: Option<details::DetailsHook>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -209,6 +217,8 @@ impl Engine {
             zone: options.zone.unwrap_or_else(clock::local_zone),
             retry,
             save_hook: options.save_hook,
+            details: details::new_gate(),
+            details_hook: options.details_hook,
         });
         Ok((engine, receiver))
     }

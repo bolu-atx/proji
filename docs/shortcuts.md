@@ -83,7 +83,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Search issues | `/` | Global |
-| Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync. It is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync). It is off when there is no session, the store is closed, a full sync runs or one is queued. Holding the key does not repeat it. Written, not run. |
+| Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. Written, not run. |
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to a project | `g` `p`, then choose one | Global |
@@ -96,8 +96,8 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Scroll to selected issue's dates | `z` | Timeline |
 | Show or hide all blocker lines | `b` | Timeline |
 | Filter timeline | `f` | Timeline |
-| Next or previous issue | `j` / `k` or `↓` / `↑` | List |
-| Open issue details | `Enter` | List |
+| Next or previous issue | `j` / `k` or `↓` / `↑` | List. Not in the details pane: there the arrow keys, Page Up and Down, Home and End scroll it |
+| Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). Written, not run. |
 | Collapse or expand group or tree row | `Space` | List |
 | Expand row or go to first child; collapse row or go to parent | `→` / `←` | List (tree) |
 | Switch between tree and status layouts | `t` | List |
@@ -107,7 +107,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Filter | `f` | List |
 | Open in Jira | `o` | List, details |
 | Copy issue key | `Cmd+Shift+C` | List, details |
-| Close, cancel or go back | `Esc` | Current layer |
+| Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search, and none of the last two exist yet) |
 
 Save `s` (status), `a` (assignee) and `c` (comment) for the later write
 features. Do not use these as single keys for anything else. `a` can still be
