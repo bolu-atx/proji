@@ -87,8 +87,9 @@ function CheckLine(props: { setup: SetupCheck }) {
 
 /** A problem above saved issues. It never hides them. The setup check button shows for a setup
  * problem, a sync button for any other. The setup check does not start by itself here (the list has
- * no room for its report): the button starts it, and its summary shows in the banner. */
-export function Banner(props: { issues: Issues; shortcuts: Shortcuts; setup: SetupCheck }) {
+ * no room for its report): the button starts it, and its summary shows in the banner. For a setup problem
+ * "Set up again" opens onboarding, if the window can. */
+export function Banner(props: { issues: Issues; shortcuts: Shortcuts; setup: SetupCheck; again: boolean }) {
   return (
     <If when={props.issues.mode() === "list" || props.issues.mode() === "empty" ? props.issues.attention() : null}>
       {(attention) => (
@@ -107,6 +108,14 @@ export function Banner(props: { issues: Issues; shortcuts: Shortcuts; setup: Set
             label={props.shortcuts.labelOf(attention().setup ? "setup.check" : "sync.now")}
             onPress={() => props.shortcuts.run(attention().setup ? "setup.check" : "sync.now")}
           />
+          <If when={attention().setup && props.again}>
+            <Button
+              testID="banner:again"
+              label={props.shortcuts.labelOf("setup.again")}
+              variant="outline"
+              onPress={() => props.shortcuts.run("setup.again")}
+            />
+          </If>
         </View>
       )}
     </If>

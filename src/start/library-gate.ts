@@ -1,0 +1,35 @@
+// Makes `Library.open` wait for every earlier open and close to end. A session's `close()` stops and
+// joins its sync worker (`Session.close` in ext/jira/src/library.rs), and the sync holds a file lock on
+// the database. A new session that started its sync before the old one ended would find the lock taken
+// and fail with "already running". The window closes its session in a `cleanup` and does not wait, so
+// this keeps the promises and the next open waits for them.
+
+import type { SessionLike } from "../issues/issues-state";
+
+/** `open` is `() => Library.open()`. The result is the same call, with the wait. Its sessions track their `close()`. */
+export function inOrder(open: () => Promise<SessionLike>): () => Promise<SessionLike> {
+  const pending = new Set<Promise<void>>();
+  /** Keeps `work` in `pending` until it ends, however it ends. The caller still gets `work` itself. */
+  function track<T>(work: Promise<T>): Promise<T> {
+    const done: Promise<void> = work.then(
+      () => {},
+      () => {},
+    );
+    pending.add(done);
+    void done.then(() => pending.delete(done)); // runs before any wait on `done`, which was added later
+    return work;
+  }
+  return async () => {
+    while (pending.size > 0) await Promise.all([...pending]);
+    const session = await track((async () => open())());
+    return {
+      onChange: (listener) => session.onChange(listener),
+      onStatus: (listener) => session.onStatus(listener),
+      status: () => session.status(),
+      readView: (query) => session.readView(query),
+      startSyncIfNeeded: () => session.startSyncIfNeeded(),
+      startSync: () => session.startSync(),
+      close: () => track((async () => session.close())()),
+    };
+  };
+}

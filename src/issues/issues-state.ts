@@ -35,8 +35,10 @@ export type Mode = "loading" | "list" | "setup" | "syncing" | "error" | "empty" 
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Makes the state and starts the session. Call it in a component: the session closes with it. */
-export function createIssues(options: { open: () => Promise<SessionLike> }) {
+/** Makes the state and starts the session. Call it in a component: the session closes with it.
+ * `syncNow` starts the sync with `startSync()` instead of `startSyncIfNeeded()`, for the start right
+ * after onboarding saved new settings (the projects may have changed). The start calls only one of them. */
+export function createIssues(options: { open: () => Promise<SessionLike>; syncNow?: boolean }) {
   const read = signal<ViewRead | null>(null);
   const view = signal(DEFAULT_VIEW);
   const layouts = signal<Record<string, Layout>>({});
@@ -178,7 +180,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       status.set(first);
       // A store that could not open has nothing to sync. Saved issues show without the network.
       if (first.state !== "closed") {
-        const started = await opened.startSyncIfNeeded();
+        const started = await (options.syncNow === true ? opened.startSync() : opened.startSyncIfNeeded());
         if (closed) return;
         status.set(started.status);
         const problem = started.outcome === "failed" ? started.problem : null;

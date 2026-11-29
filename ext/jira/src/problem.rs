@@ -85,7 +85,7 @@ pub fn shell_quote(path: &Path) -> String {
 
 /// A problem with `credentials.json`. `dir` is the config folder. The text shows our own file
 /// name and the folder path, as the config errors do, never anything from the file.
-fn credentials_problem(failure: CredentialsFailure, dir: &Path) -> Problem {
+pub fn credentials_problem(failure: CredentialsFailure, dir: &Path) -> Problem {
     let file = dir.join(credentials::FILE_NAME);
     let (path, folder) = (shell_quote(&file), shell_quote(dir));
     let (title, fix) = match failure {

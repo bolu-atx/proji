@@ -212,6 +212,8 @@ code, and its output must hold the text in the last column. They are in `scripts
 | --- | --- |
 | `unknown-request` | The app asks for the field list and the mock treats it as unknown: "the mock server got an unknown request" |
 | `unknown-path-bad-token` | A client asks for a path that is not a route, with a wrong token. It must still be caught: "the mock server got an unknown request" |
+| `project-search-unknown-query` | A client sends the project search with a query name that is not known (`query=`): "the mock server got an unknown request" (the value is never logged) |
+| `project-search-repeated-query` | A client repeats `startAt` in the project search: "the mock server got an unknown request" |
 | `query-string` | A client adds `?expand=groups` to a route: "the mock server got an unknown request" (the log says "with a query string", not the value) |
 | `unexpected-method` | A client sends `DELETE`: "the mock server got an unknown request" |
 | `wrong-method-on-a-route` | A client sends `GET` to a `POST` route: "the mock server got an unknown request" |
@@ -324,15 +326,22 @@ settings (`scripts/safe-env.sh --check`), it starts itself again under `scripts/
 parts protect the tests:
 
 - Tests open the real `App.tsx` only through `openRealApp` in `src/setup/open-app.ts`. It replaces
-  `Setup.check`, `Library.open`, `Views.issueUrl`, `openUrl` and `Clipboard.writeText` (`open`'s `modules`), and `open`
-  rejects if it cannot. A test that replaced only some of them could open the user's real database or a real browser,
-  so `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the five.
+  `Setup.check`, `Library.open`, `Views.issueUrl`, `Onboarding.status`, `Onboarding.open`, `openUrl` and
+  `Clipboard.writeText` (`open`'s `modules`), and `open` rejects if it cannot. A test that replaced only some of them
+  could open the user's real database, read the settings, save a token or open a real browser, so
+  `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the
+  seven. The defaults: `Onboarding.status` says `ready`, and `Onboarding.open` gives the stand-in of
+  `src/onboarding/fake-controls.ts`, whose save touches no file. A test passes its own with `onboardingStatus` and
+  `onboardingOpen`.
   It fails for any other file that opens `App.tsx`, renames `open`, or names a path to `App.tsx`
   outside `openRealApp(`. The files in `tests/e2e/` and `probes/` are not checked: `run.sh` starts the
   first, and each probe is its own app. The check reads text, so a path built from pieces of a string
   can get past it. Review any new test that opens an app.
 - A macOS test window cannot replace a module, so `native/` scripts never open the real `App.tsx`. They use
-  `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions.
+  `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions. `native/onboarding.native.tsx` takes screenshots of every
+  onboarding step with made-up data (`src/onboarding/fake-controls.ts`); it is not in the gate and was not run.
+  The end-to-end onboarding tests (`tests/e2e/onboarding-*.test.tsx`) open `src/onboarding/test-app.tsx` with
+  the real Rust module, refuse to start outside `run.sh`, and run in a test run, which saves no file.
 
 **Prove each safety check.** Each of these is safe to run with real settings: nothing runs app code before
 it stops. Each must exit non-zero with the message shown, and `git status` must show no change from you.

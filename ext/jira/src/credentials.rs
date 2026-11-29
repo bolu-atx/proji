@@ -114,14 +114,19 @@ pub struct Facts {
 impl Facts {
     fn of(fd: &rustix::fd::OwnedFd) -> Result<Self, CredentialsFailure> {
         let st = fstat(fd).map_err(|_| CredentialsFailure::Unreadable)?;
+        Ok(Self::from_stat(&st))
+    }
+
+    /// The facts of an `fstat` or `statat` result.
+    pub fn from_stat(st: &rustix::fs::Stat) -> Self {
         let mode = u32::from(st.st_mode);
-        Ok(Self {
+        Self {
             is_file: mode & 0o170_000 == 0o100_000,
             uid: st.st_uid,
             links: u64::from(st.st_nlink),
             mode: mode & 0o7777,
             size: u64::try_from(st.st_size).unwrap_or(u64::MAX),
-        })
+        }
     }
 }
 
@@ -172,6 +177,20 @@ fn read_as(
     email: &str,
     euid: u32,
 ) -> Result<Option<Secret>, CredentialsFailure> {
+    match read_raw_as(dir, euid)? {
+        None => Ok(None),
+        Some(bytes) => parse(&bytes, site, email).map(|token| Some(Secret::new(token))),
+    }
+}
+
+/// Opens and checks the file as [`read`] does (every rule above) and returns its bytes without
+/// looking at them. `Ok(None)` means there is no file. Onboarding uses it to tell an example file
+/// from a real one. Blocking.
+pub fn read_raw(dir: &Path) -> Result<Option<Vec<u8>>, CredentialsFailure> {
+    read_raw_as(dir, geteuid().as_raw())
+}
+
+fn read_raw_as(dir: &Path, euid: u32) -> Result<Option<Vec<u8>>, CredentialsFailure> {
     // A `/` at the end makes the system follow a link even with `O_NOFOLLOW`. This removes it.
     let dir: PathBuf = dir.components().collect();
     let folder = match open(
@@ -209,7 +228,7 @@ fn read_as(
     if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(CredentialsFailure::TooLarge);
     }
-    parse(&bytes, site, email).map(|token| Some(Secret::new(token)))
+    Ok(Some(bytes))
 }
 
 /// The three fields, as read. A problem sets `bad` and goes on: the code never builds an error
@@ -270,6 +289,23 @@ impl<'de> Visitor<'de> for Collect {
 /// changing letter case: a different spelling is a different email for proji, so a typo cannot
 /// pass, and no Unicode case rule is needed. No error repeats anything from the bytes.
 pub fn parse(bytes: &[u8], site: &str, email: &str) -> Result<String, CredentialsFailure> {
+    let (file_site, file_email, token) = fields(bytes)?;
+    if token.trim().eq_ignore_ascii_case(PLACEHOLDER) {
+        return Err(CredentialsFailure::Placeholder);
+    }
+    if file_site != site {
+        return Err(CredentialsFailure::SiteDiffers);
+    }
+    if file_email != email {
+        return Err(CredentialsFailure::EmailDiffers);
+    }
+    Ok(token)
+}
+
+/// The format checks of [`parse`] alone: `(site, email, token)`, with the site normalized. It does
+/// not compare them with `config.toml` and does not refuse the placeholder. Onboarding uses it to
+/// see what a file holds.
+pub fn fields(bytes: &[u8]) -> Result<(String, String, String), CredentialsFailure> {
     let text = std::str::from_utf8(bytes).map_err(|_| CredentialsFailure::Format)?;
     let mut reader = serde_json::Deserializer::from_str(text);
     let fields = Fields::deserialize(&mut reader).map_err(|_| CredentialsFailure::Format)?;
@@ -286,16 +322,7 @@ pub fn parse(bytes: &[u8], site: &str, email: &str) -> Result<String, Credential
     if !is_valid_email(&file_email) {
         return Err(CredentialsFailure::Format);
     }
-    if token.trim().eq_ignore_ascii_case(PLACEHOLDER) {
-        return Err(CredentialsFailure::Placeholder);
-    }
-    if file_site != site {
-        return Err(CredentialsFailure::SiteDiffers);
-    }
-    if file_email != email {
-        return Err(CredentialsFailure::EmailDiffers);
-    }
-    Ok(token)
+    Ok((file_site, file_email, token))
 }
 
 #[cfg(test)]

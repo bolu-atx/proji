@@ -85,11 +85,12 @@ function Status(props: { check: SetupCheck }) {
   );
 }
 
-/** The main area while no view works: the result of the Jira setup check. It scrolls inside the main
+/** The main area while no view works: the result of the Jira setup check. `again` adds "Set up again"
+ * (the window can open onboarding). It scrolls inside the main
  * area. The scroll view takes the keyboard focus (Tab, or a click), and then the arrows, Page Up,
  * Page Down, Home and End scroll it (`nsh-platform-macos` `input.rs`, `key`). A recheck does not
  * move the focus. */
-export function SetupScreen(props: { check: SetupCheck; shortcuts: Shortcuts }) {
+export function SetupScreen(props: { check: SetupCheck; shortcuts: Shortcuts; again?: boolean }) {
   return (
     <Scroll
       testID="setup-screen"
@@ -100,7 +101,7 @@ export function SetupScreen(props: { check: SetupCheck; shortcuts: Shortcuts }) 
       contentClass="max-w-xl gap-4 p-4"
     >
       <Status check={props.check} />
-      <View class="flex-row">
+      <View class="flex-row gap-2">
         <Button
           testID="setup-check"
           label={props.shortcuts.labelOf("setup.check")}
@@ -108,6 +109,14 @@ export function SetupScreen(props: { check: SetupCheck; shortcuts: Shortcuts }) 
           disabled={props.check.checking()}
           onPress={() => props.shortcuts.run("setup.check")}
         />
+        <If when={props.again === true}>
+          <Button
+            testID="setup-again"
+            label={props.shortcuts.labelOf("setup.again")}
+            variant="outline"
+            onPress={() => props.shortcuts.run("setup.again")}
+          />
+        </If>
       </View>
       <If when={props.check.report()}>{(report) => <SetupReport report={report} />}</If>
     </Scroll>

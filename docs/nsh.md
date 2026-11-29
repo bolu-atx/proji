@@ -308,6 +308,24 @@ are the proof.
 - **Async module functions** return a Promise. Problems are data in the result: `Setup.check()`
   rejects only if its task stops.
 
+## What we learned in onboarding
+
+Read in the source, **none of it run**.
+
+- **`Input` has a `masked` prop.** It becomes an `NSSecureTextField` on macOS (`nsh-core` `ops.rs:3685`,
+  `nsh-platform-macos` `text_input.rs:1-3`, `:103`, `:2624`). We also set `autoComplete="off"`,
+  `autoCorrect={false}` and `autoCapitalize="none"`. Not checked: whether macOS keeps the text out of
+  accessibility output, autofill and undo for that field (an `NSSecureTextField` does not show or copy its
+  text by design). The headless driver does not draw it.
+- **`openUrl` is exported by `nsh`** (`index.d.ts`): it rejects with `ERR_ACCESS_DENIED` if the
+  `openUrl` capability does not grant the scheme, and resolves `{ opened: false }` if no app opens it.
+  `app.openedUrls()` and `app.failOpenUrls()` replace it in tests.
+- **A stand-in function in `open`'s `modules` returns a Promise** even where the export returns at once,
+  so a synchronous Rust call such as `Onboarding.open()` cannot be replaced by a function. The onboarding
+  test app builds its own fake from `host.params` (`src/onboarding/fake-controls.ts`).
+- **`Checkbox`** (`nsh/base`) has `accessibilityDescribedBy`, `invalid` and an `indicator` slot, so a styled
+  checkbox row needs no custom keyboard code.
+
 ## What we learned in story 1.1
 
 Each fact was seen in a test or in the NSH 0.7.2 source. Details are in `probes/list/`.

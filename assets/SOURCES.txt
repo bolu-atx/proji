@@ -21,4 +21,7 @@ e4c994b829b8b4d0ddc66c1ce14f9f56d0347e37b1b1fb124111831a61ec3890, ff97a7379eb962
 2e10dd403c85a24f163d59fc6151aa21147fe9402e1305dfc8979208caee8944, 4866f38b8560d410f21e3226413e0b77997b6dfbb6931fadfe0a0d5aef9ffeb4).
 Also chevrons-down-up.svg and chevrons-up-down.svg (open and close all rows; SHA-256: 64135c4c6feb3b7ec87d15d6a079ce1fe26ed072d32d4d7f620e2589b833d713,
 edc561e007cfab9b6b45301a8cb02711fd7c901e53e30ee29c5491b74dbe6bcc).
+
+Added with onboarding, from the same Lucide 1.84.0 archive (zip and file SHA-256 checked): check.svg, external-link.svg (SHA-256 in the order:
+7f33acc9a77a61659531044525fc008edebe215bf4dcf1c789c8674ad3277db0, 3891241b8c3bfc3a8a930078f26ffc5a7e9763da6d0162ace2050b28d4c1d1fe).
 The status icons (src/ui/status-icons/) are our own drawings, not Lucide.

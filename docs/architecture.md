@@ -303,6 +303,103 @@ Story 2.3 built this (`ext/jira/src/{config,token,credentials,endpoint,api}.rs`)
   it, and the setting or project it is about. One bad project does not hide the others. See
   `ext/jira/src/report.rs`.
 
+## Onboarding
+
+**Connected to the app (written, not run).** `App.tsx` mounts `src/start/start-app.tsx`. The Rust and TSX tests are written and have not been run.
+The user asked for it on 2026-11-29: on first start the app asks for a token, with links that say how
+to get one, and (later) a second way with device OAuth. OAuth is not built and has no button.
+
+- **Rust** (`ext/jira/src/onboarding/`): `Onboarding.status()` (whether to show it), `Onboarding.copy()`
+  (every fixed text and the two links) and `Onboarding.open()`, which returns an `OnboardingSession`
+  that holds one attempt. All checks and all texts are Rust's.
+- **TSX** (`src/onboarding/`): a thin screen. It takes its controls as an object
+  (`OnboardingControls`, which `OnboardingSession` satisfies), so tests give stand-ins.
+  `src/ui/` has the new controls: `TextField` (label, help, error linked for screen readers, masked
+  option), `LinkButton`, `CheckboxRow`, `ProgressText`.
+- **Flow:** (1) welcome, how to get a token, site, email and token; (2) the confirm screen with the one
+  address that the token will go to: nothing is sent before the person presses Connect there;
+  (3) sign-in with `/myself`, then the projects (paged `GET /rest/api/3/project/search`, 100 a time,
+  at most 20 pages, with a clear "cut off" line; Rust filters; at most 50 chosen, the limit of
+  `config.toml`); (4) review of the files, with a yes if a real file would be replaced; (5) save, and
+  "You're ready". Back keeps what was typed. Cancel before the save changes no file.
+- **The site:** `your-company` always becomes `https://your-company.atlassian.net`
+  (letters, digits and hyphens only). `your-company.atlassian.net` and a full `https://` address are
+  accepted. Refused before any request: other schemes, a user name, path, query, port, IP address,
+  non-ASCII text, and the reserved names (`.invalid`, `.example`, `.test`, `.localhost`,
+  `example.com`, `.net`, `.org` and their subdomains). A full address that is not on `atlassian.net`
+  is allowed, with a warning, and the person sees it on the confirm screen.
+- **Where the token is, and for how long:** the person types it in a masked field (an
+  `NSSecureTextField` on macOS, `nsh-platform-macos` `text_input.rs:1`, `:2624`; the field also sets
+  autofill, autocorrect and capitals off). TSX passes it to Rust once, when Connect is pressed, then
+  clears its signal. In Rust it is a `Secret` in the session (also in the request header, and in
+  `reqwest`'s buffers while a request runs). Rust never returns it. A second try after an error uses the
+  held token, so the field stays empty and says that a token is held. `close()` (and dropping the
+  session, and cancelling) forgets it and stops the requests. After a save it is in `credentials.json`
+  (plain text, 0600) and forgotten. **Memory is freed, not zeroed**: there is no wipe crate, and the JS
+  string that the person typed cannot be wiped either. A JS string lives until it is collected.
+- **Status** (`Onboarding.status()`, `ext/jira/src/onboarding/status.rs`; no network, never runs
+  `token_command`, opens `credentials.json` only when no higher token source is set and no test server
+  is in use):
+
+  | `config.toml` | token source | answer |
+  | --- | --- | --- |
+  | missing, or the example values (site `https://your-company.invalid`) | any | not set up: show onboarding |
+  | broken | any | broken config: do not show it. Say what is wrong. Never replaced unless the person starts again and agrees |
+  | valid | `JIRA_API_TOKEN`, `token_command`, or a test server | ready (`credentials.json` is not opened) |
+  | valid | none; `credentials.json` missing or the example | needs token: show it with site and email filled in |
+  | valid | none; `credentials.json` real and matching | ready |
+  | valid | none; `credentials.json` broken or for another site or email | broken token: do not show it |
+
+  Only one part missing: the flow runs whole, with the site, email and projects filled in. If they do not
+  change, `config.toml` is not rewritten. A real `credentials.json` with no valid `config.toml` is not
+  looked at: replacing it needs a yes at the review.
+- **The save** (`ext/jira/src/onboarding/save.rs`): the folder is opened once without following a link
+  (a new one is created as 0700; an existing one is changed only if it is proji's own normal folder,
+  and only to remove group and other write), then everything is relative to that open folder. Each
+  file: a new temporary file (`O_EXCL | O_NOFOLLOW | O_CLOEXEC`, mode 0600, a random name), all of it
+  written, `fsync`, a last check that the target is still the file that the person agreed to replace
+  (device, inode, size and change time), `renameat`, `fsync` of the folder. The temporary file is
+  removed on any failure. **`credentials.json` first, `config.toml` last.** `credentials.json` is read
+  only if its `site` and `email` equal those of `config.toml`, so: before the first rename nothing
+  changed; after it and before the second, the new token sits next to an old `config.toml` that names
+  another site (refused as a mismatch), or none (no setup at all), or the same site and email (the
+  site that the person confirmed); after both, both are in place. A half-finished save never sends a
+  token to a wrong site. After saving, both files are read back with the normal code.
+  - Refused: a link, a folder or a FIFO in the place of a file, a file owned by someone else, a link as
+    the folder. A file with real content is replaced only after a yes, and only if it is still the file
+    that was shown. The review shows file names and paths, never what is in them.
+  - **A small race is left:** between the last check of the target and the rename, another program could
+    swap the target (macOS has no "replace only this inode" rename). The window is microseconds long,
+    in a folder that only this user can write to, so only this user's own programs can use it.
+  - A valid old `config.toml` keeps its `token_command` and `start_date_field`, and the review says so.
+    If `JIRA_API_TOKEN` is set, or the kept `token_command` exists, the review says that proji will not
+    use the new token until that source is removed (it names the source, never shows a value).
+  - **In a test run (`JIRA_API_BASE` set): neither file is opened or written, the config folder is not
+    created, and the last screen says that nothing was saved.**
+- **Startup and how it is connected** (`src/start/start-app.tsx`; one of `OnboardingHost` and `IssuesApp` is mounted
+  at a time, each binds its own keys and removes them on unmount):
+  1. `Onboarding.status()` is called once. It uses no network. The window shows its plain background until it answers.
+  2. `notSetUp`: onboarding, with `Library.open` never called. Every other reason, and a rejected call: `IssuesApp` at
+     once, so saved issues are never hidden by a setup problem.
+  3. `needsToken`: `IssuesApp` opens as usual. Only when its mode becomes `setup` (nothing saved and a setup problem) it
+     asks `takeOver`: onboarding then replaces it, once for each launch, with the site and email from the status, and the
+     setup check does not run. With saved issues, the banner stays.
+  4. `brokenConfig`, `brokenToken`: never automatic. The setup screen and the banner have "Set up again"
+     (`setup.again`). It reads the status again, opens onboarding, and starts no check and no sync. It works after "Not
+     now" too. `canStartOver` is not used to hide it: onboarding asks before it replaces a real file.
+  5. "Not now" goes to a new `IssuesApp` and onboarding does not start again by itself in this launch.
+  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSync()` instead of
+     `startSyncIfNeeded()` (the projects may have changed). No `Setup.check()`: the sync checks the settings. With
+     `saved: false` (a test server is in use) it is a normal start.
+  7. `IssuesApp` closes its session when it unmounts, and `close()` joins the sync worker. `src/start/library-gate.ts` keeps
+     those promises, and the next `Library.open` waits for them, so the new sync never meets the old one's file lock
+     ("already running").
+  8. `Onboarding.open()` is synchronous in Rust, but a test stand-in returns a Promise, so the app calls
+     `await Onboarding.open()` behind an async prop. A session that arrives after the window is gone is closed at
+     once. The typed token goes only to the `OnboardingSession`.
+  9. The root `nsh.json` has no `capabilities`, so `openUrl` works. If capabilities are added, grant
+     `openUrl` for `https`.
+
 ## Reference code in ghit
 
 Paths are relative to `../ghit/crates/ghit-core/src`. The reviewed commit is

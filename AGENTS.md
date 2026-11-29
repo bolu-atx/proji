@@ -7,8 +7,9 @@ app ever uses the keychain again) can depend on it.
 
 **Status:** foundation, the action list, the app layout, the Jira setup check, the issue store with the first
 sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
-sidebar, a details summary and the sync status. The Rust and TSX code for these compiles, but **its tests have not
-been run**. The docs describe the target unless they say that something works today.
+sidebar, a details summary and the sync status, and first-run onboarding, now connected: `App.tsx` mounts
+`src/start/start-app.tsx`, which shows onboarding or the Issues view. The Rust and TSX code for these compiles, but
+**its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
 
@@ -67,6 +68,8 @@ seconds.
 | `App.test.tsx` | Headless UI test |
 | `src/shortcuts/` | Action list types and checks, key bindings, sequences, test app |
 | `src/app-actions.ts` | The app's action list |
+| `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
+| `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
 | `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

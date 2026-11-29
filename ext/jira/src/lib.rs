@@ -13,6 +13,7 @@ pub mod fields;
 pub mod folders;
 pub mod issue;
 pub mod library;
+pub mod onboarding;
 pub mod problem;
 pub mod report;
 pub mod search;
@@ -23,12 +24,15 @@ pub mod sync;
 pub mod token;
 pub mod views;
 
+pub use onboarding::{Onboarding, OnboardingSession};
 pub use setup::Setup;
 
 #[native_module("jira")]
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
     registry.module::<Setup>();
+    registry.module::<Onboarding>();
+    registry.class::<OnboardingSession>();
     registry.module::<views::url::Views>();
     registry
         .module::<library::Library>()
