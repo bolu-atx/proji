@@ -37,6 +37,11 @@ use crate::finder::{FindQuery, FindRead};
 use crate::relations::RelationsRead;
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
+use crate::settings::view::{
+    ChangeReview, DisconnectOutcome, DisconnectPlan, JiraChoices, SaveOutcome, SettingsChange,
+    SettingsCopy, SettingsView, TokenCheck,
+};
+use crate::settings::{self, Ctx as SettingsCtx, hold::Hold as SettingsHold};
 use crate::store::boards::read::{BoardRaw, BoardsRead};
 use crate::sync::engine::Engine;
 use crate::sync::engine::writes_actions::Target;
@@ -62,6 +67,8 @@ pub struct Session {
     pub(crate) on_changes: Rc<RefCell<Option<Callback<ChangesEvent>>>>,
     /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
     timeline: timeline_view::Service,
+    /// What Settings holds between calls: a checked token, a reviewed change (`settings.rs`).
+    settings: Arc<SettingsHold>,
     /// The prepared Planning and Sprint (stories 7.2 and 7.3). They live on the engine thread.
     agile: agile_view::Service,
 }
@@ -583,11 +590,87 @@ impl Session {
         .await
     }
 
+    /// The fixed texts of the Settings view.
+    pub fn settings_copy(&self) -> SettingsCopy {
+        settings::text::copy()
+    }
+
+    /// What is set now. Files only: no request, no command, no token.
+    pub async fn read_settings(this: Instance<Self>) -> Result<SettingsView, String> {
+        settings::session::read(this.with(|s| s.engine.clone())).await
+    }
+
+    /// The projects and date fields of the site, only because a person pressed the button.
+    pub async fn load_settings_choices(this: Instance<Self>) -> Result<JiraChoices, String> {
+        settings::choices::load(&SettingsCtx::system(), &this.with(|s| s.settings.clone())).await
+    }
+
+    /// Checks a change with Jira and says what it will change. Nothing is written.
+    pub async fn check_settings(
+        this: Instance<Self>,
+        change: SettingsChange,
+    ) -> Result<ChangeReview, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        let store = engine.map(|e| e.store().clone());
+        settings::review::check_change(&SettingsCtx::system(), &hold, store, change).await
+    }
+
+    /// Writes the settings that `check_settings` accepted, and tells the engine.
+    pub async fn save_settings(
+        this: Instance<Self>,
+        review_id: u32,
+    ) -> Result<SaveOutcome, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::save::save_change_async(SettingsCtx::system(), hold, engine, review_id).await
+    }
+
+    /// Checks a typed token (passed in once, held in Rust, never sent back).
+    pub async fn check_token(this: Instance<Self>, token: String) -> Result<TokenCheck, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::session::check_token(hold, engine, token).await
+    }
+
+    /// Saves the token that `check_token` accepted. `confirmed` is the yes to "plain text".
+    pub async fn save_token(this: Instance<Self>, confirmed: bool) -> Result<SaveOutcome, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::token::save_token_async(SettingsCtx::system(), hold, engine, confirmed).await
+    }
+
+    /// Forgets a checked token and a reviewed change; stops the request that runs.
+    pub fn forget_settings(&self) {
+        self.settings.reset();
+    }
+
+    /// What Disconnect would remove (real paths) and what stays. Changes nothing.
+    pub async fn disconnect_plan(this: Instance<Self>) -> Result<DisconnectPlan, String> {
+        settings::session::plan(this.with(|s| s.engine.clone())).await
+    }
+
+    /// Disconnects: stops the schedule and every request, waits, then removes the token, the settings
+    /// and the saved issues of this site, in that order. The session is closed after it. `shown` is
+    /// the person's yes: the `fingerprint` of the plan that the panel showed (empty is no yes).
+    pub async fn disconnect(
+        this: Instance<Self>,
+        shown: String,
+    ) -> Result<DisconnectOutcome, String> {
+        let engine = this.with(|s| s.engine.clone());
+        settings::session::disconnect(shown, engine, move || {
+            this.with_mut(|s| {
+                s.timeline.clear();
+                s.agile.clear();
+                s.settings.reset();
+                s.engine.take()
+            })
+        })
+        .await
+    }
+
     /// Stops a running sync (it saves nothing) and waits for the worker, without blocking the
     /// UI. Call it when the app quits.
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
         let engine = this.with_mut(|s| {
             s.timeline.clear();
+            s.settings.reset();
             s.agile.clear();
             s.engine.clone()
         });
@@ -640,6 +723,7 @@ impl Library {
                 on_status: Rc::new(RefCell::new(None)),
                 on_changes: Rc::new(RefCell::new(None)),
                 timeline: timeline_view::Service::system(),
+                settings: Arc::new(SettingsHold::default()),
                 agile: agile_view::Service::system(),
             },
             Ok(opened) => {
@@ -650,6 +734,7 @@ impl Library {
                     on_status: Rc::new(RefCell::new(None)),
                     on_changes: Rc::new(RefCell::new(None)),
                     timeline: timeline_view::Service::system(),
+                    settings: Arc::new(SettingsHold::default()),
                     agile: agile_view::Service::system(),
                 };
                 deliver::deliver(

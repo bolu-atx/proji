@@ -28,7 +28,8 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 ## Rail
 
 - The rail is 64 points wide. Each view has an icon and a label. Settings is at
-  the bottom, once story 6.3 adds it. Leave space at the top for the macOS window
+  the bottom (story 6.3, written, not run: `Cmd+,`, the palette, and the timeline's closed-issue
+  notice open it). It has no sidebar and no details pane. Leave space at the top for the macOS window
   buttons.
 - Show a view only when it works. Its keys never change, so Gantt is always
   `Cmd+4`. Until a view exists, its keys do nothing.

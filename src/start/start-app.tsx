@@ -144,6 +144,13 @@ export function StartApp(props: {
     return true;
   }
 
+  /** Settings removed the connection (token, settings and saved issues). Onboarding opens in the same window, with empty
+   * fields. The old session closes with the Issues view, and the next open waits for it (`inOrder`). */
+  function disconnected() {
+    known = null;
+    showOnboarding(fromStatus(null));
+  }
+
   /** "Set up again": reads the status again, so the site and email are current, then opens onboarding. It starts no check and no sync. */
   async function setUpAgain() {
     if (reading) return;
@@ -172,7 +179,7 @@ export function StartApp(props: {
         />
       </If>
       <If when={phase() === "issues"}>
-        <IssuesApp open={openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} />
+        <IssuesApp open={openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} onDisconnected={disconnected} />
       </If>
       <If when={phase() === "checking"}>
         <View testID="root" class="flex-1 bg-background" />

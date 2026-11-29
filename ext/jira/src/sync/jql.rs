@@ -3,8 +3,9 @@
 //! `project = "KEY" AND (statusCategory != Done OR statusCategoryChangedDate >= "-Nm")
 //! ORDER BY created ASC, key ASC`
 //!
-//! **The 90-day rule.** An issue is open if its status category is not Done. A closed issue is
-//! kept if it became Done in the last 90 days. The field is `statusCategoryChangedDate`: Atlassian
+//! **The closed-issue rule.** An issue is open if its status category is not Done. A closed issue is
+//! kept if it became Done in the last N days (`closed_issue_days`, 90 by default; every "90" below
+//! is that default). The field is `statusCategoryChangedDate`: Atlassian
 //! documents it as the time the status category changed, and a closed issue changes category
 //! when it is closed or reopened. `resolutiondate` is not used (a workflow may close an issue
 //! without a resolution), and `updated` is not used (any edit, comment or link moves it, so an old
@@ -48,12 +49,10 @@ use crate::search::quote;
 /// The margin in minutes. It is also the longest time that reading one project may take.
 pub const MARGIN_MINUTES: u64 = 60;
 
-/// The days a closed issue stays in scope.
-pub const WINDOW_DAYS: u64 = 90;
-
-/// The cutoff: the start time minus the window.
-pub fn cutoff(started: SystemTime) -> SystemTime {
-    started - Duration::from_secs(WINDOW_DAYS * 24 * 3600)
+/// The cutoff: the start time minus the days that a closed issue stays in scope (the setting
+/// `closed_issue_days`, 90 by default).
+pub fn cutoff(started: SystemTime, days: u32) -> SystemTime {
+    started - Duration::from_secs(u64::from(days) * 24 * 3600)
 }
 
 /// The minutes from `cutoff` to `now`, rounded up, plus [`MARGIN_MINUTES`].
@@ -88,11 +87,11 @@ pub fn delta(project: &str, scope_minutes: u64, delta_minutes: u64) -> String {
 }
 
 /// How old a closed issue's last category change must be before a full sync may remove it: the
-/// widest window that any search uses, the 90 days and the margin, plus the minute that the
+/// widest window that any search uses, the `days` and the margin, plus the minute that the
 /// rounding up can add. An issue that is older than this was never inside any search of this sync,
 /// so it cannot come back.
-pub fn removal_age() -> Duration {
-    Duration::from_secs(WINDOW_DAYS * 24 * 3600 + (MARGIN_MINUTES + 1) * 60)
+pub fn removal_age(days: u32) -> Duration {
+    Duration::from_secs(u64::from(days) * 24 * 3600 + (MARGIN_MINUTES + 1) * 60)
 }
 
 /// The JQL of one project.
@@ -121,7 +120,17 @@ mod tests {
     #[test]
     fn the_window_is_ninety_days_of_minutes_plus_the_margin_at_the_start() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        assert_eq!(window_minutes(cutoff(start), start), 90 * 24 * 60 + 60);
+        assert_eq!(window_minutes(cutoff(start, 90), start), 90 * 24 * 60 + 60);
+    }
+
+    #[test]
+    fn the_window_follows_the_days_of_the_setting() {
+        let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        assert_eq!(window_minutes(cutoff(start, 7), start), 7 * 24 * 60 + 60);
+        assert_eq!(
+            window_minutes(cutoff(start, 365), start),
+            365 * 24 * 60 + 60
+        );
     }
 
     #[test]
@@ -129,14 +138,17 @@ mod tests {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let later = start + Duration::from_secs(10 * 60 + 1);
         // 10 minutes and 1 second later: 11 minutes more, rounded up.
-        assert_eq!(window_minutes(cutoff(start), later), 90 * 24 * 60 + 11 + 60);
+        assert_eq!(
+            window_minutes(cutoff(start, 90), later),
+            90 * 24 * 60 + 11 + 60
+        );
     }
 
     #[test]
     fn a_clock_before_the_cutoff_still_gives_one_minute_and_the_margin() {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert_eq!(
-            window_minutes(cutoff(start), start - Duration::from_secs(10_000_000)),
+            window_minutes(cutoff(start, 90), start - Duration::from_secs(10_000_000)),
             1
         );
     }
@@ -174,11 +186,20 @@ mod tests {
 
     #[test]
     fn a_removal_waits_for_the_widest_window_plus_the_rounding_minute() {
-        assert_eq!(removal_age(), Duration::from_secs((90 * 24 * 60 + 61) * 60));
+        assert_eq!(
+            removal_age(90),
+            Duration::from_secs((90 * 24 * 60 + 61) * 60)
+        );
+        assert_eq!(
+            removal_age(30),
+            Duration::from_secs((30 * 24 * 60 + 61) * 60)
+        );
         // The widest window of a search starts at the cutoff minus the margin and the rounding.
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        let widest = Duration::from_secs(window_minutes(cutoff(start), start) * 60);
-        assert!(removal_age() >= widest);
+        for days in [7, 30, 90, 365] {
+            let widest = Duration::from_secs(window_minutes(cutoff(start, days), start) * 60);
+            assert!(removal_age(days) >= widest);
+        }
     }
 
     #[test]

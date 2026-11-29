@@ -13,18 +13,23 @@ pub const FILE_NAME: &str = "config.toml";
 
 /// Keys that look like a token. The file must not hold any of them.
 const TOKEN_KEYS: [&str; 5] = ["token", "api_token", "apitoken", "password", "secret"];
-const KNOWN_KEYS: [&str; 6] = [
+const KNOWN_KEYS: [&str; 7] = [
     "site",
     "email",
     "projects",
     "token_command",
     "start_date_field",
     "sync_interval_seconds",
+    "closed_issue_days",
 ];
 /// The seconds between delta syncs when `sync_interval_seconds` is not set.
 pub const DEFAULT_SYNC_INTERVAL: u32 = 30;
 /// The least and the most seconds that `sync_interval_seconds` may be.
 pub const SYNC_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 10..=3600;
+/// The days a closed issue stays in scope when `closed_issue_days` is not set.
+pub const DEFAULT_CLOSED_DAYS: u32 = 90;
+/// The least and the most days that `closed_issue_days` may be.
+pub const CLOSED_DAYS_RANGE: std::ops::RangeInclusive<u32> = 7..=365;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// The most project keys. Each is checked with its own request.
 pub const MAX_PROJECTS: usize = 50;
@@ -48,9 +53,16 @@ pub struct Config {
     pub start_date_field: Option<String>,
     /// The seconds between delta syncs, 10 to 3600. `None`: 30.
     pub sync_interval_seconds: Option<u32>,
+    /// The days a closed issue stays in scope, 7 to 365. `None`: 90.
+    pub closed_issue_days: Option<u32>,
 }
 
 impl Config {
+    /// The days a closed issue stays in scope: the setting, or 90.
+    pub fn closed_days(&self) -> u32 {
+        self.closed_issue_days.unwrap_or(DEFAULT_CLOSED_DAYS)
+    }
+
     /// The seconds between delta syncs: the setting, or 30.
     pub fn sync_interval(&self) -> u32 {
         self.sync_interval_seconds.unwrap_or(DEFAULT_SYNC_INTERVAL)
@@ -66,6 +78,7 @@ impl std::fmt::Debug for Config {
             .field("token_command", &self.token_command.is_some())
             .field("start_date_field", &self.start_date_field)
             .field("sync_interval_seconds", &self.sync_interval_seconds)
+            .field("closed_issue_days", &self.closed_issue_days)
             .finish()
     }
 }
@@ -198,6 +211,7 @@ pub fn parse(text: &str, path: &Path, allow_http: bool) -> Result<Config, Config
     let token_command = token_command_of(&table)?;
     let start_date_field = start_field_of(&table)?;
     let sync_interval_seconds = interval_of(&table)?;
+    let closed_issue_days = closed_days_of(&table)?;
     Ok(Config {
         site,
         email,
@@ -205,6 +219,7 @@ pub fn parse(text: &str, path: &Path, allow_http: bool) -> Result<Config, Config
         token_command,
         start_date_field,
         sync_interval_seconds,
+        closed_issue_days,
     })
 }
 
@@ -404,6 +419,24 @@ fn interval_of(table: &toml::Table) -> Result<Option<u32>, ConfigError> {
             Some("sync_interval_seconds"),
             "Set `sync_interval_seconds` to a whole number from 10 to 3600, or remove it."
                 .to_owned(),
+        )
+    })
+}
+
+fn closed_days_of(table: &toml::Table) -> Result<Option<u32>, ConfigError> {
+    let Some(value) = table.get("closed_issue_days") else {
+        return Ok(None);
+    };
+    let days = match value {
+        toml::Value::Integer(number) => u32::try_from(*number)
+            .ok()
+            .filter(|days| CLOSED_DAYS_RANGE.contains(days)),
+        _ => None,
+    };
+    days.map(Some).ok_or_else(|| {
+        invalid(
+            Some("closed_issue_days"),
+            "Set `closed_issue_days` to a whole number from 7 to 365, or remove it.".to_owned(),
         )
     })
 }

@@ -19,12 +19,28 @@ pub struct Stopped;
 pub struct Cancel {
     flag: AtomicBool,
     notify: Notify,
+    /// The settings generation that was current when the request began (`Engine::settings_saved`
+    /// counts it). 0 for a signal that is not tied to a request.
+    generation: u64,
 }
 
 impl Cancel {
     /// A signal that is not set.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A signal for a request that begins when the settings generation is `generation`.
+    pub fn at(generation: u64) -> Self {
+        Self {
+            generation,
+            ..Self::default()
+        }
+    }
+
+    /// The settings generation at the start of the request. See [`Cancel::at`].
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     /// Sets the signal. It stays set. Safe to call from any thread, any number of times.

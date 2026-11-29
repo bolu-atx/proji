@@ -326,6 +326,54 @@ for (const [name, width, height] of SIZES) {
   }
 }
 
+// Settings (story 6.3): src/settings/test-app.tsx with its stand-in (made-up data, no Rust). Look for: the heading
+// and the offline line, the read-only connection facts, the project and field rows with their IDs after "Load", the
+// period field with its usual choices, the review box (what changes, what may be removed, the rewrite note), the token
+// section (masked field, links, expiry, plain text warning, the yes box), the paths, the Disconnect panel (what goes,
+// in order, with real-looking paths, what stays, the revoke link, Cancel as the primary button) and the discard panel.
+// Not run by the author.
+const SETTINGS_STATES = [
+  ["default", {}],
+  ["test-run", { view: "test" }],
+  ["env-token", { view: "env" }],
+  ["broken", { view: "broken" }],
+] as const;
+
+for (const [name, width, height] of SIZES) {
+  for (const colorScheme of ["light", "dark"] as const) {
+    for (const [state, params] of SETTINGS_STATES) {
+      test(`screenshot: settings ${state}, ${name}, ${colorScheme}`, async () => {
+        const window = await open("../src/settings/test-app.tsx", { host: { params } });
+        await window.setViewport(width, height);
+        await window.setColorScheme(colorScheme);
+        await window.waitFor("id:settings-title");
+        const png = await window.screenshot(`.nsh/shots/settings-${state}-${name}-${colorScheme}.png`);
+        expect(png.length).toBeGreaterThan(1000);
+      });
+    }
+    test(`screenshot: settings review, token and disconnect, ${name}, ${colorScheme}`, async () => {
+      const window = await open("../src/settings/test-app.tsx");
+      await window.setViewport(width, height);
+      await window.setColorScheme(colorScheme);
+      await window.waitFor("id:settings-days");
+      await window.press("id:settings-load");
+      await window.waitFor("id:settings-project-list");
+      await window.press("id:settings-days-30");
+      await window.press("id:settings-check");
+      await window.waitFor("id:settings-review");
+      await window.type("id:settings-token", "FAKE-screenshot-token");
+      await window.press("id:settings-token-check");
+      await window.waitFor("id:settings-token-save");
+      const first = await window.screenshot(`.nsh/shots/settings-review-${name}-${colorScheme}.png`);
+      expect(first.length).toBeGreaterThan(1000);
+      await window.press("id:settings-disconnect");
+      await window.waitFor("id:settings-disconnect-panel");
+      const second = await window.screenshot(`.nsh/shots/settings-disconnect-${name}-${colorScheme}.png`);
+      expect(second.length).toBeGreaterThan(1000);
+    });
+  }
+}
+
 // Planning and Sprint (stories 7.2 and 7.3), NOT RUN. The stand-in has a made-up board (src/boards/stand-in.ts): board 7 is ready,
 // 8 is a kanban board, 9 was never read, 10 has no permission, 11 has no sprints, 12 failed. Look for: the groups in order (active,
 // future, backlog) with their dates, counts and points, the epic sidebar with a progress bar AND its text, a row in two groups,

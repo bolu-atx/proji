@@ -28,7 +28,7 @@ pub async fn fetch_delta(p: &Params<'_>, since: SystemTime) -> Result<Batch, Syn
     let account = check_account(p).await?;
 
     progress.phase = Phase::Issues;
-    let cutoff = jql::cutoff(started);
+    let cutoff = jql::cutoff(started, p.closed_days);
     let margin = Duration::from_secs(jql::DELTA_MARGIN_MINUTES * 60);
     let mut all: Vec<Issue> = Vec::new();
     for key in p.projects {

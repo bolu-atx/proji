@@ -569,7 +569,7 @@ parts protect the tests:
   `Setup.check`, `Library.open`, `Views.issueUrl`, `Onboarding.status`, `Onboarding.open`, `openUrl` and
   `Clipboard.writeText` (`open`'s `modules`), and `open` rejects if it cannot. A test that replaced only some of them
   could open the user's real database, read the settings, save a token or open a real browser, so
-  `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the
+  `scripts/check-app-opens.py`, run first by the gate, also fails (story 6.3) if a Settings member of the session (save, token check, Disconnect, ...) has no stand-in in `src/settings/sample-settings.ts` or is not passed on by `src/start/library-gate.ts`, and fails if the helper's `modules` leave out any of the
   seven. The defaults: `Onboarding.status` says `ready`, and `Onboarding.open` gives the stand-in of
   `src/onboarding/fake-controls.ts`, whose save touches no file. A test passes its own with `onboardingStatus` and
   `onboardingOpen`.

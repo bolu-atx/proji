@@ -28,6 +28,8 @@ pub struct Params<'a> {
     pub projects: &'a [String],
     /// The configured start date field.
     pub start_field: Option<&'a str>,
+    /// The days a closed issue stays in scope (`closed_issue_days`).
+    pub closed_days: u32,
     /// What the store already holds.
     pub known: &'a Known,
     /// The clock.
@@ -227,7 +229,7 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
     let priority_order = read_priorities(p).await?;
 
     progress.phase = Phase::Issues;
-    let cutoff = jql::cutoff(started);
+    let cutoff = jql::cutoff(started, p.closed_days);
     let margin = Duration::from_secs(jql::MARGIN_MINUTES * 60);
     let mut all: Vec<Issue> = Vec::new();
     for key in p.projects {
@@ -242,7 +244,7 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
     // Every page of every project was read: now the saved issues that were not returned may go.
     let scope = Scope {
         project_ids: projects.iter().map(|info| info.id.clone()).collect(),
-        oldest_done: started - jql::removal_age(),
+        oldest_done: started - jql::removal_age(p.closed_days),
     };
     let found = removal::reconcile(p, &issues, &scope, &mut progress).await?;
     issues.extend(found.fresh);
@@ -261,7 +263,7 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
         account,
         start_field: p.start_field.map(str::to_owned),
         projects,
-        config_projects: p.projects.to_vec(),
+        config_projects: crate::sync::kind::scope_of(p.projects, p.closed_days),
         issues,
         context,
         unavailable,

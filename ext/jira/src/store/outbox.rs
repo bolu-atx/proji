@@ -25,6 +25,7 @@
 
 pub mod codec;
 pub mod drafts;
+pub mod peek;
 pub mod rows;
 pub mod schema;
 

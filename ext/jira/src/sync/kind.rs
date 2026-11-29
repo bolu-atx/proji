@@ -38,6 +38,8 @@ pub struct Settings {
     pub projects: Vec<String>,
     /// The seconds between delta syncs (`sync_interval_seconds`, 30 if not set).
     pub interval_seconds: u32,
+    /// The days a closed issue stays in scope (`closed_issue_days`, 90 if not set).
+    pub closed_days: u32,
     /// A hash of the site and the email: a client made for other ones is not this one's. It holds
     /// neither (a `Debug` print shows only the number), and no token.
     pub identity: u64,
@@ -49,6 +51,7 @@ impl Default for Settings {
             start_field: None,
             projects: Vec::new(),
             interval_seconds: crate::config::DEFAULT_SYNC_INTERVAL,
+            closed_days: crate::config::DEFAULT_CLOSED_DAYS,
             identity: 0,
         }
     }
@@ -61,6 +64,7 @@ impl Settings {
             start_field: config.start_date_field.clone(),
             projects: config.projects.clone(),
             interval_seconds: config.sync_interval(),
+            closed_days: config.closed_days(),
             identity: {
                 use std::hash::{Hash, Hasher};
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -75,14 +79,28 @@ fn key_set(keys: &[String]) -> BTreeSet<&str> {
     keys.iter().map(String::as_str).collect()
 }
 
+/// The text that marks a full sync's period in its saved scope. A project key never holds `=`.
+const PERIOD_MARK: &str = "closed_issue_days=";
+
+/// The scope that a full sync saves (`sync_state.full_projects`): the project keys, and the period
+/// when it is not the default. The default adds nothing, so a database from before the setting
+/// (which holds only keys) reads as a scope of 90 days. This is how a changed period makes the next
+/// sync a full one, with no new column.
+pub fn scope_of(projects: &[String], closed_days: u32) -> Vec<String> {
+    let mut scope = projects.to_vec();
+    if closed_days != crate::config::DEFAULT_CLOSED_DAYS {
+        scope.push(format!("{PERIOD_MARK}{closed_days}"));
+    }
+    scope
+}
+
 /// True if a full sync is needed whatever the time is: see the module text.
 pub fn needs_full(saved: &StoredState, settings: &Settings) -> bool {
     saved.last_started_at.is_none()
         || saved.start_field != settings.start_field
-        || saved
-            .full_projects
-            .as_ref()
-            .is_none_or(|saved| key_set(saved) != key_set(&settings.projects))
+        || saved.full_projects.as_ref().is_none_or(|saved| {
+            key_set(saved) != key_set(&scope_of(&settings.projects, settings.closed_days))
+        })
 }
 
 /// True if the last full sync ended 30 minutes ago or more, or at a time in the future, or never.
@@ -182,6 +200,32 @@ mod tests {
             assert!(needs_full(state, settings), "{why}");
             assert_eq!(choose(state, settings, at(NOW)), Kind::Full, "{why}");
         }
+    }
+
+    #[test]
+    fn the_period_is_part_of_the_scope_and_the_default_adds_nothing() {
+        let keys = vec!["APP".to_owned(), "OPS".to_owned()];
+        assert_eq!(
+            scope_of(&keys, 90),
+            keys,
+            "a file from before the setting reads as 90 days"
+        );
+        assert_eq!(scope_of(&keys, 30), ["APP", "OPS", "closed_issue_days=30"]);
+        let fresh = saved(NOW - 30, NOW - 600);
+        let mut same = settings(&["APP", "OPS"]);
+        assert!(!needs_full(&fresh, &same));
+        same.closed_days = 30;
+        assert!(needs_full(&fresh, &same), "a shorter period");
+        same.closed_days = 365;
+        assert!(needs_full(&fresh, &same), "a longer period");
+        // A sync that ran with 30 days is current for 30 days only.
+        let mut thirty = fresh.clone();
+        thirty.full_projects = Some(scope_of(&keys, 30));
+        same.closed_days = 30;
+        assert!(!needs_full(&thirty, &same));
+        same.closed_days = 90;
+        assert!(needs_full(&thirty, &same), "back to the default");
+        assert_eq!(choose(&thirty, &same, at(NOW)), Kind::Full);
     }
 
     #[test]

@@ -237,12 +237,16 @@ impl Session {
             );
             return Ok(this.with_mut(|s| s.timeline.install(none)));
         };
+        let days = engine.closed_days();
         let store = engine.store().clone();
         let built = blocking(move || timeline_view::build(&store, &query, now, number))
             .await
             .map_err(stopped)?;
         match built {
-            Ok(prepared) => Ok(this.with_mut(|s| s.timeline.install(prepared))),
+            Ok(mut prepared) => {
+                prepared.read.notice = crate::timeline::closed_notice(days);
+                Ok(this.with_mut(|s| s.timeline.install(prepared)))
+            }
             Err(error) => {
                 let problem = sync_problem::store(&error);
                 Err(format!("{}. {}", problem.title, problem.fix))

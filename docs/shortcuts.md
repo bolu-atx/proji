@@ -46,7 +46,7 @@ Each action has:
 | `label` | Short text that starts with a verb, such as "Copy issue key" |
 | `group` | Section in the palette and help |
 | `keys` | One or more shortcuts. Each is a single keystroke or a sequence. Can be empty |
-| `contexts` | Where it works: one or more of global, list, planning, sprint, timeline, details, relations or dialog (`relations` is the details pane while its relationships have the focus; an action of the pane that should work there lists both). An action in several panes (such as "Copy issue key" in the list and details) lists them all. Global and dialog cannot be mixed with a pane |
+| `contexts` | Where it works: one or more of global, list, planning, sprint, timeline, details, relations, settings or dialog (`settings` is the main area while the Settings view shows; `relations` is the details pane while its relationships have the focus; an action of the pane that should work there lists both). An action in several panes (such as "Copy issue key" in the list and details) lists them all. Global and dialog cannot be mixed with a pane |
 | `enabled` | Whether it can run now |
 | `run` | The code that the keyboard, mouse and palette all call |
 
@@ -86,6 +86,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Find an issue (story 6.1, written, not run) | `Cmd+F` | Global. Opens the find window from every view. It is in the palette. With the palette, the help or a menu open it does nothing (their layers block it); with the window open it closes it |
+| Settings (story 6.3, written, not run) | `Cmd+,` opens it from every view, `Esc` closes a panel and then leaves (it asks first if something is not saved; so does every other way out: `Cmd+1` to `Cmd+4`, the rail, the palette, `g i`, `g a` and a result of the find window), `Cmd+S` saves the checked settings, `Cmd+Enter` checks them | `settings` actions in the main area. The others (load lists, check or save the token, disconnect, confirm, keep editing, discard) have no key and run from the buttons and the palette. Every key has a modifier or is Esc: typing never runs an action. `settings.confirmDisconnect` is enabled only while the Disconnect panel is open |
 | In the find window (stories 6.1 and 6.2, written, not run) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
 | Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. Written, not run. |
 | Go to My Issues | `g` `i` | Global |

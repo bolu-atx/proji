@@ -432,7 +432,10 @@ fn the_project_count_is_this_syncs_and_old_project_rows_stay() {
     let rows: i64 = store
         .read(|tx| Ok(tx.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?))
         .unwrap();
-    assert_eq!(rows, 2, "the project rows are not deleted");
+    assert_eq!(
+        rows, 1,
+        "the row of a project that left the settings goes with the full sync that did not read it"
+    );
     assert_eq!(
         read::snapshot(&store).unwrap().issues.len(),
         3,

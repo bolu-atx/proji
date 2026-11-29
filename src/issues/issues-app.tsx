@@ -14,7 +14,7 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
 import type { Report } from "jira";
 
 import { findHost } from "../find/find-host";
@@ -22,6 +22,9 @@ import { createFind } from "../find/find-state";
 import { AppLayout } from "../layout/app-layout";
 import type { RailView } from "../layout/rail";
 import { loadLastView, saveLastView } from "../layout/view-choice";
+import { settingsActions, SETTINGS_OPEN_ID } from "../settings/settings-actions";
+import { SettingsMain } from "../settings/settings-screen";
+import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
 import { boardActions, type BoardControls } from "../boards/board-actions";
 import { createBoardChoice } from "../boards/board-state";
@@ -52,6 +55,8 @@ const VIEWS: readonly RailView[] = [
   { id: "gantt", label: "Gantt", icon: "chart-gantt", actionId: "view.gantt" },
 ];
 const VIEW_IDS = VIEWS.map((view) => view.id);
+/** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
+const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
@@ -62,6 +67,8 @@ export function IssuesApp(props: {
   check: () => Promise<Report>;
   onSetupAgain?: () => void;
   takeOver?: () => boolean;
+  /** Settings removed the connection: the app shows onboarding. */
+  onDisconnected?: () => void;
 }) {
   const view = signal<ViewId>("issues");
   const gantt = () => view() === "gantt";
@@ -70,6 +77,9 @@ export function IssuesApp(props: {
   const setup = createSetupCheck(props.check, { auto: false });
   const issues = createIssues({ open: props.open, active: () => view() === "issues" });
   const timeline = createTimeline({ issues, active: gantt });
+  // Settings (story 6.3): a view over the current one. It uses the window's session, starts nothing by itself,
+  // and asks before it is left with changes that are not saved.
+  const settings = createSettings({ session: issues.session, openLink: openUrl, onDisconnected: () => props.onDisconnected?.() });
   // Planning and Sprint share ONE board choice, and the window's one session (`issues.session`): a view switch opens nothing and starts no sync.
   const choice = createBoardChoice({ issues, active: () => onPlanning() || onSprint() });
   const planning = createPlanning({ issues, choice, active: onPlanning });
@@ -94,15 +104,21 @@ export function IssuesApp(props: {
     });
   });
 
-  // The view that was used last. A person's own switch before the saved one is read wins.
+  // The view that was used last. A person's own switch before the saved one is read wins, and so does opening Settings: a
+  // saved view that is read late never opens over Settings, nor closes it.
   let switched = false;
+  effect(() => {
+    if (settings.open()) switched = true;
+  });
   void loadLastView(VIEW_IDS).then((saved) => {
-    if (saved === "gantt" && !switched) showGantt(false);
-    else if ((saved === "planning" || saved === "sprint") && !switched) showBoard(saved, false);
+    if (switched || untracked(settings.open)) return;
+    if (saved === "gantt") showGantt(false);
+    else if (saved === "planning" || saved === "sprint") showBoard(saved, false);
   });
 
   /** Goes to the timeline. The selected issue stays selected if the timeline has it. */
   function showGantt(save = true) {
+    if (settings.open()) return settings.leave(() => showGantt(save));
     switched = true;
     const id = selectedNow();
     timeline.controls.activate();
@@ -121,6 +137,7 @@ export function IssuesApp(props: {
   };
   /** Goes to Planning or Sprint. The selected issue stays selected if the view shows it. It uses saved data and starts no sync. */
   function showBoard(next: "planning" | "sprint", save = true) {
+    if (settings.open()) return settings.leave(() => showBoard(next, save));
     switched = true;
     const id = selectedNow();
     const target = next === "planning" ? planning : sprint;
@@ -131,6 +148,7 @@ export function IssuesApp(props: {
   }
   /** Goes to the Issues list. The selected issue stays selected if the list has it. */
   function showIssues() {
+    if (settings.open()) return settings.leave(showIssues);
     switched = true;
     const id = selectedNow();
     view.set("issues");
@@ -149,6 +167,8 @@ export function IssuesApp(props: {
    * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
   let opening = 0;
   async function openFound(id: string, key: string) {
+    // From Settings, a result leaves Settings first (it asks about changes that are not saved), then opens.
+    if (settings.open()) return settings.leave(() => void openFound(id, key));
     const mine = ++opening;
     const from = untracked(view);
     const here = from === "gantt" ? timeline : from === "planning" ? planning : from === "sprint" ? sprint : null;
@@ -180,6 +200,8 @@ export function IssuesApp(props: {
     setLayout: issues.controls.setLayout,
     toggleLayout: issues.controls.toggleLayout,
     goTo: (next) => {
+      // From Settings, "My issues" and "All issues" leave Settings first (it asks about changes that are not saved).
+      if (settings.open()) return settings.leave(() => controls.goTo(next));
       if (view() !== "issues") showIssues();
       issues.controls.goTo(next);
     },
@@ -226,7 +248,7 @@ export function IssuesApp(props: {
   };
   /** The relationships and back and forward: listed once, run on the view that shows. In the timeline they work only while its pane is open. */
   const shownOf = () => pick(() => issues.shown, () => timeline.shown, () => planning.shown, () => sprint.shown);
-  const paneOpen = () => !gantt() || timeline.detailsOpen();
+  const paneOpen = () => !settings.open() && (!gantt() || timeline.detailsOpen());
   const relations: RelationsControls = {
     focusRelations: () => shownOf().focusRelations(),
     canFocusRelations: () => paneOpen() && shownOf().canFocusRelations(),
@@ -245,13 +267,20 @@ export function IssuesApp(props: {
     openFirstBlocker: () => shownOf().openFirstBlocker(),
     canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
   };
-  const actions = [...issueActions(controls), ...boardActions(boards), ...relationsActions(relations), ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue })];
+  const actions = [
+    ...issueActions(controls),
+    ...boardActions(boards),
+    ...relationsActions(relations),
+    ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
+    ...settingsActions(settings, { leaveTo: () => {} }),
+  ];
   return (
     <AppLayout
       views={VIEWS}
-      currentView={() => view()}
+      footerViews={FOOTER}
+      currentView={() => (settings.open() ? "settings" : view())}
       // While the details open over the dates have their relationships focused, the main area's context is `relations`.
-      mainContext={() => (gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : onPlanning() ? "planning" : onSprint() ? "sprint" : "list")}
+      mainContext={() => (settings.open() ? "settings" : gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : onPlanning() ? "planning" : onSprint() ? "sprint" : "list")}
       detailsContext={() => (shownOf().focused() ? "relations" : "details")}
       onContext={(context) => {
         issues.focus.context = context;
@@ -263,20 +292,20 @@ export function IssuesApp(props: {
       layer={() => pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
-      detailsShown={() => !gantt() || timeline.detailsPane()}
-      sidebarHiddenAtStart={(name, width) => name === "gantt" && width < SIDEBAR_HIDDEN_BELOW}
+      detailsShown={() => !settings.open() && (!gantt() || timeline.detailsPane())}
+      sidebarHiddenAtStart={(name, width) => name === "settings" || (name === "gantt" && width < SIDEBAR_HIDDEN_BELOW)}
       sidebarOf={(shortcuts) => (
         <>
-          <If when={view() === "issues"}>
+          <If when={view() === "issues" && !settings.open()}>
             <IssuesSidebar issues={issues} shortcuts={shortcuts} />
           </If>
-          <If when={onPlanning()}>
+          <If when={onPlanning() && !settings.open()}>
             <PlanningSidebar planning={planning} issues={issues} shortcuts={shortcuts} />
           </If>
-          <If when={onSprint()}>
+          <If when={onSprint() && !settings.open()}>
             <SprintSidebar sprint={sprint} issues={issues} shortcuts={shortcuts} />
           </If>
-          <If when={gantt()}>
+          <If when={gantt() && !settings.open()}>
             <GanttSidebar timeline={timeline} issues={issues} shortcuts={shortcuts} />
           </If>
         </>
@@ -289,30 +318,33 @@ export function IssuesApp(props: {
         choice.focus.main = focusMain;
         return (
           <>
-            <If when={view() === "issues"}>
+            <If when={view() === "issues" && !settings.open()}>
               <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} again={props.onSetupAgain !== undefined} />
             </If>
-            <If when={onPlanning()}>
+            <If when={onPlanning() && !settings.open()}>
               <PlanningMain planning={planning} issues={issues} shortcuts={shortcuts} />
             </If>
-            <If when={onSprint()}>
+            <If when={onSprint() && !settings.open()}>
               <SprintMain sprint={sprint} issues={issues} shortcuts={shortcuts} />
             </If>
-            <If when={gantt()}>
+            <If when={gantt() && !settings.open()}>
               <GanttMain timeline={timeline} issues={issues} shortcuts={shortcuts} layout={layout} />
+            </If>
+            <If when={settings.open()}>
+              <SettingsMain settings={settings} shortcuts={shortcuts} />
             </If>
           </>
         );
       }}
       detailsOf={(shortcuts) => (
         <>
-          <If when={view() === "issues"}>
+          <If when={view() === "issues" && !settings.open()}>
             <IssueDetails issues={issues} shortcuts={shortcuts} />
           </If>
-          <If when={onPlanning()}>
+          <If when={onPlanning() && !settings.open()}>
             <IssueDetails issues={planning} shortcuts={shortcuts} />
           </If>
-          <If when={onSprint()}>
+          <If when={onSprint() && !settings.open()}>
             <IssueDetails issues={sprint} shortcuts={shortcuts} />
           </If>
           <If when={timeline.detailsPane()}>

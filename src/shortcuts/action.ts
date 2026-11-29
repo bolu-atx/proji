@@ -1,13 +1,13 @@
 // The types of the action list. See docs/shortcuts.md, "One action list".
 
-/** Where an action works. A pane's actions work while that pane has the focus. `relations` is the details
+/** Where an action works. A pane's actions work while that pane has the focus. `settings` is the main area while the Settings view shows. `relations` is the details
  * pane while its relationships have the focus (story 4.2): an action of the pane that should work there lists both.
  * `dialog` actions
  * work only while a layer (a dialog) is open. */
-export type Context = "global" | "list" | "planning" | "sprint" | "timeline" | "details" | "relations" | "dialog";
+export type Context = "global" | "list" | "planning" | "sprint" | "timeline" | "details" | "relations" | "settings" | "dialog";
 
 /** Every context, for checks. */
-export const CONTEXTS: readonly Context[] = ["global", "list", "planning", "sprint", "timeline", "details", "relations", "dialog"];
+export const CONTEXTS: readonly Context[] = ["global", "list", "planning", "sprint", "timeline", "details", "relations", "settings", "dialog"];
 
 /** One thing a person can do. The keyboard, the mouse and (later) the palette all run `run`. */
 export interface Action {

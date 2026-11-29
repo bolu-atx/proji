@@ -92,6 +92,7 @@ fn real_config() -> Config {
         token_command: None,
         start_date_field: None,
         sync_interval_seconds: None,
+        closed_issue_days: None,
     }
 }
 

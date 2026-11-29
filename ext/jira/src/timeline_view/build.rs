@@ -313,7 +313,7 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
         total_rows: u32::try_from(total_rows).unwrap_or(u32::MAX),
         no_dates_rows: u32::try_from(no_dates_rows).unwrap_or(u32::MAX),
         closeable: shown.closeable,
-        notice: closed_notice(u32::try_from(crate::sync::jql::WINDOW_DAYS).unwrap_or(u32::MAX)),
+        notice: closed_notice(crate::config::DEFAULT_CLOSED_DAYS),
         empty,
         no_dates_hint: nothing_to_draw.then(|| {
             "No issue in this project has a start or due date, so there is nothing to draw."

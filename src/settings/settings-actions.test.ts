@@ -1,0 +1,92 @@
+// The Settings actions in the one action list. NONE OF THESE TESTS HAS BEEN RUN.
+import { expect, test } from "nsh/test";
+
+import { appActions } from "../app-actions";
+import { issueActions, type IssueControls } from "../issues/issue-actions";
+import { checkActions } from "../shortcuts/check";
+import { settingsActions, SETTINGS_CLOSED_ID, SETTINGS_OPEN_ID } from "./settings-actions";
+import type { Settings } from "./settings-state";
+
+const calls: string[] = [];
+const on = { open: true, edit: true, save: true, checkToken: true, saveToken: true, confirm: true, discarding: true, plan: false };
+const fake = {
+  open: () => on.open,
+  busy: () => null,
+  plan: () => (on.plan ? {} : null),
+  discarding: () => (on.discarding ? () => {} : null),
+  canEdit: () => on.edit,
+  canSave: () => on.save,
+  canCheckToken: () => on.checkToken,
+  canSaveToken: () => on.saveToken,
+  canConfirmDisconnect: () => on.confirm,
+  show: (at: string | null) => calls.push(`show:${at}`),
+  back: () => calls.push("back"),
+  discard: () => calls.push("discard"),
+  loadChoices: () => calls.push("loadChoices"),
+  check: () => calls.push("check"),
+  save: () => calls.push("save"),
+  checkToken: () => calls.push("checkToken"),
+  saveToken: () => calls.push("saveToken"),
+  showPlan: () => calls.push("showPlan"),
+  confirmDisconnect: () => calls.push("confirm"),
+} as unknown as Settings;
+
+const actions = settingsActions(fake, { leaveTo: () => calls.push("leave") });
+const find = (id: string) => {
+  const action = actions.find((each) => each.id === id);
+  if (action === undefined) throw new Error(`no action ${id}`);
+  return action;
+};
+
+test("the Settings actions pass the checks of the one action list with the other actions", () => {
+  const controls = new Proxy({}, { get: () => () => true }) as unknown as IssueControls;
+  const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+  expect(checkActions([...appActions(layout), ...issueActions(controls), ...actions])).toEqual([]);
+});
+
+test("Settings opens from every view with Cmd+, and from the palette, and the notice's action opens the period", () => {
+  expect(find(SETTINGS_OPEN_ID).keys).toEqual(["mod+,"]);
+  expect(find(SETTINGS_OPEN_ID).contexts).toEqual(["global"]);
+  find(SETTINGS_OPEN_ID).run();
+  find(SETTINGS_CLOSED_ID).run();
+  expect(calls.slice(-2)).toEqual(["show:null", "show:closed"]);
+  expect(find(SETTINGS_CLOSED_ID).contexts).toEqual(["global"]);
+});
+
+test("every action of the view works only in the Settings context and has a label that starts with a verb", () => {
+  for (const action of actions.filter((each) => each.id !== SETTINGS_OPEN_ID && each.id !== SETTINGS_CLOSED_ID)) {
+    expect(action.contexts).toEqual(["settings"]);
+    expect(action.label).toMatch(/^[A-Z][a-z]+ /);
+  }
+});
+
+test("typing never runs an action: no key is a plain character", () => {
+  for (const action of actions) for (const key of action.keys) expect(key === "escape" || key.startsWith("mod+")).toBe(true);
+});
+
+test("each action runs its call, and is disabled when its state says so", () => {
+  const pairs: [string, string][] = [
+    ["settings.back", "back"],
+    ["settings.loadChoices", "loadChoices"],
+    ["settings.check", "check"],
+    ["settings.save", "save"],
+    ["settings.checkToken", "checkToken"],
+    ["settings.saveToken", "saveToken"],
+    ["settings.disconnect", "showPlan"],
+    ["settings.discard", "discard"],
+  ];
+  for (const [id, call] of pairs) {
+    calls.length = 0;
+    find(id).run();
+    expect(calls).toEqual([call]);
+  }
+  on.save = false;
+  on.confirm = false;
+  on.discarding = false;
+  expect(find("settings.save").enabled?.()).toBe(false);
+  expect(find("settings.confirmDisconnect").enabled?.()).toBe(false);
+  expect(find("settings.discard").enabled?.()).toBe(false);
+  expect(find("settings.keepEditing").enabled?.()).toBe(false);
+  on.open = false;
+  expect(find("settings.back").enabled?.()).toBe(false);
+});

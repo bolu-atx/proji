@@ -29,6 +29,8 @@ import { DETAILS, MAIN_MIN, SIDEBAR } from "./sizes";
  * is a main area that needs none. */
 export function AppLayout(props: {
   views: readonly RailView[];
+  /** Views at the bottom of the rail (Settings). */
+  footerViews?: readonly RailView[];
   currentView: () => string | null;
   mainContext: () => Context;
   /** The context while the details pane has the focus. Default `details`. A view with a focus place inside the pane (the
@@ -58,7 +60,7 @@ export function AppLayout(props: {
 }) {
   const layout = createLayout({
     viewKey: () => props.currentView() ?? NO_VIEW,
-    knownViews: [NO_VIEW, ...props.views.map((view) => view.id)],
+    knownViews: [NO_VIEW, ...props.views.map((view) => view.id), ...(props.footerViews ?? []).map((view) => view.id)],
     mainContext: props.mainContext,
     detailsShown: props.detailsShown,
     sidebarHiddenAtStart: props.sidebarHiddenAtStart,
@@ -90,7 +92,7 @@ export function AppLayout(props: {
         </View>
       </AppTitleBar>
       <View class="flex-1 flex-row">
-        <Rail views={props.views} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />
+        <Rail views={props.views} footer={props.footerViews} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />
         <PaneGroup onWidth={layout.setGroupWidth}>
           <Pane
             testID="pane:sidebar"
