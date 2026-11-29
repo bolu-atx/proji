@@ -372,6 +372,64 @@ For Rust tests that need the whole UI, use `nsh_testing::Headless`. See
 `rust-testing.md` in the NSH guides. Put shared test code in
 `ext/jira/tests/common/mod.rs`. Use a different temporary folder for each test.
 
+## Local Jira
+
+**Written, not run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the
+dev app on it. Use it to try every relationship, status, date and board case by hand. It is not live Jira: it
+proves nothing about a real site.
+
+```bash
+scripts/local-jira.sh                        # the mock + the dev app. Close the window or press Ctrl+C to stop
+scripts/local-jira.sh --server-only          # only the mock; prints the exact settings for the app
+scripts/local-jira.sh --keep-data DIR --port 18080   # keep the app's data in DIR across runs
+scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fixtures
+```
+
+- **The fixture** is `scripts/e2e/fixtures/jira-full.json`. Its top-level `note` lists each case and the keys that
+  show it. APP is a Scrum project and OPS a Kanban project (both synced). WEB is not synced: it is only the far end
+  of parents and links. OPS also has 300 generated issues, for scrolling and paging. Labels that start with `lj-`
+  give a test a few rows to look at.
+- **Dates.** `duedate` and the start field are fixed days (the mock does not resolve `@now` in them). The fixture
+  names the day it was written (`anchor_date`). The launcher moves these days to today (`--fixed-dates` stops
+  that), so "overdue" stays true. The end-to-end runner does not move them, so its numbers are exact.
+- **Safe settings.** The script starts again under `scripts/safe-env.sh`, which clears every `JIRA*`, `ATLASSIAN*` and
+  `PROJI*` variable (exit 97 if it cannot) and makes two new empty folders. It then refuses to go on unless
+  `safe-env.sh --check` holds, writes a made-up `config.toml` there, and sets exactly four variables:
+  `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` (the mock on `127.0.0.1`) and `JIRA_API_TOKEN` (the
+  fixture's fake token: the script refuses any token that does not start with `FAKE`). It checks this again just
+  before the app starts. It never writes a `credentials.json`. The app never reads one while `JIRA_API_BASE` is set.
+- **Stopping.** On exit, Ctrl+C, TERM and HUP the script stops only the process groups that it started, by ID, and
+  removes only its own temporary folder (`safe-env.sh` removes the other two). It prints the mock's log path while it
+  runs, and at the end every `unknown mock request:` line: they show what the mock cannot serve yet.
+- **`--keep-data DIR`.** DIR must be empty or hold the marker file `.local-jira-keep` that this script wrote. It can
+  never be in `~/Library`, in the repository, or be `/` or your home folder (symbolic links are resolved first, and
+  the check ignores case). The app names its database file after the mock's address, port included: a restart finds
+  its data only with the same `--port`. That needs a `--port` option in `mock_jira.py` (not there yet: the script
+  stops with the exact change).
+- **Not confirmed.** That `nsh run` passes the environment to the app, and that it stays in the foreground. Both are
+  assumed from `nsh test` and from `scripts/safe-env.sh`, which relies on the first for `nsh run` too. If `nsh run`
+  returns in under 5 seconds, the script says so.
+
+Scenarios on this fixture (the real app code, written, not run; each folder is in `scripts/e2e/scenarios/`):
+
+| Scenario | What it should catch |
+| --- | --- |
+| `full-sync` | Wrong row count (356: 354 issues and 2 context issues), a parent in a project that is not synced, a parent closed long ago, a parent that Jira does not find, the 90-day rule (89 days in, 91 days out), dates, people, and every saved link (31) with its saved or unsaved ends |
+| `full-tree` | Wrong parent for a row, wrong level (down to level 7), blocked, blocking and "below" markers, counts, a loop that is cut in the wrong place, and the status groups (two statuses named Blocked, an unknown category) |
+| `full-relations` | The sections of APP-52: parent path, child, blockers in order (open, unknown, done), and one group for each other link type, and the links that lead to issues that are not saved |
+| `full-filter` | A version name in two projects, a status name in two categories, and the counts of the Blocked choices |
+| `full-details` | 17 comments over four pages, no description and no comments, and HTML or Markdown that must show as plain text |
+
+**Scenarios to add when these stories merge** (keys and results are from the fixture; each needs a new scenario folder
+that uses `jira-full.json`):
+
+| Story | Scenario to add |
+| --- | --- |
+| Board sync (7.1 TSX) | After the first sync, the store holds boards 11, 12 (APP) and 13 (OPS). Board 11 has 4 closed, 2 active and 2 future sprints, and 16 backlog issues. WEB-6 and APP-12 are board issues that are not in the sync scope. APP-26 is in sprints 22 and 23 and APP-17 in 21 and 23. Column limits: "In Progress" (max 3) holds 7 cards of sprint 23, so it is broken. "In Review" (1 to 2) holds APP-26 and APP-38, so it holds. "Staging" is empty. APP-41 and APP-45 have unmapped statuses. Points: APP-16 is 5, APP-23 is 2.5, APP-24 is 0, APP-27 and APP-42 are null (shown as "no estimate"). Board 12 counts issues, board 13 has no sprints and no estimates |
+| Timeline | APP-2 is a bar from 2026-11-02 to 2026-12-18. APP-24 is a diamond, APP-35 a start marker, APP-33 a warning (start after due), APP-32 "No dates". APP-3 has no dates and its bracket is calculated from its children, 2026-11-10 to 2026-12-20, ignoring APP-33. APP-30 and APP-31 are outside APP-2's range. APP-26 and APP-41 are overdue. A blocker line from APP-23 (due 12-01) to APP-22 (start 11-16) is a date conflict, and from OPS-1024 to OPS-1025 too. Use `--fixed-dates` or the runner for exact days |
+| Quick find | "Rotate" finds OPS-1002 only. A search for an emoji finds OPS-1016. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. The two Alex Kim accounts are told apart |
+| Writes | Only with the write mock (8.x): a status change of APP-23, an assignment to the signed-in user (acc-e2e-0001), a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. Each needs its route in `mock_jira.py` first |
+
 ## Live Jira
 
 Live Jira is not part of verification. ghit's Jira tests do not use it either.

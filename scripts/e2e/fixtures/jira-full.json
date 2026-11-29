@@ -1,0 +1,7205 @@
+{
+ "note": "HOW TO READ: made-up data and a fake token for the whole local Jira. APP is a Scrum project, OPS is a Kanban project (APP-1.. and OPS-1001.. are written by hand, OPS-1.. OPS-300 come from `generate` and have no parents or links), WEB is NOT synced: it is only the far end of parents and links. Issue IDs: APP-n is 20000+n, OPS-10nn is 300nn (OPS-1001 is 30001), WEB-n is 40000+n. Link IDs run from 60001. Times such as @now-3d stay current. DATES (duedate, the start field) are fixed calendar days that were written on `anchor_date` (2026-11-29); scripts/local-jira.sh moves them to today, scripts/e2e/run.sh does not. Labels that start with lj- are handles for tests (a filter on one shows a few rows): lj-tree-a (10 issues), lj-tree-b (9), lj-rel (12), lj-status (6), lj-details (OPS-1011 to OPS-1014), lj-ops (9), lj-labels (APP-70).\nHIERARCHY: initiative at level 2: APP-1. Epics at level 1: APP-2, APP-3, APP-4, APP-5 (done), APP-6 (no children), APP-10 (closed 200 days ago, so context only). Renamed epic type at level 1 ('Feature'): OPS-1001. A type named Epic that is level 0: OPS-1006 (child OPS-1007). Story with no epic: APP-42. No children: APP-6, APP-42. Deep tree (7 levels, more than Jira allows, for the indent rule): APP-1 > APP-2 > APP-16 > APP-18 > APP-19 > APP-20 > APP-21. Parent in a project that is not synced: APP-8 and OPS-1020 under WEB-1 (a context issue shared by both). Parent that Jira says is not available: APP-9 (parent ID 49999, listed in bulk_missing). Parent closed long ago: APP-11 under APP-10. Parent loop (artificial): APP-14 and APP-15. Subtasks: APP-17, 18, 60, OPS-1004, OPS-1027.\nSTATUSES: To Do, In Progress, In Review (APP-26), Backlog (OPS-1026), Done, Won't Do (APP-27, APP-72, OPS-1019, OPS-1027). Two statuses named Blocked in two categories: APP-41 (In Progress category) and OPS-1005 (To Do category). Waiting: APP-45 (APP board: on no column). Waiting for vendor: OPS-1008. Unknown category 'undefined': OPS-1009 (synced) and WEB-4 (link end). A status with no category at all: WEB-5 (link end). Closed recently: APP-13 (20 days ago), APP-17 (8), APP-25 (12), APP-44 (5), APP-73 (89 days: still synced), OPS-1018 (45). Closed long ago and NOT synced: APP-12 (150 days), APP-74 (91 days), OPS-1017 (100 days); APP-10 (200 days) is saved only as a parent.\nBLOCKS (type name, any case): open blocker APP-23 blocks APP-22. Done blocker only (not blocked): APP-25 blocks APP-24. Blocker in a project that is not synced: WEB-3 blocks APP-38. Blocker in another synced project: OPS-1005 blocks APP-39. Several blockers for one issue: APP-37 and OPS-1005 block APP-39; APP-66 (open) and APP-65 (done) block APP-64 (mixed); OPS-1003, OPS-1021 block OPS-1002. Chain: APP-46 > APP-47 > APP-48. Cycle: APP-49 and APP-50 block each other. Unknown blockers: WEB-4 (category undefined) and WEB-5 (no category) block APP-51, which has no open blocker, so its state is unknown. Unavailable end: not served (the mock needs the end in its data). Blocked issue below a closed parent: APP-40 below APP-5. Done issue with an open blocker: APP-44 (blocker APP-45). Type name BLOCKS in capitals: OPS-1021 blocks OPS-1002 (counts). Type name Blocker (not a blocker): APP-62 and APP-63. Done blocker from a project that is not synced: WEB-7 blocks OPS-1003. With the whole view: 14 issues are Blocked, 15 are Blocking, 1 is Unknown (APP-51). Link IDs: see the table at the end of this note.\nOTHER LINKS (hub APP-52): relates to OPS-1010 and is related by APP-56; duplicates APP-57; is duplicated by APP-58; clones APP-59 (type Cloners); documents WEB-2 (custom type Documents, WEB-2 is not synced). APP-52 also has parent APP-2, child APP-60 and the blockers APP-54 (open), WEB-4 (unknown), APP-55 (done) and blocks APP-53.\nDATES: both: APP-2, APP-16, APP-22. Only due: APP-24 (diamond), APP-36, APP-26 (overdue). Only start: APP-35. None, set to null: APP-32. None, not sent: most others. Overdue and open: APP-26 (due 2026-11-20), APP-41 (11-18), OPS-1005 (11-25), OPS-1023. Done late: APP-25 (due 11-14, closed 12 days before the anchor), APP-17, OPS-1022. One day: APP-34. Start after due: APP-33. A child outside its parent's range: APP-30 ends after APP-2 (12-18), APP-31 starts before APP-2 (11-02). Parent with dates only from its children: APP-3 (children APP-24, 25, 28, 29, 32, 33, 34, 35, 36): the valid range is 2026-11-10 (APP-25 start) to 2026-12-20 (APP-24 due); APP-33 (start after due) is invalid and must be ignored. Blocker that ends after the issue it blocks starts: APP-23 (due 12-01) blocks APP-22 (start 11-16); OPS-1024 (due 12-20) blocks OPS-1025 (start 12-05).\nPEOPLE AND FIELDS: the signed-in user (acc-e2e-0001, Local Tester): APP-3, APP-28, APP-29, APP-52, APP-60, OPS-1003, OPS-1013. Two people named Alex Kim: acc-alex-0004 (APP-26, APP-49, APP-50, APP-61, OPS-1010) and acc-alex-0005 (APP-41, APP-71, OPS-1005). Unassigned: APP-6, APP-11, APP-42, OPS-1012, OPS-1026. Names with accents and right to left text: Zoë Müller (APP-4, 37, 39, OPS-1008) and رنا الحداد (APP-51, APP-70, OPS-1007, OPS-1016). Priorities (site order Highest, High, Medium, Low, Lowest, ids 1 to 5): Highest on APP-2, 22, 26, 61, OPS-1005; High on APP-1, 3; Lowest on APP-21, 42, 69. Priority null: APP-67. Priority not sent: APP-68, OPS-1026. Many labels (16): APP-70. Versions: 1.0 of APP (id 700) on APP-2, 13, 16, 22, 52; 1.0 of OPS (id 800, same name) on OPS-1001, 1002, 1003, 1010, 1020; 1.1 (701), 2.0 (702) on APP; 2026.12 (801) on OPS-1005. No version: most issues. Long title: OPS-1015. Emoji and right to left text: OPS-1016. Story points (customfield_10002): 5 (APP-16), 3, 2.5 (APP-23), 0 (APP-24), 0.5 (APP-70), null (APP-27, APP-42), not sent (most tasks and bugs).\nDETAILS: rich text with a heading, marks, lists, task list, table, code block, quote, rule, panel, mention, emoji, date, status lozenge, an image (media) and an unknown node: OPS-1002 and OPS-1011. Empty description (null) and no comments: OPS-1012. Empty document: OPS-1026. Many comments (17, served 5 to a page, so 4 pages): OPS-1013. Text that tries to be HTML or Markdown (must show as plain text): OPS-1014 (title and description), a comment on OPS-1011. Comments on OPS-1002 and OPS-1011.\nBOARDS: board 11 'APP Scrum' (Scrum, estimates in Story points, issue-count limits): sprints 21, 22, 27, 28 closed (4 closed), 23 'Sprint 26' and 24 'Hotfix week' active (two active), 25 'Sprint 27' future with dates, 26 'Sprint 28 (no dates)' future with none, and a backlog (APP-42, 45, 41, 9, 8, 67, 68, 69, 70, 71, 75, 31, 33, 34, 35, 36). Column 'In Progress' has max 3 and sprint 23 has seven cards in it (APP-16, 18, 22, 28, 37, 40, 52): the limit is broken. Column 'To Do' holds APP-23, 29, 60 and WEB-6, column 'Done' holds APP-17 and APP-25. Column 'In Review' has min 1 and max 2 and holds APP-26 and APP-38: met. Column 'Staging' has no statuses and no cards. Last column with statuses: Done (Done and Won't Do). Unmapped statuses (on no column): Blocked, Waiting, and every OPS-only status: APP-41, APP-45. Estimates: 5, 3, 2.5, 0, 0.5, null (APP-27, APP-42), not sent. An issue in two sprints' lists: APP-26 (sprints 22 and 23) and APP-17 (sprints 21 and 23). A board issue from another project: WEB-6 (in sprint 23). An issue on the board that is not synced (closed long ago): APP-12 (sprint 28). Board 12 'APP Bugs (counts issues)' (Scrum, estimation issueCount, one active sprint 29, constraint issueCountExclSubs). Board 13 'OPS Flow' (Kanban, no sprints, no estimates, about 280 issues, so board pages of 40).\nPAGING: search 25 to a page; boards 2, sprints 3, board issues 40, comments 5, priorities 2 to a page. OPS has 258 generated issues (300 made, 42 closed long ago and not synced) in addition to the hand-written ones.\nSYNC COUNTS (by hand, see the checks in the report): 96 hand-written issues are in the sync scope (70 in APP, 26 in OPS) plus 258 generated in OPS = 354 issues; 2 context issues (WEB-1 and APP-10); so 356 rows, and 31 links.\nLINK IDS: 60001 Blocks APP-23 > APP-22, 60002 Blocks APP-25 > APP-24, 60003 Blocks WEB-3 > APP-38, 60004 Blocks OPS-1005 > APP-39, 60005 Blocks APP-37 > APP-39, 60006 Blocks APP-41 > APP-40, 60007 Blocks APP-45 > APP-44, 60008 Blocks APP-46 > APP-47, 60009 Blocks APP-47 > APP-48, 60010 Blocks APP-49 > APP-50, 60011 Blocks APP-50 > APP-49, 60012 Blocks WEB-4 > APP-51, 60013 Blocks WEB-5 > APP-51, 60014 Blocks APP-52 > APP-53, 60015 Blocks APP-54 > APP-52, 60016 Blocks APP-55 > APP-52, 60017 Blocks WEB-4 > APP-52, 60018 BLOCKS OPS-1021 > OPS-1002, 60019 Blocker APP-62 > APP-63, 60020 Blocks APP-65 > APP-64, 60021 Blocks APP-66 > APP-64, 60022 Relates APP-52 > OPS-1010, 60023 Relates APP-56 > APP-52, 60024 Duplicate APP-52 > APP-57, 60025 Duplicate APP-58 > APP-52, 60026 Cloners APP-52 > APP-59, 60027 Documents APP-52 > WEB-2, 60028 Blocks OPS-1024 > OPS-1025, 60029 Blocks WEB-7 > OPS-1003, 60030 Blocks OPS-1003 > OPS-1002, 60031 Blocks APP-61 > APP-26",
+ "anchor_date": "2026-11-29",
+ "local_jira": {
+  "projects": [
+   "APP",
+   "OPS"
+  ],
+  "start_date_field": "customfield_10015"
+ },
+ "auth": {
+  "email": "e2e@example.test",
+  "token": "FAKE-proji-e2e-token-4c1d9b=?>"
+ },
+ "myself": {
+  "accountId": "acc-e2e-0001",
+  "displayName": "Local Tester",
+  "emailAddress": "e2e@example.test",
+  "active": true
+ },
+ "page_size": 25,
+ "comment_page": 5,
+ "priority_page_size": 2,
+ "bulk_missing": [
+  "49999"
+ ],
+ "projects": {
+  "APP": {
+   "short": {
+    "id": "10001",
+    "key": "APP",
+    "name": "App Platform"
+   },
+   "full": {
+    "id": "10001",
+    "key": "APP",
+    "name": "App Platform",
+    "projectTypeKey": "software"
+   }
+  },
+  "OPS": {
+   "short": {
+    "id": "10002",
+    "key": "OPS",
+    "name": "Operations"
+   },
+   "full": {
+    "id": "10002",
+    "key": "OPS",
+    "name": "Operations",
+    "projectTypeKey": "software"
+   }
+  },
+  "WEB": {
+   "short": {
+    "id": "10003",
+    "key": "WEB",
+    "name": "Web Studio"
+   },
+   "full": {
+    "id": "10003",
+    "key": "WEB",
+    "name": "Web Studio",
+    "projectTypeKey": "software"
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "summary",
+   "name": "Summary",
+   "custom": false,
+   "schema": {
+    "type": "string",
+    "system": "summary"
+   }
+  },
+  {
+   "id": "duedate",
+   "name": "Due date",
+   "custom": false,
+   "schema": {
+    "type": "date",
+    "system": "duedate"
+   }
+  },
+  {
+   "id": "customfield_10002",
+   "name": "Story points",
+   "custom": true,
+   "schema": {
+    "type": "number",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float",
+    "customId": 10002
+   }
+  },
+  {
+   "id": "customfield_10015",
+   "name": "Start date",
+   "custom": true,
+   "schema": {
+    "type": "date",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+    "customId": 10015
+   }
+  },
+  {
+   "id": "customfield_10016",
+   "name": "Start date",
+   "custom": true,
+   "schema": {
+    "type": "date",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+    "customId": 10016
+   }
+  },
+  {
+   "id": "customfield_10018",
+   "name": "Planned start",
+   "custom": true,
+   "schema": {
+    "type": "datetime",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datetime",
+    "customId": 10018
+   }
+  }
+ ],
+ "priorities": [
+  {
+   "id": "1",
+   "name": "Highest"
+  },
+  {
+   "id": "2",
+   "name": "High"
+  },
+  {
+   "id": "3",
+   "name": "Medium"
+  },
+  {
+   "id": "4",
+   "name": "Low"
+  },
+  {
+   "id": "5",
+   "name": "Lowest"
+  }
+ ],
+ "issues": [
+  {
+   "id": "20001",
+   "key": "APP-1",
+   "project": "APP",
+   "fields": {
+    "summary": "Platform 2027",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10009",
+     "name": "Initiative",
+     "hierarchyLevel": 2,
+     "subtask": false
+    },
+    "labels": [
+     "plan"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-574559m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "The top of the tree: an initiative at level 2."
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "20002",
+   "key": "APP-2",
+   "project": "APP",
+   "fields": {
+    "summary": "Faster sync",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "backend",
+     "sync",
+     "lj-tree-b"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-573118m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-12-18",
+    "customfield_10015": "2026-11-02",
+    "fixVersions": [
+     {
+      "id": "700",
+      "name": "1.0"
+     }
+    ]
+   },
+   "parent": "20001"
+  },
+  {
+   "id": "20003",
+   "key": "APP-3",
+   "project": "APP",
+   "fields": {
+    "summary": "Keyboard everywhere",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "ui",
+     "keyboard"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-571677m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "fixVersions": []
+   },
+   "parent": "20001"
+  },
+  {
+   "id": "20004",
+   "key": "APP-4",
+   "project": "APP",
+   "fields": {
+    "summary": "Offline mode",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "offline"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-570236m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-30",
+    "customfield_10015": "2026-11-15",
+    "fixVersions": []
+   },
+   "parent": "20001"
+  },
+  {
+   "id": "20005",
+   "key": "APP-5",
+   "project": "APP",
+   "fields": {
+    "summary": "Legacy importer",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "import",
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-568795m",
+    "updated": "@now-10d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-11-10",
+    "customfield_10015": "2026-10-01",
+    "fixVersions": []
+   },
+   "parent": "20001",
+   "changed": "@now-10d"
+  },
+  {
+   "id": "20006",
+   "key": "APP-6",
+   "project": "APP",
+   "fields": {
+    "summary": "Empty epic",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-567354m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20008",
+   "key": "APP-8",
+   "project": "APP",
+   "fields": {
+    "summary": "Share the login page",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui",
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-564472m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "fixVersions": [],
+    "customfield_10002": 3
+   },
+   "parent": "40001"
+  },
+  {
+   "id": "20009",
+   "key": "APP-9",
+   "project": "APP",
+   "fields": {
+    "summary": "Orphaned by Jira",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-563031m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   },
+   "parent": "49999"
+  },
+  {
+   "id": "20010",
+   "key": "APP-10",
+   "project": "APP",
+   "fields": {
+    "summary": "Old migration",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "old"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-561590m",
+    "updated": "@now-200d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-200d"
+  },
+  {
+   "id": "20011",
+   "key": "APP-11",
+   "project": "APP",
+   "fields": {
+    "summary": "Finish the old migration cleanup",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "old",
+     "lj-tree-b"
+    ],
+    "assignee": null,
+    "created": "@now-560149m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": [],
+    "customfield_10002": 2
+   },
+   "parent": "20010"
+  },
+  {
+   "id": "20012",
+   "key": "APP-12",
+   "project": "APP",
+   "fields": {
+    "summary": "Closed long ago and not needed",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-558708m",
+    "updated": "@now-150d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-150d"
+  },
+  {
+   "id": "20013",
+   "key": "APP-13",
+   "project": "APP",
+   "fields": {
+    "summary": "Ship the first sync",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "backend",
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-557267m",
+    "updated": "@now-20d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-11-12",
+    "customfield_10015": "2026-11-03",
+    "fixVersions": [
+     {
+      "id": "700",
+      "name": "1.0"
+     }
+    ],
+    "customfield_10002": 8
+   },
+   "parent": "20002",
+   "changed": "@now-20d"
+  },
+  {
+   "id": "20014",
+   "key": "APP-14",
+   "project": "APP",
+   "fields": {
+    "summary": "Loop A",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-b"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-555826m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "parent": "20015"
+  },
+  {
+   "id": "20015",
+   "key": "APP-15",
+   "project": "APP",
+   "fields": {
+    "summary": "Loop B",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-b"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-554385m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "parent": "20014"
+  },
+  {
+   "id": "20016",
+   "key": "APP-16",
+   "project": "APP",
+   "fields": {
+    "summary": "Store issues by ID",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "backend",
+     "lj-tree-b"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-552944m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-04",
+    "customfield_10015": "2026-11-09",
+    "fixVersions": [
+     {
+      "id": "700",
+      "name": "1.0"
+     },
+     {
+      "id": "701",
+      "name": "1.1"
+     }
+    ],
+    "customfield_10002": 5
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20017",
+   "key": "APP-17",
+   "project": "APP",
+   "fields": {
+    "summary": "Add the issue ID index",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "backend"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-551503m",
+    "updated": "@now-8d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-11-20",
+    "customfield_10015": "2026-11-12",
+    "fixVersions": [],
+    "customfield_10002": 1
+   },
+   "parent": "20016",
+   "changed": "@now-8d"
+  },
+  {
+   "id": "20018",
+   "key": "APP-18",
+   "project": "APP",
+   "fields": {
+    "summary": "Write the migration",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "backend",
+     "lj-tree-b"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-550062m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-02",
+    "customfield_10015": "2026-11-23",
+    "fixVersions": [],
+    "customfield_10002": 2
+   },
+   "parent": "20016"
+  },
+  {
+   "id": "20019",
+   "key": "APP-19",
+   "project": "APP",
+   "fields": {
+    "summary": "Dry run on a copy (level 5)",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "lj-tree-b"
+    ],
+    "assignee": null,
+    "created": "@now-548621m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   },
+   "parent": "20018"
+  },
+  {
+   "id": "20020",
+   "key": "APP-20",
+   "project": "APP",
+   "fields": {
+    "summary": "Check the row count (level 6)",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "lj-tree-b"
+    ],
+    "assignee": null,
+    "created": "@now-547180m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   },
+   "parent": "20019"
+  },
+  {
+   "id": "20021",
+   "key": "APP-21",
+   "project": "APP",
+   "fields": {
+    "summary": "Record the result (level 7)",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "lj-tree-b"
+    ],
+    "assignee": null,
+    "created": "@now-545739m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "5",
+     "name": "Lowest"
+    },
+    "fixVersions": []
+   },
+   "parent": "20020"
+  },
+  {
+   "id": "20022",
+   "key": "APP-22",
+   "project": "APP",
+   "fields": {
+    "summary": "Retry after a rate limit",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "backend",
+     "sync"
+    ],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-544298m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-12-11",
+    "customfield_10015": "2026-11-16",
+    "fixVersions": [
+     {
+      "id": "700",
+      "name": "1.0"
+     }
+    ],
+    "customfield_10002": 3
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20023",
+   "key": "APP-23",
+   "project": "APP",
+   "fields": {
+    "summary": "Honor Retry-After on 429",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "backend",
+     "sync"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-542857m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-01",
+    "customfield_10015": "2026-11-25",
+    "fixVersions": [],
+    "customfield_10002": 2.5
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20024",
+   "key": "APP-24",
+   "project": "APP",
+   "fields": {
+    "summary": "Collapse groups",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui"
+    ],
+    "assignee": null,
+    "created": "@now-541416m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-20",
+    "fixVersions": [],
+    "customfield_10002": 0
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20025",
+   "key": "APP-25",
+   "project": "APP",
+   "fields": {
+    "summary": "Spike: group state",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-539975m",
+    "updated": "@now-12d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "duedate": "2026-11-14",
+    "customfield_10015": "2026-11-10",
+    "fixVersions": []
+   },
+   "parent": "20003",
+   "changed": "@now-12d"
+  },
+  {
+   "id": "20026",
+   "key": "APP-26",
+   "project": "APP",
+   "fields": {
+    "summary": "Sync stalls on an empty page",
+    "status": {
+     "id": "4",
+     "name": "In Review",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "bug",
+     "sync"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0004",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-538534m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-11-20",
+    "fixVersions": [
+     {
+      "id": "701",
+      "name": "1.1"
+     }
+    ],
+    "customfield_10002": 3
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20027",
+   "key": "APP-27",
+   "project": "APP",
+   "fields": {
+    "summary": "Cache the project list",
+    "status": {
+     "id": "6",
+     "name": "Won't Do",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "perf"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-537093m",
+    "updated": "@now-30d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": [],
+    "customfield_10002": null
+   },
+   "parent": "20002",
+   "changed": "@now-30d"
+  },
+  {
+   "id": "20028",
+   "key": "APP-28",
+   "project": "APP",
+   "fields": {
+    "summary": "Command palette actions",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui",
+     "keyboard"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-535652m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-09",
+    "customfield_10015": "2026-11-23",
+    "fixVersions": [],
+    "customfield_10002": 5
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20029",
+   "key": "APP-29",
+   "project": "APP",
+   "fields": {
+    "summary": "Shortcut help overlay",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui",
+     "keyboard"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-534211m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-15",
+    "customfield_10015": "2026-12-01",
+    "fixVersions": [],
+    "customfield_10002": 2
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20030",
+   "key": "APP-30",
+   "project": "APP",
+   "fields": {
+    "summary": "Sync status in the sidebar",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui",
+     "sync"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-532770m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-31",
+    "customfield_10015": "2026-12-10",
+    "fixVersions": [],
+    "customfield_10002": 3
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20031",
+   "key": "APP-31",
+   "project": "APP",
+   "fields": {
+    "summary": "Early prototype",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "sync"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-531329m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "duedate": "2026-11-05",
+    "customfield_10015": "2026-10-20",
+    "fixVersions": [],
+    "customfield_10002": 1
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20032",
+   "key": "APP-32",
+   "project": "APP",
+   "fields": {
+    "summary": "No dates at all",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-529888m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": null,
+    "duedate": null,
+    "customfield_10015": null,
+    "fixVersions": []
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20033",
+   "key": "APP-33",
+   "project": "APP",
+   "fields": {
+    "summary": "Start after due",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-528447m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-02",
+    "customfield_10015": "2026-12-10",
+    "fixVersions": []
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20034",
+   "key": "APP-34",
+   "project": "APP",
+   "fields": {
+    "summary": "One day only",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-527006m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-03",
+    "customfield_10015": "2026-12-03",
+    "fixVersions": []
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20035",
+   "key": "APP-35",
+   "project": "APP",
+   "fields": {
+    "summary": "Start only",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-525565m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "customfield_10015": "2026-12-05",
+    "fixVersions": []
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20036",
+   "key": "APP-36",
+   "project": "APP",
+   "fields": {
+    "summary": "Due only",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-524124m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-12",
+    "fixVersions": []
+   },
+   "parent": "20003"
+  },
+  {
+   "id": "20037",
+   "key": "APP-37",
+   "project": "APP",
+   "fields": {
+    "summary": "Cache details for offline",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "offline"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-522683m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-14",
+    "customfield_10015": "2026-11-18",
+    "fixVersions": [],
+    "customfield_10002": 5
+   },
+   "parent": "20004"
+  },
+  {
+   "id": "20038",
+   "key": "APP-38",
+   "project": "APP",
+   "fields": {
+    "summary": "Offline banner",
+    "status": {
+     "id": "4",
+     "name": "In Review",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "offline",
+     "ui"
+    ],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-521242m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-08",
+    "customfield_10015": "2026-11-26",
+    "fixVersions": [],
+    "customfield_10002": 2
+   },
+   "parent": "20004"
+  },
+  {
+   "id": "20039",
+   "key": "APP-39",
+   "project": "APP",
+   "fields": {
+    "summary": "Queue writes while offline",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "offline"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-519801m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-30",
+    "customfield_10015": "2026-12-15",
+    "fixVersions": [],
+    "customfield_10002": 8
+   },
+   "parent": "20004"
+  },
+  {
+   "id": "20040",
+   "key": "APP-40",
+   "project": "APP",
+   "fields": {
+    "summary": "Import from CSV",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "import",
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-518360m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 3
+   },
+   "parent": "20005"
+  },
+  {
+   "id": "20041",
+   "key": "APP-41",
+   "project": "APP",
+   "fields": {
+    "summary": "CSV parser drops quoted commas",
+    "status": {
+     "id": "7",
+     "name": "Blocked",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "import",
+     "bug",
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0005",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-516919m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-11-18",
+    "fixVersions": [],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "20042",
+   "key": "APP-42",
+   "project": "APP",
+   "fields": {
+    "summary": "Fix a typo in settings",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs"
+    ],
+    "assignee": null,
+    "created": "@now-515478m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "5",
+     "name": "Lowest"
+    },
+    "fixVersions": [],
+    "customfield_10002": null
+   }
+  },
+  {
+   "id": "20044",
+   "key": "APP-44",
+   "project": "APP",
+   "fields": {
+    "summary": "Polish the empty state",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "ui"
+    ],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-512596m",
+    "updated": "@now-5d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   },
+   "changed": "@now-5d"
+  },
+  {
+   "id": "20045",
+   "key": "APP-45",
+   "project": "APP",
+   "fields": {
+    "summary": "Write the empty-state copy",
+    "status": {
+     "id": "8",
+     "name": "Waiting",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs",
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-511155m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   }
+  },
+  {
+   "id": "20046",
+   "key": "APP-46",
+   "project": "APP",
+   "fields": {
+    "summary": "Chain 1: base library",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-509714m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "20047",
+   "key": "APP-47",
+   "project": "APP",
+   "fields": {
+    "summary": "Chain 2: protocol",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-508273m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "20048",
+   "key": "APP-48",
+   "project": "APP",
+   "fields": {
+    "summary": "Chain 3: client",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-506832m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "20049",
+   "key": "APP-49",
+   "project": "APP",
+   "fields": {
+    "summary": "Cycle A",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0004",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-505391m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   }
+  },
+  {
+   "id": "20050",
+   "key": "APP-50",
+   "project": "APP",
+   "fields": {
+    "summary": "Cycle B",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0004",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-503950m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   }
+  },
+  {
+   "id": "20051",
+   "key": "APP-51",
+   "project": "APP",
+   "fields": {
+    "summary": "Waits on an unknown status",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-rana-0009",
+     "displayName": "رنا الحداد"
+    },
+    "created": "@now-502509m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20052",
+   "key": "APP-52",
+   "project": "APP",
+   "fields": {
+    "summary": "Every kind of link",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel",
+     "backend"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-501068m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-06",
+    "customfield_10015": "2026-11-27",
+    "fixVersions": [
+     {
+      "id": "700",
+      "name": "1.0"
+     }
+    ],
+    "customfield_10002": 5,
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "The hub of the relationship checks."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "parent": "20002"
+  },
+  {
+   "id": "20053",
+   "key": "APP-53",
+   "project": "APP",
+   "fields": {
+    "summary": "Blocked by the hub",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": null,
+    "created": "@now-499627m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20054",
+   "key": "APP-54",
+   "project": "APP",
+   "fields": {
+    "summary": "Open blocker of the hub",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-498186m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20055",
+   "key": "APP-55",
+   "project": "APP",
+   "fields": {
+    "summary": "Done blocker of the hub",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-496745m",
+    "updated": "@now-6d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-6d"
+  },
+  {
+   "id": "20056",
+   "key": "APP-56",
+   "project": "APP",
+   "fields": {
+    "summary": "Relates to the hub",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": null,
+    "created": "@now-495304m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20057",
+   "key": "APP-57",
+   "project": "APP",
+   "fields": {
+    "summary": "Duplicated by the hub",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-493863m",
+    "updated": "@now-15d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-15d"
+  },
+  {
+   "id": "20058",
+   "key": "APP-58",
+   "project": "APP",
+   "fields": {
+    "summary": "Duplicates the hub",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-492422m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20059",
+   "key": "APP-59",
+   "project": "APP",
+   "fields": {
+    "summary": "Cloned by the hub",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-490981m",
+    "updated": "@now-40d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-40d"
+  },
+  {
+   "id": "20060",
+   "key": "APP-60",
+   "project": "APP",
+   "fields": {
+    "summary": "A subtask of the hub",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-489540m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 1
+   },
+   "parent": "20052"
+  },
+  {
+   "id": "20061",
+   "key": "APP-61",
+   "project": "APP",
+   "fields": {
+    "summary": "Hotfix: login loop",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "bug",
+     "hotfix"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0004",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-488099m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-11-30",
+    "customfield_10015": "2026-11-28",
+    "fixVersions": [
+     {
+      "id": "701",
+      "name": "1.1"
+     }
+    ],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "20062",
+   "key": "APP-62",
+   "project": "APP",
+   "fields": {
+    "summary": "A link of a type that is not Blocks",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-486658m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20063",
+   "key": "APP-63",
+   "project": "APP",
+   "fields": {
+    "summary": "Held up, but no marker",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-485217m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20064",
+   "key": "APP-64",
+   "project": "APP",
+   "fields": {
+    "summary": "Mixed blockers",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-483776m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 3
+   }
+  },
+  {
+   "id": "20065",
+   "key": "APP-65",
+   "project": "APP",
+   "fields": {
+    "summary": "Done blocker",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-482335m",
+    "updated": "@now-9d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-9d"
+  },
+  {
+   "id": "20066",
+   "key": "APP-66",
+   "project": "APP",
+   "fields": {
+    "summary": "Open blocker",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-480894m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20067",
+   "key": "APP-67",
+   "project": "APP",
+   "fields": {
+    "summary": "Priority: none (null)",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-479453m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": null,
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20068",
+   "key": "APP-68",
+   "project": "APP",
+   "fields": {
+    "summary": "Priority: not sent",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-478012m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20069",
+   "key": "APP-69",
+   "project": "APP",
+   "fields": {
+    "summary": "Priority: lowest",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-476571m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "5",
+     "name": "Lowest"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "20070",
+   "key": "APP-70",
+   "project": "APP",
+   "fields": {
+    "summary": "Many labels",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "alpha",
+     "beta",
+     "gamma",
+     "delta",
+     "epsilon",
+     "zeta",
+     "eta",
+     "theta",
+     "iota",
+     "kappa",
+     "lambda",
+     "mu",
+     "needs-review",
+     "ui",
+     "Backend",
+     "lj-labels"
+    ],
+    "assignee": {
+     "accountId": "acc-rana-0009",
+     "displayName": "رنا الحداد"
+    },
+    "created": "@now-475130m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [
+     {
+      "id": "702",
+      "name": "2.0"
+     }
+    ],
+    "customfield_10002": 0.5
+   }
+  },
+  {
+   "id": "20071",
+   "key": "APP-71",
+   "project": "APP",
+   "fields": {
+    "summary": "No version, version 2.0",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-alex-0005",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-473689m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [
+     {
+      "id": "702",
+      "name": "2.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "20072",
+   "key": "APP-72",
+   "project": "APP",
+   "fields": {
+    "summary": "Recently closed: Won't Do",
+    "status": {
+     "id": "6",
+     "name": "Won't Do",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-472248m",
+    "updated": "@now-25d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-25d"
+  },
+  {
+   "id": "20073",
+   "key": "APP-73",
+   "project": "APP",
+   "fields": {
+    "summary": "Closed 89 days ago (still synced)",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-470807m",
+    "updated": "@now-89d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-89d"
+  },
+  {
+   "id": "20074",
+   "key": "APP-74",
+   "project": "APP",
+   "fields": {
+    "summary": "Closed 91 days ago (not synced)",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-469366m",
+    "updated": "@now-91d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-91d"
+  },
+  {
+   "id": "20075",
+   "key": "APP-75",
+   "project": "APP",
+   "fields": {
+    "summary": "Sprint carry-over",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-467925m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 3
+   }
+  },
+  {
+   "id": "30001",
+   "key": "OPS-1001",
+   "project": "OPS",
+   "fields": {
+    "summary": "Renew certificates",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10006",
+     "name": "Feature",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "security",
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-472759m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-20",
+    "customfield_10015": "2026-11-20",
+    "fixVersions": [
+     {
+      "id": "800",
+      "name": "1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "30002",
+   "key": "OPS-1002",
+   "project": "OPS",
+   "fields": {
+    "summary": "Rotate keys",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "security",
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-471318m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-12-05",
+    "customfield_10015": "2026-11-25",
+    "fixVersions": [
+     {
+      "id": "800",
+      "name": "1.0"
+     }
+    ],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 1
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Runbook: rotate the keys"
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Before you start"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Read this first. "
+        },
+        {
+         "type": "text",
+         "text": "Bold",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "italic",
+         "marks": [
+          {
+           "type": "em"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "code",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "struck",
+         "marks": [
+          {
+           "type": "strike"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "underlined",
+         "marks": [
+          {
+           "type": "underline"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " and a "
+        },
+        {
+         "type": "text",
+         "text": "link to the docs",
+         "marks": [
+          {
+           "type": "link",
+           "attrs": {
+            "href": "https://docs.example.test/keys"
+           }
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "."
+        }
+       ]
+      },
+      {
+       "type": "bulletList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Tell the on-call person"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Check the backups"
+            }
+           ]
+          },
+          {
+           "type": "bulletList",
+           "content": [
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "A nested point"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "orderedList",
+       "attrs": {
+        "order": 1
+       },
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Stop the writers"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Swap the key"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "taskList",
+       "attrs": {
+        "localId": "tasks-1"
+       },
+       "content": [
+        {
+         "type": "taskItem",
+         "attrs": {
+          "localId": "task-1",
+          "state": "DONE"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Open the change ticket"
+          }
+         ]
+        },
+        {
+         "type": "taskItem",
+         "attrs": {
+          "localId": "task-2",
+          "state": "TODO"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Close the change ticket"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "table",
+       "attrs": {
+        "isNumberColumnEnabled": false,
+        "layout": "default"
+       },
+       "content": [
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Node"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Key age"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "node-1"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "91 days"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "codeBlock",
+       "attrs": {
+        "language": "bash"
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "openssl genrsa -out key.pem 4096\nchmod 600 key.pem"
+        }
+       ]
+      },
+      {
+       "type": "blockquote",
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "Never reuse an old key."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rule"
+      },
+      {
+       "type": "panel",
+       "attrs": {
+        "panelType": "warning"
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "This restarts the proxy."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Ask "
+        },
+        {
+         "type": "mention",
+         "attrs": {
+          "id": "acc-ada-0002",
+          "text": "@Ada Lovelace"
+         }
+        },
+        {
+         "type": "text",
+         "text": " if you are not sure. "
+        },
+        {
+         "type": "emoji",
+         "attrs": {
+          "shortName": ":warning:",
+          "text": "⚠️"
+         }
+        },
+        {
+         "type": "text",
+         "text": " Due "
+        },
+        {
+         "type": "date",
+         "attrs": {
+          "timestamp": "1796083200000"
+         }
+        },
+        {
+         "type": "text",
+         "text": " "
+        },
+        {
+         "type": "status",
+         "attrs": {
+          "text": "IN REVIEW",
+          "color": "blue",
+          "localId": "s1"
+         }
+        }
+       ]
+      },
+      {
+       "type": "mediaSingle",
+       "attrs": {
+        "layout": "center"
+       },
+       "content": [
+        {
+         "type": "media",
+         "attrs": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "type": "file",
+          "collection": "",
+          "alt": "Diagram of the key swap",
+          "width": 400,
+          "height": 200
+         }
+        }
+       ]
+      },
+      {
+       "type": "fancyWidget",
+       "attrs": {
+        "mode": "unknown"
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "A node that this app does not know."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "The end."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "parent": "30001",
+   "comments": [
+    {
+     "id": "7001",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-3d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Started on node-1."
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7002",
+     "author": {
+      "accountId": "acc-jun-0007",
+      "displayName": "Jun Okafor",
+      "emailAddress": "jun@example.test"
+     },
+     "created": "@now-1d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Node-2 is next."
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "30003",
+   "key": "OPS-1003",
+   "project": "OPS",
+   "fields": {
+    "summary": "Update the load balancer",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-469877m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "duedate": "2026-12-08",
+    "fixVersions": [
+     {
+      "id": "800",
+      "name": "1.0"
+     }
+    ]
+   },
+   "parent": "30001"
+  },
+  {
+   "id": "30004",
+   "key": "OPS-1004",
+   "project": "OPS",
+   "fields": {
+    "summary": "Check the expiry dates",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [
+     "security"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-468436m",
+    "updated": "@now-4d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "parent": "30002",
+   "changed": "@now-4d"
+  },
+  {
+   "id": "30005",
+   "key": "OPS-1005",
+   "project": "OPS",
+   "fields": {
+    "summary": "Free some disk on node 7",
+    "status": {
+     "id": "17",
+     "name": "Blocked",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "infra",
+     "lj-ops",
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0005",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-466995m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "1",
+     "name": "Highest"
+    },
+    "duedate": "2026-11-25",
+    "fixVersions": [
+     {
+      "id": "801",
+      "name": "2026.12"
+     }
+    ]
+   }
+  },
+  {
+   "id": "30006",
+   "key": "OPS-1006",
+   "project": "OPS",
+   "fields": {
+    "summary": "Quarterly review",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10007",
+     "name": "Epic",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-465554m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-15",
+    "customfield_10015": "2026-12-01",
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30007",
+   "key": "OPS-1007",
+   "project": "OPS",
+   "fields": {
+    "summary": "Prepare the slides",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-rana-0009",
+     "displayName": "رنا الحداد"
+    },
+    "created": "@now-464113m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   },
+   "parent": "30006"
+  },
+  {
+   "id": "30008",
+   "key": "OPS-1008",
+   "project": "OPS",
+   "fields": {
+    "summary": "Waiting for the vendor",
+    "status": {
+     "id": "18",
+     "name": "Waiting for vendor",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "infra"
+    ],
+    "assignee": {
+     "accountId": "acc-zoe-0008",
+     "displayName": "Zoë Müller"
+    },
+    "created": "@now-462672m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30009",
+   "key": "OPS-1009",
+   "project": "OPS",
+   "fields": {
+    "summary": "A parked ticket",
+    "status": {
+     "id": "20",
+     "name": "Parked",
+     "statusCategory": {
+      "key": "undefined"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "infra",
+     "lj-status"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-461231m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30010",
+   "key": "OPS-1010",
+   "project": "OPS",
+   "fields": {
+    "summary": "Tune the alerts",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "infra",
+     "lj-rel"
+    ],
+    "assignee": {
+     "accountId": "acc-alex-0004",
+     "displayName": "Alex Kim"
+    },
+    "created": "@now-459790m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [
+     {
+      "id": "800",
+      "name": "1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "30011",
+   "key": "OPS-1011",
+   "project": "OPS",
+   "fields": {
+    "summary": "Runbook with every kind of rich text",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs",
+     "lj-details"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-458349m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 1
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Runbook: rotate the keys"
+        }
+       ]
+      },
+      {
+       "type": "heading",
+       "attrs": {
+        "level": 2
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "Before you start"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Read this first. "
+        },
+        {
+         "type": "text",
+         "text": "Bold",
+         "marks": [
+          {
+           "type": "strong"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "italic",
+         "marks": [
+          {
+           "type": "em"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "code",
+         "marks": [
+          {
+           "type": "code"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "struck",
+         "marks": [
+          {
+           "type": "strike"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": ", "
+        },
+        {
+         "type": "text",
+         "text": "underlined",
+         "marks": [
+          {
+           "type": "underline"
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": " and a "
+        },
+        {
+         "type": "text",
+         "text": "link to the docs",
+         "marks": [
+          {
+           "type": "link",
+           "attrs": {
+            "href": "https://docs.example.test/keys"
+           }
+          }
+         ]
+        },
+        {
+         "type": "text",
+         "text": "."
+        }
+       ]
+      },
+      {
+       "type": "bulletList",
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Tell the on-call person"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Check the backups"
+            }
+           ]
+          },
+          {
+           "type": "bulletList",
+           "content": [
+            {
+             "type": "listItem",
+             "content": [
+              {
+               "type": "paragraph",
+               "content": [
+                {
+                 "type": "text",
+                 "text": "A nested point"
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "orderedList",
+       "attrs": {
+        "order": 1
+       },
+       "content": [
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Stop the writers"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "listItem",
+         "content": [
+          {
+           "type": "paragraph",
+           "content": [
+            {
+             "type": "text",
+             "text": "Swap the key"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "taskList",
+       "attrs": {
+        "localId": "tasks-1"
+       },
+       "content": [
+        {
+         "type": "taskItem",
+         "attrs": {
+          "localId": "task-1",
+          "state": "DONE"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Open the change ticket"
+          }
+         ]
+        },
+        {
+         "type": "taskItem",
+         "attrs": {
+          "localId": "task-2",
+          "state": "TODO"
+         },
+         "content": [
+          {
+           "type": "text",
+           "text": "Close the change ticket"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "table",
+       "attrs": {
+        "isNumberColumnEnabled": false,
+        "layout": "default"
+       },
+       "content": [
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Node"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableHeader",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "Key age"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "type": "tableRow",
+         "content": [
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "node-1"
+              }
+             ]
+            }
+           ]
+          },
+          {
+           "type": "tableCell",
+           "attrs": {},
+           "content": [
+            {
+             "type": "paragraph",
+             "content": [
+              {
+               "type": "text",
+               "text": "91 days"
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "codeBlock",
+       "attrs": {
+        "language": "bash"
+       },
+       "content": [
+        {
+         "type": "text",
+         "text": "openssl genrsa -out key.pem 4096\nchmod 600 key.pem"
+        }
+       ]
+      },
+      {
+       "type": "blockquote",
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "Never reuse an old key."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "rule"
+      },
+      {
+       "type": "panel",
+       "attrs": {
+        "panelType": "warning"
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "This restarts the proxy."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Ask "
+        },
+        {
+         "type": "mention",
+         "attrs": {
+          "id": "acc-ada-0002",
+          "text": "@Ada Lovelace"
+         }
+        },
+        {
+         "type": "text",
+         "text": " if you are not sure. "
+        },
+        {
+         "type": "emoji",
+         "attrs": {
+          "shortName": ":warning:",
+          "text": "⚠️"
+         }
+        },
+        {
+         "type": "text",
+         "text": " Due "
+        },
+        {
+         "type": "date",
+         "attrs": {
+          "timestamp": "1796083200000"
+         }
+        },
+        {
+         "type": "text",
+         "text": " "
+        },
+        {
+         "type": "status",
+         "attrs": {
+          "text": "IN REVIEW",
+          "color": "blue",
+          "localId": "s1"
+         }
+        }
+       ]
+      },
+      {
+       "type": "mediaSingle",
+       "attrs": {
+        "layout": "center"
+       },
+       "content": [
+        {
+         "type": "media",
+         "attrs": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "type": "file",
+          "collection": "",
+          "alt": "Diagram of the key swap",
+          "width": 400,
+          "height": 200
+         }
+        }
+       ]
+      },
+      {
+       "type": "fancyWidget",
+       "attrs": {
+        "mode": "unknown"
+       },
+       "content": [
+        {
+         "type": "paragraph",
+         "content": [
+          {
+           "type": "text",
+           "text": "A node that this app does not know."
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "The end."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "comments": [
+    {
+     "id": "7003",
+     "author": {
+      "accountId": "acc-sam-0003",
+      "displayName": "Sam Reporter",
+      "emailAddress": "sam@example.test"
+     },
+     "created": "@now-5d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Looks good, with a "
+         },
+         {
+          "type": "text",
+          "text": "table",
+          "marks": [
+           {
+            "type": "strong"
+           }
+          ]
+         },
+         {
+          "type": "text",
+          "text": "."
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7004",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-4d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "<script>alert('x')</script> and <img src=x onerror=alert(1)>"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "![x](http://127.0.0.1:9/x.png) and [a link](http://127.0.0.1:9/) and **not bold** and `not code`"
+         }
+        ]
+       },
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "# not a heading"
+         },
+         {
+          "type": "text",
+          "text": ""
+         }
+        ]
+       },
+       {
+        "type": "codeBlock",
+        "content": [
+         {
+          "type": "text",
+          "text": "<b>not bold</b> &amp; &lt;"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "30012",
+   "key": "OPS-1012",
+   "project": "OPS",
+   "fields": {
+    "summary": "A task with no description and no comments",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs",
+     "lj-details"
+    ],
+    "assignee": null,
+    "created": "@now-456908m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "description": null
+   },
+   "comments": []
+  },
+  {
+   "id": "30013",
+   "key": "OPS-1013",
+   "project": "OPS",
+   "fields": {
+    "summary": "A story with many comments",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs",
+     "lj-details"
+    ],
+    "assignee": {
+     "accountId": "acc-e2e-0001",
+     "displayName": "Local Tester"
+    },
+    "created": "@now-455467m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "Seventeen comments, to read in pages."
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "comments": [
+    {
+     "id": "7100",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-30d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 1. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7101",
+     "author": {
+      "accountId": "acc-sam-0003",
+      "displayName": "Sam Reporter",
+      "emailAddress": "sam@example.test"
+     },
+     "created": "@now-29d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 2. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7102",
+     "author": {
+      "accountId": "acc-jun-0007",
+      "displayName": "Jun Okafor",
+      "emailAddress": "jun@example.test"
+     },
+     "created": "@now-28d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 3. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7103",
+     "author": {
+      "accountId": "acc-e2e-0001",
+      "displayName": "Local Tester",
+      "emailAddress": "me@example.test"
+     },
+     "created": "@now-27d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 4. Some more words. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7104",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-26d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 5. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7105",
+     "author": {
+      "accountId": "acc-sam-0003",
+      "displayName": "Sam Reporter",
+      "emailAddress": "sam@example.test"
+     },
+     "created": "@now-25d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 6. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7106",
+     "author": {
+      "accountId": "acc-jun-0007",
+      "displayName": "Jun Okafor",
+      "emailAddress": "jun@example.test"
+     },
+     "created": "@now-24d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 7. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7107",
+     "author": {
+      "accountId": "acc-e2e-0001",
+      "displayName": "Local Tester",
+      "emailAddress": "me@example.test"
+     },
+     "created": "@now-23d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 8. Some more words. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7108",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-22d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 9. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7109",
+     "author": {
+      "accountId": "acc-sam-0003",
+      "displayName": "Sam Reporter",
+      "emailAddress": "sam@example.test"
+     },
+     "created": "@now-21d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 10. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7110",
+     "author": {
+      "accountId": "acc-jun-0007",
+      "displayName": "Jun Okafor",
+      "emailAddress": "jun@example.test"
+     },
+     "created": "@now-20d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 11. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7111",
+     "author": {
+      "accountId": "acc-e2e-0001",
+      "displayName": "Local Tester",
+      "emailAddress": "me@example.test"
+     },
+     "created": "@now-19d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 12. Some more words. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7112",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-18d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 13. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7113",
+     "author": {
+      "accountId": "acc-sam-0003",
+      "displayName": "Sam Reporter",
+      "emailAddress": "sam@example.test"
+     },
+     "created": "@now-17d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 14. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7114",
+     "author": {
+      "accountId": "acc-jun-0007",
+      "displayName": "Jun Okafor",
+      "emailAddress": "jun@example.test"
+     },
+     "created": "@now-16d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 15. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7115",
+     "author": {
+      "accountId": "acc-e2e-0001",
+      "displayName": "Local Tester",
+      "emailAddress": "me@example.test"
+     },
+     "created": "@now-15d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 16. Some more words. Some more words. Some more words. "
+         }
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "7116",
+     "author": {
+      "accountId": "acc-ada-0002",
+      "displayName": "Ada Lovelace",
+      "emailAddress": "ada@example.test"
+     },
+     "created": "@now-14d",
+     "body": {
+      "type": "doc",
+      "version": 1,
+      "content": [
+       {
+        "type": "paragraph",
+        "content": [
+         {
+          "type": "text",
+          "text": "Comment number 17. "
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "30014",
+   "key": "OPS-1014",
+   "project": "OPS",
+   "fields": {
+    "summary": "<script>alert(1)</script> **bold** `code` [link](http://127.0.0.1:9/) ![x](http://127.0.0.1:9/x.png)",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "docs",
+     "lj-details"
+    ],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-454026m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "<script>alert('x')</script> and <img src=x onerror=alert(1)>"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "![x](http://127.0.0.1:9/x.png) and [a link](http://127.0.0.1:9/) and **not bold** and `not code`"
+        }
+       ]
+      },
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "# not a heading"
+        },
+        {
+         "type": "text",
+         "text": ""
+        }
+       ]
+      },
+      {
+       "type": "codeBlock",
+       "content": [
+        {
+         "type": "text",
+         "text": "<b>not bold</b> &amp; &lt;"
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "30015",
+   "key": "OPS-1015",
+   "project": "OPS",
+   "fields": {
+    "summary": "A very long title that goes on and on, to check that the row, the tooltip and the details pane cut it in the right place and never push the status or the date out of view: words words words words words words words words words words words words words words words words words words words words words words words words words ",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-452585m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30016",
+   "key": "OPS-1016",
+   "project": "OPS",
+   "fields": {
+    "summary": "🚀 Launch 🎉 café 窓 مراجعة الشهادات שלום עולם",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "i18n",
+     "🚀"
+    ],
+    "assignee": {
+     "accountId": "acc-rana-0009",
+     "displayName": "رنا الحداد"
+    },
+    "created": "@now-451144m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": [
+      {
+       "type": "paragraph",
+       "content": [
+        {
+         "type": "text",
+         "text": "RTL: ‏مراجعة الشهادات والمفاتيح. Hebrew: ‏שלום עולם. Emoji: 🎉🚀."
+        }
+       ]
+      }
+     ]
+    }
+   }
+  },
+  {
+   "id": "30017",
+   "key": "OPS-1017",
+   "project": "OPS",
+   "fields": {
+    "summary": "Closed 100 days ago (not synced)",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-449703m",
+    "updated": "@now-100d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-100d"
+  },
+  {
+   "id": "30018",
+   "key": "OPS-1018",
+   "project": "OPS",
+   "fields": {
+    "summary": "Closed 45 days ago",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "infra"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-448262m",
+    "updated": "@now-45d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-45d"
+  },
+  {
+   "id": "30019",
+   "key": "OPS-1019",
+   "project": "OPS",
+   "fields": {
+    "summary": "Won't Do, closed 10 days ago",
+    "status": {
+     "id": "6",
+     "name": "Won't Do",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter"
+    },
+    "created": "@now-446821m",
+    "updated": "@now-10d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "4",
+     "name": "Low"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-10d"
+  },
+  {
+   "id": "30020",
+   "key": "OPS-1020",
+   "project": "OPS",
+   "fields": {
+    "summary": "Shared parent in another project",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-tree-a"
+    ],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-445380m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [
+     {
+      "id": "800",
+      "name": "1.0"
+     }
+    ]
+   },
+   "parent": "40001"
+  },
+  {
+   "id": "30021",
+   "key": "OPS-1021",
+   "project": "OPS",
+   "fields": {
+    "summary": "Blocker that uses the name BLOCKS",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-443939m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "2",
+     "name": "High"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30022",
+   "key": "OPS-1022",
+   "project": "OPS",
+   "fields": {
+    "summary": "Done late: due before the close",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-442498m",
+    "updated": "@now-14d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-11-01",
+    "customfield_10015": "2026-10-20",
+    "fixVersions": []
+   },
+   "changed": "@now-14d"
+  },
+  {
+   "id": "30023",
+   "key": "OPS-1023",
+   "project": "OPS",
+   "fields": {
+    "summary": "Both dates, in the past, open",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-441057m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-11-12",
+    "customfield_10015": "2026-11-03",
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30024",
+   "key": "OPS-1024",
+   "project": "OPS",
+   "fields": {
+    "summary": "A blocker that ends after the start",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-439616m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-20",
+    "customfield_10015": "2026-11-28",
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30025",
+   "key": "OPS-1025",
+   "project": "OPS",
+   "fields": {
+    "summary": "Blocked by a late blocker",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [
+     "lj-ops"
+    ],
+    "assignee": {
+     "accountId": "acc-jun-0007",
+     "displayName": "Jun Okafor"
+    },
+    "created": "@now-438175m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "duedate": "2026-12-28",
+    "customfield_10015": "2026-12-05",
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "30026",
+   "key": "OPS-1026",
+   "project": "OPS",
+   "fields": {
+    "summary": "Unassigned, no priority sent, no labels, an empty description",
+    "status": {
+     "id": "10",
+     "name": "Backlog",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-436734m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "fixVersions": [],
+    "description": {
+     "type": "doc",
+     "version": 1,
+     "content": []
+    }
+   }
+  },
+  {
+   "id": "30027",
+   "key": "OPS-1027",
+   "project": "OPS",
+   "fields": {
+    "summary": "A Won't Do child of a parked parent",
+    "status": {
+     "id": "6",
+     "name": "Won't Do",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10004",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-435293m",
+    "updated": "@now-3d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "5",
+     "name": "Lowest"
+    },
+    "fixVersions": []
+   },
+   "parent": "30009",
+   "changed": "@now-3d"
+  },
+  {
+   "id": "40001",
+   "key": "WEB-1",
+   "project": "WEB",
+   "fields": {
+    "summary": "Brand refresh",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-516959m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "40002",
+   "key": "WEB-2",
+   "project": "WEB",
+   "fields": {
+    "summary": "Landing page copy",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-515518m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "parent": "40001"
+  },
+  {
+   "id": "40003",
+   "key": "WEB-3",
+   "project": "WEB",
+   "fields": {
+    "summary": "Design tokens",
+    "status": {
+     "id": "3",
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-514077m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "40004",
+   "key": "WEB-4",
+   "project": "WEB",
+   "fields": {
+    "summary": "Parked upstream work",
+    "status": {
+     "id": "20",
+     "name": "Parked",
+     "statusCategory": {
+      "key": "undefined"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-512636m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "40005",
+   "key": "WEB-5",
+   "project": "WEB",
+   "fields": {
+    "summary": "A status with no category",
+    "status": {
+     "id": "21",
+     "name": "Hidden status"
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Task",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-511195m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   }
+  },
+  {
+   "id": "40006",
+   "key": "WEB-6",
+   "project": "WEB",
+   "fields": {
+    "summary": "A story on the APP board from another project",
+    "status": {
+     "id": "1",
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-509754m",
+    "updated": "@now-2d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": [],
+    "customfield_10002": 2
+   }
+  },
+  {
+   "id": "40007",
+   "key": "WEB-7",
+   "project": "WEB",
+   "fields": {
+    "summary": "Closed web story, blocker of OPS",
+    "status": {
+     "id": "5",
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-priya-0006",
+     "displayName": "Priya Nair"
+    },
+    "created": "@now-508313m",
+    "updated": "@now-12d",
+    "reporter": {
+     "accountId": "acc-sam-0003",
+     "displayName": "Sam Reporter",
+     "emailAddress": "sam@example.test"
+    },
+    "priority": {
+     "id": "3",
+     "name": "Medium"
+    },
+    "fixVersions": []
+   },
+   "changed": "@now-12d"
+  }
+ ],
+ "generate": [
+  {
+   "project": "OPS",
+   "first_id": 50000,
+   "count": 300,
+   "seed": 1
+  }
+ ],
+ "links": [
+  {
+   "id": "60001",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20023",
+   "to": "20022"
+  },
+  {
+   "id": "60002",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20025",
+   "to": "20024"
+  },
+  {
+   "id": "60003",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "40003",
+   "to": "20038"
+  },
+  {
+   "id": "60004",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "30005",
+   "to": "20039"
+  },
+  {
+   "id": "60005",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20037",
+   "to": "20039"
+  },
+  {
+   "id": "60006",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20041",
+   "to": "20040"
+  },
+  {
+   "id": "60007",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20045",
+   "to": "20044"
+  },
+  {
+   "id": "60008",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20046",
+   "to": "20047"
+  },
+  {
+   "id": "60009",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20047",
+   "to": "20048"
+  },
+  {
+   "id": "60010",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20049",
+   "to": "20050"
+  },
+  {
+   "id": "60011",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20050",
+   "to": "20049"
+  },
+  {
+   "id": "60012",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "40004",
+   "to": "20051"
+  },
+  {
+   "id": "60013",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "40005",
+   "to": "20051"
+  },
+  {
+   "id": "60014",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20052",
+   "to": "20053"
+  },
+  {
+   "id": "60015",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20054",
+   "to": "20052"
+  },
+  {
+   "id": "60016",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20055",
+   "to": "20052"
+  },
+  {
+   "id": "60017",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "40004",
+   "to": "20052"
+  },
+  {
+   "id": "60018",
+   "type": {
+    "id": "10206",
+    "name": "BLOCKS",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "30021",
+   "to": "30002"
+  },
+  {
+   "id": "60019",
+   "type": {
+    "id": "10205",
+    "name": "Blocker",
+    "inward": "is held up by",
+    "outward": "holds up"
+   },
+   "from": "20062",
+   "to": "20063"
+  },
+  {
+   "id": "60020",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20065",
+   "to": "20064"
+  },
+  {
+   "id": "60021",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20066",
+   "to": "20064"
+  },
+  {
+   "id": "60022",
+   "type": {
+    "id": "10201",
+    "name": "Relates",
+    "inward": "relates to",
+    "outward": "relates to"
+   },
+   "from": "20052",
+   "to": "30010"
+  },
+  {
+   "id": "60023",
+   "type": {
+    "id": "10201",
+    "name": "Relates",
+    "inward": "relates to",
+    "outward": "relates to"
+   },
+   "from": "20056",
+   "to": "20052"
+  },
+  {
+   "id": "60024",
+   "type": {
+    "id": "10202",
+    "name": "Duplicate",
+    "inward": "is duplicated by",
+    "outward": "duplicates"
+   },
+   "from": "20052",
+   "to": "20057"
+  },
+  {
+   "id": "60025",
+   "type": {
+    "id": "10202",
+    "name": "Duplicate",
+    "inward": "is duplicated by",
+    "outward": "duplicates"
+   },
+   "from": "20058",
+   "to": "20052"
+  },
+  {
+   "id": "60026",
+   "type": {
+    "id": "10203",
+    "name": "Cloners",
+    "inward": "is cloned by",
+    "outward": "clones"
+   },
+   "from": "20052",
+   "to": "20059"
+  },
+  {
+   "id": "60027",
+   "type": {
+    "id": "10204",
+    "name": "Documents",
+    "inward": "is documented by",
+    "outward": "documents"
+   },
+   "from": "20052",
+   "to": "40002"
+  },
+  {
+   "id": "60028",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "30024",
+   "to": "30025"
+  },
+  {
+   "id": "60029",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "40007",
+   "to": "30003"
+  },
+  {
+   "id": "60030",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "30003",
+   "to": "30002"
+  },
+  {
+   "id": "60031",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "20061",
+   "to": "20026"
+  }
+ ],
+ "boards": {
+  "board_page_size": 2,
+  "sprint_page_size": 3,
+  "issue_page_size": 40,
+  "items": [
+   {
+    "id": 11,
+    "name": "APP Scrum",
+    "type": "scrum",
+    "location": {
+     "projectId": 10001,
+     "projectKey": "APP",
+     "projectName": "App Platform"
+    },
+    "columnConfig": {
+     "constraintType": "issueCount",
+     "columns": [
+      {
+       "name": "To Do",
+       "statuses": [
+        {
+         "id": "1"
+        },
+        {
+         "id": "10"
+        }
+       ]
+      },
+      {
+       "name": "In Progress",
+       "statuses": [
+        {
+         "id": "3"
+        }
+       ],
+       "max": 3
+      },
+      {
+       "name": "In Review",
+       "statuses": [
+        {
+         "id": "4"
+        }
+       ],
+       "min": 1,
+       "max": 2
+      },
+      {
+       "name": "Staging",
+       "statuses": []
+      },
+      {
+       "name": "Done",
+       "statuses": [
+        {
+         "id": "5"
+        },
+        {
+         "id": "6"
+        }
+       ]
+      }
+     ]
+    },
+    "estimation": {
+     "type": "field",
+     "field": {
+      "fieldId": "customfield_10002",
+      "displayName": "Story points"
+     }
+    },
+    "ranking": {
+     "rankCustomFieldId": 10020
+    },
+    "issues": [
+     "20016",
+     "20018",
+     "20022",
+     "20028",
+     "20037",
+     "20026",
+     "20038",
+     "20023",
+     "20029",
+     "20017",
+     "20025",
+     "20060",
+     "20052",
+     "20040",
+     "40006",
+     "20061",
+     "20013",
+     "20027",
+     "20044",
+     "20073",
+     "20072",
+     "20012",
+     "20030",
+     "20039",
+     "20024",
+     "20042",
+     "20045",
+     "20041",
+     "20009",
+     "20008",
+     "20067",
+     "20068",
+     "20069",
+     "20070",
+     "20071",
+     "20075",
+     "20031",
+     "20033",
+     "20034",
+     "20035",
+     "20036"
+    ],
+    "backlog": [
+     "20042",
+     "20045",
+     "20041",
+     "20009",
+     "20008",
+     "20067",
+     "20068",
+     "20069",
+     "20070",
+     "20071",
+     "20075",
+     "20031",
+     "20033",
+     "20034",
+     "20035",
+     "20036"
+    ],
+    "sprints": [
+     {
+      "id": 21,
+      "name": "Sprint 24",
+      "state": "closed",
+      "position": 1,
+      "startDate": "@now-42d",
+      "endDate": "@now-28d",
+      "completeDate": "@now-28d",
+      "goal": "Import and export",
+      "issues": [
+       "20013",
+       "20017",
+       "20027"
+      ]
+     },
+     {
+      "id": 22,
+      "name": "Sprint 25",
+      "state": "closed",
+      "position": 2,
+      "startDate": "@now-28d",
+      "endDate": "@now-14d",
+      "completeDate": "@now-14d",
+      "issues": [
+       "20026",
+       "20025",
+       "20044",
+       "20073"
+      ]
+     },
+     {
+      "id": 27,
+      "name": "Sprint 23",
+      "state": "closed",
+      "position": 0,
+      "startDate": "@now-56d",
+      "endDate": "@now-42d",
+      "completeDate": "@now-42d",
+      "issues": [
+       "20072"
+      ]
+     },
+     {
+      "id": 28,
+      "name": "Sprint 22",
+      "state": "closed",
+      "position": -1,
+      "startDate": "@now-70d",
+      "endDate": "@now-56d",
+      "completeDate": "@now-56d",
+      "issues": [
+       "20012"
+      ]
+     },
+     {
+      "id": 23,
+      "name": "Sprint 26",
+      "state": "active",
+      "position": 3,
+      "startDate": "@now-6d",
+      "endDate": "@now+8d",
+      "goal": "Faster sync, offline banner",
+      "issues": [
+       "20016",
+       "20018",
+       "20022",
+       "20028",
+       "20037",
+       "20026",
+       "20038",
+       "20023",
+       "20029",
+       "20017",
+       "20025",
+       "20060",
+       "20052",
+       "20040",
+       "40006"
+      ]
+     },
+     {
+      "id": 24,
+      "name": "Hotfix week",
+      "state": "active",
+      "position": 4,
+      "startDate": "@now-2d",
+      "endDate": "@now+3d",
+      "issues": [
+       "20061"
+      ]
+     },
+     {
+      "id": 25,
+      "name": "Sprint 27",
+      "state": "future",
+      "position": 5,
+      "startDate": "@now+8d",
+      "endDate": "@now+22d",
+      "goal": "Keyboard polish",
+      "issues": [
+       "20030",
+       "20039",
+       "20024"
+      ]
+     },
+     {
+      "id": 26,
+      "name": "Sprint 28 (no dates)",
+      "state": "future",
+      "position": 6,
+      "issues": []
+     }
+    ]
+   },
+   {
+    "id": 12,
+    "name": "APP Bugs (counts issues)",
+    "type": "scrum",
+    "location": {
+     "projectId": 10001,
+     "projectKey": "APP",
+     "projectName": "App Platform"
+    },
+    "columnConfig": {
+     "constraintType": "issueCountExclSubs",
+     "columns": [
+      {
+       "name": "Open",
+       "statuses": [
+        {
+         "id": "1"
+        },
+        {
+         "id": "10"
+        },
+        {
+         "id": "7"
+        }
+       ]
+      },
+      {
+       "name": "Fixing",
+       "statuses": [
+        {
+         "id": "3"
+        },
+        {
+         "id": "4"
+        }
+       ],
+       "max": 1
+      },
+      {
+       "name": "Fixed",
+       "statuses": [
+        {
+         "id": "5"
+        },
+        {
+         "id": "6"
+        }
+       ]
+      }
+     ]
+    },
+    "estimation": {
+     "type": "issueCount"
+    },
+    "ranking": {
+     "rankCustomFieldId": 10020
+    },
+    "issues": [
+     "20026",
+     "20041",
+     "20061",
+     "20057",
+     "20058"
+    ],
+    "backlog": [
+     "20041",
+     "20058"
+    ],
+    "sprints": [
+     {
+      "id": 29,
+      "name": "Bug sprint 3",
+      "state": "active",
+      "position": 1,
+      "startDate": "@now-3d",
+      "endDate": "@now+4d",
+      "issues": [
+       "20026",
+       "20061",
+       "20057"
+      ]
+     }
+    ]
+   },
+   {
+    "id": 13,
+    "name": "OPS Flow",
+    "type": "kanban",
+    "location": {
+     "projectId": 10002,
+     "projectKey": "OPS",
+     "projectName": "Operations"
+    },
+    "columnConfig": {
+     "constraintType": "none",
+     "columns": [
+      {
+       "name": "Backlog",
+       "statuses": [
+        {
+         "id": "10"
+        }
+       ]
+      },
+      {
+       "name": "To Do",
+       "statuses": [
+        {
+         "id": "1"
+        },
+        {
+         "id": "17"
+        }
+       ]
+      },
+      {
+       "name": "Doing",
+       "statuses": [
+        {
+         "id": "3"
+        },
+        {
+         "id": "18"
+        }
+       ],
+       "max": 5
+      },
+      {
+       "name": "Done",
+       "statuses": [
+        {
+         "id": "5"
+        },
+        {
+         "id": "6"
+        }
+       ]
+      }
+     ]
+    },
+    "estimation": {
+     "type": "none"
+    },
+    "ranking": {
+     "rankCustomFieldId": 10020
+    },
+    "issues": [
+     "30002",
+     "30003",
+     "30004",
+     "30005",
+     "30007",
+     "30008",
+     "30009",
+     "30010",
+     "30011",
+     "30012",
+     "30013",
+     "30014",
+     "30016",
+     "30018",
+     "30019",
+     "30021",
+     "30022",
+     "30023",
+     "30024",
+     "30025",
+     "30026",
+     "30027",
+     "50000",
+     "50001",
+     "50002",
+     "50003",
+     "50004",
+     "50005",
+     "50007",
+     "50008",
+     "50009",
+     "50010",
+     "50011",
+     "50012",
+     "50014",
+     "50015",
+     "50016",
+     "50017",
+     "50018",
+     "50019",
+     "50021",
+     "50022",
+     "50023",
+     "50024",
+     "50025",
+     "50026",
+     "50028",
+     "50029",
+     "50030",
+     "50031",
+     "50032",
+     "50033",
+     "50035",
+     "50036",
+     "50037",
+     "50038",
+     "50039",
+     "50040",
+     "50042",
+     "50043",
+     "50044",
+     "50045",
+     "50046",
+     "50047",
+     "50049",
+     "50050",
+     "50051",
+     "50052",
+     "50053",
+     "50054",
+     "50056",
+     "50057",
+     "50058",
+     "50059",
+     "50060",
+     "50061",
+     "50063",
+     "50064",
+     "50065",
+     "50066",
+     "50067",
+     "50068",
+     "50070",
+     "50071",
+     "50072",
+     "50073",
+     "50074",
+     "50075",
+     "50077",
+     "50078",
+     "50079",
+     "50080",
+     "50081",
+     "50082",
+     "50084",
+     "50085",
+     "50086",
+     "50087",
+     "50088",
+     "50089",
+     "50091",
+     "50092",
+     "50093",
+     "50094",
+     "50095",
+     "50096",
+     "50098",
+     "50099",
+     "50100",
+     "50101",
+     "50102",
+     "50103",
+     "50105",
+     "50106",
+     "50107",
+     "50108",
+     "50109",
+     "50110",
+     "50112",
+     "50113",
+     "50114",
+     "50115",
+     "50116",
+     "50117",
+     "50119",
+     "50120",
+     "50121",
+     "50122",
+     "50123",
+     "50124",
+     "50126",
+     "50127",
+     "50128",
+     "50129",
+     "50130",
+     "50131",
+     "50133",
+     "50134",
+     "50135",
+     "50136",
+     "50137",
+     "50138",
+     "50140",
+     "50141",
+     "50142",
+     "50143",
+     "50144",
+     "50145",
+     "50147",
+     "50148",
+     "50149",
+     "50150",
+     "50151",
+     "50152",
+     "50154",
+     "50155",
+     "50156",
+     "50157",
+     "50158",
+     "50159",
+     "50161",
+     "50162",
+     "50163",
+     "50164",
+     "50165",
+     "50166",
+     "50168",
+     "50169",
+     "50170",
+     "50171",
+     "50172",
+     "50173",
+     "50175",
+     "50176",
+     "50177",
+     "50178",
+     "50179",
+     "50180",
+     "50182",
+     "50183",
+     "50184",
+     "50185",
+     "50186",
+     "50187",
+     "50189",
+     "50190",
+     "50191",
+     "50192",
+     "50193",
+     "50194",
+     "50196",
+     "50197",
+     "50198",
+     "50199",
+     "50200",
+     "50201",
+     "50203",
+     "50204",
+     "50205",
+     "50206",
+     "50207",
+     "50208",
+     "50210",
+     "50211",
+     "50212",
+     "50213",
+     "50214",
+     "50215",
+     "50217",
+     "50218",
+     "50219",
+     "50220",
+     "50221",
+     "50222",
+     "50224",
+     "50225",
+     "50226",
+     "50227",
+     "50228",
+     "50229",
+     "50231",
+     "50232",
+     "50233",
+     "50234",
+     "50235",
+     "50236",
+     "50238",
+     "50239",
+     "50240",
+     "50241",
+     "50242",
+     "50243",
+     "50245",
+     "50246",
+     "50247",
+     "50248",
+     "50249",
+     "50250",
+     "50252",
+     "50253",
+     "50254",
+     "50255",
+     "50256",
+     "50257",
+     "50259",
+     "50260",
+     "50261",
+     "50262",
+     "50263",
+     "50264",
+     "50266",
+     "50267",
+     "50268",
+     "50269",
+     "50270",
+     "50271",
+     "50273",
+     "50274",
+     "50275",
+     "50276",
+     "50277",
+     "50278",
+     "50280",
+     "50281",
+     "50282",
+     "50283",
+     "50284",
+     "50285",
+     "50287",
+     "50288",
+     "50289",
+     "50290",
+     "50291",
+     "50292",
+     "50294",
+     "50295",
+     "50296",
+     "50297",
+     "50298",
+     "50299"
+    ],
+    "backlog": [],
+    "sprints": []
+   }
+  ]
+ }
+}

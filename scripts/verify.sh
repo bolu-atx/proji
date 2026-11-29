@@ -118,7 +118,10 @@ probes/packaged/verify.sh
 # See docs/verification.md for the commands that prove it.
 bash -n scripts/e2e/run.sh
 bash -n scripts/safe-env.sh
+bash -n scripts/local-jira.sh
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_jira.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_boards.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-app-opens.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/local-jira-prep.py
+python3 -m json.tool scripts/e2e/fixtures/jira-full.json >/dev/null
 scripts/e2e/run.sh
