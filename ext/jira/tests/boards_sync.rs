@@ -59,7 +59,7 @@ fn a_full_sync_reads_the_board_list_of_each_project_and_no_board_that_is_not_wan
     );
     let kanban = read.boards[1].text.as_deref().unwrap();
     assert!(
-        kanban.contains("kanban") && kanban.contains("scrum boards only"),
+        kanban.contains("kanban") && kanban.contains("only boards with sprints"),
         "{kanban}"
     );
     assert_eq!(

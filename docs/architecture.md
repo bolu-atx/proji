@@ -786,9 +786,9 @@ the story 7.1 report, and none reads it). Rules, each tested (`ext/jira/tests/bo
 
 **Which boards.** For each configured project, the boards that Jira lists for it (one request for each project and
 page; a board that several projects list is saved once). Name, type and location are saved for all of them. Settings,
-sprints and issues are read only for **wanted scrum boards**. The user's choice is saved in the database
+sprints and issues are read only for **wanted scrum and `simple` boards** (a team-managed project has a `simple` one). The user's choice is saved in the database
 (`boards.wanted`, `Session.setBoardWanted`): it survives a restart, and Rust owns it. At most 5 boards are wanted at
-once (more is refused with a sentence), so a site with many boards never has them all read. Kanban, simple and other
+once (more is refused with a sentence), so a site with many boards never has them all read. Kanban and other
 types are saved as `unsupported` and cannot be wanted. A board that Jira no longer lists (from a COMPLETE list: every
 project, every page, no cut) is marked not listed and keeps its data; it is deleted only if no complete list named
 it for 7 days (the injected clock) AND it is not wanted. A project that left the settings is the same case. A list
