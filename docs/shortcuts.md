@@ -20,10 +20,12 @@ disabled while a check runs. The connected onboarding adds "Set up again" (`setu
 It shows as a button on the setup screen and in the banner when the problem is a setup problem. It reads
 `Onboarding.status()` when it runs, so the site and email are current, and starts no check and no sync. The onboarding
 screen binds its own actions (`onboarding.back`, Esc, in the `dialog` context) only while it is mounted: the Issues view
-and its keys are not mounted then. Headless tests (written, not run) cover the cases below that
-apply now. The palette, help, menus, tooltips and the other hint places do not
-exist yet. Scripted keys worked in a real
-window. No one has tried them by hand yet. The story 1.3 probe is separate: the
+and its keys are not mounted then. Story 4.4 adds the command palette (`Cmd+K`) and the shortcut help
+(`?`), both built from the same list, in `src/palette/`, and the hint bar's `?` button. Only an
+`AppLayout` window has them: onboarding binds its own actions. There are no menus yet; every tooltip
+takes its key from the list. Headless tests for all of this are written and **not run**: the palette,
+the help, the hint bar's `?`, and the rows and ordering as plain data. Scripted keys worked in a real
+window. No one has tried the palette or the help by hand yet. The story 1.3 probe is separate: the
 user reported on 2026-11-29 that 1.3 is okay.
 
 ## One action list
@@ -197,10 +199,50 @@ dialog is open and adds them again when it closes (an `effect` on the open
 state). `Esc` then reaches the dialog. The real action list must do the same for
 every layer that blocks actions.
 
+## The palette and the help
+
+Both are made from the one action list, and both are a layer above the panes
+(`src/palette/layers.ts`). Only one is open at a time. The layer goes to
+`bindShortcuts`, so the pane and global keys are unbound while it is open: only
+the action that opened it still runs, which is how `Cmd+K` closes the palette.
+The two actions are `palette.open` (`Cmd+K`) and `help.open` (`?`, written
+`shift+/`); `src/layout/app-layout.tsx` adds them, so a window that is not an
+`AppLayout` (onboarding) has neither.
+
+- **The palette** lists every action except the ones that are only for the
+  `dialog` context, and except its own `palette.open` (which the help does list).
+  An action with no key is a row too. Each row shows the action's name on the left
+  and its first key on the right. An action that cannot run now (another pane, or
+  `enabled` false) is shown as disabled and cannot be chosen. Groups are the
+  `group` of the list, with the saved context's groups first. `Command`'s own
+  filter does the search: the action's name, its group and, in the help, its key
+  text. A search that matches nothing shows one sentence.
+- **The saved context.** The pane that had the focus when the layer opened is
+  saved (`Layers.origin`). A layer takes the keyboard focus, not the layout's pane
+  state, so that context is still the pane's when the palette opens the help from
+  itself. When a row is chosen, `PaletteHost` closes the layer and runs the action
+  once, a frame later: by then `bindShortcuts` has planned the pane's bindings
+  again and NSH has given the focus back, so an action that moves the focus is
+  not undone, and `Shortcuts.run` is the same path as a mouse press. So
+  the action may not run twice, and it does not run if it became disabled or if
+  its pane no longer has the focus. A comment in `src/palette/host.tsx` gives that
+  order.
+- **`Esc` does one thing at a time.** `Command` binds `Esc` itself: with a query
+  it clears it, else it reports `onCancel`, and the palette closes. The dialog
+  keeps `closeOnEscape`, which closes it when the search field does not have the
+  focus. NSH's dialog gives the keyboard focus back to the control that had it
+  when it goes.
+- **The help** lists every action that has a key, grouped, with the saved
+  context's groups first. It can be searched by the action's name, its group and
+  its key text, as `Kbd` shows it (`⌘K`, `G I`) and as a screen reader says it
+  (`G then I`). It runs nothing: a row pressed or chosen with Return does
+  nothing. `Up`, `Down`, `Page Up` and `Page Down` scroll it.
+
 ## The layer of the sort and filter menus (story 4.3)
 
 The menus are NSH `Popover`s, and NSH popups do not block `keymap.bind` (see above). So `list-filter-state.ts` makes a layer
-(`{ id: "list-menu", allow: [...] }`) while a menu is open, and `AppLayout` takes it as its `layer` prop. The layer removes the
+(`{ id: "list-menu", allow: [...] }`) while a menu is open, and `AppLayout` takes it as its `layer` prop. The palette and the
+help come before it, so `Cmd+K` does nothing while a menu is open. The layer removes the
 app's bindings, so typing `j`, `g` or `f` in the search field types text and runs nothing. The sort actions and "Clear filters"
 are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` is the popup's: `closeOnEscape` is off and
 `filter-menu.tsx` closes one thing at a time. Whether one Escape can reach both the search field and the popover is not known
@@ -216,6 +258,7 @@ are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` 
 | Hint bar | Up to five useful actions for the focused pane, plus `?` |
 | After `g` | The possible next keys and what they do |
 | Help (`?`) | All shortcuts, grouped and searchable, with the current context first |
+| Hint bar's right end | A `?` that opens the help, whenever the bar shows |
 | Empty screens | The shortcut for the suggested action |
 
 - The hint bar is at the bottom of the window. It changes with focus and shows
@@ -235,12 +278,14 @@ are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` 
 
 ## Tests
 
-These tests exist for what is built. Palette, help, menu and tooltip cases wait
-for those parts:
+These tests exist for what is built. NONE OF THEM HAVE BEEN RUN. Menu cases wait
+for menus:
 
 | Area | Cases |
 | --- | --- |
 | Action list | Unique IDs; valid keys; no conflicts; every action is in the palette |
+| Palette | Every action that is not for a dialog, also with no key; the disabled rows; one run per choice, in the pane that had the focus; the focus back; the `Esc` order; typing; `Cmd+K` while it is open; the help opened from it |
+| Help | Only actions with a key; the groups of the saved context first; the search by name, group and key text; no matches; the keyboard scroll; nothing runs |
 | Hints | All places show the same keys as the list. Changing a key in a test changes them all |
 | Same result | The keyboard, mouse and palette run the same action |
 | Typing | Single keys and sequences type text. `Cmd+K` still works |

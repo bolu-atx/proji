@@ -4,6 +4,9 @@ import type { JSX } from "nsh/types";
 import { appActions } from "../app-actions";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
+import { PaletteHost } from "../palette/host";
+import { createLayers } from "../palette/layers";
+import { HELP_ACTION_ID, paletteActions } from "../palette/palette-actions";
 import type { Action, Context, Layer } from "../shortcuts/action";
 import { bindShortcuts, type Shortcuts } from "../shortcuts/bind";
 import type { SetupControls } from "../setup/setup-actions";
@@ -28,8 +31,8 @@ export function AppLayout(props: {
   currentView: () => string | null;
   mainContext: () => Context;
   actions?: readonly Action[];
-  /** The layer that a view's open menu makes, if any. Read again when it changes. The palette (4.4)
-   * adds its own: combine them here, in the one `layer` line below. */
+  /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
+   * the palette or the help comes before it. */
   layer?: () => Layer | null;
   setup?: SetupControls;
   main?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
@@ -46,10 +49,13 @@ export function AppLayout(props: {
     knownViews: [NO_VIEW, ...props.views.map((view) => view.id)],
     mainContext: props.mainContext,
   });
+  const layers = createLayers(layout.context);
+  const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.actions ?? [])];
   const shortcuts = bindShortcuts({
-    actions: [...appActions(layout.controls, props.setup), ...(props.actions ?? [])],
+    actions,
     context: layout.context,
-    layer: () => props.layer?.() ?? null,
+    // The palette or the help first, then the menus of the view.
+    layer: () => layers.layer() ?? props.layer?.() ?? null,
   });
   loadHintBar();
 
@@ -105,8 +111,12 @@ export function AppLayout(props: {
         </PaneGroup>
       </View>
       <View onFocusIn={layout.otherFocused}>
-        <HintBar shortcuts={shortcuts} />
+        <HintBar
+          shortcuts={shortcuts}
+          help={{ id: HELP_ACTION_ID, label: shortcuts.labelOf(HELP_ACTION_ID), keys: shortcuts.keyOf(HELP_ACTION_ID), onPress: () => shortcuts.run(HELP_ACTION_ID) }}
+        />
       </View>
+      <PaletteHost actions={actions} layers={layers} shortcuts={shortcuts} />
     </View>
   );
 }
