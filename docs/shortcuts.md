@@ -8,7 +8,9 @@ hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions toda
 (`Cmd+/`) and, from story 2.2 (`src/layout/layout-actions.ts`), "Show or hide the sidebar",
 the next and previous pane, and wider and narrower for the focused pane. Headless tests cover the cases below that
 apply now. The palette, help, menus, tooltips and the other hint places do not
-exist yet. The real-window checks are manual.
+exist yet. Scripted keys worked in a real
+window. No one has tried them by hand yet. The story 1.3 probe is separate: the
+user reported on 2026-11-29 that 1.3 is okay.
 
 ## One action list
 

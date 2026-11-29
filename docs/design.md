@@ -125,10 +125,13 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. The probe in `probes/packaged` does this with
-  `titleBar={{ style: "hidden", height: 36 }}`. The app does the same and also
-  sets `minSize` to 1000x640. The title bar spans the window and holds the
-  sidebar button. Headless tests check its layout. Dragging, the window buttons,
-  full screen and the minimum size are not checked yet.
+  `titleBar={{ style: "hidden", height: 36 }}`. The user reported on 2026-11-29
+  that story 1.3 is okay. There are no notes for each step (dragging, window
+  buttons and full screen are on its checklist). The app uses the same title bar
+  and also sets `minSize` to 1000x640. It spans the window and holds the sidebar
+  button. Headless tests for its layout are written but have not been run. In
+  the app, dragging, the window buttons, full screen and the minimum size are
+  not checked yet.
 - Keep surfaces solid. Do not use blurred or see-through sidebars.
 
 ## Components
