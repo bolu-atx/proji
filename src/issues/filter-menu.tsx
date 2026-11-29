@@ -7,9 +7,9 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { PopupMenu } from "../ui/popup-menu";
-import type { Issues } from "./issues-state";
+import { FILTER_FIELD as FIELD } from "./choices";
+import type { FilterHost } from "./filter-host";
 
-const FIELD = { status: "statuses", assignee: "assignees", label: "labels", version: "versions" } as const;
 
 /** The filter menu in the view header, in two steps: first the type (status, assignee, label,
  * version), then its values, with a search, several choices, a count for each and a check box that
@@ -20,7 +20,7 @@ const FIELD = { status: "statuses", assignee: "assignees", label: "labels", vers
  * the menu stays open. Escape does one thing at a time: it clears the search text, goes back to
  * the types, then closes the menu. While the menu is open the app's keys are off (the layer in
  * `list-filter-state.ts`), so typing `j`, `g` or `f` in the search field only types. */
-export function FilterMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
+export function FilterMenu(props: { issues: FilterHost; shortcuts: Shortcuts }) {
   const filter = () => props.issues.filter;
   const step = signal<FilterKind | null>(null); // null: the types
   const query = signal("");
@@ -109,7 +109,7 @@ export function FilterMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
 
   const chosen = (kind: FilterKind) => filter().filters()[FIELD[kind]];
   const typeItems = computed<ChoiceItem[]>(() => {
-    const kinds = (props.issues.read()?.filters.kinds ?? []).map((info) => ({
+    const kinds = (props.issues.filterInfo()?.kinds ?? []).map((info) => ({
       id: info.kind,
       label: info.name,
       text: info.title,
@@ -184,7 +184,7 @@ export function FilterMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
               onQuery={(text) => setQuery(kind(), text)}
               placeholder={list()?.placeholder}
               empty={failure() ?? list()?.emptyText}
-              footer={list()?.cutText}
+              footer={[list()?.note, list()?.cutText].filter((text) => text !== null && text !== undefined && text !== "").join(" ") || undefined}
               loading={loading()}
               onSelect={(id) => {
                 filter().controls.toggle(kind(), id);

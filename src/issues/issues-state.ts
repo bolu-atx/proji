@@ -9,13 +9,14 @@
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { Views } from "jira";
-import type { ChangeEvent, ChoiceList, ChoicesQuery, Layout, StartResult, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
 import { createListFilter } from "./list-filter-state";
 import { createReader } from "./read-loop";
-import { preserveAnchor, reveal } from "./scroll-hooks";
+import { createScrollHooks } from "./scroll-hooks";
+import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
@@ -29,6 +30,13 @@ export interface SessionLike extends DetailsSession {
   startSyncing(): Promise<StartResult>;
   startSync(): Promise<StartResult>;
   close(): Promise<void>;
+  /** The project timeline (stories 5.1 to 5.3). `prepareTimeline` is the slow call, off the engine thread.
+   * The others answer from memory at once, so they are not promises (docs/architecture.md). */
+  prepareTimeline(query: TimelineQuery): Promise<TimelineRead>;
+  timelineFrame(request: FrameRequest): TimelineFrame;
+  timelineMove(request: MoveRequest): Moved;
+  timelineStep(request: StepRequest): StepResult;
+  timelineDetails(request: DetailsRequest): TimelineDetails | null;
 }
 
 /** How long a message about an action stays. */
@@ -41,7 +49,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /** Makes the state and starts the session. Call it in a component: the session closes with it.
  * It calls `startSyncing()` once for the session: Rust runs the launch sync and then the schedule. */
-export function createIssues(options: { open: () => Promise<SessionLike> }) {
+export function createIssues(options: { open: () => Promise<SessionLike>; active?: () => boolean }) {
   const read = signal<ViewRead | null>(null);
   const view = signal(DEFAULT_VIEW);
   const layouts = signal<Record<string, Layout>>({});
@@ -55,6 +63,13 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
   /** What the sidebar's live region says. It changes only when the kind of state changes. */
   const announcement = signal("");
 
+  /** The list's own scroll tracking and hooks: a second view has its own, so they never disturb each other. */
+  const scroll = { track: createScrollTrack(), hooks: createScrollHooks() };
+  const { preserveAnchor, reveal } = scroll.hooks;
+  /** The window's one session. It is a signal so that the other views start when it opens. */
+  const sessionSignal = signal<SessionLike | null>(null);
+  /** Listeners of the other views: Rust keeps ONE change listener per session, so the list fans it out. */
+  const changeListeners = new Set<(value: ChangeEvent) => void>();
   let session: SessionLike | null = null;
   let closed = false;
   let scrollToSelection = false;
@@ -84,6 +99,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       return row !== null && row.kind === "issue" ? row.id : null;
     },
     revision: () => read()?.revision ?? 0,
+    enabled: options.active,
   });
   const attention = computed(() => read()?.attention ?? null);
   const needsSetup = computed(() => attention()?.setup === true);
@@ -208,6 +224,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       return;
     }
     session = opened;
+    sessionSignal.set(opened);
     const choices = await saved;
     if (closed) return;
     batch(() => {
@@ -217,7 +234,12 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       listFilter.load({ sorts: choices.sorts, filters: choices.filters });
     });
     // Listen before the first read, so that no change is missed.
-    stops.push(opened.onChange(() => reader.request()));
+    stops.push(
+      opened.onChange((value) => {
+        reader.request();
+        changeListeners.forEach((listener) => listener(value));
+      }),
+    );
     stops.push(opened.onStatus(onStatus));
     reader.request();
     try {
@@ -346,12 +368,13 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     reload() {
       reader.request();
     },
-    async syncNow() {
+    async syncNow(refreshDetails: () => void = details.refresh) {
       const open = session;
       if (open === null) return;
       // Cmd+R also refreshes the open issue, once, and does it when no sync can start (a full sync
-      // runs or is queued). A sync starts only if `canSync`, so there is never a second one.
-      details.refresh();
+      // runs or is queued). A sync starts only if `canSync`, so there is never a second one. The view
+      // that shows gives the refresh of its own pane: there is one session and one sync for both views.
+      refreshDetails();
       if (!canSync()) return;
       try {
         const result = await open.startSync();
@@ -374,12 +397,13 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     closeDetails() {
       focus.main();
     },
-    async openInJira() {
+    async openInJira(issueKey?: string) {
       const row = untracked(selectedRow);
-      if (row === null || row.kind !== "issue") return;
+      const key = issueKey ?? (row !== null && row.kind === "issue" ? row.key : null);
+      if (key === null) return;
       let url: string;
       try {
-        url = await Views.issueUrl(row.key);
+        url = await Views.issueUrl(key);
       } catch (error) {
         say(message(error)); // Rust's sentence
         return;
@@ -390,18 +414,19 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       } catch {
         opened = false;
       }
-      say(Views.resultText("openInJira", row.key, opened));
+      say(Views.resultText("openInJira", key, opened));
     },
-    async copyKey() {
+    async copyKey(issueKey?: string) {
       const row = untracked(selectedRow);
-      if (row === null || row.kind !== "issue") return;
+      const key = issueKey ?? (row !== null && row.kind === "issue" ? row.key : null);
+      if (key === null) return;
       let copied = false;
       try {
-        copied = (await Clipboard.writeText(row.key)) !== "failed";
+        copied = (await Clipboard.writeText(key)) !== "failed";
       } catch {
         copied = false;
       }
-      say(Views.resultText("copyKey", row.key, copied));
+      say(Views.resultText("copyKey", key, copied));
     },
   };
 
@@ -409,6 +434,8 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     controls,
     /** The sort and the filters, and the menus that change them. */
     filter: listFilter,
+    /** The types, chips and words of the filters that are on (the menu and the chips read it). */
+    filterInfo: () => read()?.filters,
     rows,
     layout,
     mode,
@@ -433,6 +460,20 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     },
     setWidth: (next: number) => width.set(next),
     focus,
+    scroll,
+    /** The window's session, once it is open. The other views use it: there is one session and one sync. */
+    session: sessionSignal as () => SessionLike | null,
+    /** Calls `listener` after each committed change, like the list does. Gives back a function that removes it. */
+    onChange(listener: (value: ChangeEvent) => void): () => void {
+      changeListeners.add(listener);
+      return () => changeListeners.delete(listener);
+    },
+    /** The selected row's ID, set by the window when the person comes back to this view with a selection. */
+    selectIfShown(id: string): boolean {
+      if (untracked(index).get(id) === undefined) return false;
+      selectAndShow(id);
+      return true;
+    },
     /** Whether the keys of a row can run: there is a selected row of that kind. */
     hasIssue: () => selectedRow()?.kind === "issue",
     /** Whether "Clear filters" can run: a filter is on. */

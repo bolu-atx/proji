@@ -12,6 +12,7 @@
 
 pub mod attention;
 pub mod choices;
+pub mod epic;
 pub mod filter;
 pub mod load;
 pub mod select;
@@ -292,7 +293,7 @@ fn view_members(loaded: &Loaded, view: &str) -> Vec<bool> {
 }
 
 /// What the filters need to know about one issue.
-fn facts(node: &Node) -> Facts<'_> {
+pub(crate) fn facts(node: &Node) -> Facts<'_> {
     Facts {
         status: status::group_id(
             node.status_category.as_deref(),
@@ -304,6 +305,7 @@ fn facts(node: &Node) -> Facts<'_> {
             .versions
             .as_ref()
             .map(|list| list.iter().map(|v| v.id.as_str()).collect()),
+        epics: None,
     }
 }
 

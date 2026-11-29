@@ -6,11 +6,12 @@
 
 import type { ActiveFilter, Choice, ChoiceList, ChoicesQuery, FilterInfo, FilterKind, Filters, KindInfo, SortInfo, SortKey } from "jira";
 
+import { FILTER_FIELD } from "./choices";
 import type { Sample } from "./sample-data";
 
 const KINDS: readonly FilterKind[] = ["status", "assignee", "label", "version"];
-const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version" };
-const FIELD = { status: "statuses", assignee: "assignees", label: "labels", version: "versions" } as const;
+const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", epic: "Epic" };
+const FIELD = FILTER_FIELD;
 /** The made-up site's priority order, highest first. */
 const PRIORITIES = ["Highest", "High", "Medium", "Low"];
 const NONE = "none";
@@ -26,6 +27,8 @@ function values(sample: Sample, kind: FilterKind): string[] | null {
       return (sample.labels ?? []).map((label) => `label:${label}`);
     case "version":
       return sample.versions === undefined ? null : sample.versions.map((version) => `version:${version.id}`);
+    case "epic":
+      return null; // the list has no epic type
   }
 }
 
@@ -107,7 +110,7 @@ function entries(samples: readonly Sample[], kind: FilterKind): Entry[] {
       for (const v of s.versions) bump(`version:${v.id}`, v.name, s.project === "1" ? "APP" : "OPS");
     }
   }
-  if (kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
+  if (kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version", epic: "No epic" }[kind], detail: null, count: 0, none: true });
   return [...table.values()].sort((a, b) => Number(b.none) - Number(a.none) || a.text.toLowerCase().localeCompare(b.text.toLowerCase()) || a.id.localeCompare(b.id));
 }
 

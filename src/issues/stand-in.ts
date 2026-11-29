@@ -4,6 +4,7 @@
 
 import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
+import { createTimelineStandIn } from "../timeline/sample-timeline";
 import type { SessionLike } from "./issues-state";
 import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
 
@@ -42,6 +43,10 @@ export interface StandInOptions {
   readDetails?: (issueId: string) => DetailsRead | Promise<DetailsRead>;
   /** Answers `refreshDetails`. The default says `fresh`: nothing to do. It may return a promise that a test holds. */
   refreshDetails?: (issueId: string, explicit: boolean) => DetailsRefresh | Promise<DetailsRefresh>;
+  /** Called at the start of each `prepareTimeline`: a promise that a test holds, or `null`. */
+  holdTimeline?: () => Promise<void> | null;
+  /** Makes `prepareTimeline` reject while it returns true. */
+  failTimeline?: () => boolean;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -59,6 +64,7 @@ export function createStandIn(options: StandInOptions = {}) {
   const onChange = new Set<(value: { revision: number }) => void>();
   const onStatus = new Set<(value: SyncStatus) => void>();
 
+  const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
     queries.push(query);
     if (options.read !== undefined) return options.read(query);
@@ -109,6 +115,11 @@ export function createStandIn(options: StandInOptions = {}) {
       calls.cancelDetails++;
       return Promise.resolve();
     },
+    prepareTimeline: (query) => timeline.prepare(query),
+    timelineFrame: (request) => timeline.frame(request),
+    timelineMove: (request) => timeline.move(request),
+    timelineStep: (request) => timeline.step(request),
+    timelineDetails: (request) => timeline.details(request),
   };
 
   return {
@@ -117,6 +128,8 @@ export function createStandIn(options: StandInOptions = {}) {
     /** Every `readChoices` request, in order. */
     choiceQueries,
     calls,
+    /** How many timeline calls were made, and every frame request. */
+    timeline: { calls: timeline.calls, frames: timeline.frames },
     refreshes,
     reads,
     /** The saved data changed: a new revision, and listeners hear a change. */

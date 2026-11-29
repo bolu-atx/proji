@@ -18,6 +18,14 @@ import arrowUpDown from "../../assets/icons/arrow-up-down.svg";
 import list from "../../assets/icons/list.svg";
 import listFilter from "../../assets/icons/list-filter.svg";
 import x from "../../assets/icons/x.svg";
+import zoomIn from "../../assets/icons/zoom-in.svg";
+import zoomOut from "../../assets/icons/zoom-out.svg";
+import calendarX from "../../assets/icons/calendar-x.svg";
+import link2 from "../../assets/icons/link-2.svg";
+import clock from "../../assets/icons/clock.svg";
+import arrowLeftToLine from "../../assets/icons/arrow-left-to-line.svg";
+import arrowRightToLine from "../../assets/icons/arrow-right-to-line.svg";
+import chevronLeft from "../../assets/icons/chevron-left.svg";
 import listTree from "../../assets/icons/list-tree.svg";
 import refreshCw from "../../assets/icons/refresh-cw.svg";
 import triangleAlert from "../../assets/icons/triangle-exclamation-point.svg";
@@ -50,6 +58,15 @@ const ICONS = {
   "list-filter": listFilter,
   x,
   "triangle-alert": triangleAlert,
+  // The project timeline: zoom, issues without dates, blockers, late, dates outside the range, a narrower column.
+  "zoom-in": zoomIn,
+  "zoom-out": zoomOut,
+  "calendar-x": calendarX,
+  "link-2": link2,
+  clock,
+  "arrow-left-to-line": arrowLeftToLine,
+  "arrow-right-to-line": arrowRightToLine,
+  "chevron-left": chevronLeft,
 } as const;
 
 /** The name of an icon in `assets/icons/`. */

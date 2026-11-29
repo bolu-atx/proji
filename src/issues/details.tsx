@@ -13,11 +13,11 @@ import { cleanup, computed, effect, List, Text, untracked, View } from "nsh";
 import type { ListRef } from "nsh";
 
 import type { Shortcuts } from "../shortcuts/bind";
-import { Comment, CommentsTitle, Description, Facts, Head, type Item, Props, State } from "./details-parts";
-import type { Issues } from "./issues-state";
+import { Comment, CommentsTitle, Dates, Description, Facts, Head, type Item, Props, State } from "./details-parts";
+import type { DetailsHost } from "./details-host";
 
 /** The details pane. */
-export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
+export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts }) {
   let list: ListRef | undefined;
   const details = props.issues.details;
   const row = () => props.issues.selectedRow();
@@ -35,6 +35,8 @@ export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
       { kind: "head", key: "head", row: now },
       { kind: "state", key: "state" },
     ];
+    const notes = props.issues.notes?.() ?? null;
+    if (notes !== null) out.push({ kind: "dates", key: "dates", notes });
     if (mine === null) {
       out.push({ kind: "facts", key: "facts", row: now });
       return out;
@@ -84,6 +86,7 @@ export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
             <View selectable class="gap-3">
               <If when={of(item(), "head")}>{(part) => <Head row={() => part().row} shortcuts={props.shortcuts} />}</If>
               <If when={of(item(), "state")}>{() => <State details={details} />}</If>
+              <If when={of(item(), "dates")}>{(part) => <Dates notes={() => part().notes} />}</If>
               <If when={of(item(), "facts")}>{(part) => <Facts row={() => part().row} />}</If>
               <If when={of(item(), "props")}>{(part) => <Props items={() => part().props} />}</If>
               <If when={of(item(), "description")}>{(part) => <Description body={() => part().body} />}</If>

@@ -41,7 +41,7 @@ test("a saved sort is a key and a direction. Anything else is created, oldest fi
 });
 
 test("saved filters are four short lists of IDs. Bad, old or huge values give no filter, and bad entries go", () => {
-  const good = { statuses: ["status:new:To Do"], assignees: ["user:abc", "none"], labels: ["label:api"], versions: ["version:7"] };
+  const good = { statuses: ["status:new:To Do"], assignees: ["user:abc", "none"], labels: ["label:api"], versions: ["version:7"], epics: ["epic:10"] };
   expect(parseFilters(filtersText(good))).toEqual(good);
   expect(hasFilters(good)).toBe(true);
   expect(hasFilters(NO_FILTERS)).toBe(false);
@@ -55,7 +55,7 @@ test("saved filters are four short lists of IDs. Bad, old or huge values give no
 });
 
 test("a saved filter holds IDs and never a name or text of an issue", () => {
-  const saved = filtersText({ statuses: ["status:done:Done"], assignees: ["user:acc-1"], labels: ["label:api"], versions: ["version:7"] });
+  const saved = filtersText({ statuses: ["status:done:Done"], assignees: ["user:acc-1"], labels: ["label:api"], versions: ["version:7"], epics: [] });
   expect(saved).not.toContain("Ada");
-  expect(Object.keys(JSON.parse(saved)).sort()).toEqual(["assignees", "labels", "statuses", "versions"]);
+  expect(Object.keys(JSON.parse(saved)).sort()).toEqual(["assignees", "epics", "labels", "statuses", "versions"]);
 });

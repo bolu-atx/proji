@@ -10,7 +10,7 @@
 
 import { Storage } from "nsh";
 
-import type { Filters, Layout, SortKey } from "jira";
+import type { FilterKind, Filters, Layout, SortKey } from "jira";
 
 /** The most closed IDs kept for one view. The oldest go first. */
 export const MAX_CLOSED = 2000;
@@ -50,7 +50,9 @@ export interface Sort {
 /** The sort of a view that has none saved: created, oldest first. */
 export const DEFAULT_SORT: Sort = { key: "created", reverse: false };
 /** No filter. */
-export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [] };
+export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [], epics: [] };
+/** The field of `Filters` that holds the choices of each type. */
+export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", epic: "epics" };
 const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key"];
 
 /** The view a person starts in when nothing is saved. */
@@ -118,14 +120,14 @@ function ids(value: unknown): string[] {
   return out;
 }
 
-/** Saved filters: an object of four lists of IDs. Anything else is no filter. Bad entries are dropped. */
+/** Saved filters: an object of five lists of IDs (`epics` is used by the timeline only). Anything else is no filter. Bad entries are dropped. */
 export function parseFilters(value: unknown): Filters {
   if (typeof value !== "string" || value.length > MAX_FILTER_TEXT) return NO_FILTERS;
   try {
     const data: unknown = JSON.parse(value);
     if (typeof data !== "object" || data === null || Array.isArray(data)) return NO_FILTERS;
     const record = data as Record<string, unknown>;
-    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]) };
+    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]), epics: ids(record["epics"]) };
   } catch {
     return NO_FILTERS;
   }
@@ -133,12 +135,12 @@ export function parseFilters(value: unknown): Filters {
 
 /** The text to save for filters. */
 export function filtersText(filters: Filters): string {
-  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions) });
+  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions), epics: ids(filters.epics) });
 }
 
 /** True if at least one value is chosen. */
 export function hasFilters(filters: Filters): boolean {
-  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length > 0;
+  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length + filters.epics.length > 0;
 }
 
 /** Reads the saved choices. A failed read gives the defaults. */

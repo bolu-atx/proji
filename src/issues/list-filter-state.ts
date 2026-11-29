@@ -15,14 +15,13 @@ import { computed, signal, untracked } from "nsh";
 import type { ChoiceList, FilterKind, Filters, SortKey } from "jira";
 
 import type { Layer } from "../shortcuts/action";
-import { DEFAULT_SORT, filtersText, hasFilters, NO_FILTERS, saveFilters, saveSort, type Sort } from "./choices";
+import { DEFAULT_SORT, FILTER_FIELD as FIELD, filtersText, hasFilters, NO_FILTERS, saveFilters, saveSort, type Sort } from "./choices";
 import type { SessionLike } from "./issues-state";
 
 /** The IDs that the actions of the open menus run: they work while a menu is open, so the mouse and
  * the keyboard run them through the one action list. */
 const MENU_ACTIONS = ["list.sort.created", "list.sort.updated", "list.sort.priority", "list.sort.key", "list.sort.reverse", "list.filter.clear"] as const;
 
-const FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions" };
 
 /** What the filter state needs from the list state. */
 export interface FilterDeps {

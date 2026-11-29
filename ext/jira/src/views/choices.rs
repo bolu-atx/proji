@@ -9,7 +9,8 @@ use std::collections::HashMap;
 
 use nsh_core::prelude::*;
 
-use crate::views::filter::{FilterKind, Filters, KINDS, NONE};
+use crate::views::epic::{self, EpicIndex};
+use crate::views::filter::{FilterKind, Filters, KINDS, NONE, TIMELINE_KINDS};
 use crate::views::load::{Loaded, Node};
 use crate::views::{status, text};
 
@@ -71,6 +72,8 @@ pub struct ChoiceList {
     pub cut_text: Option<String>,
     /// What to say when no choice shows.
     pub empty_text: String,
+    /// A note about the list, such as why it holds top-level parents and not epics.
+    pub note: Option<String>,
 }
 
 /// One chosen value, for the row of active filters above the list.
@@ -116,22 +119,27 @@ pub struct FilterInfo {
     pub clear_text: String,
 }
 
-/// The title of a type.
-pub fn title(kind: FilterKind) -> &'static str {
+/// The title of a type. `epic` says what the epic type is in this view.
+pub fn title(kind: FilterKind, epic: epic::Mode) -> &'static str {
     match kind {
         FilterKind::Status => "Status",
         FilterKind::Assignee => "Assignee",
         FilterKind::Label => "Label",
         FilterKind::Version => "Version",
+        FilterKind::Epic => epic::kind_title(epic),
     }
 }
 
-fn placeholder(kind: FilterKind) -> &'static str {
+fn placeholder(kind: FilterKind, epic: epic::Mode) -> &'static str {
     match kind {
         FilterKind::Status => "Search statuses",
         FilterKind::Assignee => "Search people",
         FilterKind::Label => "Search labels",
         FilterKind::Version => "Search versions",
+        FilterKind::Epic => match epic {
+            epic::Mode::Levels => "Search epics",
+            epic::Mode::TopLevel => "Search top-level parents",
+        },
     }
 }
 
@@ -188,9 +196,20 @@ fn none_entry(text: &str) -> Entry {
 /// The values of one type among the issues of the view (the filters are not applied).
 fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
     let mut table: HashMap<String, Entry> = HashMap::new();
-    let nodes = loaded.nodes.iter().zip(in_view).filter(|(_, yes)| **yes);
-    for (node, _) in nodes {
+    let epics = (kind == FilterKind::Epic).then(|| epic::index(loaded, in_view));
+    let nodes = loaded
+        .nodes
+        .iter()
+        .enumerate()
+        .zip(in_view)
+        .filter(|(_, yes)| **yes);
+    for ((at, node), _) in nodes {
         match kind {
+            FilterKind::Epic => {
+                if let Some(index) = &epics {
+                    epic_entry(&mut table, loaded, index, at);
+                }
+            }
             FilterKind::Status => status_entry(&mut table, node),
             FilterKind::Assignee => match node.assignee_id.as_deref() {
                 Some(id) => {
@@ -295,6 +314,10 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
         FilterKind::Assignee => Some("Unassigned"),
         FilterKind::Label => Some("No label"),
         FilterKind::Version => Some("No version"),
+        FilterKind::Epic => Some(match epics.as_ref().map(|index| index.mode) {
+            Some(epic::Mode::TopLevel) => "No top-level parent",
+            _ => "No epic",
+        }),
         FilterKind::Status => None,
     };
     if let Some(none_text) = none_text {
@@ -305,6 +328,53 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
     let mut out: Vec<Entry> = table.into_values().collect();
     out.sort_by(|a, b| a.order.cmp(&b.order));
     out
+}
+
+/// Counts one issue for each epic it is in, or for "No epic" if it is known to be in none.
+fn epic_entry(table: &mut HashMap<String, Entry>, loaded: &Loaded, index: &EpicIndex, at: usize) {
+    match &index.epics[at] {
+        None => {} // not known to be in no epic: it has no entry
+        Some(list) if list.is_empty() => {
+            let words = match index.mode {
+                epic::Mode::Levels => "No epic",
+                epic::Mode::TopLevel => "No top-level parent",
+            };
+            bump(table, NONE.to_owned(), || none_entry(words), None);
+        }
+        Some(list) => {
+            for &found in list {
+                let node = &loaded.nodes[found];
+                let text = if node.summary.is_empty() {
+                    node.key.clone()
+                } else {
+                    format!("{} {}", node.key, node.summary)
+                };
+                bump(
+                    table,
+                    format!("epic:{}", node.id),
+                    || Entry {
+                        id: format!("epic:{}", node.id),
+                        order: (1, 0, key_order(&node.key), text.clone(), node.id.clone()),
+                        text: text.clone(),
+                        detail: None,
+                        count: 0,
+                        none: false,
+                    },
+                    None,
+                );
+            }
+        }
+    }
+}
+
+/// A sort key that puts `APP-9` before `APP-10`: the project key, then the number with leading zeros.
+fn key_order(key: &str) -> String {
+    match key.rsplit_once('-') {
+        Some((project, number)) if number.bytes().all(|c| c.is_ascii_digit()) => {
+            format!("{}\u{0}{number:0>12}", project.to_lowercase())
+        }
+        _ => key.to_lowercase(),
+    }
 }
 
 fn status_entry(table: &mut HashMap<String, Entry>, node: &Node) {
@@ -334,8 +404,12 @@ fn status_entry(table: &mut HashMap<String, Entry>, node: &Node) {
 }
 
 /// What a chosen ID says when no issue has it any more. It knows only the ID.
-fn missing_text(kind: FilterKind, id: &str) -> String {
+fn missing_text(kind: FilterKind, id: &str, mode: epic::Mode) -> String {
     match kind {
+        FilterKind::Epic => match mode {
+            epic::Mode::Levels => "Unknown epic".to_owned(),
+            epic::Mode::TopLevel => "Unknown top-level parent".to_owned(),
+        },
         FilterKind::Status => id.splitn(3, ':').nth(2).unwrap_or(id).to_owned(),
         FilterKind::Assignee => "Unknown person".to_owned(),
         FilterKind::Label => id.strip_prefix("label:").unwrap_or(id).to_owned(),
@@ -364,8 +438,8 @@ fn choice(entry: &Entry, selected: bool) -> Choice {
     }
 }
 
-fn missing_choice(kind: FilterKind, id: &str) -> Choice {
-    let words = missing_text(kind, id);
+fn missing_choice(kind: FilterKind, id: &str, mode: epic::Mode) -> Choice {
+    let words = missing_text(kind, id, mode);
     Choice {
         name: format!("{words}, no longer available"),
         id: id.to_owned(),
@@ -388,6 +462,7 @@ fn matches_search(needle: &str, text: &str, detail: Option<&str>) -> bool {
 /// The choices of one type. `in_view` says which issues the view holds (no filter applied).
 pub fn list(loaded: &Loaded, in_view: &[bool], query: &ChoicesQuery) -> ChoiceList {
     let needle = query.text.trim().to_lowercase();
+    let mode = epic::mode_of(loaded, in_view);
     let found = entries(loaded, in_view, query.kind);
     let mut choices: Vec<Choice> = found
         .iter()
@@ -400,7 +475,7 @@ pub fn list(loaded: &Loaded, in_view: &[bool], query: &ChoicesQuery) -> ChoiceLi
             continue;
         }
         seen.push(id);
-        let missing = missing_choice(query.kind, id);
+        let missing = missing_choice(query.kind, id, mode);
         if matches_search(&needle, &missing.text, None) {
             choices.push(missing);
         }
@@ -426,8 +501,12 @@ pub fn list(loaded: &Loaded, in_view: &[bool], query: &ChoicesQuery) -> ChoiceLi
     ChoiceList {
         revision: u32::try_from(loaded.revision).unwrap_or(u32::MAX),
         kind: query.kind,
-        title: title(query.kind).to_owned(),
-        placeholder: placeholder(query.kind).to_owned(),
+        title: title(query.kind, mode).to_owned(),
+        placeholder: placeholder(query.kind, mode).to_owned(),
+        note: (query.kind == FilterKind::Epic)
+            .then(|| epic::note(mode))
+            .flatten()
+            .map(str::to_owned),
         total: u32::try_from(total).unwrap_or(u32::MAX),
         choices,
         cut_text,
@@ -437,8 +516,23 @@ pub fn list(loaded: &Loaded, in_view: &[bool], query: &ChoicesQuery) -> ChoiceLi
 
 /// The filter state of a read: the chips for the chosen values and the types for the menu.
 pub fn info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo {
+    info_of(loaded, in_view, filters, &KINDS)
+}
+
+/// The filter state of the timeline: the types it offers (label and epic).
+pub fn timeline_info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo {
+    info_of(loaded, in_view, filters, &TIMELINE_KINDS)
+}
+
+fn info_of(
+    loaded: &Loaded,
+    in_view: &[bool],
+    filters: &Filters,
+    offered: &[FilterKind],
+) -> FilterInfo {
+    let mode = epic::mode_of(loaded, in_view);
     let mut chips = Vec::new();
-    for kind in KINDS {
+    for &kind in offered {
         let chosen = filters.chosen(kind);
         if chosen.is_empty() {
             continue;
@@ -461,11 +555,11 @@ pub fn info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo 
                     false,
                 ),
                 None => (
-                    format!("{} (no longer available)", missing_text(kind, id)),
+                    format!("{} (no longer available)", missing_text(kind, id, mode)),
                     true,
                 ),
             };
-            let words = format!("{}: {words}", title(kind));
+            let words = format!("{}: {words}", title(kind, mode));
             chips.push(ActiveFilter {
                 kind,
                 id: id.clone(),
@@ -475,7 +569,7 @@ pub fn info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo 
             });
         }
     }
-    let kinds = KINDS
+    let kinds = offered
         .iter()
         .map(|&kind| {
             let chosen = u32::try_from(chips.iter().filter(|chip| chip.kind == kind).count())
@@ -487,12 +581,12 @@ pub fn info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo 
             };
             KindInfo {
                 kind,
-                title: title(kind).to_owned(),
+                title: title(kind, mode).to_owned(),
                 chosen,
                 name: if chosen == 0 {
-                    title(kind).to_owned()
+                    title(kind, mode).to_owned()
                 } else {
-                    format!("{}, {chosen_text}", title(kind))
+                    format!("{}, {chosen_text}", title(kind, mode))
                 },
                 chosen_text,
             }

@@ -17,6 +17,7 @@ const controls: IssueControls = {
   toggleLayout: () => calls.push("layout"),
   goTo: (view) => calls.push(`go:${view}`),
   showList: () => calls.push("show"),
+  showGantt: () => calls.push("gantt"),
   reload: () => calls.push("reload"),
   sortBy: (key) => calls.push(`sort:${key}`),
   reverseSort: () => calls.push("reverse"),

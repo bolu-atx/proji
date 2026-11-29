@@ -18,7 +18,7 @@ const PREFIX = "sidebar.";
 
 /** The sidebar's choice for the current view. `viewKey` is the current view's key, read again when
  * it changes. `known` are the keys of every view, with `NO_VIEW`. Call it in a component. */
-export function createSidebarChoice(viewKey: () => string, known: readonly string[]) {
+export function createSidebarChoice(viewKey: () => string, known: readonly string[], hiddenByDefault: (view: string) => boolean = () => false) {
   /** The views whose sidebar is hidden. Others show it. */
   const hiddenViews = signal<Record<string, boolean>>({});
   /** The views whose choice a person made. A saved value never replaces it. */
@@ -39,18 +39,20 @@ export function createSidebarChoice(viewKey: () => string, known: readonly strin
   }
 
   // A missing, unreadable or odd value leaves that view's sidebar showing.
+  // A view with no saved choice has none here: `hiddenByDefault` decides for it (the timeline starts with
+  // the sidebar hidden in a small window). A saved "shown" or "hidden" wins over the default.
   const reads = known.map((key) =>
     Promise.resolve()
       .then(() => Storage.getItem(PREFIX + key))
-      .then((value): [string, boolean] => [key, value === "hidden"])
-      .catch((): [string, boolean] => [key, false]),
+      .then((value): [string, boolean | null] => [key, value === "hidden" ? true : value === "shown" ? false : null])
+      .catch((): [string, boolean | null] => [key, null]),
   );
-  void Promise.all(reads).then((pairs) => finish(Object.fromEntries(pairs)));
+  void Promise.all(reads).then((pairs) => finish(Object.fromEntries(pairs.filter((pair): pair is [string, boolean] => pair[1] !== null))));
   const timer = setTimeout(() => finish({}), READ_LIMIT_MS);
   cleanup(() => clearTimeout(timer));
 
   /** Whether the current view's sidebar shows now. */
-  const shown = computed(() => (settled() || touched()[viewKey()] === true) && hiddenViews()[viewKey()] !== true);
+  const shown = computed(() => (settled() || touched()[viewKey()] === true) && !(hiddenViews()[viewKey()] ?? hiddenByDefault(viewKey())));
 
   return {
     shown,

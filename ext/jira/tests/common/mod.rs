@@ -7,6 +7,7 @@
 pub mod batch;
 pub mod details;
 pub mod fake_jira;
+pub mod timeline;
 pub mod world;
 
 use std::collections::HashMap;

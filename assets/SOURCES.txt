@@ -29,3 +29,10 @@ The status icons (src/ui/status-icons/) are our own drawings, not Lucide.
 Added with sort and filter (story 4.3), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above):
 arrow-up-down.svg, list-filter.svg, x.svg (SHA-256 in the order: d15411438095bac7cab0cf91f18cadfbde2ca752284c06b4b3642c4695b1774e,
 36b94082bd7f161244c06a27cdeea647cb99ee5b805183cbeaf7ac3155a7103b, 4a9cdab38fbb96162e7dace28e33f4ca0e49d8963a6162abc3d4691b7d675117).
+
+Added with the project timeline (stories 5.1 to 5.3), from the same Lucide 1.84.0 archive (zip SHA-256 3f054fd9... checked before use, as above):
+zoom-in.svg, zoom-out.svg, calendar-x.svg, link-2.svg, clock.svg, arrow-left-to-line.svg, arrow-right-to-line.svg, chevron-left.svg (SHA-256 in the order:
+91206ae20013e2c84f2f5d09db5a7200f11698a84fc4e857b06fab2ce7c933f1, 28e7849b55bb9b34cb24be83b4e8ef58f2ae164fc451fbd60e026bfb507d2921,
+6faf1c9511a2201208242c3fe88642aebb92769ae2e30d48f74c1a0bd4a15eac, 5a17fc2afb01f2889deee2c90c95e37b8eb942f5ffd625b028c87995b46e87ab,
+e9d3e3acf4d1c280fcf8092293439dc0a4756a908ceb859de144b12451cd1cb9, 943b9ddfb5283ffe34c33ce8d6c967ee154aa7ea58da09a756fae07b59a80221,
+afcf1bab89107f5c96bd4deb2261e108b2638693b9fcb90bd9ecde2676077ede, 83b0681aa38bf55e9d52a1e4b4cced624abe1fe7678ecafda133a574f1161d93).

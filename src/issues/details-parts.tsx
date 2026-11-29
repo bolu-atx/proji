@@ -12,12 +12,14 @@ import { Icon } from "../ui/icon";
 import { ProgressText } from "../ui/progress-text";
 import { RichText } from "../ui/rich-text";
 import { StatusIcon } from "../ui/status-icon";
+import type { TimelineNotes } from "./details-host";
 import type { Details } from "./details-state";
 
 /** One row of the pane's list. `kind` says which part draws it, `key` identifies it. */
 export type Item =
   | { kind: "head"; key: "head"; row: ViewRow }
   | { kind: "state"; key: "state" }
+  | { kind: "dates"; key: "dates"; notes: TimelineNotes }
   | { kind: "facts"; key: "facts"; row: ViewRow }
   | { kind: "props"; key: "props"; props: readonly Property[] }
   | { kind: "description"; key: "description"; body: BodyView }
@@ -53,6 +55,24 @@ export function Head(props: { row: () => ViewRow; shortcuts: Shortcuts }) {
         <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} onPress={() => props.shortcuts.run("issue.openInJira")} />
         <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} onPress={() => props.shortcuts.run("issue.copyKey")} />
       </View>
+    </View>
+  );
+}
+
+/** The timeline's words: the dates, then each problem with the dates and each date conflict, as text with an
+ * icon, not color alone. Rust writes every sentence. */
+export function Dates(props: { notes: () => TimelineNotes }) {
+  return (
+    <View testID="details:dates" class="gap-1 px-4">
+      <Fact label="Dates" value={props.notes().dates} testID="details:dates:text" />
+      <Each of={[...props.notes().warnings, ...props.notes().conflicts]} key={(text) => text}>
+        {(text) => (
+          <View testID="details:dates:problem" role="group" accessibilityLabel={text()} class="flex-row items-start gap-2">
+            <Icon name="triangle-alert" tone="warning" small />
+            <Text class="flex-1 text-xs leading-4 text-muted-foreground">{text()}</Text>
+          </View>
+        )}
+      </Each>
     </View>
   );
 }
