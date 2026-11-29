@@ -10,12 +10,15 @@ with "unknown mock request:" and the runner fails the scenario):
   GET  /rest/api/3/myself
   GET  /rest/api/3/project/<KEY>
   GET  /rest/api/3/field
+  GET  /rest/api/3/project/search     onboarding's project list: startAt, maxResults,
+                                      orderBy and action, each at most once
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
 
 An unknown request is logged BEFORE the sign-in check, so an unknown path with
 a bad token is still caught. These are unknown: a path that is not a route, a
-query string on any route (no route expects one), and any HTTP method that a
+query string on any route but the project search, a project search query with another
+name or a repeated name, and any HTTP method that a
 route does not accept. The log never holds a query value or a header. Every
 known request needs the fixture's Basic auth pair.
 
@@ -202,15 +205,48 @@ ROUTES = [
 ]
 
 
+SEARCH_PATH = "/rest/api/3/project/search"
+# The one query that a route has: onboarding's project list. Each name once. A value is never
+# logged, and any other name is an unknown request.
+SEARCH_QUERY = {"startAt", "maxResults", "orderBy", "action"}
+
+
 def is_known(method, path, query):
-    """True only for a route and method that we serve, with no query string."""
+    """True only for a route and method that we serve, with no query string (but the project
+    search, which has its known names)."""
+    if method == "GET" and path == SEARCH_PATH:
+        names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
+        return len(names) == len(set(names)) and set(names) <= SEARCH_QUERY
     if query:
         return False
     return any(method == known and pattern.fullmatch(path) for known, pattern in ROUTES)
 
 
-def route(fixture, method, path, body, log):
+def project_search(fixture, query):
+    """`GET /rest/api/3/project/search`: a page of the projects, in the order of the key."""
+    values = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
+    try:
+        start = int(values.get("startAt", "0"))
+        size = min(int(values.get("maxResults", "50")), 100)
+    except ValueError:
+        return 400, {"errorMessages": ["bad paging"]}
+    if start < 0 or size < 1:
+        return 400, {"errorMessages": ["bad paging"]}
+    everything = [fixture.data["projects"][key]["full"] for key in sorted(fixture.data["projects"])]
+    page = everything[start : start + size]
+    return 200, {
+        "values": page,
+        "startAt": start,
+        "maxResults": size,
+        "total": len(everything),
+        "isLast": start + size >= len(everything),
+    }
+
+
+def route(fixture, method, path, body, log, query=""):
     """(status, payload) for a known request."""
+    if method == "GET" and path == SEARCH_PATH:
+        return project_search(fixture, query)
     if method == "GET" and path == "/rest/api/3/myself":
         return 200, fixture.data["myself"]
     if method == "GET" and path == "/rest/api/3/field":
@@ -284,7 +320,7 @@ def main():
                         body = json.loads(raw) if raw else {}
                     except ValueError:
                         body = None
-                    status, payload = route(fixture, self.command, path, body, log)
+                    status, payload = route(fixture, self.command, path, body, log, parts.query)
                 bad_json = False
                 if rule:
                     status = rule.get("status", status)

@@ -7,7 +7,7 @@ assets.
 
 **Works today (story 2.2):** the colors and radius in [`theme.json`](../theme.json),
 the app layout (`src/layout/`), the shared components in `src/ui/` (button, icon
-button, icon, rail item, pane group, title bar, empty state, `Kbd`), the setup screen (`src/setup/`) and Inter.
+button, icon, rail item, pane group, title bar, empty state, `Kbd`), the setup screen (`src/setup/`), the first-run onboarding screen (`src/onboarding/`, built but not connected to the app yet) and Inter.
 No visual check has been done yet: the coordinator and the user do it in a real
 window. The list, the details and the other views do not exist yet.
 

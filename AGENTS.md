@@ -68,6 +68,7 @@ seconds.
 | `App.test.tsx` | Headless UI test |
 | `src/shortcuts/` | Action list types and checks, key bindings, sequences, test app |
 | `src/app-actions.ts` | The app's action list |
+| `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Built, not connected to the app yet. Rust side: `ext/jira/src/onboarding/` |
 | `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

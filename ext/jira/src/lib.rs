@@ -12,6 +12,7 @@ pub mod endpoint;
 pub mod fields;
 pub mod folders;
 pub mod issue;
+pub mod onboarding;
 pub mod problem;
 pub mod report;
 pub mod search;
@@ -19,12 +20,15 @@ pub mod secret;
 pub mod setup;
 pub mod token;
 
+pub use onboarding::{Onboarding, OnboardingSession};
 pub use setup::Setup;
 
 #[native_module("jira")]
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
     registry.module::<Setup>();
+    registry.module::<Onboarding>();
+    registry.class::<OnboardingSession>();
 }
 
 /// The Rust core.

@@ -27,7 +27,7 @@ serde_json = "1"
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
 # The config file is read into a plain table and checked by hand, so that no
 # error repeats a value from the file.
-toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse", "display"] }
 
 [dev-dependencies]
 tempfile = "3"

@@ -1,5 +1,7 @@
 import { Image } from "nsh";
 
+import check from "../../assets/icons/check.svg";
+import externalLink from "../../assets/icons/external-link.svg";
 import circleCheck from "../../assets/icons/circle-check.svg";
 import circleMinus from "../../assets/icons/circle-minus.svg";
 import circleX from "../../assets/icons/circle-x.svg";
@@ -23,6 +25,9 @@ const ICONS = {
   "circle-x": circleX,
   "circle-minus": circleMinus,
   "loader-circle": loaderCircle,
+  // Onboarding: a checkbox mark, and a link that opens outside the app.
+  check,
+  "external-link": externalLink,
 } as const;
 
 /** The name of an icon in `assets/icons/`. */

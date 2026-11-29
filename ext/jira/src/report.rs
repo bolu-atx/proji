@@ -31,6 +31,23 @@ pub enum ProblemCode {
     StartFieldMissing,
     /// The field in `start_date_field` does not hold a date.
     StartFieldWrongType,
+    /// Onboarding: the site that was typed cannot be used.
+    SiteInvalid,
+    /// Onboarding: the email that was typed cannot be used.
+    EmailInvalid,
+    /// Onboarding: there is no usable token to send.
+    TokenInvalid,
+    /// Onboarding: Jira did not answer like a Jira Cloud site at that address.
+    SiteNotFound,
+    /// Onboarding: there is no connection for these inputs, because a step was skipped or an input
+    /// changed after connecting.
+    NotConnected,
+    /// Onboarding: a file would be replaced, and the person has not agreed.
+    ConfirmNeeded,
+    /// Onboarding: a file changed after the person agreed to replace it.
+    FileChanged,
+    /// Onboarding: the files could not be saved.
+    SaveFailed,
 }
 
 /// One problem. It says what is wrong and how to fix it.
