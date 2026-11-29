@@ -9,15 +9,15 @@
 //! - The save never writes `issues`. An issue that is saved in `issues` (normal or context) is only
 //!   a place in a list: the issue sync owns its fields, and a board list (which has no start field
 //!   and may be older) never overwrites it. Any other issue is saved in `board_issues`, and a copy
-//!   that is not older than the saved one replaces it (the `updated` time decides; an unknown time
-//!   does not block). Dates that the board list did not send stay unknown.
+//!   that is not older than the saved one replaces it (the `updated` time decides). Of the copies
+//!   on several lists, the newest counts. A copy with no time never replaces one that has a time. Dates that the board list did not send stay unknown.
 //! - Parents that a board issue names and nobody has saved are saved as partial board issues (the
 //!   key, title, status and type that the child's reply carries), so the epic on a card can be found.
 //! - The links of a board issue are saved with it (not in `links`, which other views read). A list
 //!   that was read completely replaces the saved list of that issue; an unreadable entry only adds.
 //! - Board issues that no saved board needs go in this save.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{OptionalExtension, Transaction};
 
@@ -285,9 +285,23 @@ fn save_parent(
     let status = parent.status.as_ref();
     let kind = parent.issue_type.as_ref();
     tx.execute(
-        "INSERT OR IGNORE INTO board_issues (id, key, summary, status_name, status_category,
+        // A later reply can know more. Only a partial row is filled in, and unknown data never
+        // replaces known data. A status changes as a whole: its name, category and ID stay together.
+        "INSERT INTO board_issues (id, key, summary, status_name, status_category,
              status_id, type_id, type_name, type_level, type_subtask, fetched_at, partial)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)
+         ON CONFLICT (id) DO UPDATE SET
+             key = excluded.key,
+             summary = COALESCE(excluded.summary, summary),
+             status_name = CASE WHEN ?12 THEN excluded.status_name ELSE status_name END,
+             status_category = CASE WHEN ?12 THEN excluded.status_category ELSE status_category END,
+             status_id = CASE WHEN ?12 THEN excluded.status_id ELSE status_id END,
+             type_id = COALESCE(excluded.type_id, type_id),
+             type_name = COALESCE(excluded.type_name, type_name),
+             type_level = COALESCE(excluded.type_level, type_level),
+             type_subtask = COALESCE(excluded.type_subtask, type_subtask),
+             fetched_at = excluded.fetched_at
+         WHERE board_issues.partial = 1",
         rusqlite::params![
             id,
             key,
@@ -300,35 +314,39 @@ fn save_parent(
             kind.and_then(|k| k.hierarchy_level),
             kind.and_then(|k| k.subtask),
             fetched_at,
+            status.is_some(),
         ],
     )?;
     Ok(())
 }
 
 fn save_issues(tx: &Transaction<'_>, input: &DataSave) -> Result<(), StoreError> {
-    let mut seen: HashSet<&str> = HashSet::new();
+    // An issue can be on several lists (such as a closed and an open sprint), read at different
+    // times: the newest copy counts. A copy with no time never beats one that has a time.
+    let mut newest: BTreeMap<&str, &Issue> = BTreeMap::new();
+    for entry in input.lists.iter().flat_map(|list| &list.issues) {
+        let issue = &entry.issue;
+        let best = newest.entry(issue.id.as_str()).or_insert(issue);
+        if issue.updated > best.updated {
+            *best = issue;
+        }
+    }
     let mut parents: Vec<&IssueRef> = Vec::new();
-    for list in &input.lists {
-        for entry in &list.issues {
-            let issue = &entry.issue;
-            if !seen.insert(issue.id.as_str()) {
-                continue;
-            }
-            if let Field::Value(parent) = &issue.parent {
-                parents.push(parent);
-            }
-            // The issue sync owns an issue that it saved. This is only a place in a list.
-            if is_saved_issue(tx, &issue.id)? {
-                continue;
-            }
-            let changed = upsert_with(tx, &POOL_UPSERT, issue, false, None, &input.started_at)?;
-            if changed > 0 {
-                tx.execute(
-                    "UPDATE board_issues SET partial = 0 WHERE id = ?1",
-                    [&issue.id],
-                )?;
-                save_links(tx, issue)?;
-            }
+    for issue in newest.into_values() {
+        if let Field::Value(parent) = &issue.parent {
+            parents.push(parent);
+        }
+        // The issue sync owns an issue that it saved. This is only a place in a list.
+        if is_saved_issue(tx, &issue.id)? {
+            continue;
+        }
+        let changed = upsert_with(tx, &POOL_UPSERT, issue, false, None, &input.started_at)?;
+        if changed > 0 {
+            tx.execute(
+                "UPDATE board_issues SET partial = 0 WHERE id = ?1",
+                [&issue.id],
+            )?;
+            save_links(tx, issue)?;
         }
     }
     for parent in parents {

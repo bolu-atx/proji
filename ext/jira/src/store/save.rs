@@ -136,7 +136,10 @@ ON CONFLICT (id) DO UPDATE SET
     status_name = CASE WHEN :has_status THEN excluded.status_name ELSE issues.status_name END,
     status_category = CASE WHEN :has_status THEN excluded.status_category
         ELSE issues.status_category END,
-    status_id = CASE WHEN :has_status_id THEN excluded.status_id ELSE issues.status_id END,
+    status_id = CASE WHEN :has_status_id THEN excluded.status_id
+        WHEN :has_status AND (excluded.status_name IS NOT issues.status_name
+            OR excluded.status_category IS NOT issues.status_category) THEN NULL
+        ELSE issues.status_id END,
     type_id = CASE WHEN :has_type THEN excluded.type_id ELSE issues.type_id END,
     type_name = CASE WHEN :has_type THEN excluded.type_name ELSE issues.type_name END,
     type_level = CASE WHEN :has_type THEN excluded.type_level ELSE issues.type_level END,
@@ -206,11 +209,11 @@ fn parent_id_of(issue: &Issue) -> Result<Option<String>, StoreError> {
 }
 
 /// The same statement for `board_issues` (story 7.1), which has the same columns. A row is replaced
-/// only by data that is not older: a board list never overwrites a newer copy.
+/// only by data that is not older: a board list never overwrites a newer copy. Data with no
+/// time (a comparison with NULL is not true) never replaces a copy that has one.
 pub(crate) static POOL_UPSERT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
-        "{} WHERE excluded.updated IS NULL OR board_issues.updated IS NULL
-            OR excluded.updated >= board_issues.updated",
+        "{} WHERE board_issues.updated IS NULL OR excluded.updated >= board_issues.updated",
         UPSERT
             .replace("INSERT INTO issues", "INSERT INTO board_issues")
             .replace("issues.", "board_issues.")

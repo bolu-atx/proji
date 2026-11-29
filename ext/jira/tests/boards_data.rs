@@ -566,7 +566,7 @@ fn status_ids_columns_without_statuses_and_unmapped_statuses_are_saved_as_they_a
         .collect();
     assert_eq!(ids, ["10000", "10003", "99999"]);
     assert!(mapped.contains(&"10000") && mapped.contains(&"10003") && !mapped.contains(&"99999"));
-    // The status ID changes (a newer copy): the new one is saved. A reply with no ID keeps it.
+    // The status ID changes (a newer copy): the new one is saved. Another status with no ID: unknown.
     let mut moved = board_json("1", "BRD-1");
     moved["fields"]["status"] =
         json!({"id": "10002", "name": "Done", "statusCategory": {"key": "done"}});
@@ -586,7 +586,8 @@ fn status_ids_columns_without_statuses_and_unmapped_statuses_are_saved_as_they_a
         ["10002"]
     );
     let mut no_id = moved.clone();
-    no_id["fields"]["status"] = json!({"name": "Done", "statusCategory": {"key": "done"}});
+    no_id["fields"]["status"] =
+        json!({"name": "Another status", "statusCategory": {"key": "done"}});
     put(
         &store,
         &data(
@@ -598,8 +599,12 @@ fn status_ids_columns_without_statuses_and_unmapped_statuses_are_saved_as_they_a
         ),
     );
     assert_eq!(
-        texts(&store, "SELECT status_id FROM board_issues WHERE id = '1'"),
-        ["10002"]
+        texts(
+            &store,
+            "SELECT COALESCE(status_id, 'unknown') FROM board_issues WHERE id = '1'"
+        ),
+        ["unknown"],
+        "another status with no ID never keeps the old ID: the card would be in the wrong column"
     );
 }
 

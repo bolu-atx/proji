@@ -729,8 +729,8 @@ the story 7.1 report, and none reads it). Rules, each tested (`ext/jira/tests/bo
 
 - A board save never writes `issues`. An issue that is in `issues` (normal or context) is only a place in a list:
   the issue sync owns its fields. A board list has no start field and may be older, so it never overwrites it.
-- A board issue's copy is replaced only by data that is not older (the `updated` time decides; an unknown time does
-  not block). Dates that the list did not send stay unknown (the four-state rule).
+- A board issue's copy is replaced only by data that is not older (the `updated` time decides; a copy with no time
+  never replaces one that has a time, and the newest of the copies on several lists counts). Dates that the list did not send stay unknown (the four-state rule).
 - A normal issue NEVER becomes a board issue because of a board sync. Only the cleanup of a FULL sync does it: an
   issue that left the scope, and that no normal issue needs as a parent, is moved to `board_issues` if a saved board
   needs it (the issue is on a list of a board, or is a parent of one: one recursive SQL query, run in the save

@@ -170,8 +170,7 @@ pub fn move_to_pool(tx: &Transaction<'_>, ids: &[String]) -> Result<(), StoreErr
              SELECT {COLUMNS}, 0 FROM issues
              WHERE is_context = 1 AND id IN (SELECT value FROM json_each(?1))
              ON CONFLICT (id) DO UPDATE SET {set}, partial = 0
-             WHERE board_issues.updated IS NULL OR excluded.updated IS NULL
-                OR excluded.updated >= board_issues.updated"
+             WHERE board_issues.updated IS NULL OR excluded.updated >= board_issues.updated"
         ),
         [json(ids)],
     )?;

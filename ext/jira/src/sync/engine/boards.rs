@@ -228,8 +228,9 @@ impl Engine {
             return None;
         }
         match self.begin_boards() {
+            // Another process has the file lock. Nothing tells us when it ends: look again soon.
+            Ok(BoardRefreshOutcome::Queued) | Err(_) => Some(Duration::from_secs(5)),
             Ok(_) => None,
-            Err(_) => Some(Duration::from_secs(5)),
         }
     }
 
@@ -611,13 +612,19 @@ impl Engine {
         match fail {
             ReadFail::Stopped | ReadFail::Api(ApiError::Held) => return Flow::Stop,
             ReadFail::Api(error @ (ApiError::Unauthorized | ApiError::RateLimited { .. })) => {
+                // After a wait that Jira asked for, the ask runs again. A 401 would only repeat.
+                if error == ApiError::Unauthorized {
+                    self.forget_asks(&[board]);
+                }
                 self.board_halt(&SyncError::Api(error, Where::Account));
                 return Flow::Stop;
             }
             ReadFail::NotPermitted => self.note(account, board, &Note::NotPermitted),
             ReadFail::NotAvailable => self.note(account, board, &Note::NotAvailable),
             ReadFail::Api(ApiError::Timeout | ApiError::Network) => {
-                // Jira cannot be reached: the next board would fail the same way.
+                // Jira cannot be reached: the next board would fail the same way. This board was
+                // tried, so its ask ends. Otherwise the schedule would start it again at once.
+                self.forget_asks(&[board]);
                 self.note(account, board, &problem("offline"));
                 return Flow::Stop;
             }
