@@ -493,6 +493,47 @@ it does not already say. Its live region speaks Rust's `sidebarText` only when t
 **"Open in Jira" and "Copy issue key".** `Views.issueUrl(key)` builds `<site>/browse/<encoded key>` from the config file's
 site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views.resultText` writes the message.
 
+## The project timeline (stories 5.1 to 5.3)
+
+**Written and compiled, not run.** The date, range, scroll and blocker rules are in `ext/jira/src/timeline*` (stories 1.4
+and the rules story). `ext/jira/src/timeline_view.rs` and `timeline_view/` are the service over them, and the `Session`
+exports it (`ext/jira/src/library.rs`).
+
+- **Prepared data.** `prepareTimeline` (async, in `blocking`) reads one project in ONE read transaction (issues, links, link
+  targets) and keeps the answer in memory in the `Session`: one prepared timeline, for one revision, project, set of closed rows
+  and filters. A new one replaces it, and every other call names its number, so old data is `stale` and is never used. TSX asks
+  again after each `onChange`, and when the project, the closed rows or the filters change. The engine thread never waits for it.
+- **Frames are a SYNC call.** `timelineFrame`, `timelineMove`, `timelineStep` and `timelineDetails` are plain `fn`s: in NSH a plain
+  `fn` runs inside the TSX call, on the engine thread (docs/nsh.md, "Calling Rust from TSX"), so a scroll or a key gets its answer in
+  the same turn, and a row never draws empty while a promise is open. They do bounded work from memory: the rows near the viewport,
+  the visible days and at most 200 lines and 200 markers. They never read SQLite and take no lock that a sync holds (the sync holds
+  the store's locks and writes through its own connection). The cost of a sync call (the values made for TSX) was not measured: a frame
+  holds about 40 rows, so it should be small. If a frame ever proves slow, the fix is a smaller frame, not an `async` call.
+- **Rows are the list's rows.** `build.rs` runs `views::tree::layout` for one project twice: with nothing closed and no filter, for
+  EVERY saved issue of the project in tree order (so a calculated range covers closed and filtered-out descendants and filters
+  never change a range), and with the closed rows and the filters, for the rows that show. Counts, dimmed parents, loops,
+  unavailable parents and the sort (oldest first) are the list's code, not a copy. Issues of other projects go in `others` and only fill in
+  the far end of a blocker link. A parent that the tree shows only as a parent (a context issue, maybe of another project) is a
+  row like any other: its own saved dates draw as they are, and with none it shows a calculated range from its saved children. A
+  date that it has counts in the drawn range. Nothing is invented.
+- **Today** is this Mac's calendar day, from a clock the service is given (`timeline_view::Clock`; tests give their own). A frame for
+  another day is `stale`, and `prepareTimeline` says how many milliseconds are left of the day, so TSX asks again then: a change of
+  day (midnight, or after sleep) updates the view without a restart.
+- **The epic filter** (`views/epic.rs`, `FilterKind::Epic`, ID `epic:<issue ID>`) finds epics by the issue type's level 1
+  (`type_level`), never by name. A choice includes the epic and every saved issue below it at any depth. "No epic" matches an issue
+  that is known to have no epic above it. An issue whose chain of parents ends at a parent that is not available or not saved, or in
+  a loop, is not known to have none: it does not match "No epic" (it still matches an epic found below the break). If no issue of the
+  view has a level, the top-level parents (roots with saved children) are offered instead, and the choice list says so (`note`). The
+  list does not offer the epic type (`KINDS` has four; `TIMELINE_KINDS` is label and epic). Two more rules: an issue or ancestor whose type level is not saved could be an epic, so with no epic found the result is unknown (the issue's own missing level counts too); and in the top-level mode an issue whose parent is unavailable or not saved is not a known top-level parent (not a choice, chain unknown). Filters never change dates, ranges or what is blocked.
+- **Frames cover more than the screen.** TSX asks for ten rows above and below and one lane width on each side. A scroll event costs
+  one signal write and a few comparisons (`ensureFrame` in `src/timeline/timeline-state.ts`) and asks for a frame only when the
+  viewport leaves the rows or the dates that the last frame covers (`coversFrom`, `coversTo`, `firstRow`, `rowCount`). Rows are one
+  `List` of row NUMBERS, so names and bars scroll together natively. The layers behind and in front of the rows are one view each,
+  moved by `translate(-offset, -scrollY)` with the List's own reported offset, and their children sit at the row number times 36.
+- **What TSX owns.** The project, the zoom, the position as a DATE, the name column width, the closed rows, the blocker choice, the
+  filters, "without dates" and the selected ID, in `Storage` for each project (`src/timeline/choices.ts`), and the order of calls.
+  The window has ONE session and ONE sync: `createIssues` opens and starts them, and the timeline uses `issues.session`.
+
 ## Credentials
 
 Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then
@@ -689,7 +730,7 @@ Do not copy these behaviors:
 | --- | --- |
 | Background updates | **Works in story 1.2's functional tests:** the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui), without moving the user's scroll position, selection, focus or typed text. Not done yet: speed tests, the 10-minute run, and real trackpad momentum |
 | List performance | A 5,000-issue tree and grouped list feel fast, using the targets in [vision.md](vision.md) as guidance |
-| Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
+| Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design. **Built in stories 5.1 to 5.3 (written and compiled, not run);** see [The project timeline](#the-project-timeline-stories-51-to-53). Speed is not measured yet |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
 | Packaged app | SQLite (and the probe's keychain code) worked in the packaged probe of story 1.3, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. The main app does not use the keychain for now |

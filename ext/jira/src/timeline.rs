@@ -30,7 +30,9 @@ mod text;
 mod zoom;
 
 pub use display::{Display, Shape};
-pub use frame::{Band, Context, DAY_MARGIN, Frame, FrameQuery, FrameRow, Heading, ROW_MARGIN};
+pub use frame::{
+    Band, Context, DAY_MARGIN, Frame, FrameQuery, FrameRow, Heading, ROW_MARGIN, covered_x,
+};
 pub use lines::{BlockerLine, BlockerMarker, LinkPair, MAX_LINES, MAX_MARKERS, MarkerReason};
 pub use range::{
     MARGIN_DAYS, MAX_RANGE_DAYS, MAX_YEARS, MIN_RANGE_DAYS, Range, RangeMarker, RangeSide,
@@ -200,6 +202,21 @@ impl Timeline {
         let issue = self.issues.get(index)?;
         let display = self.displays.get(index)?;
         Some(text::row_text(issue, display, self.today))
+    }
+
+    /// The blocker links that touch one issue, for the details pane's date conflicts.
+    pub fn links_of(&self, index: usize) -> Vec<&LinkPair> {
+        self.touching.get(index).map_or_else(Vec::new, |list| {
+            list.iter()
+                .filter_map(|&at| self.pairs.get(usize::try_from(at).ok()?))
+                .collect()
+        })
+    }
+
+    /// Why one issue's dates are not in the drawn range, if they are not.
+    pub fn range_marker(&self, index: usize) -> Option<RangeMarker> {
+        let display = *self.displays.get(index)?;
+        range::marker(display, self.range, self.today.year)
     }
 
     /// The issue index of an ID, for the selection.

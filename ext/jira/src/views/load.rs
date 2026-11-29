@@ -35,6 +35,10 @@ pub struct Node {
     pub updated: Option<String>,
     /// `YYYY-MM-DD`.
     pub due: Option<String>,
+    /// The start day, `YYYY-MM-DD`, if one is saved (story 5.1: the timeline).
+    pub start: Option<String>,
+    /// Jira's hierarchy level of the issue type: 1 is an epic. `None` if Jira sent none.
+    pub type_level: Option<i64>,
     /// True if saved only as a parent.
     pub is_context: bool,
     /// The key of the issue's project.
@@ -101,7 +105,8 @@ const ISSUES: &str = "
 SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i.parent_id,
        EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
        i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context,
-       i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions
+       i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions,
+       i.start_date, i.type_level
 FROM issues i LEFT JOIN priorities pr ON pr.id = i.priority_id";
 
 /// The fix versions as saved: a JSON array of `{"id","name"}`. NULL or text that cannot be read is
@@ -120,108 +125,132 @@ fn parse_versions(text: Option<String>) -> Option<Vec<VersionRef>> {
 
 /// Reads the state, the projects and the issues.
 pub fn load(store: &Store) -> Result<Loaded, StoreError> {
-    store
-        .read(|tx| {
-            let (revision, account_id, last_started_at) = tx.query_row(
-                "SELECT revision, account_id, last_started_at FROM sync_state WHERE id = 1",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-            let projects = tx
-                .prepare_cached("SELECT id, key, name FROM projects ORDER BY key")?
-                .query_map([], |row| {
-                    Ok(Project {
-                        id: row.get(0)?,
-                        key: row.get(1)?,
-                        name: row.get(2)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            let nodes = tx
-                .prepare_cached(ISSUES)?
-                .query_map([], |row| {
-                    let labels: String = row.get(8)?;
-                    Ok(Node {
-                        id: row.get(0)?,
-                        key: row.get(1)?,
-                        project_id: row.get(2)?,
-                        summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                        status_name: row.get(4)?,
-                        status_category: row.get(5)?,
-                        parent_id: row.get(6)?,
-                        parent_unavailable: row.get(7)?,
-                        labels: serde_json::from_str(&labels).unwrap_or_default(),
-                        assignee_id: row.get(9)?,
-                        created: row.get(10)?,
-                        updated: row.get(11)?,
-                        due: row.get(12)?,
-                        is_context: row.get::<_, i64>(13)? == 1,
-                        project_key: row.get(14)?,
-                        assignee_name: row.get(15)?,
-                        priority_id: row.get(16)?,
-                        priority_name: row.get(17)?,
-                        priority_pos: row
-                            .get::<_, Option<i64>>(18)?
-                            .and_then(|p| usize::try_from(p).ok()),
-                        versions: parse_versions(row.get(19)?),
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            // Only the blocker links (the rule is `blockers::is_blocker_type`), and only four columns.
-            let links = tx
-                .prepare_cached("SELECT id, type_name, source_id, target_id FROM links")?
-                .query_map([], |row| {
-                    Ok(LinkInput {
-                        id: row.get(0)?,
-                        type_name: row.get(1)?,
-                        source: row.get(2)?,
-                        target: row.get(3)?,
-                    })
-                })?
-                .filter(|link| {
-                    link.as_ref()
-                        .map_or(true, |link| is_blocker_type(&link.type_name))
-                })
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            let targets = if links.is_empty() {
-                Vec::new()
-            } else {
-                tx.prepare_cached("SELECT id, key, status_category FROM link_targets")?
-                    .query_map([], |row| {
-                        Ok(IssueInput {
-                            id: row.get(0)?,
-                            key: row.get(1)?,
-                            status_category: row.get(2)?,
-                            start: None,
-                            due: None,
-                        })
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()?
-            };
-            Ok((
-                revision,
-                account_id,
-                last_started_at,
-                projects,
-                nodes,
-                links,
-                targets,
-            ))
+    let raw = store.read(read_in)?;
+    Ok(finish(raw))
+}
+
+/// What one read transaction returns, before the markers are worked out. The timeline reads it in its own
+/// transaction and calls [`finish`] after the transaction ends.
+#[derive(Debug, Clone)]
+pub struct Raw {
+    /// The revision.
+    pub revision: i64,
+    /// The account of the saved data.
+    pub account_id: Option<String>,
+    /// When the last good sync started.
+    pub last_started_at: Option<String>,
+    /// The saved projects, by key.
+    pub projects: Vec<Project>,
+    /// The issues.
+    pub nodes: Vec<Node>,
+    /// The blocker links (only four columns).
+    pub links: Vec<LinkInput>,
+    /// What links say about issues that are not saved.
+    pub targets: Vec<IssueInput>,
+}
+
+/// Works out the markers: pure work, after the read transaction has ended. One index for the whole read.
+pub fn finish(raw: Raw) -> Loaded {
+    let blocks = blocks::compute(&raw.nodes, &raw.links, raw.targets);
+    Loaded {
+        revision: raw.revision,
+        account_id: raw.account_id,
+        last_started_at: raw.last_started_at,
+        projects: raw.projects,
+        nodes: raw.nodes,
+        blocks,
+    }
+}
+
+/// Only reads, inside a transaction that the caller opened, so that it can read more in the same snapshot.
+pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
+    let (revision, account_id, last_started_at) = tx.query_row(
+        "SELECT revision, account_id, last_started_at FROM sync_state WHERE id = 1",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    let projects = tx
+        .prepare_cached("SELECT id, key, name FROM projects ORDER BY key")?
+        .query_map([], |row| {
+            Ok(Project {
+                id: row.get(0)?,
+                key: row.get(1)?,
+                name: row.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let nodes = tx
+        .prepare_cached(ISSUES)?
+        .query_map([], |row| {
+            let labels: String = row.get(8)?;
+            Ok(Node {
+                id: row.get(0)?,
+                key: row.get(1)?,
+                project_id: row.get(2)?,
+                summary: row.get::<_, Option<String>>(3)?.unwrap_or_default(),
+                status_name: row.get(4)?,
+                status_category: row.get(5)?,
+                parent_id: row.get(6)?,
+                parent_unavailable: row.get(7)?,
+                labels: serde_json::from_str(&labels).unwrap_or_default(),
+                assignee_id: row.get(9)?,
+                created: row.get(10)?,
+                updated: row.get(11)?,
+                due: row.get(12)?,
+                is_context: row.get::<_, i64>(13)? == 1,
+                project_key: row.get(14)?,
+                assignee_name: row.get(15)?,
+                priority_id: row.get(16)?,
+                priority_name: row.get(17)?,
+                priority_pos: row
+                    .get::<_, Option<i64>>(18)?
+                    .and_then(|p| usize::try_from(p).ok()),
+                versions: parse_versions(row.get(19)?),
+                start: row.get(20)?,
+                type_level: row.get(21)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Only the blocker links (the rule is `blockers::is_blocker_type`), and only four columns.
+    let links = tx
+        .prepare_cached("SELECT id, type_name, source_id, target_id FROM links")?
+        .query_map([], |row| {
+            Ok(LinkInput {
+                id: row.get(0)?,
+                type_name: row.get(1)?,
+                source: row.get(2)?,
+                target: row.get(3)?,
+            })
+        })?
+        .filter(|link| {
+            link.as_ref()
+                .map_or(true, |link| is_blocker_type(&link.type_name))
         })
-        .map(
-            |(revision, account_id, last_started_at, projects, nodes, links, targets)| {
-                // Pure work, after the read transaction has ended: one index for the whole read.
-                let blocks = blocks::compute(&nodes, &links, targets);
-                Loaded {
-                    revision,
-                    account_id,
-                    last_started_at,
-                    projects,
-                    nodes,
-                    blocks,
-                }
-            },
-        )
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let targets = if links.is_empty() {
+        Vec::new()
+    } else {
+        tx.prepare_cached("SELECT id, key, status_category FROM link_targets")?
+            .query_map([], |row| {
+                Ok(IssueInput {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    status_category: row.get(2)?,
+                    start: None,
+                    due: None,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(Raw {
+        revision,
+        account_id,
+        last_started_at,
+        projects,
+        nodes,
+        links,
+        targets,
+    })
 }
 
 /// The order of issues: oldest first, then by ID (numbers by value). Gives each node its place

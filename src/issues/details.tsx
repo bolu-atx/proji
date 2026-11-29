@@ -17,12 +17,12 @@ import type { ListRef } from "nsh";
 import type { RelRow } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
-import { Comment, CommentsTitle, Description, Facts, Head, type HeadData, type Item, Notes, Props, State } from "./details-parts";
-import type { Issues } from "./issues-state";
+import { Comment, CommentsTitle, Dates, Description, Facts, Head, type HeadData, type Item, Notes, Props, State } from "./details-parts";
+import type { DetailsHost } from "./details-host";
 import { RelationsRow } from "./relations-parts";
 
 /** The details pane. */
-export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
+export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts }) {
   let list: ListRef | undefined;
   const details = props.issues.details;
   const shown = props.issues.shown;
@@ -60,6 +60,9 @@ export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
     return out;
   });
 
+  /** The timeline's dates, only for the issue that the pane SHOWS: never one issue's dates under another issue. */
+  const dates = () => props.issues.dates?.() ?? null;
+
   const items = computed<Item[]>(() => {
     const id = shownId();
     if (id === null) return [];
@@ -71,6 +74,7 @@ export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
       { kind: "state", key: "state" },
     ];
     if (notes().length > 0) out.push({ kind: "notes", key: "notes", lines: notes() });
+    if (dates() !== null) out.push({ kind: "dates", key: "dates", dates: dates()! });
     if (mine === null) {
       if (now !== null) out.push({ kind: "facts", key: "facts", row: now });
     } else {
@@ -149,6 +153,7 @@ export function IssueDetails(props: { issues: Issues; shortcuts: Shortcuts }) {
               <If when={of(item(), "head")}>{(part) => <Head head={() => part().head} shortcuts={props.shortcuts} issues={props.issues} />}</If>
               <If when={of(item(), "state")}>{() => <State details={details} />}</If>
               <If when={of(item(), "notes")}>{(part) => <Notes lines={() => part().lines} />}</If>
+              <If when={of(item(), "dates")}>{(part) => <Dates dates={() => part().dates} />}</If>
               <If when={of(item(), "facts")}>{(part) => <Facts row={() => part().row} />}</If>
               <If when={of(item(), "props")}>{(part) => <Props items={() => part().props} />}</If>
               <If when={relRow(item())}>{(part) => <RelationsRow row={part} shown={shown} />}</If>
