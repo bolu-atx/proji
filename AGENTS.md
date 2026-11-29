@@ -6,8 +6,9 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 depend on it.
 
 **Status:** foundation and the action list. The app shows the Rust core's
-version and a hint bar. Jira, SQLite and sync do not exist yet. The docs describe the target unless they say
-that something works today.
+version and a hint bar. Story 2.3 added Rust code for the settings file, the token and a mock Jira
+connection (written, not yet run). SQLite, sync and the setup screen do not exist yet. The docs describe
+the target unless they say that something works today.
 
 ## Read first
 
@@ -63,6 +64,8 @@ seconds.
 | `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |
+| `tests/e2e/` | Test-only NSH app and tests for the end-to-end runner. Never ships |
+| `scripts/e2e/` | End-to-end runner, mock Jira server, fixtures and scenarios |
 | `scripts/verify.sh` | Required gate |
 | `.claude/skills/` | NSH's guides for v0.7.2, also linked from `.agents/skills`. Do not edit |
 | `docs/mockups/` | Approved look, with made-up data |

@@ -39,6 +39,8 @@ for probe in "${probe_manifests[@]}"; do
 done
 nsh check # tsconfig.json leaves probes/ out: their native modules have no types here
 nsh check probes/list
+# tests/e2e is a test-only app for scripts/e2e/run.sh. It calls the real `jira` module.
+nsh check tests/e2e
 
 # `nsh build` exits 0 when it prints warnings, such as an unknown class, a
 # destructured prop or an ignored theme. Each one is a bug, so fail on them.
@@ -47,6 +49,7 @@ trap 'rm -f "$build_log"' EXIT
 nsh build 2>&1 | tee "$build_log"
 # Without -o, `nsh build` writes to .nsh/out in the current folder, which is the root app's.
 nsh build probes/list -o probes/list/.nsh/out 2>&1 | tee -a "$build_log"
+nsh build tests/e2e -o tests/e2e/.nsh/out 2>&1 | tee -a "$build_log"
 if grep -Eq '(^|[[:space:]])warn(ing)?([[:space:]]|:)' "$build_log"; then
   echo "error: nsh build printed warnings (see above)" >&2
   exit 1
@@ -61,7 +64,7 @@ done
 # UI tests. A bare `nsh test` also finds the test files under probes/ and runs them in the root
 # app's runner, which has no probe crates, so run the root's files and the probes' files
 # separately, each in its own runner.
-root_tests="$(find . \( -path ./probes -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
+root_tests="$(find . \( -path ./probes -o -path ./tests/e2e -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
   \( -name '*.test.ts' -o -name '*.test.tsx' \) -print)"
 if [ -z "$root_tests" ]; then
   echo "error: found no UI test files outside probes/" >&2
@@ -77,3 +80,11 @@ done
 
 # This probe needs its own folders and environment, so it has its own gate.
 probes/packaged/verify.sh
+
+# End-to-end tests: the real Rust core against a local mock Jira. The runner gives each
+# scenario its own folders, and fails on an unknown mock request, a leaked token, or if it finds
+# no scenario. scripts/e2e/must-fail/ holds scenarios that must fail: they are not run here.
+# See docs/verification.md for the commands that prove it.
+bash -n scripts/e2e/run.sh
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_jira.py
+scripts/e2e/run.sh

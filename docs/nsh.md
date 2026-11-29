@@ -122,7 +122,8 @@ Its `Session` and app state do not fit our design. Copy the threading pattern,
 not its state design. **Story 1.2 must test the pattern in our app.**
 
 - `blocking(f)` is for SQLite and other blocking work. `background(future)` runs
-  on NSH's tokio threads. Story 2.3 must check that `reqwest` works there.
+  on NSH's tokio threads. `reqwest` should work there: see
+  [story 2.3](#what-we-learned-in-story-23). The end-to-end scenarios must prove it.
 - Add a request or version number to async results. Ignore old results. If
   there can be many requests, run only the newest one.
 - Long-running work needs an owner that lives as long as the app. Test how it
@@ -207,6 +208,38 @@ Name these in your report:
 4. which part scrolls
 5. which theme tokens you used
 6. which test fails if the change breaks
+
+## What we learned in story 2.3
+
+Read in the source. **None of it has been run.** The end-to-end scenarios (`scripts/e2e/run.sh`)
+are the proof.
+
+- **`reqwest` should work inside `background`.** `background(future)` is `tokio::spawn`
+  (`nsh-core` `element/ambient.rs:1771`). An async module function is polled inside the
+  runtime's context (`element/task.rs:745-750`: `Handle::enter` before every poll). With no
+  runtime from the embedder, the engine uses a shared multi-thread runtime with
+  `enable_all()`, so it has timers and IO (`nsh-engine` `lib.rs:1467-1478`, chosen at `lib.rs:2529`).
+  `reqwest` needs exactly that. Its timeouts use tokio's timer. It has two worker threads, so keep
+  requests short and never block in them.
+- **What we used.** `reqwest` 0.13 with only the `rustls` feature (certificates through the
+  macOS system verifier, `aws-lc-rs` for crypto). Not enabled: `json` (the code builds its own
+  JSON), `http2`, `charset`, cookies and compression. `blocking(...)` runs the file,
+  command and keychain work. The network work runs in `background(...)`.
+- **`reqwest` reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` by default,** also without the
+  `system-proxy` feature (`reqwest-0.13.5` `async_impl/client.rs:310,417`; `proxy.rs:515`). proji calls
+  `no_proxy()` on every client. See [architecture.md](architecture.md#credentials).
+- **The `nsh-core` docs say not to use `reqwest`** in code that also runs on the web
+  (`rust.md`). proji is macOS only, so this does not apply.
+- **A nested app can load the `jira` module.** `tests/e2e/nsh.json` lists `"jira": { "path":
+  "../../ext/jira" }`, as `nsh.json` does at the root. It has its own bundle ID. `nsh check`, `nsh
+  build` and `nsh test` run from its folder, like `probes/packaged`. (`nsh check tests/e2e` and
+  `nsh build tests/e2e` were run. `nsh test` was not.) The root `tsconfig.json` and `verify.sh`
+  leave it out.
+- **Environment in a test.** Rust reads the environment of the `nsh test` process, as in story
+  1.3 (`probes/packaged/storage.test.tsx`). `scripts/e2e/run.sh` sets the variables for each
+  scenario.
+- **Async module functions** return a Promise. Problems are data in the result: `Setup.check()`
+  rejects only if its task stops.
 
 ## What we learned in story 1.1
 

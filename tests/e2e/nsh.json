@@ -1,0 +1,12 @@
+{
+  "name": "proji-e2e",
+  "id": "com.boluatx.proji.e2e",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": "=0.7.2",
+  "appearance": "system",
+  "theme": "../../theme.json",
+  "dependencies": {
+    "jira": { "path": "../../ext/jira" }
+  }
+}

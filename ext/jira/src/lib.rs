@@ -2,11 +2,29 @@
 
 use nsh_core::prelude::*;
 
+pub mod account;
+pub mod api;
+pub mod check;
+pub mod config;
+pub mod day;
+pub mod endpoint;
+pub mod fields;
 pub mod folders;
+pub mod issue;
+pub mod keychain;
+pub mod problem;
+pub mod report;
+pub mod search;
+pub mod secret;
+pub mod setup;
+pub mod token;
+
+pub use setup::Setup;
 
 #[native_module("jira")]
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
+    registry.module::<Setup>();
 }
 
 /// The Rust core.

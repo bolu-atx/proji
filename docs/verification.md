@@ -146,8 +146,9 @@ app, say so and ask the user to check it.
 
 ## Data checks
 
-**Not available yet.** Build these with the first client, store and sync work.
-Follow ghit's two test layers. Neither layer calls live Jira.
+**Partly built (story 2.3, written but not yet run).** The client, token, settings and setup
+checks have Rust tests and end-to-end scenarios. Store and sync tests wait for stories 2.4 and
+later. Follow ghit's two test layers. Neither layer calls live Jira.
 
 1. **Rust unit tests** use inline JSON. They cover JQL, parsing, mapping, auth
    and rich text. Copy ghit's tests with the code. Use temporary databases, and
@@ -170,8 +171,62 @@ these parts of ghit's setup:
   GitHub mock. Our runner must check it for the Jira mock too.
 - Each scenario has its own log. The runner stops the server when it exits.
 
-Add the end-to-end runner to `verify.sh` when the first scenario exists. Check
-that a broken scenario makes the gate fail.
+`scripts/e2e/run.sh` is the runner, and `verify.sh` runs it last. It gives each scenario its own
+temporary config and data folders, mock server (`scripts/e2e/mock_jira.py`, standard library only),
+port and log. It sets `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` and `JIRA_API_TOKEN`,
+and removes every other `JIRA_*`, `ATLASSIAN_*` and `PROJI_*` variable. A scenario is a folder in
+`scripts/e2e/scenarios/` with `scenario.conf`, `config.toml` and optional rules for the mock. Its
+test is a file in `tests/e2e/`, a test-only NSH app that calls the real `jira` module and draws
+what Rust returns. (A scenario may name a `client=` Python script instead. It sends requests that
+the app cannot send, such as a wrong method.) The runner fails a scenario if:
+
+- the test or client fails;
+- the mock logs an unknown request. An unknown request is logged before the sign-in check. These
+  are unknown: a path that is not a route, any query string, and a method that a route does not
+  accept. The log never holds a query value;
+- the fake token is in the nsh log, the mock log, the data folder or the config folder, in **any
+  form** (`scripts/e2e/leaks.py`): plain, percent-encoded, and the Base64 of `email:token` for the
+  fixture's email and the email in `config.toml`, standard and URL-safe, with and without padding.
+  The failure names the form and the file, never a value. Each test also checks the UI text and
+  NSH `Storage` for the same forms (`expectNoToken`);
+- `config.toml` in the config folder differs from the scenario's input (the file is compared, not
+  skipped);
+- it finds no scenario at all.
+
+The runner starts the mock server, `nsh test` and a watchdog each in its own process group. On
+EXIT, INT, TERM and HUP it stops only those, by ID, and removes its temporary folder. The exit code
+after a signal is 130 (INT), 143 (TERM) or 129 (HUP). It works with macOS Bash 3.2.
+
+**Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
+code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
+
+| Command (`scripts/e2e/run.sh scripts/e2e/must-fail/<name>`) | Why it fails |
+| --- | --- |
+| `unknown-request` | The app asks for the field list and the mock treats it as unknown: "the mock server got an unknown request" |
+| `unknown-path-bad-token` | A client asks for a path that is not a route, with a wrong token. It must still be caught: "the mock server got an unknown request" |
+| `query-string` | A client adds `?expand=groups` to a route: "the mock server got an unknown request" (the log says "with a query string", not the value) |
+| `unexpected-method` | A client sends `DELETE`: "the mock server got an unknown request" |
+| `wrong-method-on-a-route` | A client sends `GET` to a `POST` route: "the mock server got an unknown request" |
+| `broken-scenario` | The test expects text that is never drawn: "the test or client failed with exit code" |
+| `config-changed` | The run rewrites `config.toml`: "config.toml was changed during the run" |
+| `leak-plain` | The mock logs the plain token: "LEAK: mock.log holds the plain form" |
+| `leak-percent` | The mock logs the percent-encoded token: "holds the percent form" |
+| `leak-b64-std-pad`, `leak-b64-std-nopad`, `leak-b64-url-pad`, `leak-b64-url-nopad` | The mock logs that Base64 form of `email:token`. The output names that form, and may also name the padded or unpadded twin, which contains it. For the fixture's email the standard and URL-safe forms are equal, because that text has no `+` or `/` |
+| `leak-config-email-b64-std-pad`, `leak-config-email-b64-url-pad` | The config uses another email, and the mock logs the Base64 for it: "holds the b64-std-pad (config-email) form" and "b64-url-pad (config-email)". Here the standard and URL-safe forms differ |
+
+Two more commands must fail:
+
+```bash
+d="$(mktemp -d)"; E2E_SCENARIOS="$d" scripts/e2e/run.sh; rmdir "$d"   # "found no end-to-end scenarios"
+scripts/e2e/run.sh /nonexistent                                      # "the folder has no scenario.conf or config.toml"
+```
+
+**Interrupt check.** `scripts/e2e/check-interrupt.sh [TERM|INT|HUP]` runs the slow scenario
+`must-fail/slow`, sends the signal to the runner only, and checks by process ID that the runner
+exited with 143, 130 or 129, that the mock server, `nsh test`, its whole process group and the
+watchdog are gone, that a bystander `sleep` that the check started is still running, and that the
+runner's temporary folder is gone. It exits 0 only if all of that holds. It takes minutes, because
+`nsh test` starts first.
 
 ghit's mock cannot test all of our sync rules. Add these parts when a story
 needs them:
