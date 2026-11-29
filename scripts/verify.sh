@@ -125,5 +125,8 @@ python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/moc
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_writes_test.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-app-opens.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/local-jira-prep.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/make-icon.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-bundle.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-bundle-test.py
 python3 -m json.tool scripts/e2e/fixtures/jira-full.json >/dev/null
 scripts/e2e/run.sh

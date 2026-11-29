@@ -10,6 +10,13 @@ icons/*.svg
   (icons/). Zip SHA-256: 3f054fd90b01336aac3f5a440a5b9e9adef78e0d4f36f54388a710f792dfee51
   License: ISC (MIT for some icons), icons/LICENSE, from the same tag in the repository.
 
+icon.png
+  Our own drawing, not third-party: a white tree mark (three issue rows, each a
+  status dot and a bar, each further in) on the theme's primary indigo (#4f55c8). 1024x1024 RGB
+  PNG, full-bleed (macOS cuts its own rounded squircle from the square file).
+  Made by scripts/make-icon.py (Python 3 standard library only, no downloads;
+  deterministic bytes: rerun and cmp). License: same as the app (no separate file).
+
 Added with the setup screen (story 2.3), from the same Lucide 1.84.0 archive: circle-check.svg,
 circle-x.svg, circle-minus.svg, loader-circle.svg (SHA-256 in the order: 9711e045a5999f8a3b0782eb88e09b04e0559bc7b379dcc0a4ae645223e10345,
 bcd8788901e6f29e1b231a81ba5e707d083d06cb4848a28f29407fab4f8e0b64, d1a47f5249d6aaedc89bb6caf0a4f172084171a369e5656b88ad8f32d8d8386e,

@@ -624,6 +624,63 @@ never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
 data. The normal app does not save any data yet.
 
+## Release (read-only)
+
+Story 6.4 prepares a release that only reads. Nothing here publishes,
+uploads, signs or releases anything. Signing, notarization and
+distribution are the user's decisions and are not done. Changes to Jira
+are refused for real sites (writes only target the local test server, in
+stories 8.1 to 8.3, written, not run), so this release is read-only for
+them.
+
+```bash
+nsh package --target macos
+python3 -I scripts/check-bundle.py .nsh/out/proji.app
+```
+
+Building runs no app code. The bundle check only reads and never starts
+anything in the `.app`. Any scripted launch of the built app goes through
+`scripts/safe-env.sh`, as above.
+
+- **Build:** `nsh package --target macos` gives `.nsh/out/proji.app`, ad hoc
+  signed.
+- **Check:** the bundle check above. It must end with `ok` and exit 0.
+- **Install:** copy `proji.app` to `/Applications` (or run it from anywhere).
+- **First start:** onboarding asks for the Jira site and sign-in, then runs
+  the first sync.
+- **Update:** replace the app file. Data stays: it lives outside the bundle.
+- **Remove:** in Settings use Disconnect first (after #19 is merged), then
+  delete the app. What stays: the config folder (`config.toml`, and
+  `credentials.json` unless Disconnect removed it), the data folder (the
+  issue database and `changes-<site>.sqlite`), and NSH's `Storage`, logs
+  and window position under
+  `~/Library/Application Support/com.boluatx.proji/`.
+
+The app is ad hoc signed and not notarized. On another Mac, macOS may refuse
+to open it. The person can then decide, for this one app, in System Settings >
+Privacy & Security ("Open Anyway"). On a managed Mac, this may not be allowed. Do
+not turn off Gatekeeper and do not strip the quarantine flag.
+
+### Release checklist
+
+Every result is `not checked yet`. Speed targets are in
+[vision.md](vision.md#performance-targets); measure them at the end, in a
+packaged release build, and never claim live Jira was tested.
+
+| Check | How it is checked | By whom | Result |
+| --- | --- | --- | --- |
+| Light and dark themes | Visual check, 1280x800 and 1000x640 | coordinator | not checked yet |
+| Keyboard-only use | Every action from the keyboard, focus always visible | coordinator | not checked yet |
+| Shortcuts | Palette, hint bar and `?` help show the right keys | coordinator | not checked yet |
+| Accessibility | Focus outline, spoken names, no color-only status | user | not checked yet |
+| Offline use with the mock | `scripts/local-jira.sh`, then stop the mock | coordinator | not checked yet |
+| Install | Copy to Applications, first open on another Mac | user | not checked yet |
+| Restart | View, selection and sync time survive a restart | coordinator | not checked yet |
+| Issue tree | Indent, collapse, counts, status groups | coordinator | not checked yet |
+| Relationship navigation | Parent path, child and blocker links, back and forward | coordinator | not checked yet |
+| Blocker markers | Markers in the list and in the details pane | coordinator | not checked yet |
+| Timeline with its filters | Bars, dates, warnings, label and epic filters | coordinator | not checked yet |
+
 ## Probes
 
 A probe is test code in its own NSH app under `probes/`, so that it never ships
