@@ -80,6 +80,28 @@ These rules must always hold. Each one needs a test:
    `Cmd+R`, obey `Retry-After`.
 7. The cache stays readable during a sync and after an error.
 
+## Backend speed
+
+The backend must respond quickly, even during a sync. Story 1.2 tests this
+design first. Measure before adding a cache.
+
+- Reads never wait for the network or for a sync to finish. Use SQLite's WAL
+  mode, with separate connections for reading and writing.
+- Finish network requests and parsing before a write transaction starts. Keep
+  it short, but never split changes that must be saved together.
+- Return only the fields the screen needs. List reads do not include
+  descriptions or comments. Add an index for each common query, and check its
+  query plan.
+- Combine change events that are waiting. Read only what changed if that is
+  faster. Drop results that are out of date.
+- Do heavy sorting, grouping and tree building in Rust if measurements show
+  that it is slow in TSX. View state stays in TSX.
+
+Benchmark these in a release build with 5,000 issues: the first list read, one
+issue's details, saving a batch of changes, reads during that save, and the
+time from a commit to the change event. Report the median and slowest result.
+Include the time to send results to TSX, or say that it is left out.
+
 ## Credentials
 
 Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then the
@@ -117,7 +139,7 @@ Do not copy these behaviors:
 | Risk | What must work |
 | --- | --- |
 | Background updates | A Rust task updates the UI while the user types and scrolls. Callbacks work only on the engine thread. Use the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui) and test it in our app |
-| List performance | A 5,000-issue tree and grouped list meet the targets in [vision.md](vision.md) |
+| List performance | A 5,000-issue tree and grouped list feel fast, using the targets in [vision.md](vision.md) as guidance |
 | Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Partly tested: `g i` works and does not run while the user types. Test focus changes, dialogs, `Cmd` keys during a sequence, and the packaged app |

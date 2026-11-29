@@ -154,3 +154,40 @@ Name these in your report:
 4. which part scrolls
 5. which theme tokens you used
 6. which test fails if the change breaks
+
+## What we learned in story 1.1
+
+Each fact was seen in a test or in the NSH 0.7.2 source. Details are in `probes/list/`.
+
+- **A component passed straight to `<Window>` is built again by signal reads.** In
+  `<Window id="main">{App}</Window>`, `App` runs inside a binding. A signal read in its body
+  (not in JSX) makes the whole app build again when that signal changes, and any setup in the
+  body runs again, so writes seem to be lost. Read such state inside `untracked(...)`.
+- **Keys and `Tree`.** A focused `Tree` binds the arrow keys (they wrap at the ends) and every
+  letter and digit (typeahead, which collects the letters typed) as keymap bindings. They beat
+  app bindings unless the app binds with `{ overFocused: true }` (`nsh-base` `tree.rs`,
+  `listbox.rs`). A letter the app does not bind is still typeahead, so bind such letters to
+  nothing. Bindings made later win over earlier ones, so bind those after the app's own keys.
+  Space and Enter give way to a focused pressable unless the binding has `forFocus: true`.
+- **Custom `Tree` rows.** A press on a row of the Tree selects it and opens or closes it. An
+  inner view with `onPress` takes the press, so the row neither selects nor toggles, and the
+  Tree does not take the keyboard focus: call `ref.focus()` yourself. Level, open state and
+  selection still come from the Tree's items. A `role="treeitem"` inside `renderItem` makes a
+  second, nested tree item.
+- **`List` positions.** `estimatedItemSize` is one number. Rows the list has not measured use
+  it, so offsets computed from your own row heights drift when heights differ (headers 32,
+  rows 36). Ask the list: `measureScrollPosition()` and `scrollToIndex()`. `app.layout()` gives
+  a sticky header's place in the scrolled content, not where it is pinned. `Tree.revealItem`
+  returns nothing and gives no event when the scroll is done.
+- **`process.env` in TSX** shows only `COLORTERM`, `LANG` and `TERM`. A headless app did not see
+  a variable that `capabilities.process.env` named, though the test file did. Read environment
+  variables in Rust.
+- **`nsh build` and `nsh package` of a nested app** write to `.nsh/out` in the current folder,
+  not in the app's folder. Pass `-o`. A bare `nsh test` also finds the test files of nested
+  apps and runs them in the root's runner.
+- **`List` accessibility, headless only.** After a row is removed, `app.accessibility()` shows
+  one stale extra node (a 10-line `List` of `a` to `e` with `role="treeitem"`: remove `c` and
+  the children are a, b, d, d, e) while `app.count()` and `app.texts()` are right. Not
+  checked on macOS.
+- **Frame callbacks are not the screen.** See "Performance check" in
+  [verification.md](verification.md#performance-check).

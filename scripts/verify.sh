@@ -4,19 +4,50 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 manifest=ext/jira/Cargo.toml
+# probes/ holds technical tests. Each probe is its own NSH app with its own Rust crates and
+# Cargo.lock files, so the gate checks each one by itself.
+probe_manifests=(probes/fixture/Cargo.toml probes/list/ext/list-native/Cargo.toml)
 
 cargo fmt --manifest-path "$manifest" -- --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
-nsh check
+for probe in "${probe_manifests[@]}"; do
+  cargo fmt --manifest-path "$probe" -- --check
+  cargo clippy --manifest-path "$probe" --all-targets --locked -- -D warnings
+done
+nsh check # tsconfig.json leaves probes/ out: their native modules have no types here
+nsh check probes/list
 
 # `nsh build` exits 0 when it prints warnings, such as an unknown class, a
 # destructured prop or an ignored theme. Each one is a bug, so fail on them.
 build_log="$(mktemp)"
 trap 'rm -f "$build_log"' EXIT
 nsh build 2>&1 | tee "$build_log"
+# Without -o, `nsh build` writes to .nsh/out in the current folder, which is the root app's.
+nsh build probes/list -o probes/list/.nsh/out 2>&1 | tee -a "$build_log"
 if grep -Eq '(^|[[:space:]])warn(ing)?([[:space:]]|:)' "$build_log"; then
   echo "error: nsh build printed warnings (see above)" >&2
   exit 1
 fi
 
-nsh test # also runs the Rust tests in ext/jira
+# Rust tests. `nsh test <file>` does not run them, so run them here.
+cargo test --manifest-path "$manifest" --locked
+for probe in "${probe_manifests[@]}"; do
+  cargo test --manifest-path "$probe" --locked
+done
+
+# UI tests. A bare `nsh test` also finds the test files under probes/ and runs them in the root
+# app's runner, which has no probe crates, so run the root's files and the probes' files
+# separately, each in its own runner.
+root_tests="$(find . \( -path ./probes -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
+  \( -name '*.test.ts' -o -name '*.test.tsx' \) -print)"
+if [ -z "$root_tests" ]; then
+  echo "error: found no UI test files outside probes/" >&2
+  exit 1
+fi
+while IFS= read -r file; do
+  nsh test "$file"
+done <<<"$root_tests"
+# probes/list/bench/ is not in the gate: it takes timings. See the comment in its file.
+for file in probes/list/tests/*.test.tsx; do
+  nsh test "$file"
+done
