@@ -5,9 +5,13 @@
 // moves with wraparound and selects rows by letter and digit (typeahead). Only movement repeats
 // while a key is held.
 
-import { keymap } from "nsh";
+import { signal, keymap } from "nsh";
 
 import { left, move, reorder, right, setTreeImpl, switchLayout, toggleSelected, update100 } from "./actions";
+import { toggleBackground } from "./background";
+
+export const paletteOpen = signal(false);
+
 import { lastGo, treeImpl } from "./state";
 
 /** One action: what it does, and the keystrokes that run it. The toolbar shows its first key. */
@@ -23,6 +27,8 @@ export interface Action {
 }
 
 export const ACTIONS: readonly Action[] = [
+  { id: "background.toggle", label: "Background updates", keys: ["alt+b"], repeat: false, run: toggleBackground },
+  { id: "palette.open", label: "Open command palette", keys: ["mod+k"], repeat: false, run: () => paletteOpen.set(true) },
   { id: "issues.update", label: "Update 100", keys: [], repeat: false, run: update100 },
   { id: "row.next", label: "Next row", keys: ["j", "down"], repeat: true, run: () => move(1) },
   { id: "row.previous", label: "Previous row", keys: ["k", "up"], repeat: true, run: () => move(-1) },

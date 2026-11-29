@@ -20,9 +20,19 @@ export function setScroller(next: Scroller): () => void {
   };
 }
 
+let revealCalls = 0;
+/** How many times `reveal` was called since the last reset. A test checks that a background update
+ * never calls it. */
+export function revealCount(reset = false): number {
+  const count = revealCalls;
+  if (reset) revealCalls = 0;
+  return count;
+}
+
 /** Scrolls the shown view the shortest way that brings row `id` into view. Does nothing when it
  * is in view already. Actions do not wait for the result: normal use ignores it. */
 export function reveal(id: string | null): Promise<void> {
+  revealCalls++;
   if (id === null || scroller === null) return Promise.resolve();
   const request = scroller(id).catch(() => {});
   pending.add(request);

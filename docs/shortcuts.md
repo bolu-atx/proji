@@ -8,7 +8,8 @@ tested single keys, `Cmd` keys, `g` sequences and key hints. Its tests passed
 headless and in a macOS window. Its code is not in this repo. Story 1.3 adds
 `probes/packaged/shortcuts.ts`, which tests sequences again with `keymap.bind`:
 wrong letters and non-letters, timeout, `Esc`, `Cmd` keys, focus, dialogs and
-leaving the app. The headless tests pass. The real-window checks are manual.
+leaving the app. The headless tests pass. The real-window checks are manual. The user
+reported on 2026-11-29 that story 1.3 is okay.
 
 ## One action list
 

@@ -6,6 +6,9 @@ import { Text, View } from "nsh";
 import { bindKeys, hint } from "./keybindings";
 import { Fixture, Probe } from "list-native";
 
+import { BackgroundControls, ProbePalette } from "./background-controls";
+import { ownBackground } from "./background";
+
 import { runScripted } from "./perf/run";
 import { issues, items, layout, load, loadError, treeImpl, type TreeImpl } from "./state";
 import { RustRows } from "./rust-list";
@@ -44,11 +47,13 @@ export function ProbeApp(props: { initialVersion?: TreeImpl }) {
     load();
   }
   bindKeys();
+  ownBackground();
   // A scripted measurement run starts when `PROJI_PROBE_RUN` is set. Wait for the first frames.
   if (config.run) setTimeout(() => runScripted(config), 1500);
   return (
     <View testID="root" class="flex-1 bg-background">
       <Toolbar />
+      <ProbePalette />
       <View class="flex-1">
         <If when={treeImpl() !== "rust-list"} else={<RustRows />}>
           <If
@@ -66,6 +71,7 @@ export function ProbeApp(props: { initialVersion?: TreeImpl }) {
       </View>
       <View class="h-7 flex-row items-center gap-4 border-t border-border px-4">
         <SelectionStatus />
+        <BackgroundControls />
         <Text testID="build-mode" class="text-xs text-muted-foreground">{`rust release: ${Fixture.releaseBuild()}`}</Text>
         <Text class="text-xs text-muted-foreground" testID="hints">
           {`Rust switches reset. J/K: move   ←/→: close/open   Space: toggle   ${hint("layout.toggle")}: layout   ${hint("order.cycle")}: reorder`}
