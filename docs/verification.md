@@ -238,7 +238,7 @@ scripts/e2e/run.sh "$d"; rm -rf "$d"   # "the scenario input must not hold crede
 **Sync scenarios (story 2.4, written, not run).** Fixture `fixtures/jira-sync.json` makes 750
 issues from a seed in the mock (`generate`), plus parents, a link, a move and 90-day edge cases. The
 test-only app is `tests/e2e/Sync.tsx` (helpers in `tests/e2e/syncCommon.ts`). The mock's search
-checks the whole JQL (project, filter, order) and treats any other JQL as unknown. A rule may have
+checks the whole JQL (project, filter, order, and a window of 90 days plus the 60 minute margin, at most a day more) and treats any other JQL as unknown. A rule may have
 `when: {project, page}`. The mock has test control routes (`POST /__e2e/rules`, `/__e2e/mutate`,
 `/__e2e/shutdown`, no sign-in). A scenario with several phases uses `client=client.py`, which runs
 `scripts/e2e/sync_driver.py` over its `steps.json`: run a test file (an app restart), change the

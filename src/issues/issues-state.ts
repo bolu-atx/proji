@@ -75,6 +75,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     const now = read();
     if (now === null) return loading() ? "loading" : "failed";
     if (now.rows.length > 0) return "list";
+    if (now.hasSaved) return "empty"; // other views have issues: a problem is only a banner
     if (now.attention?.setup === true) return "setup";
     if (status()?.state === "running") return "syncing";
     if (now.attention !== undefined && now.attention !== null) return "error";
@@ -178,7 +179,10 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       // A store that could not open has nothing to sync. Saved issues show without the network.
       if (first.state !== "closed") {
         const started = await opened.startSyncIfNeeded();
-        if (!closed) status.set(started.status);
+        if (closed) return;
+        status.set(started.status);
+        const problem = started.outcome === "failed" ? started.problem : null;
+        if (problem !== null && problem !== undefined) say(`${problem.title}. ${problem.fix}`);
       }
     } catch (error) {
       if (!closed) say(message(error));

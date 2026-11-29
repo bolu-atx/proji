@@ -177,6 +177,7 @@ pub fn options() -> Options {
     Options {
         clock: Some(Arc::new(now)),
         save_hook: None,
+        ..Default::default()
     }
 }
 
@@ -187,4 +188,40 @@ pub fn code(engine: &jira::sync::engine::Engine) -> ProblemCode {
         .expect("the sync should have failed")
         .problem
         .code
+}
+
+/// A clock that tests move: seconds after the fixed "now". It gives a wall clock and a monotonic
+/// clock that always agree, and the fake's own time is moved with it by [`Moving::hook`].
+#[derive(Clone, Default)]
+pub struct Moving {
+    pub offset: Arc<std::sync::atomic::AtomicU64>,
+}
+
+impl Moving {
+    /// Options for an engine that uses this clock for both kinds of time.
+    pub fn options(&self) -> Options {
+        let (wall, mono) = (self.offset.clone(), self.offset.clone());
+        Options {
+            clock: Some(Arc::new(move || {
+                super::fake_jira::now()
+                    + std::time::Duration::from_secs(wall.load(std::sync::atomic::Ordering::SeqCst))
+            })),
+            monotonic: Some(Arc::new(move || {
+                std::time::Duration::from_secs(mono.load(std::sync::atomic::Ordering::SeqCst))
+            })),
+            ..Options::default()
+        }
+    }
+
+    /// A hook for the fake: after each of the first `pages` pages, time moves on by `seconds`,
+    /// for the engine and the fake alike.
+    pub fn hook(&self, seconds: u64, pages: usize) -> super::fake_jira::PageHook {
+        let offset = self.offset.clone();
+        Arc::new(move |state, _, page| {
+            if page < pages {
+                let now = offset.fetch_add(seconds, std::sync::atomic::Ordering::SeqCst) + seconds;
+                state.now_secs = super::fake_jira::NOW_SECS + now;
+            }
+        })
+    }
 }

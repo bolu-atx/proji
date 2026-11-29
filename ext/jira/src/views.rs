@@ -193,6 +193,8 @@ pub struct ViewRead {
     pub views: Vec<SidebarItem>,
     /// The saved projects.
     pub projects: Vec<SidebarItem>,
+    /// True if any issue is saved, also if this view has none. Then a problem never replaces the view.
+    pub has_saved: bool,
     /// What to say when there are no rows.
     pub empty: Option<EmptyState>,
     /// A problem, if one should show. It never hides rows.
@@ -339,6 +341,7 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
                 )
             })
             .collect(),
+        has_saved: all > 0,
         empty,
         attention: None,
         stale_text: None,

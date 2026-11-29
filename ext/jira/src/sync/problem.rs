@@ -36,6 +36,11 @@ pub fn store(error: &StoreError) -> Problem {
             "The database is from a newer proji",
             "Update proji. The file was left as it is.",
         ),
+        StoreError::Unsafe { .. } => make(
+            ProblemCode::StoreUnsafe,
+            "A database file is not safe to use",
+            "proji did not use or change it. A database file must be a regular file that you own, not a link. Move it away, or choose another data folder with PROJI_DATA_DIR.",
+        ),
         StoreError::BadData { .. } => make(
             ProblemCode::SyncBadData,
             "Jira sent data that proji will not save",
@@ -106,6 +111,11 @@ pub fn sync(error: &SyncError) -> Problem {
             ProblemCode::SyncChainTooDeep,
             "The parent chain is too long",
             "Nothing was saved. proji follows at most 50 levels of parents. Report this as a bug.",
+        ),
+        SyncError::TooSlow => make(
+            ProblemCode::SyncTooSlow,
+            "Reading the issues took too long",
+            "Nothing was saved. The 90-day window moved while proji read one project. Try again with a faster connection.",
         ),
         SyncError::Store(error) => store(error),
         SyncError::Stopped => make(

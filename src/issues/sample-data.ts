@@ -183,6 +183,7 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
     closeable,
     views: [item("mine", "My Issues"), item("all", "All Issues")],
     projects: samples.length === 0 ? [] : [item("project:1", "Mobile App"), item("project:2", "Operations")],
+    hasSaved: samples.length > 0,
     empty:
       rows.length > 0
         ? null

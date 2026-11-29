@@ -152,6 +152,11 @@ pub struct State {
     pub search_fields: Vec<Vec<String>>,
     /// How many search requests were served.
     pub searches: usize,
+    /// The fake's own time, in seconds since the epoch. A search keeps the issues that became
+    /// Done within the last N minutes of THIS time. A test moves it to slide the window.
+    pub now_secs: u64,
+    /// The minutes of each JQL that was understood.
+    pub minutes: Vec<u64>,
 }
 
 /// The fake. Clone it to share the data with the server.
@@ -184,6 +189,8 @@ impl FakeJira {
                 bulk_requests: Vec::new(),
                 search_fields: Vec::new(),
                 searches: 0,
+                now_secs: NOW_SECS,
+                minutes: Vec::new(),
             })),
         }
     }
@@ -335,7 +342,11 @@ fn wanted_fields(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `(project key, minutes)` of the one JQL form that a full sync sends.
+/// The least minutes that a full sync sends: 90 days plus the margin of 60 minutes.
+pub const MIN_MINUTES: u64 = 90 * 24 * 60 + 60;
+
+/// `(project key, minutes)` of the one JQL form that a full sync sends. The window must hold the
+/// 90 days and the margin: fewer minutes is not the sync's JQL.
 fn parse_jql(jql: &str) -> Option<(String, u64)> {
     let rest = jql.strip_prefix("project = \"")?;
     let (key, rest) = rest.split_once('"')?;
@@ -345,7 +356,8 @@ fn parse_jql(jql: &str) -> Option<(String, u64)> {
     if rest != " ORDER BY created ASC, key ASC" {
         return None;
     }
-    Some((key.to_owned(), minutes.parse().ok()?))
+    let minutes: u64 = minutes.parse().ok()?;
+    (minutes >= MIN_MINUTES).then(|| (key.to_owned(), minutes))
 }
 
 fn search(state: &mut State, body: &Value) -> Reply {
@@ -359,11 +371,12 @@ fn search(state: &mut State, body: &Value) -> Reply {
         return Reply::json(400, r#"{"errorMessages":["unknown JQL"]}"#);
     };
     state.jqls.push(jql);
+    state.minutes.push(minutes);
     state.searches += 1;
     let wanted_list = wanted_fields(body);
     state.search_fields.push(wanted_list.clone());
     let wanted: HashSet<String> = wanted_list.into_iter().collect();
-    let cutoff = NOW_SECS.saturating_sub(minutes * 60);
+    let cutoff = state.now_secs.saturating_sub(minutes * 60);
     let mut found: Vec<&FakeIssue> = state
         .issues
         .iter()

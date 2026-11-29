@@ -58,7 +58,7 @@ fn a_first_sync_reads_every_page_of_every_project_with_no_row_cap() {
     assert_eq!(
         calls.0[0],
         "project = \"APP\" AND (statusCategory != Done OR statusCategoryChangedDate >= \
-         \"-129600m\") ORDER BY created ASC, key ASC"
+         \"-129660m\") ORDER BY created ASC, key ASC"
     );
     assert_eq!(calls.0[0], calls.0[1]);
     assert_eq!(calls.0[0], calls.0[2]);
@@ -80,6 +80,14 @@ fn a_first_sync_reads_every_page_of_every_project_with_no_row_cap() {
             );
         }
     }
+    assert!(
+        w.fake.with(|s| s.bulk_requests.is_empty()),
+        "the very first sync looks up nothing by ID for dates"
+    );
+    assert!(
+        calls.0.iter().all(|jql| jql.contains("\"-129660m\"")),
+        "90 days plus the margin"
+    );
     let wakes = drain(&mut opened.wakes);
     assert_eq!(commits(&wakes), 1, "one change event after the commit");
     assert!(wakes.contains(&Wake::Committed(1)));
@@ -127,6 +135,7 @@ fn the_start_time_is_taken_before_the_first_request() {
     let opened = w.open(Options {
         clock: Some(clock),
         save_hook: None,
+        ..Default::default()
     });
     sync(&opened.engine);
     assert_eq!(
@@ -266,6 +275,7 @@ fn a_failure_at_each_step_of_the_save_changes_nothing_and_sends_no_event() {
     let mut opened = w.open(Options {
         clock: Some(Arc::new(now)),
         save_hook: Some(hook),
+        ..Default::default()
     });
     sync(&opened.engine);
     let _ = drain(&mut opened.wakes);
@@ -364,4 +374,134 @@ fn each_site_and_each_test_server_has_its_own_file() {
         .filter(|f| f.extension().is_some_and(|e| e == "sqlite"))
         .collect();
     assert_eq!(files.len(), 3, "{files:?}");
+}
+
+// ---- the sliding 90-day window ---------------------------------------------------------------
+
+/// Three pages of 2. Issue 9 (the last page) became Done 10 minutes AFTER the cutoff, so it is
+/// inside the 90 days when the sync starts. Issue 10 became Done 3 hours before the cutoff and is
+/// outside. Issue 11 closed 89 days ago is in, issue 12 closed 91 days ago is out.
+fn window_world() -> World {
+    let w = fake_world(&[("1", "APP")], &["APP"], None);
+    w.fake.with(|s| {
+        s.page_size = 2;
+        s.issues = many("APP", 1, 4);
+        let cutoff = NOW_SECS - 90 * DAY;
+        let mut inside = FakeIssue::new("9", "APP-9", "APP").closed_days_ago(90);
+        inside.changed = cutoff + 600;
+        inside.created = days_ago(100);
+        let mut outside = FakeIssue::new("10", "APP-10", "APP").closed_days_ago(90);
+        outside.changed = cutoff - 3 * 3600;
+        outside.created = days_ago(99);
+        let mut a = FakeIssue::new("11", "APP-11", "APP").closed_days_ago(89);
+        a.created = days_ago(98);
+        let mut b = FakeIssue::new("12", "APP-12", "APP").closed_days_ago(91);
+        b.created = days_ago(97);
+        s.issues.extend([inside, outside, a, b]);
+        // The `many` issues were created 200 days ago, so the five closed ones are last.
+    });
+    w
+}
+
+#[test]
+fn a_sliding_window_does_not_lose_an_issue_that_was_inside_90_days_at_the_start() {
+    let w = window_world();
+    let moving = Moving::default();
+    // Time moves 25 minutes after each of the first two pages: the last page is read 50 minutes
+    // after the start, inside the 60 minute margin. Without the margin, the cutoff would then
+    // have moved 50 minutes forward, past issue 9, and lost it.
+    w.fake
+        .with(|s| s.after_page = Some(moving.hook(25 * 60, 2)));
+    let opened = w.open(moving.options());
+    sync(&opened.engine);
+    assert!(
+        opened.engine.status().last_failure.is_none(),
+        "{:?}",
+        opened.engine.status().last_failure
+    );
+    let ids = saved_ids(&opened.engine);
+    assert!(
+        ids.contains(&"9".to_owned()),
+        "inside 90 days at the start: kept, {ids:?}"
+    );
+    assert!(ids.contains(&"11".to_owned()), "closed 89 days ago: kept");
+    assert!(
+        !ids.contains(&"10".to_owned()),
+        "closed 3 hours before the cutoff: out"
+    );
+    assert!(!ids.contains(&"12".to_owned()), "closed 91 days ago: out");
+    assert_eq!(
+        w.fake.with(|s| s.minutes.clone()),
+        [129_660, 129_660, 129_660]
+    );
+}
+
+#[test]
+fn reading_a_project_for_longer_than_the_margin_fails_and_saves_nothing() {
+    let w = window_world();
+    let moving = Moving::default();
+    // 40 minutes after each page: after the second page the read has taken 80 minutes, which is
+    // more than the 60 minute margin. An issue could have been lost, so nothing is saved.
+    w.fake
+        .with(|s| s.after_page = Some(moving.hook(40 * 60, 2)));
+    let mut opened = w.open(moving.options());
+    sync(&opened.engine);
+    assert_eq!(code(&opened.engine), ProblemCode::SyncTooSlow);
+    assert!(saved_ids(&opened.engine).is_empty());
+    assert_eq!(commits(&drain(&mut opened.wakes)), 0);
+    assert!(opened.engine.needs_full_sync());
+}
+
+// ---- what the status says ---------------------------------------------------------------------
+
+#[test]
+fn a_sync_counts_only_its_own_projects_and_issues_and_keeps_old_project_rows() {
+    let w = fake_world(&[("1", "APP"), ("2", "OPS")], &["APP", "OPS"], None);
+    w.fake.with(|s| {
+        s.issues.extend(many("APP", 1, 5));
+        s.issues.extend(many("OPS", 100, 7));
+    });
+    let opened = w.open(options());
+    sync(&opened.engine);
+    let first = opened.engine.status().last_success.unwrap();
+    assert_eq!((first.projects, first.issues), (2, 12));
+    // The settings now name one project. The second sync describes only that one.
+    w.config(SITE, &["APP"], None);
+    sync(&opened.engine);
+    let second = opened.engine.status().last_success.unwrap();
+    assert_eq!((second.projects, second.issues), (1, 5));
+    let state = read::state(opened.engine.store()).unwrap();
+    assert_eq!((state.project_count, state.issue_count), (Some(1), Some(5)));
+    assert!(
+        opened.engine.status().summary.contains("Synced 5 issues"),
+        "{}",
+        opened.engine.status().summary
+    );
+    assert_eq!(
+        saved_ids(&opened.engine).len(),
+        12,
+        "the OPS issues are not removed"
+    );
+    let rows: i64 = opened
+        .engine
+        .store()
+        .read(|tx| Ok(tx.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?))
+        .unwrap();
+    assert_eq!(rows, 2, "the project rows are not deleted");
+}
+
+#[test]
+fn the_status_after_a_commit_is_what_was_written() {
+    let w = fake_world(&[("1", "APP")], &["APP"], Some(CF1));
+    w.fake.with(|s| s.issues = many("APP", 1, 5));
+    let opened = w.open(options());
+    sync(&opened.engine);
+    let status = opened.engine.status();
+    let stored = read::state(opened.engine.store()).unwrap();
+    assert_eq!(u64::from(status.revision), stored.revision as u64);
+    let success = status.last_success.unwrap();
+    assert_eq!(Some(success.started_at), stored.last_started_at);
+    assert_eq!(Some(i64::from(success.issues)), stored.issue_count);
+    assert_eq!(status.account_id, stored.account_id);
+    assert!(!status.needs_full_sync);
 }

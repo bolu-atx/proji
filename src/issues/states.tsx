@@ -90,7 +90,7 @@ function CheckLine(props: { setup: SetupCheck }) {
  * no room for its report): the button starts it, and its summary shows in the banner. */
 export function Banner(props: { issues: Issues; shortcuts: Shortcuts; setup: SetupCheck }) {
   return (
-    <If when={props.issues.mode() === "list" ? props.issues.attention() : null}>
+    <If when={props.issues.mode() === "list" || props.issues.mode() === "empty" ? props.issues.attention() : null}>
       {(attention) => (
         <View testID="banner" role="alert" class="flex-row items-center gap-3 border-b border-border bg-muted px-4 py-2">
           <Icon name="triangle-alert" tone="warning" />

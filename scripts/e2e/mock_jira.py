@@ -20,7 +20,9 @@ The search checks the WHOLE JQL: the one form that a full sync sends,
   project = "KEY" AND (statusCategory != Done OR statusCategoryChangedDate >= "-Nm")
   ORDER BY created ASC, key ASC
 It applies the project, the filter (open, or the status category changed within the last N
-minutes) and the order to the fixture's data. Any other JQL is an UNKNOWN request (400).
+minutes of the request time) and the order to the fixture's data. N must hold the 90 days and the
+sync's margin of 60 minutes (129660), and at most one day more (a slow sync): any other N, and any
+other JQL, is an UNKNOWN request (400).
 A fixture may list "generate" entries to make many issues from a seed (no huge file):
 {"project": "APP", "first_id": 10000, "count": 450, "seed": 1}. Issue i is open, or closed
 recently (changed 20 days ago: every 5th), or closed long ago (changed 150 days ago: every
@@ -61,6 +63,8 @@ from urllib.parse import urlsplit
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
 PAGE_TOKEN = re.compile(r"^page-(\d+)$")
+# 90 days and the margin of 60 minutes that the sync adds (ext/jira/src/sync/jql.rs).
+MIN_MINUTES = 90 * 24 * 60 + 60
 FULL_JQL = re.compile(
     r'^project = "([A-Za-z][A-Za-z0-9_]*)" AND \(statusCategory != Done OR '
     r'statusCategoryChangedDate >= "-(\d+)m"\) ORDER BY created ASC, key ASC$'
@@ -269,6 +273,11 @@ def search(fixture, body, log, rule=None):
         print(text, file=sys.stderr, flush=True)
         return 400, {"errorMessages": ["unexpected JQL"]}
     project, minutes = match.group(1), int(match.group(2))
+    if not MIN_MINUTES <= minutes <= MIN_MINUTES + 24 * 60:
+        text = "unknown mock request: POST /rest/api/3/search/jql (window outside the 90 days plus margin)"
+        log(text)
+        print(text, file=sys.stderr, flush=True)
+        return 400, {"errorMessages": ["unexpected window"]}
     wanted = [name for name in body.get("fields", []) if isinstance(name, str)]
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=minutes)

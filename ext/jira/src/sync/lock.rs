@@ -28,12 +28,25 @@ fn lock_path(db: &Path) -> std::path::PathBuf {
 /// Takes the lock without waiting. `Ok(None)` means that another sync (in this process or
 /// another) holds it. The lock file has mode 0600 and holds nothing.
 pub fn try_lock(db: &Path) -> Result<Option<SyncLock>, StoreError> {
-    let file = OpenOptions::new()
+    // `O_NOFOLLOW`: a link in place of the lock file is refused, not followed (the open of a
+    // link fails with ELOOP). The open file is then checked: a regular file that we own.
+    let opened = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .mode(0o600)
-        .open(lock_path(db))?;
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32)
+        .open(lock_path(db));
+    let file = match opened {
+        Ok(file) => file,
+        Err(error) if rustix::io::Errno::from_io_error(&error) == Some(Errno::LOOP) => {
+            return Err(StoreError::Unsafe {
+                what: "the lock file is a link".to_owned(),
+            });
+        }
+        Err(error) => return Err(error.into()),
+    };
+    crate::store::check_meta(&file.metadata()?, rustix::process::geteuid().as_raw())?;
     match flock(&file, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(Some(SyncLock { _file: file })),
         Err(error) if error == Errno::WOULDBLOCK => Ok(None),

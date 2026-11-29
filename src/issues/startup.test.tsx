@@ -8,8 +8,8 @@ import type { ViewQuery } from "jira";
 
 import { openRealApp } from "../setup/open-app";
 import type { SessionLike } from "./issues-state";
-import { SAMPLES, sampleRead } from "./sample-data";
-import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
+import { SAMPLES, sampleRead, sampleStatus } from "./sample-data";
+import { closedStandIn, CONFIG_MISSING, createStandIn, NO_NETWORK } from "./stand-in";
 import { hold, openList } from "./test-driver";
 
 const MINE: ViewQuery = { view: "mine", layout: "tree", closed: [] };
@@ -101,6 +101,25 @@ test("with saved issues and a setup problem, the issues stay and a banner shows 
   await app.press("id:banner:action");
   await app.waitFor("id:banner:check");
   expect(checks.calls).toBe(1);
+  expect(app.shows("id:list")).toBe(true);
+});
+
+test("an empty view with saved issues elsewhere shows the setup problem as a banner, not the setup screen", async () => {
+  const problem = { code: "noToken", title: "No token", fix: "Set JIRA_API_TOKEN.", setting: null, project: null } as const;
+  const stand = createStandIn({
+    read: (query) => ({ ...sampleRead(query, []), hasSaved: true, attention: { problem, setup: true } }),
+  });
+  const { app, checks } = await openList({ stand, wait: "none" });
+  await app.waitFor("id:state:empty");
+  expect(app.shows("id:banner")).toBe(true);
+  expect(app.shows("id:setup-screen")).toBe(false);
+  expect(checks.calls).toBe(0);
+});
+
+test("a first sync that cannot start shows Rust's problem and keeps the issues", async () => {
+  const stand = createStandIn({ started: { outcome: "failed", problem: CONFIG_MISSING, status: sampleStatus() } });
+  const { app } = await openList({ stand });
+  await app.waitUntil(() => app.texts().some((text) => text.includes(CONFIG_MISSING.title)));
   expect(app.shows("id:list")).toBe(true);
 });
 

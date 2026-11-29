@@ -443,13 +443,13 @@ fn an_incomplete_absent_or_invalid_list_removes_nothing_and_a_warning_counts_it(
     );
     assert_eq!(saved.unreadable_links, 2);
     assert_eq!(
-        saved.incomplete_link_lists, 2,
-        "the partial list and the invalid one; absent is not counted"
+        saved.incomplete_link_lists, 3,
+        "the partial list, the absent one and the invalid one are all warnings"
     );
     let state = read::state(&store).unwrap();
     assert_eq!(
         (state.unreadable_links, state.incomplete_link_lists),
-        (2, 2)
+        (2, 3)
     );
 }
 
@@ -511,4 +511,50 @@ fn a_link_to_an_issue_in_another_project_that_is_not_saved_is_kept_with_its_deta
         (l.source.key.as_deref(), l.source.saved),
         (Some("OPS-500"), false)
     );
+}
+
+#[test]
+fn a_context_parent_that_is_not_found_is_deleted_marked_and_can_come_back() {
+    let (_dir, store) = store();
+    // 1 -> 50 -> 51 (50 and 51 are context issues), and a normal issue 60 that is also listed
+    // as unavailable by mistake (a normal row must never be deleted).
+    let mut b = batch(
+        T1,
+        vec![
+            child_of("1", "APP-1", "50", "OPS-50"),
+            issue("60", "APP-60"),
+        ],
+    );
+    b.context = vec![
+        child_of("50", "OPS-50", "51", "OPS-51"),
+        issue("51", "OPS-51"),
+    ];
+    commit(&store, &b);
+    assert_eq!(ids(&store), ["1", "50*", "51*", "60"]);
+
+    // 50 is not found any more: the row goes, the mark is saved, and 51 goes too because only 50
+    // needed it. The child keeps its parent ID.
+    let mut b = batch(
+        T2,
+        vec![
+            child_of("1", "APP-1", "50", "OPS-50"),
+            issue("60", "APP-60"),
+        ],
+    );
+    b.context = vec![issue("51", "OPS-51")];
+    b.unavailable = vec!["50".to_owned(), "60".to_owned()];
+    commit(&store, &b);
+    assert_eq!(ids(&store), ["1", "60"]);
+    let r = row(&store, "1").unwrap();
+    assert_eq!(
+        (r.parent_id.as_deref(), r.parent_unavailable),
+        (Some("50"), true)
+    );
+
+    // A later sync finds it: a context issue again, and the mark is cleared.
+    let mut b = batch(T3, vec![child_of("1", "APP-1", "50", "OPS-50")]);
+    b.context = vec![issue("50", "OPS-50")];
+    commit(&store, &b);
+    assert_eq!(ids(&store), ["1", "50*", "60"]);
+    assert!(!row(&store, "1").unwrap().parent_unavailable);
 }

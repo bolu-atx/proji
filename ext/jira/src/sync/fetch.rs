@@ -3,6 +3,7 @@
 //! and has saved nothing.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::time::Duration;
 
 use crate::account::ProjectInfo;
 use crate::api::{ApiError, Client};
@@ -10,7 +11,7 @@ use crate::day::Day;
 use crate::issue::{DateField, Issue};
 use crate::store::save::{Batch, Known};
 use crate::sync::cancel::Cancel;
-use crate::sync::clock::{Clock, stamp};
+use crate::sync::clock::{Clock, Mono, stamp};
 use crate::sync::{Phase, Progress, SyncError, Where, jql, plan};
 
 /// The most parent levels that are followed. A longer chain fails the sync: it is never cut.
@@ -28,10 +29,14 @@ pub struct Params<'a> {
     pub start_field: Option<&'a str>,
     /// What the store already holds.
     pub known: &'a Known,
-    /// Saved issues that hold a start date from another field.
-    pub other_field_ids: &'a [String],
+    /// Saved issues whose start date must be looked up by ID: every saved issue (normal or
+    /// context) when the start field changed since the last sync, else none. Issues that this
+    /// sync returns or finds as parents are skipped.
+    pub date_ids: &'a [String],
     /// The clock.
     pub clock: &'a Clock,
+    /// A clock that cannot go backwards, to time the reads of a project.
+    pub mono: &'a Mono,
     /// The stop signal.
     pub cancel: &'a Cancel,
     /// Called with the progress after each page and step.
@@ -67,6 +72,8 @@ async fn read_project(
     let place = || Where::Search(key.to_owned());
     let mut token: Option<String> = None;
     let mut seen: HashSet<String> = HashSet::new();
+    let began = (p.mono)();
+    let margin = Duration::from_secs(jql::MARGIN_MINUTES * 60);
     for _ in 0..MAX_PAGES {
         let page = p
             .cancel
@@ -76,6 +83,10 @@ async fn read_project(
         progress.issues += u32::try_from(page.issues.len()).unwrap_or(u32::MAX);
         out.extend(page.issues);
         (p.report)(progress);
+        // The window slides while pages are read. Past the margin an issue could have been missed.
+        if (p.mono)().saturating_sub(began) > margin {
+            return Err(SyncError::TooSlow);
+        }
         let Some(next) = page.next_page_token else {
             return Ok(());
         };
@@ -147,8 +158,8 @@ async fn resolve_parents(
     ))
 }
 
-/// After the start field changed: the start dates of saved issues that this sync did not return,
-/// looked up by ID. Only a known result is listed: a day, or an empty date. An issue Jira did not
+/// After the start field changed (also when it was not set before): the start dates of EVERY saved
+/// issue, normal or context, that this sync did not return, looked up by ID in batches. Only a known result is listed: a day, or an empty date. An issue Jira did not
 /// find, or that has no readable date in the new field, is left out, and the save clears its old
 /// date. A failed lookup fails the sync.
 async fn resolve_start_dates(
@@ -166,7 +177,7 @@ async fn resolve_start_dates(
         .map(|issue| issue.id.as_str())
         .collect();
     let ids: Vec<String> = p
-        .other_field_ids
+        .date_ids
         .iter()
         .filter(|id| !have.contains(id.as_str()))
         .cloned()

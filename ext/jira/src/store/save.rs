@@ -13,6 +13,7 @@ use rusqlite::{OptionalExtension, Transaction, named_params};
 use crate::account::{Account, ProjectInfo};
 use crate::day::Day;
 use crate::issue::{DateField, Direction, Field, Issue, IssueRef, Link};
+use crate::store::read::StoredState;
 use crate::store::{Store, StoreError};
 
 /// What one sync saves. Every list is plain data.
@@ -91,6 +92,8 @@ pub struct Saved {
     pub unreadable_links: usize,
     /// Issues whose link list was not complete.
     pub incomplete_link_lists: usize,
+    /// The sync state as written, for the status after the commit.
+    pub state: StoredState,
 }
 
 const UPSERT: &str = "
@@ -244,7 +247,7 @@ struct LinkPlan {
 /// Reads the link lists of every issue fetched in this sync (returned issues and context issues).
 ///
 /// - A list is **complete** only if it is `issuelinks` and every entry could be stored. Absent,
-///   invalid and partly unreadable lists are incomplete: what can be read is saved, and nothing
+///   null, invalid and partly unreadable lists are incomplete: what can be read is saved, and nothing
 ///   is removed because of them. They are counted as warnings.
 /// - A link without an ID, or whose other issue has no ID, cannot be stored once: it is unreadable.
 fn plan_links<'a>(issues: impl Iterator<Item = &'a Issue>) -> LinkPlan {
@@ -257,8 +260,9 @@ fn plan_links<'a>(issues: impl Iterator<Item = &'a Issue>) -> LinkPlan {
     };
     for issue in issues {
         match &issue.links {
-            Field::Absent => {}
-            Field::Null | Field::Invalid => plan.incomplete_lists += 1,
+            // No `issuelinks` at all: unknown, not empty. Nothing is removed because of it, and
+            // it is a warning (docs/relationships.md).
+            Field::Absent | Field::Null | Field::Invalid => plan.incomplete_lists += 1,
             Field::Value(links) => {
                 let mut unreadable = links.unreadable;
                 for link in &links.items {
@@ -443,6 +447,12 @@ pub fn save(
                 rusqlite::params![id, at],
             )?;
         }
+        // A parent that Jira says is not available: a saved CONTEXT row for it is stale, so it is
+        // deleted here (never a normal row). Its own context parents go in the cleanup below if
+        // nothing else needs them, because the chain is followed from normal issues only.
+        for id in &batch.unavailable {
+            tx.execute("DELETE FROM issues WHERE id = ?1 AND is_context = 1", [id])?;
+        }
         hook(Step::Parents)?;
 
         // The only rows that are ever removed: context issues that no issue needs (reached from a
@@ -467,7 +477,8 @@ pub fn save(
             [],
             |row| row.get(0),
         )?;
-        let projects: i64 = tx.query_row("SELECT count(*) FROM projects", [], |row| row.get(0))?;
+        // The projects of THIS sync. Rows of projects that left the settings stay in `projects`.
+        let projects = batch.projects.len() as i64;
         let previous: i64 =
             tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
                 row.get(0)
@@ -501,27 +512,21 @@ pub fn save(
             context: usize::try_from(context).unwrap_or(0),
             unreadable_links: plan.unreadable,
             incomplete_link_lists: plan.incomplete_lists,
+            // What was written, so nobody has to read it back after the commit.
+            state: StoredState {
+                revision,
+                account_id: Some(batch.account.account_id.clone()),
+                account_name: batch.account.display_name.clone(),
+                start_field: batch.start_field.clone(),
+                last_started_at: Some(batch.started_at.clone()),
+                last_finished_at: Some(batch.finished_at.clone()),
+                issue_count: Some(batch.issues.len() as i64),
+                context_count: Some(context),
+                project_count: Some(projects),
+                unreadable_links: plan.unreadable as i64,
+                incomplete_link_lists: plan.incomplete_lists as i64,
+            },
         })
-    })
-}
-
-/// Which saved issues still hold a start date from a field other than `field`: the IDs, for the
-/// sync to look up. Only a known field can be looked up, so `None` finds nothing.
-pub fn issues_with_other_start_field(
-    store: &Store,
-    field: Option<&str>,
-) -> Result<Vec<String>, StoreError> {
-    let Some(field) = field else {
-        return Ok(Vec::new());
-    };
-    store.read(|tx| {
-        let mut statement = tx.prepare(
-            "SELECT id FROM issues WHERE start_field IS NOT NULL AND start_field != ?1 ORDER BY id",
-        )?;
-        let ids = statement
-            .query_map([field], |row| row.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()?;
-        Ok(ids)
     })
 }
 

@@ -532,6 +532,16 @@ fn project_views_hold_that_project_and_the_sidebar_counts_each() {
 }
 
 #[test]
+fn an_empty_view_says_whether_other_views_have_issues() {
+    let (_dir, store) = new_store();
+    assert!(!read(&store, &query("mine", Layout::Tree)).has_saved);
+    save_all(&store, &[mk("1", "APP-1", 1)], &[], &[]);
+    let project = read(&store, &query("project:none", Layout::Tree));
+    assert_eq!(project.view, "mine");
+    assert!(project.has_saved);
+}
+
+#[test]
 fn a_view_that_does_not_exist_reads_as_my_issues() {
     let (_d, store) = new_store();
     save_all(&store, &[mk("1", "APP-1", 1).mine()], &[], &[]);

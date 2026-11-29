@@ -131,9 +131,21 @@ is `jira-<host>-<hash>.sqlite`, and while `JIRA_API_BASE` is set it is `jira-tes
 so test data never mixes with real data (`store/name.rs`). One writer connection and read
 connections that can only read, WAL, foreign keys on, a 5-second busy timeout. The schema version is
 `user_version`, each migration runs in its own transaction, and `application_id` marks the file as
-proji's. A file that is not ours, is damaged or is newer than this code is a clear error and is
-**never changed**: it is inspected through a read-only connection first. The folder is 0700 and the
-database, WAL and shared-memory files are 0600. Tables: `sync_state` (one row: revision, account,
+proji's. A file that is not ours, is damaged, is newer than this code, is a link, is not a regular
+file or is owned by another user is a clear error and is **never changed or followed**. Order of
+opening: links and owners are checked with `symlink_metadata` (database, `-wal`, `-shm`, and the
+`.lock` file, which is opened with `O_NOFOLLOW`); a read-only connection inspects an old file; a
+read-write connection checks the application ID and version inside a transaction that is rolled
+back; only then WAL mode is set (SQLite cannot set it inside a transaction); and every migration
+transaction repeats the check, also when there is nothing to migrate. SQLite opens with
+`SQLITE_OPEN_NOFOLLOW`, so the data folder is resolved once with `canonicalize` first (on macOS
+`/var` is a link). Races that are left: a file can be swapped between the check and SQLite's open of
+`-wal`, and between the check in a transaction and the switch to WAL mode (that sets one header flag
+of the swapped file, not its data). The checks repeat before every write. Files are 0600 (set
+through the open file, never by following a link). Folders: proji's own normal folder and a chosen
+folder that proji has just created are set to 0700. An existing chosen folder is **never changed**:
+it is refused if another user owns it or the group or others can write to it, and a 0755 folder is
+fine (`folders::prepare_private`). Tables: `sync_state` (one row: revision, account,
 start field, start and end time of the last good sync, counts, link warnings), `projects`, `issues`
 (Jira's issue ID is the key), `parent_unavailable`, `links` (once, by link ID, with real source and
 target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
@@ -158,9 +170,19 @@ the time a status category changed (`resolutiondate` can be empty for a closed i
 moves with every edit, so an old closed issue would stay for ever). It changes only when the
 *category* changes. The cutoff is one instant for the sync (start time minus 90 days). It is sent as a
 relative time in minutes (no time zone: an absolute time would be read in the account's profile
-zone, which proji does not know), re-computed for each project from the same instant, so the cutoff
-can move by the time one project's paging takes. Not checked against a real site: that Jira accepts
+zone, which proji does not know), re-computed for each project from the same instant. Jira counts a
+relative time from each request, so the window slides while pages are read: the minutes include a
+**margin of 60** (`-129660m` at the start). The read of each project is timed with a clock that cannot
+go backwards (`Instant`), and if it takes longer than the margin the sync fails (`syncTooSlow`) and
+saves nothing, so no issue that was inside the 90 days at the start is lost. The window can hold
+issues up to the margin older than 90 days. Not checked against a real site: that Jira accepts
 this JQL and that `statusCategoryChangedDate` is set for old issues.
+
+**Start field.** `needsFullSync` compares the saved start field with the field of the CURRENT
+settings. `startSyncIfNeeded` reads the settings in `blocking` (no token, no network); a settings
+problem is a `failed` result with the problem, never `notNeeded`. After a sync the status uses the field
+that the sync really used. If the field changed (also if none was saved), every saved issue, normal or
+context, that the sync did not return is looked up by ID in batches (not on the first sync).
 
 **Accounts.** The sync reads the account first and saves its ID. A different account ID on the same
 file is refused (`accountChanged`) before the big reads, and again inside the save. Two accounts see

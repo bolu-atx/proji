@@ -155,6 +155,7 @@ fn quitting_during_the_save_rolls_it_back() {
     let mut opened = w.open(Options {
         clock: Some(Arc::new(now)),
         save_hook: Some(hook),
+        ..Default::default()
     });
     let before = dump(opened.engine.store());
     assert_eq!(opened.engine.start_full_sync().unwrap(), Start::Started);

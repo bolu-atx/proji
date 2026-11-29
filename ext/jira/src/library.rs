@@ -138,8 +138,9 @@ impl Session {
     }
 
     /// Reads one view of the saved issues: the rows are ready to draw (see `views.rs`). It needs
-    /// no network and no token. A problem comes back as data, with no rows, and a failed sync
-    /// is `attention` next to the rows: it never hides them.
+    /// no network and no token. A store that could not open comes back as data, with no rows. A
+    /// failed read rejects with a sentence, so the rows on screen stay. A failed sync is
+    /// `attention` next to the rows: it never hides them.
     pub async fn read_view(this: Instance<Self>, query: ViewQuery) -> Result<ViewRead, String> {
         let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
         let Some(engine) = engine else {
@@ -163,21 +164,42 @@ impl Session {
                     .map(|failure| views::attention::of(failure.problem));
                 read
             }
-            Err(error) => views::failed(&query, sync_problem::store(&error)),
+            // A rejection keeps the rows on screen. An answer with no rows would replace them.
+            Err(error) => {
+                let problem = sync_problem::store(&error);
+                return Err(format!("{}. {}", problem.title, problem.fix));
+            }
         })
     }
 
-    /// Starts a full sync if none has finished yet, or if the start date field changed since.
+    /// Starts a full sync if none has finished yet, or if the start date field in the CURRENT
+    /// settings differs from the one the saved dates come from. It reads the settings file (off
+    /// the engine thread), never a token. A problem with the settings is returned as `failed`
+    /// with the problem, never as `notNeeded`.
     pub async fn start_sync_if_needed(this: Instance<Self>) -> Result<StartResult, String> {
-        let needed = this.with(|s| s.engine.as_ref().is_none_or(|e| e.needs_full_sync()));
-        if needed {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
             return Self::start_sync(this).await;
+        };
+        let checked = {
+            let engine = engine.clone();
+            blocking(move || engine.needs_full_sync_now())
+                .await
+                .map_err(stopped)?
+        };
+        match checked {
+            Ok(true) => Self::start_sync(this).await,
+            Ok(false) => Ok(this.with(|s| StartResult {
+                outcome: StartOutcome::NotNeeded,
+                problem: None,
+                status: s.current_status(),
+            })),
+            Err(problem) => Ok(this.with(|s| StartResult {
+                outcome: StartOutcome::Failed,
+                problem: Some(problem),
+                status: s.current_status(),
+            })),
         }
-        Ok(this.with(|s| StartResult {
-            outcome: StartOutcome::NotNeeded,
-            problem: None,
-            status: s.current_status(),
-        }))
     }
 
     /// Starts a full sync, unless one runs.
