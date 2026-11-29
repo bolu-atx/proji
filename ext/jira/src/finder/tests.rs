@@ -27,6 +27,7 @@ fn node(id: &str, key: &str, title: &str, context: bool, parent: Option<&str>) -
         priority_name: None,
         priority_pos: None,
         versions: None,
+        pending: None,
     }
 }
 

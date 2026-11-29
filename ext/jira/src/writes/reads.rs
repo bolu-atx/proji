@@ -63,6 +63,18 @@ pub struct CommentPage {
     pub total: usize,
 }
 
+/// What Jira shows now for one issue's status and assignee, read by ID. A value that Jira does not
+/// give is unknown, never "none": an unassigned issue has `assignee: null`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentValues {
+    /// The status ID.
+    pub status_id: String,
+    /// The status name.
+    pub status_name: Option<String>,
+    /// The assignee's account ID, or `None` for unassigned.
+    pub assignee: Option<String>,
+}
+
 fn text(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
@@ -182,6 +194,40 @@ impl Client {
         Ok(out)
     }
 
+    /// Reads the status and the assignee of one issue by ID (`GET /rest/api/3/issue/{id}?fields=status,assignee`).
+    /// A reply with no status ID, or with no `assignee` key at all, is [`ApiError::BadReply`]: the
+    /// old value of a change must never be guessed.
+    pub async fn issue_current(&self, issue_id: &str) -> Result<CurrentValues, ApiError> {
+        if !is_issue_id(issue_id) {
+            return Err(ApiError::NotFound);
+        }
+        let reply = self
+            .get(&format!(
+                "/rest/api/3/issue/{issue_id}?fields=status,assignee"
+            ))
+            .await?;
+        let fields = reply.get("fields").ok_or(ApiError::BadReply)?;
+        let status = fields.get("status").filter(|s| s.is_object());
+        let status_id = status
+            .and_then(|s| text(s, "id"))
+            .filter(|id| super::ids::is_numeric_id(id))
+            .ok_or(ApiError::BadReply)?;
+        let assignee = match fields.get("assignee") {
+            Some(Value::Null) => None,
+            Some(person) if person.is_object() => Some(
+                text(person, "accountId")
+                    .filter(|id| is_account_id(id))
+                    .ok_or(ApiError::BadReply)?,
+            ),
+            _ => return Err(ApiError::BadReply),
+        };
+        Ok(CurrentValues {
+            status_id,
+            status_name: status.and_then(|s| text(s, "name")),
+            assignee,
+        })
+    }
+
     /// Reads people who can take one issue (`GET
     /// /rest/api/3/user/assignable/search?issueId={id}&query={q}&maxResults=50`).
     /// One page of at most [`ASSIGNABLE_PAGE`] people. People without an
@@ -218,6 +264,36 @@ impl Client {
             });
         }
         Ok(out)
+    }
+
+    /// Reads EVERY comment of an issue, page by page. The list is complete or it is an error: a
+    /// total that changes while reading, an empty page too early, a repeated ID or too many pages
+    /// is [`ApiError::BadReply`].
+    pub async fn all_comments(&self, issue_id: &str) -> Result<Vec<CommentRaw>, ApiError> {
+        let mut all: Vec<CommentRaw> = Vec::new();
+        let mut first_total = None;
+        for _ in 0..detail::MAX_COMMENT_PAGES {
+            let page = self.comment_page(issue_id, all.len()).await?;
+            if *first_total.get_or_insert(page.total) != page.total {
+                return Err(ApiError::BadReply);
+            }
+            if page.comments.is_empty() && all.len() < page.total {
+                return Err(ApiError::BadReply);
+            }
+            for comment in page.comments {
+                if all.iter().any(|seen| seen.id == comment.id) {
+                    return Err(ApiError::BadReply);
+                }
+                all.push(comment);
+            }
+            if all.len() == page.total {
+                return Ok(all);
+            }
+            if all.len() > page.total {
+                return Err(ApiError::BadReply);
+            }
+        }
+        Err(ApiError::BadReply)
     }
 
     /// Reads one page of comments (`GET
