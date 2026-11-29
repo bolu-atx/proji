@@ -17,7 +17,7 @@ const MINE: ViewQuery = { view: "mine", layout: "tree", closed: [] };
 test("saved issues show at once, before the sync answers, and the setup check does not run", async () => {
   const pending = hold<never>();
   const stand = createStandIn();
-  stand.session.startSyncIfNeeded = () => pending.promise;
+  stand.session.startSyncing = () => pending.promise;
   const { app, checks } = await openList({ stand });
   // The first read has come, the sync has not answered.
   const first = sampleRead(MINE).rows.find((row) => !row.dimmed)!;
@@ -27,10 +27,19 @@ test("saved issues show at once, before the sync answers, and the setup check do
   expect(stand.queries[0]).toMatchObject({ view: "mine", layout: "tree" });
 });
 
-test("the sync is started once, and only if Rust says it is needed (the stand-in answers that)", async () => {
-  const { app, stand, checks } = await openList();
-  await app.waitUntil(() => stand.calls.startSyncIfNeeded === 1);
+test("startSyncing is called once at startup, after the first read was asked for; startSync is never called", async () => {
+  const order: string[] = [];
+  const stand = createStandIn({
+    read: (query) => (order.push("read"), sampleRead(query)),
+  });
+  const startSyncing = stand.session.startSyncing;
+  stand.session.startSyncing = () => (order.push("startSyncing"), startSyncing());
+  const { app, checks } = await openList({ stand });
+  await app.waitUntil(() => stand.calls.startSyncing === 1);
+  await app.wait(200); // a second call, if there were one, would have come by now
+  expect(stand.calls.startSyncing).toBe(1);
   expect(stand.calls.startSync).toBe(0);
+  expect(order.indexOf("read")).toBeLessThan(order.indexOf("startSyncing"));
   expect(checks.calls).toBe(0);
 });
 
@@ -81,7 +90,7 @@ test("with no saved issues and a setup problem, the setup screen shows and the c
   expect(checks.calls).toBe(1);
   expect(app.shows("id:list")).toBe(false);
   // The sync was not started: a store that could not open has nothing to sync.
-  expect(stand.calls.startSyncIfNeeded).toBe(0);
+  expect(stand.calls.startSyncing).toBe(0);
   // "Check setup again" runs it once more.
   await app.press("id:setup-check");
   await app.waitUntil(() => checks.calls === 2);

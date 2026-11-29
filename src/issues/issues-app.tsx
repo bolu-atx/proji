@@ -2,8 +2,8 @@
 // setup check. `App.tsx` and the test app both use it: they differ only in how the session opens.
 //
 // Startup (docs/architecture.md): the store opens and the saved issues show without waiting for
-// the network or for the setup check. Then Rust decides whether a full sync is due
-// (`startSyncIfNeeded`), and that sync checks the settings and the token itself. The setup check
+// the network or for the setup check. Then `startSyncing` starts Rust's schedule: the launch sync
+// (full if one is due, else a delta), then deltas and full syncs by themselves. The sync checks the settings and the token itself. The setup check
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
@@ -23,18 +23,16 @@ const VIEWS: readonly RailView[] = [{ id: "issues", label: "Issues", icon: "list
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
- * `syncNow` starts the first sync with `startSync()` (right after onboarding saved), `onSetupAgain` adds the
- * "Set up again" action and buttons, and `takeOver` is asked once when the setup screen would show: if it
+ * `onSetupAgain` adds the "Set up again" action and buttons, and `takeOver` is asked once when the setup screen would show: if it
  * returns true, onboarding takes the window over and the setup check does not run. */
 export function IssuesApp(props: {
   open: () => Promise<SessionLike>;
   check: () => Promise<Report>;
-  syncNow?: boolean;
   onSetupAgain?: () => void;
   takeOver?: () => boolean;
 }) {
   const setup = createSetupCheck(props.check, { auto: false });
-  const issues = createIssues({ open: props.open, syncNow: props.syncNow });
+  const issues = createIssues({ open: props.open });
   // The check starts when the setup screen shows (no saved issues, and a setup problem). With saved
   // issues the banner shows the same problem, and its button starts the check.
   const showsSetup = computed(() => issues.mode() === "setup");

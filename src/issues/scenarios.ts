@@ -20,6 +20,11 @@ export const SCENARIOS = [
   "error-saved",
   "error-none",
   "stale",
+  "sync-busy",
+  "sync-queued",
+  "sync-paused",
+  "sync-waiting",
+  "sync-failed",
 ] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
@@ -30,6 +35,37 @@ const RUNNING = sampleStatus({
   lastSuccess: null,
   progress: { phase: "issues", projectsDone: 0, projectsTotal: 2, issues: 120, contextIssues: 0, text: "Reading APP: 120 issues so far." },
 });
+
+/** The sidebar states of a sync, with saved issues on screen. The words are made up; in the app they are Rust's. */
+const STATUS_TEXT = {
+  busy: "Reading APP: 120 issues so far.",
+  queued: "A full sync is queued. It starts when the running sync ends.",
+  paused: "Automatic sync is paused: No token. Sync now to try again.",
+  waiting: "Jira asked proji to slow down. proji tries again at 08:10.",
+  failed: "The last sync failed: Jira could not be reached. proji tries again at 08:01.",
+} as const;
+
+function syncStatus(name: string) {
+  switch (name) {
+    case "sync-busy":
+      return sampleStatus({ state: "running", kind: "full", busy: true, manual: true, progress: { phase: "issues", projectsDone: 0, projectsTotal: 2, issues: 120, contextIssues: 0, text: STATUS_TEXT.busy }, sidebarText: STATUS_TEXT.busy, summary: STATUS_TEXT.busy });
+    case "sync-queued":
+      return sampleStatus({ state: "running", kind: "delta", queued: true, sidebarText: STATUS_TEXT.queued });
+    case "sync-paused":
+      return sampleStatus({ paused: true, pausedText: STATUS_TEXT.paused, sidebarText: STATUS_TEXT.paused });
+    case "sync-waiting":
+      return sampleStatus({ nextTryText: "08:10", sidebarText: STATUS_TEXT.waiting });
+    default: {
+      const base = sampleStatus();
+      return sampleStatus({
+        lastSuccess: { ...base.lastSuccess!, removedText: "3 issues are no longer in scope." },
+        lastFailure: { at: "2026-11-29T08:00:00Z", atText: "08:00", problem: NO_NETWORK },
+        nextTryText: "08:01",
+        sidebarText: STATUS_TEXT.failed,
+      });
+    }
+  }
+}
 
 /** What opens the window's session in a scenario. */
 export function scenarioOpen(name: string): () => Promise<SessionLike> {
@@ -62,6 +98,12 @@ export function scenarioOpen(name: string): () => Promise<SessionLike> {
             staleText: "Showing the issues saved at 2026-11-20T09:30:00Z.",
           }).session,
         );
+    case "sync-busy":
+    case "sync-queued":
+    case "sync-paused":
+    case "sync-waiting":
+    case "sync-failed":
+      return () => Promise.resolve(createStandIn({ status: syncStatus(name) }).session);
     default:
       return () => Promise.resolve(createStandIn().session);
   }

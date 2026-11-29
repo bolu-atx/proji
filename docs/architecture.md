@@ -333,11 +333,19 @@ something changed meanwhile, old answers dropped by request and revision, old ro
 failed read keeps them and shows Rust's error.
 
 **Startup.** `Library.open()` opens the store (no network, no token). The first read shows the saved issues at once.
-Then `startSyncIfNeeded()` lets Rust decide whether a full sync is due. That sync reads the settings and the token itself,
+Then `startSyncing()` (once for each mounted `Session`, after the first read was asked for, never before the saved issues show) starts Rust's
+schedule: the launch sync (full if one is due, else a delta), then deltas and full syncs. The sync reads the settings and the token itself,
 so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
 settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
 reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
 issues. Each window has one `Session`, closed with the window and when the app quits.
+
+**Sync status and Cmd+R (TSX side, written, not run).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
+the presence of `lastFailure` or `paused` changes: a quiet delta (`running`, not `busy`) causes no read, and a commit comes through `onChange`. The "syncing"
+main screen needs `busy` (a first sync is full, so it is busy). `sync.now` (`Cmd+R`, the sidebar button) calls `startSync()`; it is off when there is no status,
+the store is closed, a full sync runs or one is queued. For `queued` and for `alreadyRunning` with a busy status TSX adds no message: the sidebar
+shows Rust's `sidebarText`. The sidebar draws `sidebarText`, and only the `pausedText`, `nextTryText`, `removedText`, warnings and the failure (`atText`, `fix`) that
+it does not already say. Its live region speaks Rust's `sidebarText` only when the kind of state changes (busy, queued, paused, failed, idle).
 
 **"Open in Jira" and "Copy issue key".** `Views.issueUrl(key)` builds `<site>/browse/<encoded key>` from the config file's
 site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views.resultText` writes the message.
@@ -493,9 +501,11 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
      (`setup.again`). It reads the status again, opens onboarding, and starts no check and no sync. It works after "Not
      now" too. `canStartOver` is not used to hide it: onboarding asks before it replaces a real file.
   5. "Not now" goes to a new `IssuesApp` and onboarding does not start again by itself in this launch.
-  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSync()` instead of
-     `startSyncIfNeeded()` (the projects may have changed). No `Setup.check()`: the sync checks the settings. With
-     `saved: false` (a test server is in use) it is a normal start.
+  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSyncing()`, as every start does. No special case is
+     needed: the engine reads the saved settings when it opens (`open.rs`, `Settings::of`), the launch sync picks a full sync when the
+     projects or the start field differ from the last full sync (`kind.rs` `needs_full`, used by `choose`; `engine.rs` `begin`), and a new session has no pause
+     (`Live::new`). A save that changes only the token, or nothing, gets a delta, or a full sync if one is overdue. No `Setup.check()`: the sync
+     checks the settings.
   7. `IssuesApp` closes its session when it unmounts, and `close()` joins the sync worker. `src/start/library-gate.ts` keeps
      those promises, and the next `Library.open` waits for them, so the new sync never meets the old one's file lock
      ("already running").

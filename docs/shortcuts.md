@@ -8,12 +8,12 @@ hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions toda
 (`Cmd+/`) and, from story 2.2 (`src/layout/layout-actions.ts`), "Show or hide the sidebar",
 the next and previous pane, and wider and narrower for the focused pane. Stories 2.5 and 2.6 add the list's actions (`src/issues/issue-actions.ts`): the Issues view (`Cmd+1`), My Issues (`g i`), All Issues
 (`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
-`→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (no key:
-`Cmd+R` is story 3.1) and "Read the saved issues again". `g p` is not built. The list's keys need no `overFocused`
+`→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
+global, no key repeat) and "Read the saved issues again". `g p` is not built. The list's keys need no `overFocused`
 (NSH's `List` takes no keys: `nsh-core` `core/list.rs` has no key binding), but the movement and arrow actions set it
 anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
 Story 2.3 adds "Check setup again"
-(`setup.check`, `src/setup/setup-actions.ts`): it has no shortcut, because `Cmd+R` is for sync, and it is
+(`setup.check`, `src/setup/setup-actions.ts`): it has no shortcut (`Cmd+R` is "Sync now"), and it is
 disabled while a check runs. The connected onboarding adds "Set up again" (`setup.again`, group Setup, no keys, context
 `global`, `src/setup/setup-actions.ts`): it opens onboarding. A window without onboarding (a test app) has no such action.
 It shows as a button on the setup screen and in the banner when the problem is a setup problem. It reads
@@ -83,7 +83,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Search issues | `/` | Global |
-| Refresh | `Cmd+R` | Global |
+| Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync. It is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync). It is off when there is no session, the store is closed, a full sync runs or one is queued. Holding the key does not repeat it. Written, not run. |
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to a project | `g` `p`, then choose one | Global |

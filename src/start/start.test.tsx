@@ -53,7 +53,7 @@ async function launch(
   for (const [at, stand] of stands.entries()) {
     const real = { ...stand.session };
     stand.session.startSync = () => (log.push(`startSync#${at}`), real.startSync());
-    stand.session.startSyncIfNeeded = () => (log.push(`startSyncIfNeeded#${at}`), real.startSyncIfNeeded());
+    stand.session.startSyncing = () => (log.push(`startSyncing#${at}`), real.startSyncing());
     stand.session.close = () => (log.push(`close#${at}`), real.close());
   }
   const app = await openRealApp("../../App.tsx", {
@@ -127,8 +127,8 @@ for (const reason of ["ready", "brokenConfig", "brokenToken"] as const) {
   test(`${reason}: the saved issues show at once and onboarding does not start`, async () => {
     const stand = reason === "ready" ? createStandIn() : withBanner();
     const { app, log, checks } = await launch({ status: () => Promise.resolve(status(reason)), stands: [stand], wait: "id:list" });
-    await app.waitUntil(() => log.includes("startSyncIfNeeded#0"));
-    expect(log).toEqual(["status", "library.open", "startSyncIfNeeded#0"]);
+    await app.waitUntil(() => log.includes("startSyncing#0"));
+    expect(log).toEqual(["status", "library.open", "startSyncing#0"]);
     expect(app.shows("id:onboarding-screen")).toBe(false);
     expect(checks.calls).toBe(0);
     // A setup problem above saved issues offers "Set up again", and only a setup problem.
@@ -171,7 +171,7 @@ test("needs a token, nothing saved: onboarding takes over once, with the site an
   expect(count(log, "onboarding.open")).toBe(1);
   await app.waitUntil(() => log.includes("close#0"));
   expect(checks.calls).toBe(0);
-  expect(log).not.toContain("startSync#0");
+  expect(log.filter((entry) => entry.startsWith("startSync")).length).toBe(0); // a store that did not open has nothing to sync
 });
 
 test("Not now goes to the issues, which do not start onboarding again; Set up again opens it with fresh values", async () => {
@@ -217,27 +217,29 @@ test("Set up again is an action: the banner button runs it, and it works after N
   expect(count(log, "onboarding.open")).toBe(1);
 });
 
-test("a save opens a NEW list: one Library.open, then startSync and never startSyncIfNeeded, and no setup check", async () => {
+// One start path: Rust runs a full sync at once if the projects or the start field changed (`kind::needs_full`),
+// and a new session has no pause, so a save needs no special start.
+test("a save opens a NEW list: one Library.open, then one startSyncing and never startSync, and no setup check", async () => {
   const { app, log, checks } = await launch({ status: () => Promise.resolve(status("notSetUp")), stands: [createStandIn()], wait: "id:onboarding-screen" });
   await saveThrough(app, { site: "acme", email: "ada@example.com" });
   await app.press("id:onboarding-finish");
   await app.waitFor("id:list");
-  await app.waitUntil(() => log.includes("startSync#0"));
+  await app.waitUntil(() => log.includes("startSyncing#0"));
+  await app.wait(150); // a second start, if there were one, would have come by now
   expect(count(log, "library.open")).toBe(1);
-  expect(count(log, "startSyncIfNeeded#0")).toBe(0);
-  expect(log.filter((entry) => entry.startsWith("startSync")).length).toBe(1);
+  expect(log.filter((entry) => entry.startsWith("startSync"))).toEqual(["startSyncing#0"]);
   expect(checks.calls).toBe(0);
   expect(log.indexOf("onboarding.close")).toBeLessThan(log.indexOf("library.open"));
 });
 
-test("a local test save (nothing saved) goes to the list as normal: startSyncIfNeeded, not startSync", async () => {
+test("a local test save (nothing saved) goes to the list as normal: startSyncing, not startSync", async () => {
   const { app, log, checks } = await launch({ status: () => Promise.resolve(status("notSetUp", { localTest: true })), scenario: { review: "test" }, wait: "id:onboarding-screen" });
   await saveThrough(app, { site: "acme", email: "ada@example.com" });
   expect(app.texts()).toContain("Nothing was saved");
   expect(app.accessibility("id:onboarding-finish")?.name).toBe("Close");
   await app.press("id:onboarding-finish");
   await app.waitFor("id:list");
-  await app.waitUntil(() => log.includes("startSyncIfNeeded#0"));
+  await app.waitUntil(() => log.includes("startSyncing#0"));
   expect(count(log, "library.open")).toBe(1);
   expect(log.filter((entry) => entry.startsWith("startSync#")).length).toBe(0);
   expect(checks.calls).toBe(0);
@@ -261,7 +263,8 @@ test("the old session is closed before the new one opens", async () => {
   await app.waitFor("id:list");
   expect(count(log, "library.open")).toBe(2);
   expect(log.indexOf("close#0:end")).toBeLessThan(log.lastIndexOf("library.open"));
-  expect(log).toContain("startSync#1");
+  expect(log).toContain("startSyncing#1");
+  expect(log.filter((entry) => entry.startsWith("startSync#")).length).toBe(0);
 });
 
 test("while onboarding shows, g a and j do nothing, and the keys go to the field", async () => {
