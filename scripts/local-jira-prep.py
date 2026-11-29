@@ -121,6 +121,7 @@ def main():
         if not DAY.match(anchor):
             fail("anchor_date is not a calendar day")
         shift = (date.today() - date.fromisoformat(anchor)).days
+    moved = False
     if shift:
         names = {"duedate"} | ({start} if start else set())
         for issue in data.get("issues", []):
@@ -129,13 +130,14 @@ def main():
                 value = fields.get(name)
                 if isinstance(value, str) and DAY.match(value):
                     fields[name] = (date.fromisoformat(value) + timedelta(days=shift)).isoformat()
+                    moved = True
     with open(args[1], "w", encoding="utf-8") as handle:
         json.dump(data, handle, ensure_ascii=False)
     print(f"email={email}")
     print(f"projects={','.join(projects)}")
     print(f"start={start}")
     print(f"token={token}")
-    print(f"shifted={shift}")
+    print(f"shifted={shift if moved else 0}")
 
 
 main()

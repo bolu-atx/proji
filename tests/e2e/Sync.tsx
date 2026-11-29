@@ -5,7 +5,7 @@
 // test read the saved data. A test presses "Sync now" to start another sync, or "Start syncing" to turn on the schedule (the
 // launch sync is a delta if a recent full sync was saved).
 
-import { mount, signal, Text, View } from "nsh";
+import { host, mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Window } from "nsh/desktop";
 import {
@@ -17,9 +17,23 @@ import {
   type SyncStatus,
 } from "jira";
 
-// Board 11 of scripts/e2e/fixtures/jira-boards.json, in the project APP. The lines below only
-// join what Rust returned: they sort, count and decide nothing.
-const BOARD = 11;
+// The boards that this test app reads (fixture jira-boards.json: board 11 of APP; fixture jira-full.json: board
+// 31 of TEAM, 32 of LAB). A test picks them with `open`'s `host.params` (`{ boards: [{ id: 31, project: "TEAM" }] }`)
+// and presses "Next board" to read the next one. The lines below only join what Rust returned: they sort, count
+// and decide nothing.
+type BoardChoice = { id: number; project: string };
+/** The boards that a test named in `host.params.boards`; board 11 of APP when it names none. */
+function boardChoices(value: unknown): BoardChoice[] {
+  const listed: unknown[] = Array.isArray(value) ? value : [];
+  const found = listed.flatMap((one): BoardChoice[] => {
+    if (typeof one !== "object" || one === null) return [];
+    const entry = one as Record<string, unknown>;
+    const id = Number(entry["id"]);
+    return Number.isInteger(id) ? [{ id, project: String(entry["project"] ?? "") }] : [];
+  });
+  return found.length > 0 ? found : [{ id: 11, project: "APP" }];
+}
+const choices = boardChoices(host.params["boards"]);
 
 function boardLists(board: BoardRaw | null): string {
   if (!board) return "";
@@ -47,6 +61,10 @@ function Screen() {
   const boards = signal<BoardsRead | null>(null);
   const board = signal<BoardRaw | null>(null);
   const boardNote = signal("Board request: none");
+  const at = signal(0);
+  /** The board that the lines below read now. */
+  const choice = () => choices[Math.min(at(), choices.length - 1)]!;
+  const boardId = () => choice().id;
   let session: Session | null = null;
 
   async function reload() {
@@ -60,8 +78,8 @@ function Screen() {
   async function loadBoards() {
     if (!session) return;
     try {
-      boards.set(await session.listBoards("APP"));
-      board.set(await session.readBoard(BOARD));
+      boards.set(await session.listBoards(choice().project));
+      board.set(await session.readBoard(boardId()));
     } catch (error) {
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -69,7 +87,7 @@ function Screen() {
   async function wantBoard() {
     if (!session) return;
     try {
-      const result = await session.setBoardWanted(BOARD, true);
+      const result = await session.setBoardWanted(boardId(), true);
       boardNote.set(`Board request: want ${result.outcome}`);
       await loadBoards();
     } catch (error) {
@@ -79,11 +97,19 @@ function Screen() {
   async function refreshBoard() {
     if (!session) return;
     try {
-      const result = await session.refreshBoard(BOARD);
+      const result = await session.refreshBoard(boardId());
       boardNote.set(`Board request: refresh ${result.outcome}`);
     } catch (error) {
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+  /** Reads the next board of `choices` (a test-only control; board 11 is the only one by default). */
+  async function nextBoard() {
+    if (at() + 1 >= choices.length) return;
+    at.set(at() + 1);
+    board.set(null);
+    boardNote.set("Board request: next board");
+    await loadBoards();
   }
   async function start(ifNeeded: boolean) {
     if (!session) return;
@@ -162,15 +188,15 @@ function Screen() {
       </Text>
       <Text class="text-xs text-foreground">{boardNote()}</Text>
       <Text class="text-xs text-foreground">
-        {`Board ${BOARD}: ${board()?.board?.state ?? "none"} wanted=${board()?.board?.wanted ?? "-"} synced=${board()?.board?.syncedAt ?? "-"} problem=${board()?.board?.problem ?? "-"}`}
+        {`Board ${boardId()}: ${board()?.board?.state ?? "none"} wanted=${board()?.board?.wanted ?? "-"} synced=${board()?.board?.syncedAt ?? "-"} problem=${board()?.board?.problem ?? "-"}`}
       </Text>
-      <Text class="text-xs text-foreground">{`Board ${BOARD} lists: ${boardLists(board())}`}</Text>
-      <Text class="text-xs text-foreground">{`Board ${BOARD} estimates: ${boardEstimates(board())}`}</Text>
+      <Text class="text-xs text-foreground">{`Board ${boardId()} lists: ${boardLists(board())}`}</Text>
+      <Text class="text-xs text-foreground">{`Board ${boardId()} estimates: ${boardEstimates(board())}`}</Text>
       <Text class="text-xs text-foreground">
-        {`Board ${BOARD} issues: ${board()?.issues.map((i) => `${i.id}:${i.source}`).join(" ") ?? ""}`}
+        {`Board ${boardId()} issues: ${board()?.issues.map((i) => `${i.id}:${i.source}`).join(" ") ?? ""}`}
       </Text>
       <Text class="text-xs text-foreground">
-        {`Board ${BOARD} sprints: ${board()?.sprints.map((x) => `${x.id}:${x.state}`).join(" ") ?? ""} more=${board()?.closedMore ?? "-"}`}
+        {`Board ${boardId()} sprints: ${board()?.sprints.map((x) => `${x.id}:${x.state}`).join(" ") ?? ""} more=${board()?.closedMore ?? "-"}`}
       </Text>
       <View class="flex-row flex-wrap gap-2">
         <Button
@@ -179,6 +205,13 @@ function Screen() {
           class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <Text class="text-xs font-medium text-secondary-foreground">Want board</Text>
+        </Button>
+        <Button
+          testID="next-board"
+          onPress={() => void nextBoard()}
+          class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Text class="text-xs font-medium text-secondary-foreground">Next board</Text>
         </Button>
         <Button
           testID="refresh-board"
