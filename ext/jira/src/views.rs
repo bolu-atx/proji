@@ -1,0 +1,365 @@
+//! The issue list for TSX: one read gives rows that are ready to draw.
+//!
+//! All data logic is here: which issues a view holds, the tree and the status layout, the order,
+//! the counts, the dates, the texts, and what to select when the selected issue is gone. TSX draws
+//! the rows and handles input. One read is one SQLite read transaction (`store.read`), so the
+//! revision and the rows always match. It needs no network and no token.
+//!
+//! Files: `load` (SQL to plain nodes), `tree` and `status` (the two layouts), `text` (dates and
+//! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems).
+
+pub mod attention;
+pub mod load;
+pub mod select;
+pub mod status;
+pub mod text;
+pub mod tree;
+pub mod url;
+
+use std::collections::{HashMap, HashSet};
+
+use nsh_core::prelude::*;
+
+use crate::report::Problem;
+use crate::store::{Store, StoreError};
+use load::{Loaded, Node};
+
+/// Points of indent for each level of the tree.
+pub const INDENT: u32 = 20;
+/// Levels that indent. Deeper rows keep the last indent and show their level number.
+pub const MAX_LEVELS: u32 = 5;
+
+/// How the list is laid out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum Layout {
+    /// Parents and children, with indentation.
+    Tree,
+    /// One flat list, grouped by status.
+    Status,
+}
+
+/// What TSX asks for. It sends choices, never data.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct ViewQuery {
+    /// `mine`, `all` or `project:<project ID>`. Anything else reads as `mine`.
+    pub view: String,
+    /// The layout.
+    pub layout: Layout,
+    /// The IDs of the parents and groups that are closed. Others are open.
+    pub closed: Vec<String>,
+    /// The selected row's ID, if any.
+    pub selected: Option<String>,
+    /// The selected row's place in the rows that show now. Used only if the selected row is gone.
+    pub selected_index: Option<u32>,
+}
+
+/// What a row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum RowKind {
+    /// An issue.
+    Issue,
+    /// A status group header.
+    Group,
+}
+
+/// Which status icon a row has. It follows Jira's status category.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum StatusKind {
+    /// To do.
+    Todo,
+    /// In progress.
+    Progress,
+    /// Done.
+    Done,
+    /// No category, or one that proji does not know.
+    Unknown,
+}
+
+/// One row, ready to draw. TSX calculates none of this.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ViewRow {
+    /// The issue ID, or for a group `status:<category>:<name>`. It never changes.
+    pub id: String,
+    /// An issue or a group header.
+    pub kind: RowKind,
+    /// The level for screen readers, from 1.
+    pub level: u32,
+    /// The indent in points.
+    pub indent: u32,
+    /// The level number to show when the row is deeper than the indent goes.
+    pub level_text: Option<String>,
+    /// True if the row has children (a parent) or issues (a group).
+    pub can_open: bool,
+    /// True if its children show.
+    pub open: bool,
+    /// The row of the parent (or the group). Left goes there.
+    pub parent_row: Option<String>,
+    /// The first child's ID, if the row is open. Right goes there.
+    pub first_child: Option<String>,
+    /// The issue key. Empty for a group.
+    pub key: String,
+    /// The title, or the status name of a group.
+    pub title: String,
+    /// The icon.
+    pub status_kind: StatusKind,
+    /// The status name.
+    pub status_name: String,
+    /// The labels to show in the row. At most two.
+    pub labels: Vec<String>,
+    /// All labels as one text, for the details.
+    pub labels_text: String,
+    /// The creation date, ready to show. Empty if unknown.
+    pub date_text: String,
+    /// The last change, ready to show. Empty if unknown.
+    pub updated_text: String,
+    /// The due date, ready to show. Empty if none.
+    pub due_text: String,
+    /// The parent's key, for the details. Empty if none.
+    pub parent_key: String,
+    /// The parent's key to show in the row (status layout only).
+    pub list_parent: Option<String>,
+    /// The done count of a parent (`2/4`), or the number of issues of a group.
+    pub count_text: Option<String>,
+    /// What the count means.
+    pub count_tip: Option<String>,
+    /// True for a parent that is only there to hold its children.
+    pub dimmed: bool,
+    /// A warning for the row, such as `Parent not available`.
+    pub warning: Option<String>,
+    /// The name a screen reader says.
+    pub name: String,
+}
+
+/// One entry of the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct SidebarItem {
+    /// `mine`, `all` or `project:<ID>`.
+    pub view: String,
+    /// The title.
+    pub title: String,
+    /// The number of issues, ready to show.
+    pub count_text: String,
+    /// The name a screen reader says.
+    pub name: String,
+}
+
+/// What an empty list offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum EmptyAction {
+    /// Start a sync.
+    Sync,
+    /// Open All Issues.
+    AllIssues,
+}
+
+/// The one sentence of an empty list and its one action.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct EmptyState {
+    /// The sentence.
+    pub text: String,
+    /// The action.
+    pub action: EmptyAction,
+}
+
+/// A problem that a person should see, and whether the setup check can help.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct Attention {
+    /// The problem, with Rust's text.
+    pub problem: Problem,
+    /// True if the settings or the token are missing or wrong: run the setup check.
+    pub setup: bool,
+}
+
+/// One read of a view. The rows belong to the revision.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct ViewRead {
+    /// The revision of the saved data.
+    pub revision: u32,
+    /// The view that was read. A view that does not exist reads as `mine`.
+    pub view: String,
+    /// The layout that was read.
+    pub layout: Layout,
+    /// The view's title.
+    pub title: String,
+    /// The number of issues in the view, ready to show.
+    pub count_text: String,
+    /// The rows that show, in order.
+    pub rows: Vec<ViewRow>,
+    /// The row to select: the selected one if it shows, else a nearby one.
+    pub selected_id: Option<String>,
+    /// The IDs of every row that can open, also the hidden ones.
+    pub closeable: Vec<String>,
+    /// My Issues and All Issues.
+    pub views: Vec<SidebarItem>,
+    /// The saved projects.
+    pub projects: Vec<SidebarItem>,
+    /// What to say when there are no rows.
+    pub empty: Option<EmptyState>,
+    /// A problem, if one should show. It never hides rows.
+    pub attention: Option<Attention>,
+    /// When the shown issues were saved, if a problem makes that worth saying.
+    pub stale_text: Option<String>,
+}
+
+/// What `build` makes of one layout.
+pub struct Layouted {
+    /// The rows that show.
+    pub rows: Vec<ViewRow>,
+    /// Every ID that can open.
+    pub closeable: Vec<String>,
+    /// Where the selected issue went if its row is hidden by a closed parent or group.
+    pub anchor: Option<String>,
+}
+
+/// The issues of a view are the ones that match it. Context issues never match.
+fn matches(loaded: &Loaded, node: &Node, view: &str) -> bool {
+    if node.is_context {
+        return false;
+    }
+    match view {
+        "mine" => {
+            loaded.account_id.is_some()
+                && node.assignee_id.as_deref() == loaded.account_id.as_deref()
+        }
+        "all" => true,
+        other => other
+            .strip_prefix("project:")
+            .is_some_and(|id| node.project_id.as_deref() == Some(id)),
+    }
+}
+
+fn sidebar(view: String, title: String, count: usize) -> SidebarItem {
+    let count_text = count.to_string();
+    SidebarItem {
+        name: format!("{title}, {}", text::issues(count)),
+        view,
+        title,
+        count_text,
+    }
+}
+
+/// Builds the answer from loaded data. Pure: `year` is the current year, for dates.
+pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
+    let known = |view: &str| {
+        view == "mine"
+            || view == "all"
+            || view
+                .strip_prefix("project:")
+                .is_some_and(|id| loaded.projects.iter().any(|p| p.id == id))
+    };
+    let view = if known(&query.view) {
+        query.view.clone()
+    } else {
+        "mine".to_owned()
+    };
+    let in_view: Vec<bool> = loaded
+        .nodes
+        .iter()
+        .map(|n| matches(loaded, n, &view))
+        .collect();
+    let count = in_view.iter().filter(|&&yes| yes).count();
+    let closed: HashSet<&str> = query.closed.iter().map(String::as_str).collect();
+    let ctx = text::Ctx { year };
+    let layouted = match query.layout {
+        Layout::Tree => tree::layout(loaded, &in_view, &closed, query.selected.as_deref(), &ctx),
+        Layout::Status => {
+            status::layout(loaded, &in_view, &closed, query.selected.as_deref(), &ctx)
+        }
+    };
+    let selected_id = select::pick(
+        &layouted.rows,
+        query.selected.as_deref(),
+        layouted.anchor.as_deref(),
+        query.selected_index,
+    );
+    // Counts for the sidebar, in one pass.
+    let mut per_project: HashMap<&str, usize> = HashMap::new();
+    let (mut mine, mut all) = (0, 0);
+    for node in loaded.nodes.iter().filter(|n| !n.is_context) {
+        all += 1;
+        if matches(loaded, node, "mine") {
+            mine += 1;
+        }
+        if let Some(id) = node.project_id.as_deref() {
+            *per_project.entry(id).or_default() += 1;
+        }
+    }
+    let title = match view.as_str() {
+        "mine" => "My Issues".to_owned(),
+        "all" => "All Issues".to_owned(),
+        other => loaded
+            .projects
+            .iter()
+            .find(|p| Some(p.id.as_str()) == other.strip_prefix("project:"))
+            .map(|p| p.name.clone().unwrap_or_else(|| p.key.clone()))
+            .unwrap_or_default(),
+    };
+    let empty = if layouted.rows.is_empty() {
+        Some(if view == "mine" && loaded.account_id.is_none() {
+            EmptyState {
+                text: "No account is saved yet. Run a sync to find your issues.".to_owned(),
+                action: EmptyAction::Sync,
+            }
+        } else if all == 0 {
+            EmptyState {
+                text: "No issues are saved yet. Run a sync to load them from Jira.".to_owned(),
+                action: EmptyAction::Sync,
+            }
+        } else {
+            EmptyState {
+                text: "No issues in this view.".to_owned(),
+                action: EmptyAction::AllIssues,
+            }
+        })
+    } else {
+        None
+    };
+    ViewRead {
+        revision: u32::try_from(loaded.revision).unwrap_or(u32::MAX),
+        count_text: text::issues(count),
+        view,
+        layout: query.layout,
+        title,
+        rows: layouted.rows,
+        selected_id,
+        closeable: layouted.closeable,
+        views: vec![
+            sidebar("mine".to_owned(), "My Issues".to_owned(), mine),
+            sidebar("all".to_owned(), "All Issues".to_owned(), all),
+        ],
+        projects: loaded
+            .projects
+            .iter()
+            .map(|p| {
+                let n = per_project.get(p.id.as_str()).copied().unwrap_or(0);
+                sidebar(
+                    format!("project:{}", p.id),
+                    p.name.clone().unwrap_or_else(|| p.key.clone()),
+                    n,
+                )
+            })
+            .collect(),
+        empty,
+        attention: None,
+        stale_text: None,
+    }
+}
+
+/// Reads the saved issues and builds the view, in one read transaction.
+pub fn read_view(store: &Store, query: &ViewQuery, year: i32) -> Result<ViewRead, StoreError> {
+    let loaded = load::load(store)?;
+    let mut read = build(&loaded, query, year);
+    read.stale_text = loaded
+        .last_started_at
+        .as_deref()
+        .map(|at| format!("Showing the issues saved at {at}."));
+    Ok(read)
+}
+
+/// What a read says when the store cannot be used: no rows, and the problem.
+pub fn failed(query: &ViewQuery, problem: Problem) -> ViewRead {
+    let loaded = Loaded::default();
+    let mut read = build(&loaded, query, 2000);
+    read.attention = Some(attention::of(problem));
+    read
+}

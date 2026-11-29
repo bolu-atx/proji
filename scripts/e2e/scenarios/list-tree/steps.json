@@ -1,0 +1,7 @@
+[
+  {"test": "list-first.test.tsx"},
+  {"rules": [{"match": "POST /rest/api/3/search/jql", "status": 500, "body": {"errorMessages": ["the search fails"]}}]},
+  {"test": "list-failed.test.tsx"},
+  {"shutdown": true},
+  {"test": "list-restart.test.tsx"}
+]

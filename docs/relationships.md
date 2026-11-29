@@ -3,7 +3,9 @@
 Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
-**Status:** story 2.3 reads parents, links, issue type levels and IDs from search results
+**Status (stories 2.5 and 2.6, written and compiled, not yet run):** the tree and status layouts, counts, context
+parents, "Parent not available" and loop warnings are built in `ext/jira/src/views/` and drawn by `src/issues/`.
+Blockers, filters and sorting are not. Story 2.3 reads parents, links, issue type levels and IDs from search results
 into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
 issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`; written, not yet run). The tree and blockers
 are not built yet. The rules below that story 2.4 does not build are the target design.

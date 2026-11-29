@@ -300,8 +300,10 @@ database. Report only counts and results.
 
 ## Safe settings for anything that runs the app
 
-The app runs `Setup.check()` when it starts. That can read the real config file, run the user's
-`token_command`, read their `credentials.json` and contact their live Jira site. So **every command of ours that can
+The app opens the real issue database when it starts (`Library.open`), can start a sync, and runs `Setup.check()` when a
+setup problem shows. That can read the real config file, run the user's `token_command`, read their `credentials.json`,
+open their real database and contact their live Jira site. "Open in Jira" reads the config file for the site and opens a
+browser. So **every command of ours that can
 run app code uses `scripts/safe-env.sh`**: `nsh run`, `nsh test`, the visual check, and the app that
 `nsh package` builds. It removes every `JIRA*`, `ATLASSIAN*` and `PROJI*` variable, sets new empty
 `PROJI_CONFIG_DIR` and `PROJI_DATA_DIR` folders, and sets `JIRA_API_BASE=http://127.0.0.1:9` (a loopback
@@ -322,13 +324,15 @@ settings (`scripts/safe-env.sh --check`), it starts itself again under `scripts/
 parts protect the tests:
 
 - Tests open the real `App.tsx` only through `openRealApp` in `src/setup/open-app.ts`. It replaces
-  `Setup.check` (`open`'s `modules`), and `open` rejects if it cannot. `scripts/check-app-opens.py`, run first
-  by the gate, fails for any other file that opens `App.tsx`, renames `open`, or names a path to `App.tsx`
+  `Setup.check`, `Library.open`, `Views.issueUrl`, `openUrl` and `Clipboard.writeText` (`open`'s `modules`), and `open`
+  rejects if it cannot. A test that replaced only some of them could open the user's real database or a real browser,
+  so `scripts/check-app-opens.py`, run first by the gate, also fails if the helper's `modules` leave out any of the five.
+  It fails for any other file that opens `App.tsx`, renames `open`, or names a path to `App.tsx`
   outside `openRealApp(`. The files in `tests/e2e/` and `probes/` are not checked: `run.sh` starts the
   first, and each probe is its own app. The check reads text, so a path built from pieces of a string
   can get past it. Review any new test that opens an app.
 - A macOS test window cannot replace a module, so `native/` scripts never open the real `App.tsx`. They use
-  `src/setup/test-app.tsx` with scripted results.
+  `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions.
 
 **Prove each safety check.** Each of these is safe to run with real settings: nothing runs app code before
 it stops. Each must exit non-zero with the message shown, and `git status` must show no change from you.

@@ -20,6 +20,7 @@ use crate::store::read::{self, IssueRow, LinkRow};
 use crate::sync::engine::{Engine, Start, Wake};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
+use crate::views::{self, ViewQuery, ViewRead};
 
 /// A saved change. Read the issues again.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
@@ -133,6 +134,36 @@ impl Session {
                 links: Vec::new(),
                 problem: Some(sync_problem::store(&error)),
             },
+        })
+    }
+
+    /// Reads one view of the saved issues: the rows are ready to draw (see `views.rs`). It needs
+    /// no network and no token. A problem comes back as data, with no rows, and a failed sync
+    /// is `attention` next to the rows: it never hides them.
+    pub async fn read_view(this: Instance<Self>, query: ViewQuery) -> Result<ViewRead, String> {
+        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
+        let Some(engine) = engine else {
+            let problem = problem.unwrap_or_else(|| {
+                sync_problem::store(&crate::store::StoreError::Io {
+                    what: "closed".to_owned(),
+                })
+            });
+            return Ok(views::failed(&query, problem));
+        };
+        let store = engine.store().clone();
+        let asked = query.clone();
+        let result = blocking(move || views::read_view(&store, &asked, views::text::this_year()))
+            .await
+            .map_err(stopped)?;
+        Ok(match result {
+            Ok(mut read) => {
+                read.attention = engine
+                    .status()
+                    .last_failure
+                    .map(|failure| views::attention::of(failure.problem));
+                read
+            }
+            Err(error) => views::failed(&query, sync_problem::store(&error)),
         })
     }
 

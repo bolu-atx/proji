@@ -1,0 +1,74 @@
+// The list's actions in the one action list. NONE OF THESE TESTS HAS BEEN RUN.
+import { expect, test } from "nsh/test";
+
+import { appActions } from "../app-actions";
+import { checkActions } from "../shortcuts/check";
+import { issueActions, type IssueControls } from "./issue-actions";
+
+const calls: string[] = [];
+const controls: IssueControls = {
+  move: (step) => calls.push(`move:${step}`),
+  toggle: () => calls.push("toggle"),
+  right: () => calls.push("right"),
+  left: () => calls.push("left"),
+  openAll: () => calls.push("openAll"),
+  closeAll: () => calls.push("closeAll"),
+  setLayout: (layout) => calls.push(`layout:${layout}`),
+  toggleLayout: () => calls.push("layout"),
+  goTo: (view) => calls.push(`go:${view}`),
+  showList: () => calls.push("show"),
+  reload: () => calls.push("reload"),
+  syncNow: () => calls.push("sync"),
+  openInJira: () => calls.push("open"),
+  copyKey: () => calls.push("copy"),
+  hasIssue: () => true,
+  canToggle: () => true,
+  canSync: () => true,
+};
+const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const setup = { isChecking: () => false, start() {} };
+
+test("the app's list with the issue actions passes every check: no duplicate IDs, valid keys, no conflicts", () => {
+  expect(checkActions([...appActions(layout, setup), ...issueActions(controls)])).toEqual([]);
+});
+
+test("every action the story names exists, with the keys, contexts and key repeat of docs/shortcuts.md", () => {
+  const list = new Map(issueActions(controls).map((a) => [a.id, a]));
+  const keys = (id: string) => list.get(id)?.keys;
+  expect(keys("view.issues")).toEqual(["mod+1"]);
+  expect(keys("view.mine")).toEqual(["g i"]);
+  expect(keys("view.all")).toEqual(["g a"]);
+  expect(keys("list.next")).toEqual(["j", "down"]);
+  expect(keys("list.previous")).toEqual(["k", "up"]);
+  expect(keys("list.toggle")).toEqual(["space"]);
+  expect(keys("list.right")).toEqual(["right"]);
+  expect(keys("list.left")).toEqual(["left"]);
+  expect(keys("list.layout")).toEqual(["t"]);
+  expect(keys("issue.openInJira")).toEqual(["o"]);
+  expect(keys("issue.copyKey")).toEqual(["mod+shift+c"]);
+  for (const id of ["list.openAll", "list.closeAll", "sync.now"]) expect(keys(id)).toEqual([]); // no shortcut yet
+  expect(list.get("issue.openInJira")?.contexts).toEqual(["list", "details"]);
+  expect(list.get("issue.copyKey")?.contexts).toEqual(["list", "details"]);
+  // Only movement repeats.
+  expect([...list.values()].filter((a) => a.repeat === true).map((a) => a.id).sort()).toEqual(["list.next", "list.previous"]);
+  // Space leaves a focused button alone: no `forFocus`.
+  expect([...list.values()].some((a) => a.forFocus === true)).toBe(false);
+});
+
+test("each action calls its control", () => {
+  calls.length = 0;
+  for (const action of issueActions(controls)) action.run();
+  expect(calls).toEqual([
+    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "reload", "open", "copy", "sync",
+  ]);
+});
+
+test("an action is off when it cannot run: no issue, nothing to open, a sync that runs", () => {
+  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false });
+  const enabled = (id: string) => off.find((a) => a.id === id)?.enabled?.() ?? true;
+  expect(enabled("issue.openInJira")).toBe(false);
+  expect(enabled("issue.copyKey")).toBe(false);
+  expect(enabled("list.toggle")).toBe(false);
+  expect(enabled("sync.now")).toBe(false);
+  expect(enabled("list.next")).toBe(true);
+});

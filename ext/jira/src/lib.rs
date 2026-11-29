@@ -21,6 +21,7 @@ pub mod setup;
 pub mod store;
 pub mod sync;
 pub mod token;
+pub mod views;
 
 pub use setup::Setup;
 
@@ -28,6 +29,7 @@ pub use setup::Setup;
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
     registry.module::<Setup>();
+    registry.module::<views::url::Views>();
     registry
         .module::<library::Library>()
         .class::<library::Session>();
