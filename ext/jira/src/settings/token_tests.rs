@@ -189,20 +189,30 @@ fn a_symbolic_link_for_the_token_file_is_refused() {
 }
 
 #[test]
-fn a_hard_linked_token_file_is_replaced_without_touching_the_other_name() {
+fn a_hard_linked_token_file_is_refused_as_the_token_that_is_read_must_have_one_link() {
+    // Settings uses the strictest existing rule (`credentials::check_file`: one hard link), not the
+    // looser one of onboarding's replace. A second name would keep the old token after the rename.
     let d = dirs();
     connect(&d, "");
     let other = d.root.path().join("other-name.json");
     std::fs::hard_link(d.config.join("credentials.json"), &other).unwrap();
     let other_before = bytes(&other);
+    let before = bytes(&d.config.join("credentials.json"));
     let hold = Hold::default();
     checked(&d, &hold);
-    // The rename replaces the NAME. The other name keeps the old inode, so it is never written to.
     let outcome = super::token::save_token(&ctx(&d, &[]), &hold, None, true, &|_| Ok(()));
-    assert!(outcome.ok, "{outcome:?}");
-    assert_eq!(
-        bytes(&other),
-        other_before,
-        "the other name still holds the old bytes"
+    assert!(!outcome.ok, "{outcome:?}");
+    let problem = outcome.problem.unwrap();
+    assert!(
+        problem.fix.contains("more than one hard link")
+            && problem.fix.contains("Nothing was saved"),
+        "{problem:?}"
     );
+    assert_eq!(bytes(&other), other_before);
+    assert_eq!(bytes(&d.config.join("credentials.json")), before);
+    // With the extra link removed, the same save works.
+    std::fs::remove_file(&other).unwrap();
+    let hold = Hold::default();
+    checked(&d, &hold);
+    assert!(super::token::save_token(&ctx(&d, &[]), &hold, None, true, &|_| Ok(())).ok);
 }

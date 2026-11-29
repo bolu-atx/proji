@@ -632,7 +632,7 @@ impl Engine {
     /// One sync, start to end. Records the result and sends the wakes.
     fn run(self: &Arc<Self>, kind: Kind, manual: bool) -> Option<(Kind, boards::Context)> {
         let generation = self.saved_generation.load(Ordering::SeqCst);
-        let outcome = self.run_once(kind);
+        let outcome = self.run_once(kind, generation);
         if self.saved_generation.load(Ordering::SeqCst) != generation {
             return self.run_stale(outcome);
         }
@@ -672,6 +672,7 @@ impl Engine {
     fn run_once(
         self: &Arc<Self>,
         requested: Kind,
+        generation: u64,
     ) -> Result<(save::Saved, Kind, boards::Context), SyncError> {
         let prepared =
             (self.prepare)().map_err(|failure| SyncError::Setup(Box::new(failure.problem)))?;
@@ -764,6 +765,7 @@ impl Engine {
             client: client.clone(),
             projects: prepared.config.projects.clone(),
             account_id: batch.account.account_id.clone(),
+            generation,
         };
         Ok((save::save(&self.store, &batch, &mut hook)?, kind, context))
     }

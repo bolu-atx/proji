@@ -35,6 +35,7 @@ export interface SettingsSession {
   forgetSettings(): void;
   /** What Disconnect would remove and what stays. It changes nothing. */
   disconnectPlan(): Promise<DisconnectPlan>;
-  /** Disconnects. `confirmed` is the person's yes. */
-  disconnect(confirmed: boolean): Promise<DisconnectOutcome>;
+  /** Disconnects. `shown` is the person's yes: the `fingerprint` of the plan that the panel shows. If Rust finds other
+   * warnings, nothing is removed and the answer carries the new plan. */
+  disconnect(shown: string): Promise<DisconnectOutcome>;
 }

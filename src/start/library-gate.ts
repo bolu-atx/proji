@@ -66,7 +66,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       saveToken: (confirmed) => session.saveToken(confirmed),
       forgetSettings: () => session.forgetSettings(),
       disconnectPlan: () => session.disconnectPlan(),
-      disconnect: (confirmed) => session.disconnect(confirmed),
+      disconnect: (shown) => session.disconnect(shown),
       close: () => track((async () => session.close())()),
     };
   };

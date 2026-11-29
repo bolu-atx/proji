@@ -104,11 +104,16 @@ export function IssuesApp(props: {
     });
   });
 
-  // The view that was used last. A person's own switch before the saved one is read wins.
+  // The view that was used last. A person's own switch before the saved one is read wins, and so does opening Settings: a
+  // saved view that is read late never opens over Settings, nor closes it.
   let switched = false;
+  effect(() => {
+    if (settings.open()) switched = true;
+  });
   void loadLastView(VIEW_IDS).then((saved) => {
-    if (saved === "gantt" && !switched) showGantt(false);
-    else if ((saved === "planning" || saved === "sprint") && !switched) showBoard(saved, false);
+    if (switched || untracked(settings.open)) return;
+    if (saved === "gantt") showGantt(false);
+    else if (saved === "planning" || saved === "sprint") showBoard(saved, false);
   });
 
   /** Goes to the timeline. The selected issue stays selected if the timeline has it. */
@@ -162,6 +167,8 @@ export function IssuesApp(props: {
    * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
   let opening = 0;
   async function openFound(id: string, key: string) {
+    // From Settings, a result leaves Settings first (it asks about changes that are not saved), then opens.
+    if (settings.open()) return settings.leave(() => void openFound(id, key));
     const mine = ++opening;
     const from = untracked(view);
     const here = from === "gantt" ? timeline : from === "planning" ? planning : from === "sprint" ? sprint : null;
@@ -193,6 +200,8 @@ export function IssuesApp(props: {
     setLayout: issues.controls.setLayout,
     toggleLayout: issues.controls.toggleLayout,
     goTo: (next) => {
+      // From Settings, "My issues" and "All issues" leave Settings first (it asks about changes that are not saved).
+      if (settings.open()) return settings.leave(() => controls.goTo(next));
       if (view() !== "issues") showIssues();
       issues.controls.goTo(next);
     },
@@ -239,7 +248,7 @@ export function IssuesApp(props: {
   };
   /** The relationships and back and forward: listed once, run on the view that shows. In the timeline they work only while its pane is open. */
   const shownOf = () => pick(() => issues.shown, () => timeline.shown, () => planning.shown, () => sprint.shown);
-  const paneOpen = () => !gantt() || timeline.detailsOpen();
+  const paneOpen = () => !settings.open() && (!gantt() || timeline.detailsOpen());
   const relations: RelationsControls = {
     focusRelations: () => shownOf().focusRelations(),
     canFocusRelations: () => paneOpen() && shownOf().canFocusRelations(),
