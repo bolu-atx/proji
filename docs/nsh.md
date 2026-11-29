@@ -251,6 +251,20 @@ From the NSH 0.7.2 source, not yet run in a test:
 - **`process.env` in a test file** is said to hold the real environment (story 1.1: the app does not see it; not yet checked for 0.7.2 tests). Tests
   that must run only under `scripts/e2e/run.sh` check `PROJI_E2E` there.
 
+## What we read for stories 2.5 and 2.6
+
+Read in the source and compiled. **None of it has been run.**
+
+- **`open`'s `modules` can replace `nsh` exports too.** `openUrl` and `Clipboard.writeText` are runtime exports, and
+  `src/setup/open-app.ts` replaces them with `Setup.check`, `Library.open` and `Views.issueUrl`. A headless test window
+  records `openUrl` addresses (`app.openedUrls()`) and opens nothing; `app.failOpenUrls("*")` makes every open fail.
+- **A stand-in for `Library.open` gives a plain object.** The app calls its methods like a `Session`'s
+  (`src/issues/stand-in.ts`).
+- **`#[derive(JsObject)]` structs work as arguments too** (`ViewQuery`), and an `Option` field is `?: T | null` in TSX.
+- **`Application.on("quit", listener)`** (`nsh/desktop`) runs the listener on quit and waits up to 200 ms for its promise:
+  the list uses it to stop the sync (the window's `cleanup` may not run on quit).
+- **`host.params`** picks the scenario of the screenshot app (`src/issues/test-app.tsx`).
+
 ## Before you finish
 
 Name these in your report:

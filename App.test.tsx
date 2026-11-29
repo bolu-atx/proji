@@ -12,19 +12,20 @@ async function ready(options: Parameters<typeof openRealApp>[1] = {}) {
   return app;
 }
 
-// Story 2.2 replaced the "Core 0.1.0" text of the foundation app with the layout. Story 2.3 shows the
-// Jira setup check in the main area. `Core::version` has a Rust unit test, and the probes cover calls
-// from TSX to Rust. The app does not show the version.
-test("shows the layout and the setup result, and no made-up data", async () => {
+// Story 2.5 shows the Issues view. The default stand-in of `openRealApp` is a store that fails to start (no
+// config file), so the window shows the setup screen, with Rust's text from the stand-in. The list itself
+// is tested in src/issues/. `Core::version` has a Rust unit test, and the probes cover calls from TSX to
+// Rust. The app does not show the version.
+test("shows the layout, the Issues view in the rail, the setup result, and no made-up data", async () => {
   const app = await ready();
   expect(app.texts()).toContain(goodReport().summary); // Rust's text, here from the stand-in
-  // No issues, no sync status, no view names, no text about later stories, no account ID.
+  // No issue key, no account ID.
   for (const text of app.texts()) {
     expect(text).not.toMatch(/[A-Z]+-\d+/);
-    expect(text).not.toMatch(/sync|issues|planning|sprint|gantt|soon|later|story|todo|nothing to show/i);
     expect(text).not.toContain(ACCOUNT_ID);
   }
-  // The rail has no views, and the real app shows the three panes at their default sizes.
+  // The rail has the Issues view, current. The real app shows the three panes at their default sizes.
+  expect(app.accessibility("id:rail:issues")?.selected).toBe(true);
   expect(app.layout("id:rail")?.width).toBe(64);
   expect(app.layout("id:pane:sidebar")?.width).toBe(224);
   expect(app.layout("id:pane:details")?.width).toBe(320);

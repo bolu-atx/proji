@@ -7,9 +7,10 @@ import type { Report } from "jira";
 
 import type { SetupControls } from "./setup-actions";
 
-/** Makes the check state and starts the first check. `run` is `() => Setup.check()` in the app.
- * Call it in a component: the result of a check that ends after the component is gone is dropped. */
-export function createSetupCheck(run: () => Promise<Report>) {
+/** Makes the check state. `run` is `() => Setup.check()` in the app. It starts the first check now,
+ * unless `auto` is false: the issue list starts it only when a setup problem shows. Call it in a
+ * component: the result of a check that ends after the component is gone is dropped. */
+export function createSetupCheck(run: () => Promise<Report>, options: { auto?: boolean } = {}) {
   /** The last result. It stays on screen while the next check runs. */
   const report = signal<Report | null>(null);
   /** Why the last check could not finish, from Rust's rejection, or `null`. An object, so that an
@@ -51,7 +52,7 @@ export function createSetupCheck(run: () => Promise<Report>) {
   }
 
   const controls: SetupControls = { isChecking: () => checking(), start };
-  start(); // the first check, without waiting for the first frame
+  if (options.auto !== false) start(); // the first check, without waiting for the first frame
   return {
     report: report as () => Report | null,
     failure: failure as () => { message: string } | null,

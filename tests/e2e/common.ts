@@ -71,11 +71,37 @@ export function requireE2e() {
   }
 }
 
-/** Opens the real App.tsx, runs its real setup check against the mock Jira, and waits for the result.
- * It refuses to start outside run.sh. */
-export async function openRealApp(): Promise<E2eApp> {
+/** Opens the real App.tsx with the real Rust core (the real store, sync and setup check), and does not
+ * wait for anything. It refuses to start outside run.sh. */
+export async function openReal(): Promise<E2eApp> {
   requireE2e();
-  const app = await open("../../App.tsx", { platform: "macos", width: 1000, height: 640 });
+  return open("../../App.tsx", { platform: "macos", width: 1000, height: 640 });
+}
+
+/** Opens the real App.tsx and waits for the setup screen and its real check against the mock Jira.
+ * The setup screen shows when there are no saved issues and Rust says that a setup problem is in the way
+ * (no config file, or a bad project that the first sync finds). */
+export async function openRealApp(): Promise<E2eApp> {
+  const app = await openReal();
+  await app.waitFor("id:setup-check", { timeout: 60000 });
   await app.waitUntil(() => app.enabled("id:setup-check") && !showsText(app, "Checking the Jira setup"), { timeout: 60000 });
   return app;
+}
+
+/** Opens the real App.tsx, waits for the issues of the first sync (or the saved ones), and shows All
+ * Issues with `g a` (the account of the mock owns none of them). */
+export async function openAllIssues(): Promise<E2eApp> {
+  const app = await openReal();
+  await app.waitFor("id:view-title", { timeout: 60000 });
+  await app.keyboard.press("g");
+  await app.keyboard.press("a");
+  await app.waitUntil(() => app.texts().includes("All Issues") && app.shows("id:list"), { timeout: 120000 });
+  return app;
+}
+
+/** The IDs of the rows that show, in the order they are drawn (top to bottom). */
+export function shownRows(app: E2eApp, ids: readonly string[]): string[] {
+  return ids
+    .filter((id) => app.shows(`id:row:${id}`))
+    .sort((a, b) => (app.layout(`id:row:${a}`)?.y ?? 0) - (app.layout(`id:row:${b}`)?.y ?? 0));
 }

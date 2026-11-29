@@ -195,6 +195,48 @@ problem (its status then has state `closed` and the problem). `status()`, `readI
 site, to find the file: no network, no token. Results and errors carry a stable code
 (`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
 
+## The issue list (stories 2.5 and 2.6)
+
+Written and compiled, **not yet run**. Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
+`select`, `attention`, `url`). TSX files: `src/issues/`.
+
+**One read gives rows that are ready to draw.** `Session.readView(query)` takes the choices (the view `mine`, `all` or
+`project:<ID>`; the layout `tree` or `status`; the closed row and group IDs; the selected ID and its place) and returns one
+consistent snapshot, read in one SQLite read transaction in `blocking`: the revision, the rows (flat, in order, only the
+ones that show), the title and count, the row to select, the IDs of every row that can open (for "close all"), the
+sidebar entries and counts, an empty-state sentence with its one action, an `attention` (a problem and whether the setup
+check can help) and `staleText`. Each row has its ID, kind, level, indent, level number, open state, parent row and
+first child (for the arrow keys), key, title, status icon kind and name, labels, dates, count text with its tooltip,
+dimmed flag, warning and accessible name. TSX calculates none of it.
+
+**Rules in Rust.** The status layout groups by status name AND category (ID `status:<category>:<name>`), in the order to
+do, in progress, done, unknown, then by name, with context issues left out, and oldest first inside a group. The tree
+follows [relationships.md](relationships.md): any depth, 20 points a level up to 5 levels, then the level number (`L6`),
+dimmed parents, "Parent not available" (the `parent_unavailable` marker wins over a saved copy), loops cut at the oldest
+issue of the ring with a warning and no issue hidden, counts of direct saved children in the view, siblings oldest first
+(numeric ID breaks ties). New parents start open: TSX saves only the CLOSED IDs for each view. My Issues uses the account
+ID saved by the sync, so it works offline. If the selected row is hidden by a closed parent or group, Rust selects the
+outermost one. If it is gone, Rust selects the row in the same place. Every step is linear in the number of issues, and
+the tree is walked without recursion.
+
+**What TSX owns.** The view, the layout for each view, the closed IDs for each view, the selected ID, and the order of
+calls. They are saved in NSH `Storage` as `issues.view`, `issues.layout.<view>` and `issues.closed.<view>`: IDs and
+choices only, never issue text, at most 2,000 closed IDs, and every value is checked when it is read
+(`src/issues/choices.ts`). `j`, `k` and the arrows move to the next or previous row that TSX already has, so they never
+wait for Rust. Everything that needs data starts a read (`src/issues/read-loop.ts`): one at a time, with one more if
+something changed meanwhile, old answers dropped by request and revision, old rows kept until the new ones arrive, a
+failed read keeps them and shows Rust's error.
+
+**Startup.** `Library.open()` opens the store (no network, no token). The first read shows the saved issues at once.
+Then `startSyncIfNeeded()` lets Rust decide whether a full sync is due. That sync reads the settings and the token itself,
+so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
+settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
+reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
+issues. Each window has one `Session`, closed with the window and when the app quits.
+
+**"Open in Jira" and "Copy issue key".** `Views.issueUrl(key)` builds `<site>/browse/<encoded key>` from the config file's
+site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views.resultText` writes the message.
+
 ## Credentials
 
 Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then

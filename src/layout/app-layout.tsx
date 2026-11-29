@@ -29,9 +29,13 @@ export function AppLayout(props: {
   mainContext: () => Context;
   actions?: readonly Action[];
   setup?: SetupControls;
-  main?: (shortcuts: Shortcuts) => JSX.Element;
+  main?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
   sidebar?: JSX.Element;
   details?: JSX.Element;
+  /** A sidebar or details pane that needs the shortcuts (to run an action by ID) and the way to move
+   * the focus to the main area. Instead of `sidebar` and `details`. */
+  sidebarOf?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
+  detailsOf?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
   children?: JSX.Element;
 }) {
   const layout = createLayout({
@@ -74,12 +78,12 @@ export function AppLayout(props: {
             class="bg-sidebar"
           >
             <PaneBody pane="sidebar" label="Sidebar" layout={layout} sidebar>
-              {props.sidebar}
+              {props.sidebarOf === undefined ? props.sidebar : props.sidebarOf(shortcuts, layout.focusMain)}
             </PaneBody>
           </Pane>
           <Pane testID="pane:main" minSize={MAIN_MIN} class="bg-background">
             <PaneBody pane="main" label="Main" layout={layout}>
-              {props.main === undefined ? props.children : props.main(shortcuts)}
+              {props.main === undefined ? props.children : props.main(shortcuts, layout.focusMain)}
             </PaneBody>
           </Pane>
           <Pane
@@ -92,7 +96,7 @@ export function AppLayout(props: {
             class="bg-background"
           >
             <PaneBody pane="details" label="Details" layout={layout}>
-              {props.details}
+              {props.detailsOf === undefined ? props.details : props.detailsOf(shortcuts, layout.focusMain)}
             </PaneBody>
           </Pane>
         </PaneGroup>

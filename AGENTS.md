@@ -5,11 +5,10 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data (and keychain items, if the
 app ever uses the keychain again) can depend on it.
 
-**Status:** foundation, the action list, the app layout (title bar, rail,
-sidebar, main area, details pane and hint bar, with no view) and the Jira setup
-check, which the main area shows in place of a view. Story 2.3 added Rust code for the settings file, the token and a mock
-Jira connection. It compiles, but its tests have not been run. SQLite and sync do not exist yet in
-the app. The docs describe the target unless they say that something works today.
+**Status:** foundation, the action list, the app layout, the Jira setup check, the issue store with the first
+sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
+sidebar, a details summary and the sync status. The Rust and TSX code for these compiles, but **its tests have not
+been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
 
@@ -51,10 +50,10 @@ scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
 ```
 
-The app checks the Jira setup when it starts: that can read the user's real config and `credentials.json` (the token file) and
-contact their live Jira site. So run it or its tests only through `scripts/safe-env.sh` (empty temporary
+The app opens the user's real issue database, can start a sync and runs the setup check when a setup problem shows: that can read the user's
+real config and `credentials.json` (the token file) and contact their live Jira site. So run it or its tests only through `scripts/safe-env.sh` (empty temporary
 folders, no tokens, a dead local `JIRA_API_BASE`). Tests open the real `App.tsx` only through
-`openRealApp` (`src/setup/open-app.ts`). The gate enforces both. A normal launch by the user uses their
+`openRealApp` (`src/setup/open-app.ts`), which replaces `Setup.check`, `Library.open`, `Views.issueUrl`, `openUrl` and the clipboard. The gate enforces both. A normal launch by the user uses their
 real settings. See [docs/verification.md](docs/verification.md#safe-settings-for-anything-that-runs-the-app).
 
 The first builds are slow: allow up to 4 minutes for each. Later runs take

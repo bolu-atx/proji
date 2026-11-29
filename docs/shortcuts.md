@@ -6,7 +6,13 @@ keyboard, and the app shows people which keys to use.
 **Status:** the action list works (story 2.1). It is in `src/shortcuts/`, with the
 hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions today: "Show or hide the hint bar"
 (`Cmd+/`) and, from story 2.2 (`src/layout/layout-actions.ts`), "Show or hide the sidebar",
-the next and previous pane, and wider and narrower for the focused pane. Story 2.3 adds "Check setup again"
+the next and previous pane, and wider and narrower for the focused pane. Stories 2.5 and 2.6 add the list's actions (`src/issues/issue-actions.ts`): the Issues view (`Cmd+1`), My Issues (`g i`), All Issues
+(`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
+`→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (no key:
+`Cmd+R` is story 3.1) and "Read the saved issues again". `g p` is not built. The list's keys need no `overFocused`
+(NSH's `List` takes no keys: `nsh-core` `core/list.rs` has no key binding), but the movement and arrow actions set it
+anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
+Story 2.3 adds "Check setup again"
 (`setup.check`, `src/setup/setup-actions.ts`): it has no shortcut, because `Cmd+R` is for sync, and it is
 disabled while a check runs. Headless tests cover the cases below that
 apply now. The palette, help, menus, tooltips and the other hint places do not

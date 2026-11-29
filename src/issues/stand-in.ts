@@ -1,0 +1,116 @@
+// A stand-in for a `Session`, for tests and for the screenshot app. It answers from made-up samples
+// (`sample-data.ts`), records what was asked, and lets a test send change and status events and
+// hold or fail reads. It never touches the network, a file, a token or a database.
+
+import type { Attention, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
+
+import type { SessionLike } from "./issues-state";
+import { sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
+
+export const CONFIG_MISSING: Problem = {
+  code: "configMissing",
+  title: "No config file",
+  fix: "Create config.toml with the settings site, email and projects.",
+  setting: null,
+  project: null,
+};
+
+export const NO_NETWORK: Problem = {
+  code: "noNetwork",
+  title: "Jira could not be reached",
+  fix: "Check the network connection, then sync again.",
+  setting: null,
+  project: null,
+};
+
+export interface StandInOptions {
+  samples?: readonly Sample[];
+  status?: SyncStatus;
+  /** Added to every read as `attention`. */
+  attention?: Attention | null;
+  /** Added to every read as `staleText`. */
+  staleText?: string | null;
+  /** Answers a read instead of the samples. It may return a promise that a test holds or rejects. */
+  read?: (query: ViewQuery) => ViewRead | Promise<ViewRead>;
+  /** What `startSync` and `startSyncIfNeeded` answer. */
+  started?: StartResult;
+}
+
+/** A stand-in session and what a test can do with it. */
+export function createStandIn(options: StandInOptions = {}) {
+  let samples = options.samples ?? SAMPLES;
+  let status = options.status ?? sampleStatus();
+  let revision = status.revision;
+  const queries: ViewQuery[] = [];
+  const calls = { startSyncIfNeeded: 0, startSync: 0, close: 0 };
+  const onChange = new Set<(value: { revision: number }) => void>();
+  const onStatus = new Set<(value: SyncStatus) => void>();
+
+  const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
+    queries.push(query);
+    if (options.read !== undefined) return options.read(query);
+    const read = sampleRead(query, samples, revision);
+    return { ...read, attention: options.attention ?? null, staleText: options.staleText ?? null };
+  };
+  const started = (): StartResult => options.started ?? { outcome: "started", problem: null, status };
+
+  const session: SessionLike = {
+    onChange(listener) {
+      onChange.add(listener);
+      return () => onChange.delete(listener);
+    },
+    onStatus(listener) {
+      onStatus.add(listener);
+      return () => onStatus.delete(listener);
+    },
+    status: () => Promise.resolve(status),
+    readView: (query) => Promise.resolve(answer(query)),
+    startSyncIfNeeded() {
+      calls.startSyncIfNeeded++;
+      return Promise.resolve(started());
+    },
+    startSync() {
+      calls.startSync++;
+      return Promise.resolve(started());
+    },
+    close() {
+      calls.close++;
+      return Promise.resolve();
+    },
+  };
+
+  return {
+    session,
+    queries,
+    calls,
+    /** The saved data changed: a new revision, and listeners hear a change. */
+    change(next: readonly Sample[], newRevision = revision + 1) {
+      samples = next;
+      revision = newRevision;
+      onChange.forEach((listener) => listener({ revision }));
+    },
+    /** The status changed. */
+    setStatus(next: SyncStatus) {
+      status = next;
+      onStatus.forEach((listener) => listener(next));
+    },
+  };
+}
+
+/** A session whose store could not open: the status is `closed` and every read has the problem. */
+export function closedStandIn(problem: Problem = CONFIG_MISSING) {
+  const status = sampleStatus({
+    state: "closed",
+    summary: `The saved issues cannot be used. ${problem.title}`,
+    lastSuccess: null,
+    accountId: null,
+    accountName: null,
+    revision: 0,
+    problem,
+  });
+  return createStandIn({
+    status,
+    samples: [],
+    attention: { problem, setup: problem.code === "configMissing" },
+  });
+}

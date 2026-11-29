@@ -1,8 +1,10 @@
 """Fails if a test file can open the real App.tsx without src/setup/open-app.ts.
 
-The real app runs `Setup.check()` when it starts: that can read the user's settings, run their
-`token_command`, read their credentials.json (the token file) and call their Jira site. So a test may open the real App.tsx only
-through `openRealApp` (src/setup/open-app.ts), which replaces `Setup.check`. The end-to-end tests in
+The real app opens the user's real issue database (`Library.open`), can start a real sync and can run
+`Setup.check()`: that can read the user's settings, run their `token_command`, read their credentials.json
+(the token file) and call their Jira site. "Open in Jira" can open a real browser. So a test may open the
+real App.tsx only through `openRealApp` (src/setup/open-app.ts), which replaces `Setup.check`, `Library.open`,
+`Views.issueUrl` (it reads the settings file), `openUrl` and `Clipboard.writeText`, and this script fails if the helper's `modules` leave out any of them. The end-to-end tests in
 tests/e2e are the one exception: scripts/e2e/run.sh starts them with its own mock server and settings.
 probes/ are their own apps.
 
@@ -13,6 +15,8 @@ source:
   2. No file renames `open` (`open as x`) or imports nsh/test as a namespace.
   3. A quoted relative path that points at the repository's App.tsx or at the repository folder (an app
      folder opens as its App.tsx) may appear only as the first argument of `openRealApp(`.
+  4. The helper src/setup/open-app.ts has a `modules` option that names "Setup.check", "Library.open",
+     "Views.issueUrl", openUrl and "Clipboard.writeText".
 Run it from anywhere: `python3 -I scripts/check-app-opens.py`. It prints each problem, exits 1 if there is
 one or if it cannot run, and 0 if all is fine. It runs no app code.
 """
@@ -49,12 +53,30 @@ def files():
                 yield os.path.join(folder, name)
 
 
+REQUIRED_STAND_INS = ('"Setup.check"', '"Library.open"', '"Views.issueUrl"', "openUrl", '"Clipboard.writeText"')
+
+
+def helper_problems() -> list:
+    """The helper must replace every member that could reach the user's data or browser."""
+    with open(os.path.join(ROOT, "src", "setup", "open-app.ts"), encoding="utf-8") as handle:
+        text = handle.read()
+    block = re.search(r"modules:\s*\{(.*?)\}\s*as never", text, re.S)
+    if block is None:
+        return ["src/setup/open-app.ts: no `modules: { ... } as never` option, so nothing is replaced"]
+    return [
+        f"src/setup/open-app.ts: `modules` does not replace {name}"
+        for name in REQUIRED_STAND_INS
+        if name not in block.group(1)
+    ]
+
+
 def main() -> int:
     problems = []
     seen = 0
     if not all(os.path.isfile(p) for p in ALLOWED) or not os.path.isfile(APP):
         print("error: the helper src/setup/open-app.ts or App.tsx is missing", file=sys.stderr)
         return 1
+    problems.extend(helper_problems())
     for path in files():
         seen += 1
         if path in ALLOWED:
@@ -85,7 +107,7 @@ def main() -> int:
         print(f"error: {problem}", file=sys.stderr)
     if problems:
         print(
-            "error: only src/setup/open-app.ts may open the real App.tsx (it replaces Setup.check). "
+            "error: only src/setup/open-app.ts may open the real App.tsx (it replaces Setup.check, Library.open, Views.issueUrl, openUrl and the clipboard). "
             "See docs/verification.md.",
             file=sys.stderr,
         )

@@ -9,6 +9,13 @@ import chartGantt from "../../assets/icons/chart-gantt.svg";
 import kanban from "../../assets/icons/kanban.svg";
 import listChecks from "../../assets/icons/list-checks.svg";
 import panelLeft from "../../assets/icons/panel-left.svg";
+import chevronsDownUp from "../../assets/icons/chevrons-down-up.svg";
+import chevronsUpDown from "../../assets/icons/chevrons-up-down.svg";
+import chevronRight from "../../assets/icons/chevron-right.svg";
+import list from "../../assets/icons/list.svg";
+import listTree from "../../assets/icons/list-tree.svg";
+import refreshCw from "../../assets/icons/refresh-cw.svg";
+import triangleAlert from "../../assets/icons/triangle-exclamation-point.svg";
 
 // Lucide icons (assets/icons/, ISC license). Add an icon here when a screen first uses it. The
 // four view icons are for the app rail: the rail test and the later view stories use them.
@@ -23,6 +30,14 @@ const ICONS = {
   "circle-x": circleX,
   "circle-minus": circleMinus,
   "loader-circle": loaderCircle,
+  // The issue list: the arrow of a parent, the two layouts, sync, a warning.
+  "chevron-right": chevronRight,
+  "chevrons-down-up": chevronsDownUp,
+  "chevrons-up-down": chevronsUpDown,
+  list,
+  "list-tree": listTree,
+  "refresh-cw": refreshCw,
+  "triangle-alert": triangleAlert,
 } as const;
 
 /** The name of an icon in `assets/icons/`. */
@@ -35,6 +50,7 @@ const TONES = {
   primary: "tint-primary-foreground",
   destructive: "tint-destructive",
   success: "tint-success",
+  warning: "tint-warning",
 } as const;
 
 /** The color token of an icon (default `foreground`). */
