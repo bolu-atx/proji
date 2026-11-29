@@ -14,16 +14,22 @@ source of truth. The app keeps a local copy to make reading fast.
 3. **Keyboard-first:** every action works from the keyboard and mouse, and is
    in the command palette. The app shows its shortcuts where people need them.
    See [shortcuts.md](shortcuts.md).
-4. **Focused:** a dense, quiet, Linear-like interface in light and dark themes.
-5. **Private:** data goes only between this Mac and the user's Jira site. No
+4. **Connected:** show how work fits together. Epics, stories and subtasks
+   form a tree. Blockers and links are easy to see and follow. See
+   [relationships.md](relationships.md).
+5. **Focused:** a dense, quiet, Linear-like interface in light and dark themes.
+6. **Private:** data goes only between this Mac and the user's Jira site. No
    telemetry. Tokens come from the environment, a token command or the
    keychain. The app saves them only in the keychain.
 
 ## First release
 
 - My Issues, All Issues and project views
-- Issues grouped by status, with collapse, sort and filter
-- Issue details: description, comments, links, sub-issues and properties
+- Issues as an indented tree or grouped by status, with collapse, sort and
+  filter
+- Blocked and blocking markers in the list
+- Issue details: description, comments, properties, parents, children, blockers
+  and other links
 - Shortcuts, `g` sequences, a hint bar and a searchable `?` help screen
 - Command palette, local search and Jira search
 - Background sync, forced refresh and visible sync status

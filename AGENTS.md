@@ -15,6 +15,7 @@ that something works today.
 | --- | --- |
 | Choose or change scope | [docs/vision.md](docs/vision.md) |
 | Change Rust, data, sync or the TSX/Rust boundary | [docs/architecture.md](docs/architecture.md) |
+| Change issue parents, links, blockers or the issue list | [docs/relationships.md](docs/relationships.md) |
 | Build or change UI | [docs/design.md](docs/design.md) |
 | Add or change an action or shortcut | [docs/shortcuts.md](docs/shortcuts.md) |
 | Report work as done | [docs/verification.md](docs/verification.md) |

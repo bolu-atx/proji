@@ -1,0 +1,177 @@
+# Relationships
+
+Parents, children, blockers and links are core data. They are saved with each
+issue, work offline and can be used from the keyboard.
+
+**Status:** not built yet. These rules are the target design.
+
+## Two kinds
+
+| Kind | Examples | Shape |
+| --- | --- | --- |
+| Hierarchy | Epic > story > subtask | Each issue has at most one parent |
+| Links | Blocks, relates to, duplicates | Any issue can link to any other. Most links have a direction |
+
+Only hierarchy creates indentation. Links never do, because they can form loops
+and one issue can have many.
+
+## Data
+
+- Both come from the `parent` and `issuelinks` fields in every full and delta
+  sync. ghit already requests these fields. The tree does not make one request
+  for each parent.
+- Store the parent's issue ID on the child. Store each link with its Jira link
+  ID, type ID, type name, both direction names, source ID and target ID. The
+  same link appears on both issues, but is stored once.
+- Use issue IDs, not keys. Parents and links can be in different projects. ghit
+  drops parents in other projects and saves links to them only as text. Do not
+  copy that.
+- Use Jira's issue type level for the hierarchy. Do not rely on type names like
+  "Epic", because sites can rename them. ghit does not read this level. Check
+  the field in Jira's docs before using it. If it is missing, use parent IDs.
+- Support any depth. Do not assume three levels.
+- Save issues, parents and links in one transaction. An issue's new data
+  replaces its old parent and links, so removed ones disappear. When only one
+  side of a link has been fetched, do not remove the link because of old data
+  from the other side.
+- We do not know whether a relationship change always updates the `updated`
+  time of both issues. The full sync must correct anything a delta sync misses.
+
+## Context issues
+
+A parent may be outside the sync scope. It may be in another project, or have
+been closed long ago. Save it as a **context issue** so that its children keep
+their place.
+
+- Find missing parents after reading all pages. Look them up by ID in batches,
+  then repeat for their parents. Stop at loops and IDs already checked.
+- Context issues appear only as parents in the tree. They are dimmed. They are
+  not in counts, the status layout or quick find.
+- Refresh context issues during a full sync. Remove one when no saved issue
+  needs it. If a synced issue leaves the sync scope but is still needed as a
+  parent, change it to a context issue.
+- If Jira confirms that a parent is not available, show its children at the top
+  level. Mark them "Parent not available". If a lookup fails for another
+  reason, such as a timeout or rate limit, the whole sync fails and saves
+  nothing.
+- Do not fetch full issues only because they are linked. Save the key, title
+  and status that come with the link, and the time they were fetched. If the
+  target is also saved as an issue, use its saved data instead.
+
+## Issue list
+
+The list has two layouts. `t` switches between them. The app remembers the
+choice for each view.
+
+| Layout | Shows |
+| --- | --- |
+| **Tree** (default) | Epics, then their stories, then subtasks, with indentation. Each row has its own status icon. There are no status groups |
+| **Status** | One flat list, grouped by status. Each row shows its parent's key |
+
+The layouts are separate because a parent and its children often have different
+statuses. Combining them would put issues under the wrong status.
+
+```
+▾ ◐ APP-100  Faster sync                       2/4
+    ● APP-120  Store issues by ID
+  ▾ ◐ APP-142  Keep the selected issue         1/2
+      ● APP-143  Save the selected ID
+      ○ APP-144  Test with reordered rows
+    ○ APP-151  Retry after a rate limit        ⊘ 1
+▸ ○ OPS-30   Renew certificates                0/3
+  ○ APP-160  Fix a typo in settings
+```
+
+The marks above are only for this sketch. The app uses SVG icons.
+
+- Indent each level by 20 points, up to 5 levels. Deeper rows stay at that
+  indent and show their level number. The key, status icon and title move
+  together. Labels and dates stay lined up.
+- Rows with children have an arrow. Other rows leave the same space empty.
+- A parent shows how many direct children are done, such as `2/4`. Count only
+  saved children. The tooltip says this, because old closed children may not
+  be saved.
+- Sort only among issues with the same parent. Children never leave their
+  parent. Issues without a parent are sorted with the top-level issues.
+- Each issue appears once. If parents form a loop, break it in the same place
+  every time, show a warning and keep every issue visible.
+- Issues in a view or filter keep all their parents, even those that do not
+  match. Non-matching parents are dimmed. Counts include only matches. My
+  Issues works the same way.
+- While a filter is on, show all matches. When it is cleared, restore the
+  previous open and closed rows.
+- Remember open and closed rows by issue ID for each view. New parents start
+  open. Keep the selection and open rows after a sync. If the selected row is
+  hidden by closing its parent, select that parent.
+
+## Keys in the tree
+
+| Action | Keys |
+| --- | --- |
+| Switch between tree and status layouts | `t` |
+| Open the row, or go to its first child | `→` |
+| Close the row, or go to its parent | `←` |
+| Open or close the row | `Space` |
+| Open or close all rows | No shortcut. Use the palette |
+| Go to the next or previous visible row | `j` / `k` or `↓` / `↑` |
+
+In this table, "open the row" means to show its children. `Enter` opens the
+issue's details. People can also click the arrow. Clicking the rest of the row
+selects the issue. Screen readers need each row's level and open or closed
+state. Check what NSH supports in story 1.1.
+
+## Blockers
+
+- A link is a blocker if its type name is "Blocks", ignoring case. Show all
+  other link types with their Jira names. If a site uses another name for
+  blockers, show those links without blocker markers.
+- An issue is **blocked** if at least one blocker is not done. It is not blocked
+  if all of its blockers are done.
+- If no blocker is known to be open but at least one has an unknown status, the
+  issue's blocked state is **unknown**. Do not show it as unblocked.
+- Blocked rows show an icon and the number of open blockers. Issues that block
+  unfinished work have a different icon and count. Tooltips and screen readers
+  list the issue keys. Do not use color alone.
+- People can filter for blocked, blocking, or unknown blocked state.
+- A parent is not blocked just because its child is. A closed parent row can
+  show that issues below it are blocked, but must say so clearly.
+
+## Issue details
+
+Show these sections in this order. Hide empty sections.
+
+1. **Parents:** the full path, such as `APP-100 > APP-142`
+2. **Children:** status, title and done count
+3. **Blocked by:** open blockers first
+4. **Blocks**
+5. **Other links:** grouped by Jira's name for that direction, such as "is
+   duplicated by"
+
+- `r` moves focus to the relationships. `j`/`k` and arrow keys move between
+  them. `Enter` opens one. Back and forward return to the previous issue and
+  position in the relationships.
+- The palette can open the parent, first child or first open blocker.
+- Issues that are not saved locally say so. Offer "Open in Jira" for them. The
+  app can also try to load their details.
+- Show when link data may be old.
+
+## Not included
+
+There is no dependency graph. Changing parents or links is not in the plan. The
+M6 write stories cover only status, assignment and comments.
+
+## Tests
+
+| Area | Cases |
+| --- | --- |
+| Hierarchy | Renamed types, missing level, more than 5 levels, parent in another project, changed or removed parent, child fetched before its parent, loop |
+| Context issues | Parent closed long ago, missing grandparent, shared parent, parent not available, failed lookup, no longer needed, changes between synced and context |
+| Links | Both directions, the same link on both issues, link to another project, custom type, renamed type, removed link, old data from one side |
+| Sync | Parent and link changes in delta and full syncs. Full sync corrects missed changes. Failures change nothing |
+| Tree | Sorting, filters with parents, counts, saved open rows, selection after an update, hidden selection, switching layouts |
+| Blockers | Open, done, mixed, unknown, not saved locally |
+| Use | Keyboard, mouse, accessibility, offline, back and forward |
+| Speed | A 5,000-issue tree with at least 4 levels, one parent with 500 children, and many links |
+
+Add these cases to the mock server's data. ghit's fixture has no parents or
+type levels.

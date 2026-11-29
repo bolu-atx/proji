@@ -100,8 +100,12 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 - Use `rounded-md` for controls. Issue rows use the full width and have no
   rounded corners.
 - Panes can be resized. The sizes above are their starting widths.
-- Each row shows the key, status icon, title, labels and date, in that order.
-  The key and date have fixed widths. The title uses the remaining space. Hide
+- The list has tree and status layouts. See
+  [relationships.md](relationships.md). In the tree, show the arrow and status
+  icon before the key. Indent by 20 for each level.
+- In the status layout, each row shows the key, status icon, title, parent key,
+  labels and date, in that order. Both layouts can show child counts or blocker
+  markers after the title. The key and date have fixed widths. The title uses the remaining space. Hide
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. This is not tested yet.
@@ -162,6 +166,7 @@ Follow the visual check in [verification.md](verification.md) at 1280x800 and
 1000x640, in light and dark. Ask:
 
 - Are issue titles the first thing you notice?
+- Is the tree easy to follow, and do labels and dates line up at every level?
 - Can you tell group headers, hovered rows, selected rows and focus apart?
 - Do columns line up, and do long titles shorten cleanly?
 - Are the right shortcut hints visible without competing with the content?

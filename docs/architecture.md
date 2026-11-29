@@ -32,6 +32,9 @@ missing or stale.
 - Use Jira's issue ID as the primary key. Issue keys can change when an issue
   moves, so store the key as data.
 - Store account IDs for people, not only display names. Assignment needs them.
+- Save parents and links with their issues, in the same transaction. Keep
+  parents outside the sync scope as context issues. See
+  [relationships.md](relationships.md).
 - Planned tables: `projects`, `issues`, `details` (including comments),
   `links`, `versions` and `sync_state`.
 - SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
@@ -61,7 +64,8 @@ These rules must always hold. Each one needs a test:
    oldest first, because an edit can move an issue between pages sorted by
    update time. A missing issue is only a candidate. Look it up by ID, and
    remove it only if a successful lookup shows that it is outside the sync
-   scope or not available. If the lookup fails, keep the issue. Removal does
+   scope or not available. If it is outside the scope but still needed as a
+   parent, change it to a context issue instead. If the lookup fails, keep the issue. Removal does
    not prove that Jira deleted it.
 5. If a moved issue keeps its ID, update its row. Do not create a second one.
 6. Every request has a timeout. Retries have a limit. All requests, including
@@ -92,6 +96,7 @@ intended difference, and say why in the PR.
 
 Do not copy these behaviors:
 
+- Dropping parents in other projects, or saving links to them only as text
 - Using the number in an issue key as its identity
 - One global project key
 - GitHub repository setup and PR sync
@@ -104,8 +109,8 @@ Do not copy these behaviors:
 | Risk | What must work |
 | --- | --- |
 | Background updates | A Rust task updates the UI while the user types and scrolls. Use NSH's documented task pattern. Its docs do not say whether callbacks are safe from any thread |
-| List performance | 5,000 grouped rows meet the targets in [vision.md](vision.md) |
-| List keyboard use | Selection, collapse and `j`/`k` work. The NSH docs we read do not describe them for `List` |
+| List performance | A 5,000-issue tree and grouped list meet the targets in [vision.md](vision.md) |
+| List keyboard use | Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Partly tested: `g i` works and does not run while the user types. Test focus changes, dialogs, `Cmd` keys during a sequence, and the packaged app |
 | Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild |
 

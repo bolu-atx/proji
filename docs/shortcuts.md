@@ -52,7 +52,12 @@ Add each shortcut with the feature that needs it.
 | Go to a project | `g` `p`, then choose one | Global |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List |
 | Open issue details | `Enter` | List |
-| Collapse or expand group | `Space` | List |
+| Collapse or expand group or tree row | `Space` | List |
+| Expand row or go to first child; collapse row or go to parent | `→` / `←` | List (tree) |
+| Switch between tree and status layouts | `t` | List |
+| Go to relationships | `r` | List, details |
+| Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships) |
+| Open relationship | `Enter` | Details (relationships) |
 | Filter | `f` | List |
 | Open in Jira | `o` | List, details |
 | Copy issue key | `Cmd+Shift+C` | List, details |

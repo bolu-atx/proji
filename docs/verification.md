@@ -160,6 +160,8 @@ ghit's mock cannot test all of our sync rules. Add these parts when a story
 needs them:
 
 - More than one project. ghit's fixture has one.
+- Parents, issue type levels, and links between projects. ghit's fixture has
+  links, but no parents or levels.
 - Numeric issue IDs that stay the same when a key changes. The mock uses the
   key when a fixture has no ID.
 - Data that changes between syncs and between pages, and lookup by ID. ghit's fixture is loaded once.
@@ -178,6 +180,7 @@ needs them:
 | Secrets | Tokens do not appear in errors, logs, SQLite or NSH `Storage` |
 
 Each sync rule in [architecture.md](architecture.md) needs at least one test.
+Also cover the cases in [relationships.md](relationships.md#tests).
 
 ## Live Jira
 
