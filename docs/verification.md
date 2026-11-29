@@ -30,8 +30,16 @@ It stops at the first failure:
 | `cargo clippy -D warnings` | Rust errors and lints |
 | `nsh check` | TypeScript errors, including wrong calls to Rust |
 | `nsh build`, with no warnings | Plain text in a `View`, missing assets, unknown classes, destructured props, undocumented Rust exports and an ignored theme. `nsh build` succeeds even with warnings, so the script makes them fail |
-| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures. Plain `nsh test` also runs the files under `probes/`, which need their own app, so the script names the root files |
+| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures |
+| The same steps for `probes/list` and `probes/fixture` | Format, Clippy, type check, build warnings, Rust tests and headless UI tests of each probe. See below |
 | `probes/packaged/verify.sh` | The same checks for the packaged-app probe: format, Clippy, `nsh check`, `nsh build` with no warnings, Rust tests and each headless test file. See [Probes](#probes) |
+
+A probe in `probes/` is its own NSH app with its own Rust crates. The root commands do not cover it, so
+`scripts/verify.sh` runs each step again for it. It also runs the root's `nsh test` file by file: a bare
+`nsh test` would find the probes' test files and run them in the root's runner, which has no probe
+crates. `tsconfig.json` leaves `probes/` out of the root type check for the same reason.
+`nsh build` and `nsh package` write to `.nsh/out` in the current folder, not in the app's folder, so
+give a probe `-o`.
 
 `--locked` makes Clippy fail if `Cargo.lock` is out of date. `nsh check` does not
 run Clippy. There is no TypeScript linter or formatter yet. There is no CI yet,
@@ -246,17 +254,86 @@ in the normal app. The root commands do not cover a probe, so it has its own
 
 ## Performance check
 
-**Not available yet.** We need a 5,000-issue fixture and a repeatable way to
-measure the targets in [vision.md](vision.md). Use a packaged release build for
-final results, with no other builds or agents running.
+`probes/list/` is the 5,000-issue probe (story 1.1): a generator for fake issues (`probes/fixture/`), a
+tree and a status list drawn with NSH Tree, TSX List, or Rust virtual_list, and tools that measure them. Its own checks are in the gate. Final results need
+a packaged release build, with no other builds or agents running:
 
-Also add benchmarks that print their times and fail if they exceed a loose time
-limit. Keep them out of the normal gate, so that a slow computer does not fail
-it. nsvim's `tests/flows_bench.rs` is an example. Headless times do not include
-drawing on the screen, so they cannot prove that a target was met.
+```bash
+out="$(mktemp -d)"
+nsh package --target macos probes/list -o "$out"
+probes/list/tools/measure.sh "$out/proji list probe.app" results.json   # opens a window, quits when done
+nsh test --release --target macos probes/list/bench/list.test.tsx       # real keys in a real window
+```
 
-Report the Mac model, data size, number of runs, median and slowest result. Do
-not use debug timings to claim that a target was met.
+The Rust variant is an M1 comparison only. Rust owns its data, rows, open IDs,
+selection, layout and order; TSX owns shortcuts and mirrors only the toolbar
+snapshot. Entering or leaving Rust resets view state, as the hint bar says.
+`Update 100` applies the next deterministic round in all versions. The two TSX
+versions receive only the 100 replacements; Rust keeps its replacements inside
+Rust.
+
+**Choice:** use the TSX `List` for both layouts. It can change its sticky headers
+without being rebuilt, and TSX keeps drawing the UI. NSH's Rust API cannot do
+that (see [nsh.md](nsh.md#what-we-learned-in-story-11)). This is not a speed
+result. The user tested the UI on 2026-11-29 and is happy with it.
+
+For a repeatable headless comparison (run alone), use:
+
+```bash
+CARGO_NET_OFFLINE=true python3 probes/list/tools/compare.py 3 "$out/commits.json"
+```
+
+This requests release mode, verifies the native module's compiled mode, and
+warns if it is debug-built. Each sample starts a fresh app with only that
+version's data loaded. It reports first-load, move, scroll, largest-parent
+close/open, layout switch and Update 100 commits, first/total commit time,
+list JS, mount items and quiet node counts. Commit sums omit pre-commit work
+on both sides and are not fair action totals; see the report's timing fields.
+The numbers are trial diagnostics, not packaged-app speed evidence.
+
+Rust's ref commands are queued (`nsh-js` `components.rs:1369-1403`,
+`classes.rs:669-708`). Its scripted `handler` omits execution of those commands
+and must not compare versions. Rust reveal tasks are also not awaited by the
+TSX reveal tracker. A low handler sample proves nothing about Rust speed.
+Rust scripted loading is explicitly a reload; the headless tool measures
+isolated first loads. The benchmark prints the actual Rust build mode too.
+
+What the first command measures. The run calls the handlers that the keys call, so it leaves out key
+delivery. A sample starts just before the handler. The times are:
+
+| Time | Ends | Can it be wrong? |
+| --- | --- | --- |
+| `handler` | At the end of the handler's own work | It is never longer than the real time, so it alone can show a failure |
+| `firstCallback` | In the first `requestAnimationFrame` callback after the handler | It can be before the change is applied, and after the pixels |
+| `secondCallback` | In the second one | Same limits |
+| `afterReveal` | In the second callback after the scroll was requested | It waits extra frames, so it can be longer |
+
+Why, from the NSH source: the engine sends a turn's changes to the platform, then asks for a frame
+(`nsh-engine` `lib.rs`, `submit_mount` and `request_frame`). At the next display tick the platform
+applies queued changes for 4 ms at most, but at least one, and then sends the frame message
+(`nsh-platform-macos` `surface.rs`, `tick` and `apply_queued`, lines 1398-1466). The engine thread runs
+the callbacks when it gets it, while the main thread goes on. So a callback does not show that the
+change was applied or drawn. It is not "the visible change". Rows that a scroll brings in bind a
+frame after the platform reports the new viewport at the earliest (`nsh-core` `core/list.rs`). The
+`Tree` gives no sign when its scroll is done, so its `afterReveal` ends at a different point than the
+`List`'s: do not use the difference to choose between them.
+
+So a run cannot show that a target is met. For each target it says `over target` (the slowest
+`handler` sample is at or over it: the target is missed) or `not proven`. There is no pass. The targets
+are guidance: neither result decides a story by itself. The full key to screen time needs a measure
+outside the app, which we do not need. Scrolling is judged by the user, as recorded on issue #1:
+a person scrolls the packaged app. The scroll numbers in the file are information only, with no
+limit.
+
+The second command presses real keys, so it includes key delivery, but it ends when the app is quiet,
+not when the pixels change. Headless times do not include drawing, so they cannot prove that a target
+was met.
+
+Also keep benchmarks that print their times and fail if they exceed a loose time limit, outside the
+normal gate, so that a slow computer does not fail it. nsvim's `tests/flows_bench.rs` is an example.
+
+Report the Mac model, data size, number of runs, median and slowest result. Do not use debug timings to
+claim that a target was met.
 
 ## Reporting
 

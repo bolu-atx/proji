@@ -4,34 +4,53 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 manifest=ext/jira/Cargo.toml
+# probes/ holds technical tests. Each probe is its own NSH app with its own Rust crates and
+# Cargo.lock files, so the gate checks each one by itself.
+probe_manifests=(probes/fixture/Cargo.toml probes/list/ext/list-native/Cargo.toml)
 
 cargo fmt --manifest-path "$manifest" -- --check
 cargo clippy --manifest-path "$manifest" --all-targets --locked -- -D warnings
-nsh check
+for probe in "${probe_manifests[@]}"; do
+  cargo fmt --manifest-path "$probe" -- --check
+  cargo clippy --manifest-path "$probe" --all-targets --locked -- -D warnings
+done
+nsh check # tsconfig.json leaves probes/ out: their native modules have no types here
+nsh check probes/list
 
 # `nsh build` exits 0 when it prints warnings, such as an unknown class, a
 # destructured prop or an ignored theme. Each one is a bug, so fail on them.
 build_log="$(mktemp)"
 trap 'rm -f "$build_log"' EXIT
 nsh build 2>&1 | tee "$build_log"
+# Without -o, `nsh build` writes to .nsh/out in the current folder, which is the root app's.
+nsh build probes/list -o probes/list/.nsh/out 2>&1 | tee -a "$build_log"
 if grep -Eq '(^|[[:space:]])warn(ing)?([[:space:]]|:)' "$build_log"; then
   echo "error: nsh build printed warnings (see above)" >&2
   exit 1
 fi
 
-# `nsh test` with no path also runs the test files under probes/, which need
-# their own app and environment. So run ext/jira's Rust tests and the root's
-# test files by name, then each probe's own gate.
+# Rust tests. `nsh test <file>` does not run them, so run them here.
 cargo test --manifest-path "$manifest" --locked
-# A failed `find` or an empty list must fail the gate, so run `find` on its own.
-test_files="$(find . \( -path ./probes -o -path ./.nsh -o -path ./.worktrees -o -name target \) -prune -o \
+for probe in "${probe_manifests[@]}"; do
+  cargo test --manifest-path "$probe" --locked
+done
+
+# UI tests. A bare `nsh test` also finds the test files under probes/ and runs them in the root
+# app's runner, which has no probe crates, so run the root's files and the probes' files
+# separately, each in its own runner.
+root_tests="$(find . \( -path ./probes -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
   \( -name '*.test.ts' -o -name '*.test.tsx' \) -print)"
-if [ -z "$test_files" ]; then
-  echo "error: no root test files found" >&2
+if [ -z "$root_tests" ]; then
+  echo "error: found no UI test files outside probes/" >&2
   exit 1
 fi
-while IFS= read -r test_file; do
-  nsh test "$test_file"
-done <<< "$test_files"
+while IFS= read -r file; do
+  nsh test "$file"
+done <<<"$root_tests"
+# probes/list/bench/ is not in the gate: it takes timings. See the comment in its file.
+for file in probes/list/tests/*.test.tsx; do
+  nsh test "$file"
+done
 
+# This probe needs its own folders and environment, so it has its own gate.
 probes/packaged/verify.sh

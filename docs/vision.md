@@ -58,7 +58,11 @@ Jira sites, and platforms other than macOS.
 
 ## Performance targets
 
-These targets are agreed but not yet measured. Measure with 5,000 cached issues in a packaged release build.
+These targets are guidance, not pass or fail limits. Use them to find slow
+parts. If a result is over a target, consider how far over it is and how the
+app feels. Do not build special tools only to prove that a target is met.
+Measure with 5,000 cached issues in a packaged release build, and say what the
+measurement leaves out.
 
 | Measure | Target |
 | --- | --- |

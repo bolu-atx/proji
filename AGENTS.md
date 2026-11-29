@@ -65,9 +65,10 @@ seconds.
 | `docs/mockups/` | Approved look, with made-up data |
 | `theme.json` | Light and dark design tokens |
 | `nsh.json` | App identity, NSH version pin, native modules |
+| `probes/` | Technical tests, not shipped. Each probe is its own NSH app: `probes/list/` (story 1.1) and its generator crate `probes/fixture/`. The gate checks them. See [docs/verification.md](docs/verification.md) |
 | `.nsh/` | Generated. Do not edit or commit |
 
-Commit `nsh.lock`, `ext/jira/Cargo.lock`, and each probe's `nsh.lock` and `Cargo.lock`.
+Commit `nsh.lock` and every `Cargo.lock` (`ext/jira/`, and the ones under `probes/`).
 
 ## Rules
 

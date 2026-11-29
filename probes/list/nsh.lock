@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "packages": [
+    {
+      "name": "list-native",
+      "version": "0.1.0",
+      "path": "ext/list-native",
+      "module": "list-native"
+    }
+  ]
+}
