@@ -111,7 +111,7 @@ impl Engine {
         match client.myself().await {
             Ok(who) if who.account_id == ready.scope.account => {}
             Ok(_) => {
-                let _ = self.account_flow(SyncError::AccountChanged);
+                let _ = self.account_flow(SyncError::AccountChanged, &ready.mine);
                 return Err(move_words::account_changed());
             }
             Err(error) => {

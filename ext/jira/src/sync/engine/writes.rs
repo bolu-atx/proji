@@ -72,6 +72,8 @@ pub struct Ready {
     pub client: Client,
     /// The write client. Only a test server gives one.
     pub writer: WriteClient,
+    /// Made before the client: it says if the settings or the token were saved since.
+    pub mine: Arc<Cancel>,
 }
 
 /// What to write.
@@ -307,6 +309,7 @@ impl Engine {
             scope,
             client,
             writer,
+            mine,
         })
     }
 
