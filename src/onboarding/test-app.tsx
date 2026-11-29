@@ -11,7 +11,7 @@ import { Onboarding } from "jira";
 import { MIN_WINDOW } from "../layout/sizes";
 import "../ui/fonts";
 import { bindShortcuts } from "../shortcuts/bind";
-import { fakeControls } from "./fake-controls";
+import { fakeControls, scenarioFrom } from "./fake-controls";
 import { onboardingActions, ONBOARDING_LAYER } from "./onboarding-actions";
 import { OnboardingScreen } from "./screen";
 import { createOnboarding } from "./state";
@@ -23,7 +23,7 @@ const record = signal("");
 
 function Screen() {
   const real = host.params["real"] === true;
-  const fake = real ? null : fakeControls();
+  const fake = real ? null : fakeControls(scenarioFrom((name) => host.params[name]));
   const controls = fake ?? Onboarding.open();
   const withCancel = host.params["cancel"] !== false;
   const onboarding = createOnboarding({

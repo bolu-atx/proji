@@ -4,7 +4,9 @@ The real app opens the user's real issue database (`Library.open`), can start a 
 `Setup.check()`: that can read the user's settings, run their `token_command`, read their credentials.json
 (the token file) and call their Jira site. "Open in Jira" can open a real browser. So a test may open the
 real App.tsx only through `openRealApp` (src/setup/open-app.ts), which replaces `Setup.check`, `Library.open`,
-`Views.issueUrl` (it reads the settings file), `openUrl` and `Clipboard.writeText`, and this script fails if the helper's `modules` leave out any of them. The end-to-end tests in
+`Views.issueUrl` (it reads the settings file), `Onboarding.status` (it reads the settings), `Onboarding.open` (it
+can save settings and a token), `openUrl` and `Clipboard.writeText`, and this script fails if the helper's `modules`
+leave out any of them. The end-to-end tests in
 tests/e2e are the one exception: scripts/e2e/run.sh starts them with its own mock server and settings.
 probes/ are their own apps.
 
@@ -16,7 +18,7 @@ source:
   3. A quoted relative path that points at the repository's App.tsx or at the repository folder (an app
      folder opens as its App.tsx) may appear only as the first argument of `openRealApp(`.
   4. The helper src/setup/open-app.ts has a `modules` option that names "Setup.check", "Library.open",
-     "Views.issueUrl", openUrl and "Clipboard.writeText".
+     "Views.issueUrl", "Onboarding.status", "Onboarding.open", openUrl and "Clipboard.writeText".
 Run it from anywhere: `python3 -I scripts/check-app-opens.py`. It prints each problem, exits 1 if there is
 one or if it cannot run, and 0 if all is fine. It runs no app code.
 """
@@ -53,7 +55,15 @@ def files():
                 yield os.path.join(folder, name)
 
 
-REQUIRED_STAND_INS = ('"Setup.check"', '"Library.open"', '"Views.issueUrl"', "openUrl", '"Clipboard.writeText"')
+REQUIRED_STAND_INS = (
+    '"Setup.check"',
+    '"Library.open"',
+    '"Views.issueUrl"',
+    '"Onboarding.status"',
+    '"Onboarding.open"',
+    "openUrl",
+    '"Clipboard.writeText"',
+)
 
 
 def helper_problems() -> list:
@@ -107,7 +117,7 @@ def main() -> int:
         print(f"error: {problem}", file=sys.stderr)
     if problems:
         print(
-            "error: only src/setup/open-app.ts may open the real App.tsx (it replaces Setup.check, Library.open, Views.issueUrl, openUrl and the clipboard). "
+            "error: only src/setup/open-app.ts may open the real App.tsx (it replaces Setup.check, Library.open, Views.issueUrl, Onboarding.status, Onboarding.open, openUrl and the clipboard). "
             "See docs/verification.md.",
             file=sys.stderr,
         )

@@ -22,15 +22,32 @@ import { IssuesSidebar } from "./sidebar";
 const VIEWS: readonly RailView[] = [{ id: "issues", label: "Issues", icon: "list-checks", actionId: "view.issues" }];
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
- * `Setup.check()`. */
-export function IssuesApp(props: { open: () => Promise<SessionLike>; check: () => Promise<Report> }) {
+ * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
+ * `syncNow` starts the first sync with `startSync()` (right after onboarding saved), `onSetupAgain` adds the
+ * "Set up again" action and buttons, and `takeOver` is asked once when the setup screen would show: if it
+ * returns true, onboarding takes the window over and the setup check does not run. */
+export function IssuesApp(props: {
+  open: () => Promise<SessionLike>;
+  check: () => Promise<Report>;
+  syncNow?: boolean;
+  onSetupAgain?: () => void;
+  takeOver?: () => boolean;
+}) {
   const setup = createSetupCheck(props.check, { auto: false });
-  const issues = createIssues({ open: props.open });
+  const issues = createIssues({ open: props.open, syncNow: props.syncNow });
   // The check starts when the setup screen shows (no saved issues, and a setup problem). With saved
   // issues the banner shows the same problem, and its button starts the check.
   const showsSetup = computed(() => issues.mode() === "setup");
+  let askedTakeOver = false;
   effect(() => {
-    if (showsSetup()) untracked(() => setup.controls.start());
+    if (!showsSetup()) return;
+    untracked(() => {
+      if (!askedTakeOver) {
+        askedTakeOver = true;
+        if (props.takeOver?.() === true) return;
+      }
+      setup.controls.start();
+    });
   });
   const actions = issueActions({
     ...issues.controls,
@@ -44,11 +61,11 @@ export function IssuesApp(props: { open: () => Promise<SessionLike>; check: () =
       currentView={() => "issues"}
       mainContext={() => "list"}
       actions={actions}
-      setup={setup.controls}
+      setup={{ ...setup.controls, again: props.onSetupAgain }}
       sidebarOf={(shortcuts) => <IssuesSidebar issues={issues} shortcuts={shortcuts} />}
       main={(shortcuts, focusMain) => {
         issues.focus.main = focusMain;
-        return <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} />;
+        return <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} again={props.onSetupAgain !== undefined} />;
       }}
       detailsOf={(shortcuts) => <IssueDetails issues={issues} shortcuts={shortcuts} />}
     />

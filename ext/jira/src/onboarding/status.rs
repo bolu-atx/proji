@@ -23,7 +23,7 @@ use crate::credentials::{self, PLACEHOLDER};
 use crate::endpoint::API_BASE_VAR;
 use crate::folders::{self, Env, Kind};
 use crate::problem;
-use crate::token::TOKEN_VAR;
+use crate::token::{TOKEN_VAR, usable};
 
 use super::view::{Status, StatusReason};
 
@@ -157,6 +157,13 @@ pub fn decide(env: Env<'_>, home: Option<&Path>) -> Status {
                 StatusReason::NeedsToken,
                 "proji needs your Jira token",
                 "credentials.json still has the example token.".to_owned(),
+                true,
+            ),
+            Ok((_, _, token)) if !usable(&token) => found(
+                false,
+                StatusReason::BrokenToken,
+                "credentials.json has a problem",
+                "The token is empty, or has a line break or another control character. proji did not change the file. Fix it, or start setup again to replace it (proji asks first).".to_owned(),
                 true,
             ),
             Ok((site, email, _)) if site == config.site && email == config.email => found(

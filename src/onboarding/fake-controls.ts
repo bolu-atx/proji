@@ -1,40 +1,54 @@
-// A stand-in for `OnboardingSession`, for the onboarding test app only. It never ships and it never
-// calls `jira`. `host.params` picks what it does (see `Scenario`), so that a headless test and the
-// native screenshot script both drive it with made-up data and a fake token that is never stored.
+// A stand-in for `OnboardingSession`. It never ships and it never calls `jira`. A `Scenario` picks what it
+// does, so that a headless test, the onboarding test app (from `host.params`) and `openRealApp` (the safe
+// default for `Onboarding.open`) all drive it with made-up data and a fake token that is never stored.
 // It records its calls in `calls` as text: the token appears there as its length, never as text.
+// It does not import `host`: a test file can build it directly.
 
-import { host } from "nsh";
 import type { ConnectResult, FormCheck, Problem, ProjectRow, ProjectsView, ReviewState, SaveResult, SiteView } from "jira";
 
 import type { OnboardingControls } from "./controls";
 
-const param = (name: string): unknown => host.params[name];
-const text = (name: string, fallback: string): string => {
-  const value = param(name);
-  return typeof value === "string" ? value : fallback;
-};
-const number = (name: string, fallback: number): number => {
-  const value = param(name);
-  return typeof value === "number" ? value : fallback;
-};
-
-/** What the stand-in does, from `host.params`:
+/** What the stand-in does:
  * `connect` ok | unauthorized | notFound | stopped; `connectMs` and `firstConnectMs` delays;
  * `firstConnect` the answer of the first call only, when it differs;
  * `projects` a count; `names` short | long; `list` ok | none | fail | cut;
  * `review` new | replace | refused | test; `save` ok | fail; `saveMs` a delay. */
-export const scenario = {
-  connect: text("connect", "ok"),
-  connectMs: number("connectMs", 0),
-  firstConnectMs: number("firstConnectMs", -1),
-  firstConnect: text("firstConnect", ""),
-  projects: number("projects", 12),
-  names: text("names", "short"),
-  list: text("list", "ok"),
-  review: text("review", "new"),
-  save: text("save", "ok"),
-  saveMs: number("saveMs", 0),
+export interface Scenario {
+  connect: string;
+  connectMs: number;
+  firstConnectMs: number;
+  firstConnect: string;
+  projects: number;
+  names: string;
+  list: string;
+  review: string;
+  save: string;
+  saveMs: number;
+}
+
+/** The defaults: everything works at once. */
+export const DEFAULT_SCENARIO: Scenario = {
+  connect: "ok",
+  connectMs: 0,
+  firstConnectMs: -1,
+  firstConnect: "",
+  projects: 12,
+  names: "short",
+  list: "ok",
+  review: "new",
+  save: "ok",
+  saveMs: 0,
 };
+
+/** A scenario from named values (`host.params` in the test app). A value of the wrong type is ignored. */
+export function scenarioFrom(read: (name: string) => unknown, base: Scenario = DEFAULT_SCENARIO): Scenario {
+  const out: Record<string, string | number> = { ...base };
+  for (const [name, fallback] of Object.entries(base)) {
+    const value = read(name);
+    if (typeof value === typeof fallback) out[name] = value as string | number;
+  }
+  return out as unknown as Scenario;
+}
 
 function later<T>(ms: number, value: () => T): Promise<T> {
   return ms > 0 ? new Promise((resolve) => setTimeout(() => resolve(value()), ms)) : Promise.resolve(value());
@@ -48,7 +62,7 @@ const LONG =
   "A very long project name that keeps going and going so that the row has to wrap onto a second line in a narrow window";
 
 /** The stand-in and its record. */
-export function fakeControls(): OnboardingControls & { calls: () => string } {
+export function fakeControls(scenario: Scenario = DEFAULT_SCENARIO): OnboardingControls & { calls: () => string } {
   const calls: string[] = [];
   let held = false;
   let selected: string[] = [];

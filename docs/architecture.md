@@ -305,7 +305,7 @@ Story 2.3 built this (`ext/jira/src/{config,token,credentials,endpoint,api}.rs`)
 
 ## Onboarding
 
-**Built, but not connected to the app yet.** Its Rust and TSX tests are written and have not been run.
+**Connected to the app (written, not run).** `App.tsx` mounts `src/start/start-app.tsx`. The Rust and TSX tests are written and have not been run.
 The user asked for it on 2026-11-29: on first start the app asks for a token, with links that say how
 to get one, and (later) a second way with device OAuth. OAuth is not built and has no button.
 
@@ -376,19 +376,28 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
     use the new token until that source is removed (it names the source, never shows a value).
   - **In a test run (`JIRA_API_BASE` set): neither file is opened or written, the config folder is not
     created, and the last screen says that nothing was saved.**
-- **How to connect it (for the app):**
-  1. Call `await Onboarding.status()` once at start, after the window is up. Show onboarding only if
-     `status.needed` is true. If `reason` is `brokenConfig` or `brokenToken`, show the message (the setup
-     screen shows the details), and offer "Set up again", which opens onboarding anyway.
-  2. In a component: `const o = createOnboarding({ controls: Onboarding.open(), copy: Onboarding.copy(),
-     openLink: openUrl, initial: { site: status.site, email: status.email },
-     onDone: (result) => startFirstSync(result), onCancel: () => showSetupScreen() })`.
-  3. `bindShortcuts({ actions: [...appActions, ...onboardingActions(o)], context, layer: () => ONBOARDING_LAYER })`
-     while it shows (`onboarding.back` is Esc, a `dialog` action, so it runs only in the layer), and render
-     `<OnboardingScreen onboarding={o} />` as the main area, or full window.
-  4. `onDone` runs when the person presses the last button. After a real save it means: re-run
-     `Setup.check()` and start the first sync. In a test run the result has `saved: false`.
-  5. The root `nsh.json` has no `capabilities`, so `openUrl` works. If capabilities are added, grant
+- **Startup and how it is connected** (`src/start/start-app.tsx`; one of `OnboardingHost` and `IssuesApp` is mounted
+  at a time, each binds its own keys and removes them on unmount):
+  1. `Onboarding.status()` is called once. It uses no network. The window shows its plain background until it answers.
+  2. `notSetUp`: onboarding, with `Library.open` never called. Every other reason, and a rejected call: `IssuesApp` at
+     once, so saved issues are never hidden by a setup problem.
+  3. `needsToken`: `IssuesApp` opens as usual. Only when its mode becomes `setup` (nothing saved and a setup problem) it
+     asks `takeOver`: onboarding then replaces it, once for each launch, with the site and email from the status, and the
+     setup check does not run. With saved issues, the banner stays.
+  4. `brokenConfig`, `brokenToken`: never automatic. The setup screen and the banner have "Set up again"
+     (`setup.again`). It reads the status again, opens onboarding, and starts no check and no sync. It works after "Not
+     now" too. `canStartOver` is not used to hide it: onboarding asks before it replaces a real file.
+  5. "Not now" goes to a new `IssuesApp` and onboarding does not start again by itself in this launch.
+  6. A save (`result.saved`) mounts a new `IssuesApp`: `Library.open`, the saved issues, then `startSync()` instead of
+     `startSyncIfNeeded()` (the projects may have changed). No `Setup.check()`: the sync checks the settings. With
+     `saved: false` (a test server is in use) it is a normal start.
+  7. `IssuesApp` closes its session when it unmounts, and `close()` joins the sync worker. `src/start/library-gate.ts` keeps
+     those promises, and the next `Library.open` waits for them, so the new sync never meets the old one's file lock
+     ("already running").
+  8. `Onboarding.open()` is synchronous in Rust, but a test stand-in returns a Promise, so the app calls
+     `await Onboarding.open()` behind an async prop. A session that arrives after the window is gone is closed at
+     once. The typed token goes only to the `OnboardingSession`.
+  9. The root `nsh.json` has no `capabilities`, so `openUrl` works. If capabilities are added, grant
      `openUrl` for `https`.
 
 ## Reference code in ghit

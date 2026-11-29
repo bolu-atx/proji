@@ -1,4 +1,4 @@
-//! First-run onboarding: **built, but not connected to the app yet.**
+//! First-run onboarding. `src/start/start-app.tsx` shows it.
 //!
 //! `Onboarding.status()` says whether to show it. `Onboarding.open()` returns an
 //! [`OnboardingSession`] that holds one attempt. The TSX screen (`src/onboarding/`) draws what

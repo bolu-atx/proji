@@ -80,7 +80,8 @@ export async function openReal(): Promise<E2eApp> {
 
 /** Opens the real App.tsx and waits for the setup screen and its real check against the mock Jira.
  * The setup screen shows when there are no saved issues and Rust says that a setup problem is in the way
- * (no config file, or a bad project that the first sync finds). */
+ * (a bad project that the first sync finds, or no config file after "Not now" in onboarding: with no config file
+ * the app starts onboarding first, see app-no-config.test.tsx). */
 export async function openRealApp(): Promise<E2eApp> {
   const app = await openReal();
   await app.waitFor("id:setup-check", { timeout: 60000 });
