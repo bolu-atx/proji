@@ -32,6 +32,7 @@ pub mod sync;
 pub mod timeline;
 pub mod token;
 pub mod views;
+pub mod writes;
 
 pub use onboarding::{Onboarding, OnboardingSession};
 pub use setup::Setup;
