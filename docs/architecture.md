@@ -1,7 +1,8 @@
 # Architecture
 
-**Works today:** TSX calls a synchronous Rust function. Everything else here is
-the target design. The NSH risks below are not resolved.
+**Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
+1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
+the target design. The last section lists what is still not tested.
 
 ```
 TSX UI ── async calls ──> ext/jira ──> SQLite
@@ -10,9 +11,17 @@ TSX UI ── async calls ──> ext/jira ──> SQLite
 
 ## Boundaries
 
+**Keep the UI layer thin** (user, 2026-11-29). Expensive work is native Rust.
+Data logic is also in Rust, even when it is cheap. Do not wait for a measurement
+to put it there. Rust filters, searches, sorts, groups, builds and flattens the
+tree, counts, applies the blocker and date rules, merges changes and validates
+data. It returns rows that are ready to draw. TSX draws them, handles input, and
+tells Rust what the user chose, such as the open rows, layout and filters. Do
+not copy the TSX data code in `probes/list`. It is test code.
+
 | Part | Owns | Must not |
 | --- | --- | --- |
-| TSX | Layout, input, focus, selection, view state | Call Jira, open SQLite or read tokens |
+| TSX | Drawing, input, focus, scrolling, and choices such as the selected issue, open rows and layout | Call Jira, open SQLite, read tokens, or filter, sort, group or build trees |
 | Action list (TSX) | Actions, shortcuts, contexts and hints. See [shortcuts.md](shortcuts.md) | Hold issue data or bypass the Rust API |
 | Rust API | Typed calls and change events for TSX | Contain sync or SQL logic |
 | Jira client | Auth, requests, paging, retries, parsing | Write to SQLite |
@@ -94,10 +103,11 @@ design first. Measure before adding a cache.
   query plan.
 - Combine change events that are waiting. Read only what changed if that is
   faster. Drop results that are out of date.
-- Do heavy sorting, grouping and tree building in Rust if measurements show
-  that it is slow in TSX. View state stays in TSX.
+- Sort, group and build trees in Rust, off the engine thread. Send TSX only the
+  rows it needs.
 
-Benchmark these in a release build with 5,000 issues: the first list read, one
+Performance tests wait until all features are built (user, 2026-11-29). Follow
+the rules above now. Then benchmark these in a release build with 5,000 issues: the first list read, one
 issue's details, saving a batch of changes, reads during that save, and the
 time from a commit to the change event. Report the median and slowest result.
 Include the time to send results to TSX, or say that it is left out.
@@ -138,7 +148,7 @@ Do not copy these behaviors:
 
 | Risk | What must work |
 | --- | --- |
-| Background updates | A Rust task updates the UI while the user types and scrolls. Callbacks work only on the engine thread. Use the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui) and test it in our app |
+| Background updates | **Works in story 1.2's functional tests:** the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui), without moving the user's scroll position, selection, focus or typed text. Not done yet: speed tests, the 10-minute run, and real trackpad momentum |
 | List performance | A 5,000-issue tree and grouped list feel fast, using the targets in [vision.md](vision.md) as guidance |
 | Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
