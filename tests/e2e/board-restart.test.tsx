@@ -15,7 +15,7 @@ test("after a restart with no server the board shows its old data, its age and w
     "Board 11 lists: 42=[8002,8004] 41=[8003] 44=[8005] 46=[8008,8009] backlog=[8006,8007,8001]",
   );
   expect(line(app, "Board list:")).toBe(
-    "Board list: listed 11:scrum:ready,12:scrum:unknown,14:simple:unsupported",
+    "Board list: listed 11:scrum:ready,12:scrum:unknown,14:simple:unknown",
   );
   expect(app.texts()).toContain("Rows: 7 Links: 0");
   expect(line(app, "Last failure:")).toBe("Last failure: none");

@@ -97,6 +97,34 @@ fn a_403_or_a_404_for_a_board_makes_it_unavailable_in_words_and_keeps_its_data()
 // ---- 401, holds and pauses ------------------------------------------------------------------------
 
 #[test]
+fn a_simple_board_is_read_and_one_with_no_sprints_says_so_and_keeps_its_data() {
+    let (w, moving) = scene();
+    w.fake
+        .with(|s| s.boards.boards[0].kind = "simple".to_owned());
+    let opened = synced(&w, &moving);
+    let engine = &opened.engine;
+    want(engine, 1);
+    read_now(engine, 1);
+    let board = raw(engine, 1).board.unwrap();
+    assert_eq!(board.state, BoardState::Ready);
+    let age = board.synced_at;
+    assert!(age.is_some());
+    advance(&moving, &w.fake, 600);
+    w.fake.with(|s| {
+        s.boards
+            .fail
+            .push(fail_board("/board/1/sprint", 1, 400, None))
+    });
+    read_now(engine, 1);
+    let board = raw(engine, 1).board.unwrap();
+    assert_eq!(board.problem.as_deref(), Some("no_sprints"));
+    assert!(board.text.unwrap().contains("may not use them"));
+    assert_eq!(board.synced_at, age, "the saved data and its age stay");
+    assert!(engine.status().last_failure.is_none());
+    finish(engine);
+}
+
+#[test]
 fn a_401_in_a_board_step_pauses_every_automatic_request_until_a_manual_sync_works() {
     let (w, moving, opened, clean) = read_once();
     let engine = &opened.engine;
