@@ -277,7 +277,7 @@ are the proof.
 - **What we used.** `reqwest` 0.13 with only the `rustls` feature (certificates through the
   macOS system verifier, `aws-lc-rs` for crypto). Not enabled: `json` (the code builds its own
   JSON), `http2`, `charset`, cookies and compression. `blocking(...)` runs the file,
-  command and keychain work. The network work runs in `background(...)`.
+  command and `credentials.json` work. The network work runs in `background(...)`.
 - **`reqwest` reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` by default,** also without the
   `system-proxy` feature (`reqwest-0.13.5` `async_impl/client.rs:310,417`; `proxy.rs:515`). proji calls
   `no_proxy()` on every client. See [architecture.md](architecture.md#credentials).

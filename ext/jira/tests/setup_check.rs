@@ -8,13 +8,12 @@ use std::time::Duration;
 
 use jira::api::Timeouts;
 use jira::check::{Inputs, prepare, run};
-use jira::keychain::KeychainError;
 use jira::report::{CheckState, ProblemCode, Report};
 use jira::token::command::Limits;
 
 use common::{
-    FAKE_TOKEN, FakeKeychain, Reply, Server, block_on, config_text, env_of, small_jira,
-    write_config,
+    FAKE_TOKEN, Reply, Server, block_on, config_text, credentials_text, env_of, small_jira,
+    write_config, write_credentials,
 };
 
 fn timeouts() -> Timeouts {
@@ -26,14 +25,13 @@ fn timeouts() -> Timeouts {
 
 /// Runs the check with the given variables. `JIRA_API_BASE` must be among them
 /// when the check may reach the network: these tests never reach a real site.
-fn check_with(dir: &Path, vars: &[(&str, &str)], keychain: &FakeKeychain) -> Report {
+fn check_with(dir: &Path, vars: &[(&str, &str)]) -> Report {
     let mut all = vec![("PROJI_CONFIG_DIR", dir.to_str().unwrap())];
     all.extend_from_slice(vars);
     let env = env_of(&all);
     let inputs = Inputs {
         env: &env,
         home: None,
-        keychain,
         limits: Limits::default(),
         timeouts: timeouts(),
     };
@@ -61,7 +59,7 @@ fn run_against(server: &Server, config: &str) -> Report {
     write_config(dir.path(), config);
     let vars = local(server);
     let refs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    check_with(dir.path(), &refs, &FakeKeychain::empty())
+    check_with(dir.path(), &refs)
 }
 
 fn assert_no_token(report: &Report) {
@@ -245,7 +243,6 @@ fn a_closed_port_is_no_network() {
             ("JIRA_API_BASE", base.as_str()),
             ("JIRA_API_TOKEN", FAKE_TOKEN),
         ],
-        &FakeKeychain::empty(),
     );
     assert_eq!(codes(&report), [ProblemCode::NoNetwork]);
 }
@@ -392,7 +389,7 @@ fn a_missing_config_file_is_config_missing_and_sends_no_request() {
     let dir = tempfile::tempdir().unwrap();
     let vars = local(&server);
     let refs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let report = check_with(dir.path(), &refs, &FakeKeychain::empty());
+    let report = check_with(dir.path(), &refs);
     assert_eq!(codes(&report), [ProblemCode::ConfigMissing]);
     assert!(report.projects.is_empty() && report.site.is_none());
     assert!(server.requests().is_empty());
@@ -426,12 +423,10 @@ fn no_token_is_reported_with_the_projects_not_checked() {
     let server = Server::start(small_jira(&["APP"]));
     let dir = tempfile::tempdir().unwrap();
     write_config(dir.path(), &config_text(&["APP", "OPS"]));
+    // A good credentials.json must not be used while a local server is in use.
+    write_credentials(dir.path(), &credentials_text("file-must-not-be-read"));
     let base = server.base();
-    let report = check_with(
-        dir.path(),
-        &[("JIRA_API_BASE", base.as_str())],
-        &FakeKeychain::holding("keychain-must-not-be-read"),
-    );
+    let report = check_with(dir.path(), &[("JIRA_API_BASE", base.as_str())]);
     assert_eq!(codes(&report), [ProblemCode::NoToken]);
     assert_eq!(
         report.problems[0].setting.as_deref(),
@@ -452,7 +447,7 @@ fn no_token_is_reported_with_the_projects_not_checked() {
 }
 
 #[test]
-fn a_local_server_never_uses_the_command_or_the_keychain() {
+fn a_local_server_never_uses_the_command_or_credentials_json() {
     let server = Server::start(small_jira(&["APP"]));
     let dir = tempfile::tempdir().unwrap();
     let marker = dir.path().join("ran");
@@ -462,12 +457,12 @@ fn a_local_server_never_uses_the_command_or_the_keychain() {
         marker.display()
     );
     write_config(dir.path(), &config);
-    let keychain = FakeKeychain::holding("keychain-must-not-be-read");
+    // A file that would be an error if anything opened it.
+    write_credentials(dir.path(), "not json at all");
     let base = server.base();
-    let report = check_with(dir.path(), &[("JIRA_API_BASE", base.as_str())], &keychain);
+    let report = check_with(dir.path(), &[("JIRA_API_BASE", base.as_str())]);
     assert_eq!(codes(&report), [ProblemCode::NoToken]);
     assert!(!marker.exists());
-    assert_eq!(keychain.reads(), 0);
 }
 
 #[test]
@@ -483,7 +478,6 @@ fn a_bad_api_base_is_refused_before_any_request() {
         let report = check_with(
             dir.path(),
             &[("JIRA_API_BASE", base), ("JIRA_API_TOKEN", FAKE_TOKEN)],
-            &FakeKeychain::empty(),
         );
         assert_eq!(codes(&report), [ProblemCode::ConfigInvalid], "{base:?}");
         assert_eq!(report.problems[0].setting.as_deref(), Some("JIRA_API_BASE"));
@@ -497,11 +491,9 @@ fn a_bad_config_folder_variable_is_config_invalid() {
         ("PROJI_CONFIG_DIR", "relative/dir"),
         ("JIRA_API_TOKEN", FAKE_TOKEN),
     ]);
-    let keychain = FakeKeychain::empty();
     let inputs = Inputs {
         env: &env,
         home: None,
-        keychain: &keychain,
         limits: Limits::default(),
         timeouts: timeouts(),
     };
@@ -518,7 +510,6 @@ fn a_bad_config_folder_variable_is_config_invalid() {
 fn prepare_only(
     dir: &Path,
     vars: &[(&str, &str)],
-    keychain: &FakeKeychain,
 ) -> Result<jira::token::TokenSource, Box<Report>> {
     let mut all = vec![("PROJI_CONFIG_DIR", dir.to_str().unwrap())];
     all.extend_from_slice(vars);
@@ -526,7 +517,6 @@ fn prepare_only(
     let inputs = Inputs {
         env: &env,
         home: None,
-        keychain,
         limits: Limits::default(),
         timeouts: timeouts(),
     };
@@ -540,83 +530,166 @@ fn prepare_only(
 }
 
 #[test]
-fn a_failing_token_command_or_keychain_is_a_token_source_problem() {
+fn a_failing_token_command_is_a_token_source_problem_and_does_not_fall_through() {
     let dir = tempfile::tempdir().unwrap();
     let failing = format!(
         "{}token_command = [\"/usr/bin/false\"]\n",
         config_text(&["APP"])
     );
     write_config(dir.path(), &failing);
-    let keychain = FakeKeychain::holding("must-not-be-used");
-    let report = prepare_only(dir.path(), &[], &keychain).unwrap_err();
+    // A good file: it must not be used after a failing command.
+    write_credentials(dir.path(), &credentials_text("must-not-be-used"));
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
     assert_eq!(codes(&report), [ProblemCode::TokenSourceFailed]);
     assert_eq!(report.problems[0].setting.as_deref(), Some("token_command"));
-    assert_eq!(keychain.reads(), 0, "no fall through");
     assert!(
         report
             .projects
             .iter()
             .all(|p| p.state == CheckState::NotChecked)
     );
-
-    write_config(dir.path(), &config_text(&["APP"]));
-    for failure in [
-        KeychainError::Unavailable,
-        KeychainError::Denied,
-        KeychainError::Failed,
-    ] {
-        let report = prepare_only(dir.path(), &[], &FakeKeychain::failing(failure)).unwrap_err();
-        assert_eq!(codes(&report), [ProblemCode::TokenSourceFailed]);
-        assert_eq!(report.problems[0].setting.as_deref(), Some("token"));
-    }
-    let report = prepare_only(dir.path(), &[], &FakeKeychain::empty()).unwrap_err();
-    assert_eq!(codes(&report), [ProblemCode::NoToken]);
-    assert_eq!(report.problems[0].setting.as_deref(), Some("token"));
 }
 
 #[test]
-fn without_a_local_server_the_order_is_env_then_command_then_keychain() {
+fn without_a_local_server_the_order_is_env_then_command_then_file() {
     use jira::token::TokenSource;
     let dir = tempfile::tempdir().unwrap();
     write_config(dir.path(), &config_text(&["APP"]));
-    let keychain = FakeKeychain::holding("kc");
+    write_credentials(dir.path(), &credentials_text("from-file"));
     assert_eq!(
-        prepare_only(dir.path(), &[("JIRA_API_TOKEN", "e")], &keychain).unwrap(),
+        prepare_only(dir.path(), &[("JIRA_API_TOKEN", "e")]).unwrap(),
         TokenSource::Env
     );
-    assert_eq!(
-        prepare_only(dir.path(), &[], &keychain).unwrap(),
-        TokenSource::Keychain
-    );
+    assert_eq!(prepare_only(dir.path(), &[]).unwrap(), TokenSource::File);
     let with_command = format!(
         "{}token_command = [\"/bin/echo\", \"c\"]\n",
         config_text(&["APP"])
     );
     write_config(dir.path(), &with_command);
+    assert_eq!(prepare_only(dir.path(), &[]).unwrap(), TokenSource::Command);
     assert_eq!(
-        prepare_only(dir.path(), &[], &keychain).unwrap(),
-        TokenSource::Command
-    );
-    assert_eq!(
-        prepare_only(dir.path(), &[("JIRA_API_TOKEN", "e")], &keychain).unwrap(),
+        prepare_only(dir.path(), &[("JIRA_API_TOKEN", "e")]).unwrap(),
         TokenSource::Env
     );
 }
 
 #[test]
-fn the_keychain_account_is_the_email_and_the_site_host() {
+fn a_missing_credentials_file_says_how_to_give_a_token_with_a_quoted_path() {
+    // The folder name has a space, as the real one does ("Application Support").
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("Application Support").join("it's");
+    std::fs::create_dir_all(&dir).unwrap();
+    write_config(&dir, &config_text(&["APP"]));
+    let report = prepare_only(&dir, &[]).unwrap_err();
+    assert_eq!(codes(&report), [ProblemCode::NoToken]);
+    let fix = &report.problems[0].fix;
+    for part in [
+        "JIRA_API_TOKEN",
+        "token_command",
+        "credentials.json",
+        "same site and email as config.toml",
+        "\"token\": \"PASTE-YOUR-TOKEN-HERE\"",
+        "plain text",
+        "chmod 600 '",
+        "Application Support",
+        "it'\\''s",
+    ] {
+        assert!(fix.contains(part), "{part} not in: {fix}");
+    }
+    // The file must be private before the token goes in it.
+    let at = |part: &str| fix.find(part).unwrap();
+    assert!(at("touch '") < at("chmod 600 '"));
+    assert!(at("chmod 600 '") < at("put your token in it"));
+    assert_eq!(report.problems[0].setting.as_deref(), Some("token"));
+}
+
+#[test]
+fn every_credentials_problem_has_its_own_text_and_repeats_nothing_from_the_file() {
+    use std::os::unix::fs::PermissionsExt;
+    const MARKERS: [&str; 4] = ["MARKERTOKEN", "MARKERKEY", "marker-host", "marker@mail"];
     let dir = tempfile::tempdir().unwrap();
     write_config(dir.path(), &config_text(&["APP"]));
-    let keychain = FakeKeychain::holding("kc");
-    prepare_only(dir.path(), &[], &keychain).unwrap();
-    let calls = keychain.calls.lock().unwrap();
-    assert_eq!(
-        calls.as_slice(),
-        [(
-            "com.boluatx.proji".to_owned(),
-            "tester@example.com@example.atlassian.net".to_owned()
-        )]
+    let file = dir.path().join("credentials.json");
+    let cases: Vec<(&str, String, &str)> = vec![
+        ("format", "{\"MARKERKEY\": \"MARKERTOKEN\"}".to_owned(), "credentials.json has a problem"),
+        ("placeholder", credentials_text("PASTE-YOUR-TOKEN-HERE"), "credentials.json holds the example token"),
+        (
+            "site",
+            "{\"site\": \"https://marker-host.example\", \"email\": \"tester@example.com\", \"token\": \"MARKERTOKEN\"}".to_owned(),
+            "credentials.json is for another site",
+        ),
+        (
+            "email",
+            "{\"site\": \"https://example.atlassian.net\", \"email\": \"marker@mail.example\", \"token\": \"MARKERTOKEN\"}".to_owned(),
+            "credentials.json is for another email",
+        ),
+        ("empty token", credentials_text("  "), "The token is empty"),
+    ];
+    for (name, content, title) in cases {
+        write_credentials(dir.path(), &content);
+        let report = prepare_only(dir.path(), &[]).unwrap_err();
+        assert_eq!(codes(&report), [ProblemCode::TokenSourceFailed], "{name}");
+        assert_eq!(report.problems[0].title, title, "{name}");
+        assert_eq!(
+            report.problems[0].setting.as_deref(),
+            Some("credentials.json"),
+            "{name}"
+        );
+        let shown = format!("{report:?}");
+        for marker in MARKERS {
+            assert!(!shown.contains(marker), "{name}: {marker}");
+        }
+        assert_no_token(&report);
+    }
+    // File type and permission problems say how to fix them, with the quoted path.
+    write_credentials(dir.path(), &credentials_text("t"));
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(report.problems[0].title, "credentials.json is not private");
+    assert!(
+        report.problems[0].fix.contains("chmod 600 '"),
+        "{}",
+        report.problems[0].fix
     );
+    std::fs::remove_file(&file).unwrap();
+    std::os::unix::fs::symlink("/nonexistent/target", &file).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(
+        report.problems[0].title,
+        "credentials.json is a symbolic link"
+    );
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(
+        report.problems[0].title,
+        "credentials.json is not a regular file"
+    );
+    std::fs::remove_dir(&file).unwrap();
+    write_credentials(dir.path(), &credentials_text("t"));
+    std::fs::hard_link(&file, dir.path().join("second")).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(
+        report.problems[0].title,
+        "credentials.json has more than one hard link"
+    );
+    std::fs::remove_file(dir.path().join("second")).unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(report.problems[0].title, "credentials.json cannot be read");
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    let report = prepare_only(dir.path(), &[]).unwrap_err();
+    assert_eq!(
+        report.problems[0].title,
+        "Other users can change the config folder"
+    );
+    assert!(
+        report.problems[0].fix.contains("chmod go-w '"),
+        "{}",
+        report.problems[0].fix
+    );
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
 // --- pasted tokens, Debug, limits ---------------------------------------------------
@@ -663,11 +736,9 @@ fn debug_output_of_the_prepared_check_and_of_a_failure_hides_token_command() {
     // A command that works: `prepare` succeeds without any request.
     write_config(dir.path(), &with_secret_args("/bin/echo"));
     let env = env_of(&[("PROJI_CONFIG_DIR", dir.path().to_str().unwrap())]);
-    let keychain = FakeKeychain::empty();
     let inputs = Inputs {
         env: &env,
         home: None,
-        keychain: &keychain,
         limits: Limits::default(),
         timeouts: timeouts(),
     };

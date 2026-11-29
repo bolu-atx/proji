@@ -5,7 +5,7 @@
 #   scripts/safe-env.sh --check             exit 0 if this shell already has exactly those settings
 #
 # The app runs `Setup.check()` when it starts. That can read the real config file, run the user's
-# `token_command`, read the keychain and call the real Jira site. So every command of ours that can run
+# `token_command`, read their credentials.json (the token file) and call the real Jira site. So every command of ours that can run
 # app code (the visual check, `nsh run`, `nsh package` and its app, `nsh test`, `cargo test`) goes
 # through this script. It:
 #   1. removes every exported variable whose name starts with JIRA, ATLASSIAN or PROJI (any case),
@@ -13,7 +13,7 @@
 #   2. makes two new empty temporary folders and sets PROJI_CONFIG_DIR and PROJI_DATA_DIR to them,
 #      so the app finds no config file and saves nothing in a real folder;
 #   3. sets JIRA_API_BASE to http://127.0.0.1:9, a loopback address with nothing listening, so
-#      even a config file could reach nothing: the app then reads no keychain and no command either.
+#      even a config file could reach nothing: the app then opens no credentials.json and runs no command either.
 # It prints no value. It does not use `exec`: it must remove the folders when the command ends. It
 # starts COMMAND as a child, keeps its standard input, passes on TERM, INT and HUP to it, waits for it,
 # and exits with its exit code (143, 130 or 129 after such a signal). It never uses pkill or a name.

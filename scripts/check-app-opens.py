@@ -1,7 +1,7 @@
 """Fails if a test file can open the real App.tsx without src/setup/open-app.ts.
 
 The real app runs `Setup.check()` when it starts: that can read the user's settings, run their
-`token_command`, read their keychain and call their Jira site. So a test may open the real App.tsx only
+`token_command`, read their credentials.json (the token file) and call their Jira site. So a test may open the real App.tsx only
 through `openRealApp` (src/setup/open-app.ts), which replaces `Setup.check`. The end-to-end tests in
 tests/e2e are the one exception: scripts/e2e/run.sh starts them with its own mock server and settings.
 probes/ are their own apps.

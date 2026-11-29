@@ -6,3 +6,4 @@ target/
 *.sqlite-shm
 *.sqlite-wal
 .claude/settings.local.json
+credentials.json

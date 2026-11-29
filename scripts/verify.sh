@@ -5,7 +5,7 @@ self="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
 # Every step below can run app code (`nsh test`, `cargo test`), and the app runs `Setup.check()` when
-# it starts: that can read the user's real settings and keychain and call their Jira site. So the whole
+# it starts: that can read the user's real settings and credentials.json (the token file) and call their Jira site. So the whole
 # gate runs with new empty PROJI_CONFIG_DIR and PROJI_DATA_DIR folders, JIRA_API_BASE set to a loopback
 # address with nothing on it, and no other JIRA_*, ATLASSIAN_* or PROJI_* variable. If the shell does not
 # already have exactly these settings, the gate starts itself again under scripts/safe-env.sh, which
