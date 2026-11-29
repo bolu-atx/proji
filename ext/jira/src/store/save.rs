@@ -579,6 +579,8 @@ pub fn save(
             let unneeded = remove::unneeded_context(tx)?;
             remove::release_links(tx, &unneeded)?;
             remove::delete_issues(tx, &unneeded)?;
+            // The details of an issue that left the store go in the same save (story 4.1).
+            super::details::remove_orphans(tx)?;
         }
         tx.execute_batch(
             "DELETE FROM parent_unavailable

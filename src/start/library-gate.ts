@@ -30,6 +30,9 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       readChoices: (query) => session.readChoices(query),
       startSyncing: () => session.startSyncing(),
       startSync: () => session.startSync(),
+      readDetails: (issueId) => session.readDetails(issueId),
+      refreshDetails: (issueId, explicit) => session.refreshDetails(issueId, explicit),
+      cancelDetails: () => session.cancelDetails(),
       close: () => track((async () => session.close())()),
     };
   };

@@ -223,6 +223,11 @@ state. Check what NSH supports in story 1.1.
 
 ## Issue details
 
+Story 4.1 built the pane's properties, description and comments (see
+[architecture.md](architecture.md#issue-details-story-41)). The sections below are story 4.2's. Rust adds a
+`relationships` field to `DetailsView` (`ext/jira/src/detail_view.rs`) and the pane gets a row kind between the
+properties and the description (`src/issues/details-parts.tsx`). They are not built.
+
 Show these sections in this order. Hide empty sections.
 
 1. **Parents:** the full path, such as `APP-100 > APP-142`

@@ -6,6 +6,7 @@
 
 pub mod batch;
 pub mod blocker_data;
+pub mod details;
 pub mod fake_jira;
 pub mod world;
 

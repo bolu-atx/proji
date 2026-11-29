@@ -50,7 +50,7 @@ exception. A change event tells the UI what to read again. It does not carry a
 second copy of the data.
 
 Opening an issue shows cached details first. Rust fetches them if they are
-missing or stale.
+missing or stale (see "Issue details" below).
 
 ## Data rules
 
@@ -64,7 +64,7 @@ missing or stale.
 - Save start and due dates as calendar days. The start date field is chosen for
   each site. See [timeline.md](timeline.md).
 - Tables: `projects`, `issues` (with `is_context`), `parent_unavailable`, `links`, `link_targets`
-  and `sync_state` exist (story 2.4). Planned: `details` (including comments) and `versions`.
+  and `sync_state` exist (story 2.4), and `details` and `comments` (story 4.1). Planned: `versions`.
 - SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
   that exists nowhere else.
 
@@ -75,7 +75,7 @@ missing or stale.
 | Launch | Show the cache. Then run a full sync if one is needed, else a delta sync (`Session.startSyncing()`) |
 | Every 30 seconds | Delta sync with a 3-minute overlap. The interval is `sync_interval_seconds` (10 to 3600) |
 | Every 30 minutes | Full sync |
-| `Cmd+R` | Full sync, plus the open issue and versions (the open issue and versions come with the details story) |
+| `Cmd+R` | Full sync, plus the open issue's details (story 4.1; versions come later). The open issue is refreshed once, also while a full sync runs or is queued: no second sync starts |
 
 By default, sync covers open issues and issues closed in the last 90 days.
 
@@ -382,6 +382,55 @@ old value when it rewrites `config.toml`.
 **Not checked:** all of the above against a real Jira site; that a real `bulkfetch` always sends `issueErrors`
 (if it leaves the list out when it is empty, nothing is removed, because the reply is then not understood); that
 `statuscategorychangedate` is in a real reply.
+
+## Issue details (story 4.1)
+
+Written and compiled, **not yet run**. Rust: `detail.rs` (the client: one issue by its ID, then every comment page),
+`detail_view.rs` (what TSX gets, with every text), `store/details.rs` and migration 3 (`details`, `comments`),
+`sync/engine/details.rs` (the rules below) and three `Session` methods: `readDetails(id)`, `refreshDetails(id,
+explicit)` and `cancelDetails()`. TSX: `src/issues/details*.ts(x)` and `src/ui/rich-text.tsx`. Never tried against a real
+Jira site.
+
+- **Fetch.** `GET /rest/api/3/issue/{id}?fields=...` (summary, status, issue type, priority, assignee, reporter, labels,
+  created, updated, due date, the start field, fixVersions, parent, description), then `GET .../comment?startAt=N&
+  maxResults=100&orderBy=created` for every page, oldest first. Always by ID, never by key. The reply must be for the ID that
+  was asked for. A bad total, a page that starts elsewhere, a page with no new comment before the total, a repeated
+  comment ID, a total that changes or more than 100 pages is a bad reply: never a short list that looks complete. A
+  property is saved only if Jira sent it (`null` is "known empty", absent is "unknown" and shows `Unknown`). Only a
+  person's account ID and display name are kept: no email.
+- **Store.** The description and each comment are saved as the RAW ADF JSON, and converted by `adf.rs` when they are read (off
+  the engine thread, so converter fixes also apply to saved details). A document over 1 MB is not saved: it is marked too
+  large. Details and all comments go in ONE transaction, after every request worked, with the fetch time and the
+  issue's `updated` of that fetch. A failed or stopped fetch changes nothing. A save never changes an `issues` row, a link or
+  the sync revision (the list does not read again), and is refused if the file's account is not the account of the fetch
+  or no account is saved. It waits at most 2 s for the writer, so it never holds up a sync's save. A full sync deletes the
+  details of an issue that leaves the store in the same save, unless it is still an issue or an end of a saved link. A delta
+  removes none.
+- **Account safety.** Before the first details request with a client, `/myself` is checked against the saved account. The
+  checked client is kept for 5 minutes, and dropped after a 401, a settings or account problem or a change of the settings
+  it was made from (the settings file is read again each time: no token, no network). With no saved account nothing is fetched.
+- **Lockout and rate limits.** Details use the SAME engine state as syncs. No request goes out during a `Retry-After` hold, automatic
+  or explicit. A `RateLimited` answer sets the hold for everything. While automatic syncs are paused, an AUTOMATIC refresh
+  sends nothing and only an explicit one may try. A 401, a settings or token problem or another account pause automatic
+  syncs exactly as a sync's failure does. A 403 or 404 for one issue (or one comment page) pauses nothing: the issue is "not
+  available" and the saved details stay. The sync's retry policy is used. A details request may run during a sync.
+  `Engine::stop` cancels the wait, the request and the save at once.
+- **One fetch, and the wait.** At most one runs. A new request for any issue cancels the old one. The automatic refresh
+  (the pane opened an issue) waits 300 ms in Rust (the retry policy's sleeper), so moving quickly with `j` and `k` sends nothing
+  for issues that were only passed. Then it asks only if the details are missing, older than 5 minutes, or the saved issue's `updated` is
+  newer than the one the details were fetched with. An explicit refresh (Cmd+R) skips the wait and these checks.
+- **TSX.** The pane shows the row at once, then the saved details (`readDetails`), then the fresh ones (`refreshDetails`).
+  An answer for another issue, or for an older request, is dropped (by ID and by request number). The old details stay on screen
+  during a refresh and after a failure, with Rust's sentence above them. Jira text is shown by ONE component, `RichText`, which is the only
+  importer of `TextView` and sets `html`, `math`, `alerts` and `images` off (see `adf.rs`). `TextView`'s links default to "report"
+  (it opens nothing: `nsh-base` `text_view/view.rs` `link_press` is the only `open_url` call and needs `links="open"`), and
+  `RichText` opens a link only through the app's `openUrl` and only for http and https. The pane is one `List` (only the rows
+  near the viewport exist, so many comments keep selection quick) that is focusable and scrolls with the keyboard.
+- **Place for story 4.2.** `DetailsView` gets a `relationships` field that Rust fills, and `details-parts.tsx` a row kind
+  between the properties and the description. Nothing of it is built.
+- **Not checked:** all of the above against a real Jira site; that a `List` of variable-height `TextView` rows scrolls well with
+  hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
+  gives oldest first on every site; the look of the pane (screenshots are written, not taken).
 
 ## The issue list (stories 2.5 and 2.6)
 

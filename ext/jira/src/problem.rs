@@ -314,7 +314,7 @@ pub fn api(error: ApiError, scope: Scope<'_>) -> Problem {
                 Some(wrong_site(scope)),
             ),
         },
-        ApiError::RateLimited { .. } | ApiError::Status(429) => {
+        ApiError::RateLimited { .. } | ApiError::Held | ApiError::Status(429) => {
             crate::sync::problem::rate_limited(None)
         }
         ApiError::Status(status) => problem(

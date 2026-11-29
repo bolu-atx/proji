@@ -41,6 +41,8 @@ use crate::sync::schedule::{self, Decision, Inputs, Origin};
 use crate::sync::status::{Live, SyncStatus, Wait, build};
 use crate::sync::{Progress, SyncError, delta, lock, problem};
 
+pub mod details;
+
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
 pub type Prepare = Arc<dyn Fn() -> Result<Prepared, Box<Failure>> + Send + Sync>;
@@ -74,8 +76,11 @@ pub struct Options {
     pub monotonic: Option<Mono>,
     /// The zone for the words about time. The zone of this Mac if `None`.
     pub zone: Option<Zone>,
-    /// The retry policy of the sync's requests. The standard one if `None`.
+    /// The retry policy of the sync's requests. The standard one if `None`. Details use its sleeper
+    /// for their 300 ms wait.
     pub retry: Option<Retry>,
+    /// A hook that runs after each step of a details save.
+    pub details_hook: Option<details::DetailsHook>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -129,6 +134,9 @@ pub struct Engine {
     zone: Zone,
     retry: Retry,
     save_hook: Option<SaveHook>,
+    /// The state of the details of one issue (story 4.1).
+    details: Mutex<details::Gate>,
+    details_hook: Option<details::DetailsHook>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -209,6 +217,8 @@ impl Engine {
             zone: options.zone.unwrap_or_else(clock::local_zone),
             retry,
             save_hook: options.save_hook,
+            details: details::new_gate(),
+            details_hook: options.details_hook,
         });
         Ok((engine, receiver))
     }
@@ -599,6 +609,10 @@ impl Engine {
     fn fail(&self, error: &SyncError) {
         let (now, mono) = ((self.clock)(), (self.mono)());
         let mut found = problem::sync(error);
+        if pauses(error) {
+            // The person is about to fix the sign-in: never use the old token again.
+            self.drop_client();
+        }
         let mut live = lock_live(&self.live);
         live.last_end = Some(mono);
         let until = |wait: Duration| Wait {
@@ -609,10 +623,14 @@ impl Engine {
         match error {
             SyncError::Api(ApiError::RateLimited { wait }, _) => {
                 // No request, not even a manual one, before the wait ends.
-                let hold = until(*wait);
+                // Details and a sync can both be told to wait: the later end counts.
+                let new = until(*wait);
+                let hold = live.hold.filter(|old| old.mono > new.mono).unwrap_or(new);
                 live.hold = Some(hold);
                 again = Some(hold.wall);
             }
+            // Details were told to wait while this sync ran. The hold that they set stays.
+            SyncError::Api(ApiError::Held, _) => again = live.hold.map(|hold| hold.wall),
             _ if pauses(error) => live.paused = Some(found.clone()),
             _ => {
                 live.failures += 1;
@@ -642,7 +660,13 @@ impl Engine {
         let settings = Settings::of(&prepared.config);
         // The status and the schedule use the settings that this sync really uses.
         self.set_configured(settings.clone());
-        let client = prepared.client.clone().with_retry(self.retry.clone());
+        self.drop_client_unless(&prepared.client);
+        let engine = self.clone();
+        let client = prepared
+            .client
+            .clone()
+            .with_retry(self.retry.clone())
+            .with_gate(Arc::new(move || engine.hold().is_none()));
         let known = save::known(&self.store)?;
         // A delta needs the settings of the last full sync and a recent last sync. If the settings
         // were changed since the kind was chosen, this sync is a full one.

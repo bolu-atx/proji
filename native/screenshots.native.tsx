@@ -46,6 +46,15 @@ const LIST_STATES = [
   ["sync-failed", "all"],
 ] as const;
 
+// The details pane (story 4.1): every state of src/issues/scenarios.ts that starts with "details". Each shows the
+// selected issue APP-100 in the view "all", with the details pane at its starting width. Look for: the row
+// summary at once, the properties with "Unknown" in muted text, the description with its list and link,
+// code and table in the long one, the comments with author and date, a notice with a warning icon ABOVE the saved
+// details, a small progress line while refreshing, the notes for no description, content that cannot be shown and a
+// document that is too large, a focus outline on the list when you Tab to it, and the same states in both themes. The
+// status layout selects a group header first: its details say to select an issue.
+const DETAIL_STATES = ["details", "details-long", "details-loading", "details-refreshing", "details-offline", "details-failed", "details-not-available", "details-empty", "details-unsupported", "details-large", "details-unknown"] as const;
+
 for (const [name, width, height] of SIZES) {
   for (const colorScheme of ["light", "dark"] as const) {
     test(`screenshot: rail app, ${name}, ${colorScheme}`, async () => {
@@ -95,6 +104,35 @@ for (const [name, width, height] of SIZES) {
         await window.waitUntil(() => ["state:loading", "state:syncing", "state:empty", "state:error", "setup-summary", "banner", "list"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
         await window.screenshot(`.nsh/shots/state-${scenario}-${name}-${colorScheme}.png`);
       }
+    });
+
+    test(`screenshot: details pane, every state, ${name}, ${colorScheme}`, async () => {
+      for (const scenario of DETAIL_STATES) {
+        const window = await open("../src/issues/test-app.tsx", {
+          host: { params: { scenario } },
+          storage: { "issues.view": "all", "issues.layout.all": "tree" },
+        });
+        await window.setViewport(width, height);
+        await window.setColorScheme(colorScheme);
+        await window.waitFor("id:details:list");
+        await window.waitFor("id:details:title");
+        await window.screenshot(`.nsh/shots/details-${scenario}-${name}-${colorScheme}.png`);
+        if (scenario === "details-long") {
+          // The keyboard scrolls the list when it has the focus: Enter moves it there.
+          await window.keyboard.press("enter");
+          await window.keyboard.press("pagedown");
+          await window.screenshot(`.nsh/shots/details-${scenario}-scrolled-${name}-${colorScheme}.png`);
+        }
+      }
+      // A group header is selected first in the status layout: the pane says to select an issue.
+      const grouped = await open("../src/issues/test-app.tsx", {
+        host: { params: { scenario: "details" } },
+        storage: { "issues.view": "all", "issues.layout.all": "status" },
+      });
+      await grouped.setViewport(width, height);
+      await grouped.setColorScheme(colorScheme);
+      await grouped.waitFor("id:details:group");
+      await grouped.screenshot(`.nsh/shots/details-group-${name}-${colorScheme}.png`);
     });
 
     // Story 4.3: sorted, filtered and no-match lists, and the open menus. Made-up data (sample-data.ts).

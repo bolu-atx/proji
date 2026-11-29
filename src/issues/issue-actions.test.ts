@@ -29,6 +29,9 @@ const controls: IssueControls = {
   hasIssue: () => true,
   canToggle: () => true,
   canSync: () => true,
+  openDetails: () => calls.push("details"),
+  closeDetails: () => calls.push("back"),
+  canRefresh: () => true,
 };
 const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
@@ -79,20 +82,36 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync",
+    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "details", "back",
   ]);
 });
 
 test("an action is off when it cannot run: no issue, nothing to open, a sync that runs", () => {
-  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false, hasFilters: () => false });
+  const off = issueActions({ ...controls, hasIssue: () => false, canToggle: () => false, canSync: () => false, canRefresh: () => false, hasFilters: () => false });
   const enabled = (id: string) => off.find((a) => a.id === id)?.enabled?.() ?? true;
   expect(enabled("issue.openInJira")).toBe(false);
   expect(enabled("issue.copyKey")).toBe(false);
   expect(enabled("list.toggle")).toBe(false);
   expect(enabled("sync.now")).toBe(false);
   expect(enabled("list.next")).toBe(true);
+  expect(enabled("details.open")).toBe(false);
   // "Clear filters" is on only while a filter is on. The sorts and "Filter issues" always can run.
   expect(enabled("list.filter.clear")).toBe(false);
   expect(enabled("list.filter")).toBe(true);
   expect(enabled("list.sort.priority")).toBe(true);
+});
+
+test("Sync now can still run to refresh the open issue while no sync can start", () => {
+  const sync = (canSync: boolean, canRefresh: boolean) =>
+    issueActions({ ...controls, canSync: () => canSync, canRefresh: () => canRefresh }).find((a) => a.id === "sync.now")!.enabled!();
+  expect(sync(false, true)).toBe(true); // a full sync runs or is queued, an issue is open
+  expect(sync(true, false)).toBe(true);
+  expect(sync(false, false)).toBe(false);
+});
+
+test("Enter opens the details from the list, and Esc goes back from the details", () => {
+  const list = new Map(issueActions(controls).map((a) => [a.id, a]));
+  expect(list.get("details.open")).toMatchObject({ keys: ["enter"], contexts: ["list"], label: "Open issue details" });
+  expect(list.get("details.back")).toMatchObject({ keys: ["escape"], contexts: ["details"] });
+  expect(list.get("details.open")?.forFocus).toBeUndefined();
 });

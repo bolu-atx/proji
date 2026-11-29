@@ -147,9 +147,104 @@
         "created": "@now-20d",
         "updated": "@now-3h",
         "duedate": "2026-12-01",
-        "customfield_10015": "2026-11-20"
+        "customfield_10015": "2026-11-20",
+        "description": {
+          "type": "doc",
+          "version": 1,
+          "content": [
+            {
+              "type": "paragraph",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Keep every issue under its own ID so that a move changes nothing else"
+                }
+              ]
+            }
+          ]
+        },
+        "priority": {
+          "name": "High"
+        },
+        "reporter": {
+          "accountId": "acc-sam-0003",
+          "displayName": "Sam Reporter",
+          "emailAddress": "sam@example.test"
+        }
       },
-      "parent": "101"
+      "parent": "101",
+      "comments": [
+        {
+          "id": "5001",
+          "author": {
+            "accountId": "acc-ada-0002",
+            "displayName": "Ada Lovelace",
+            "emailAddress": "ada@example.test"
+          },
+          "created": "@now-2d",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "First comment on the story"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "5002",
+          "author": {
+            "accountId": "acc-sam-0003",
+            "displayName": "Sam Reporter"
+          },
+          "created": "@now-1d",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Second comment on the story"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "5003",
+          "author": {
+            "accountId": "acc-ada-0002",
+            "displayName": "Ada Lovelace"
+          },
+          "created": "@now-3h",
+          "body": {
+            "type": "doc",
+            "version": 1,
+            "content": [
+              {
+                "type": "paragraph",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "Third comment on the story"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "id": "103",
@@ -318,5 +413,6 @@
   ],
   "bulk_errors": [
     "999"
-  ]
+  ],
+  "comment_page": 2
 }

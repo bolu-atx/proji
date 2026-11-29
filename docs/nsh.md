@@ -265,6 +265,23 @@ Read in the source and compiled. **None of it has been run.**
   the list uses it to stop the sync (the window's `cleanup` may not run on quit).
 - **`host.params`** picks the scenario of the screenshot app (`src/issues/test-app.tsx`).
 
+## What we read for story 4.1
+
+Read in the source and compiled. **None of it has been run.**
+
+- **`TextView` opens nothing by default.** `links` is `"report"` unless set: a press on a link only fires `onLinkPress`.
+  The one `open_url` call in `nsh-base` `text_view/` is `view.rs` `link_press`, and it needs `links="open"` (and not for `#` anchors).
+  The `MarkdownOptions` names are `html`, `math`, `alerts`, `links`, `images`, `frontmatter`, `mdx` and `streaming`
+  (`.nsh/types/nsh/base.d.ts`). `html`, `math`, `alerts` and `images` are on by default. `src/ui/rich-text.tsx` sets them off.
+- **`TextView` is in `nsh/base`**, and `selectable` is a prop of it. A `View` with `selectable` shares one selection between the
+  texts in it. A selectable view inside another is part of the outer one.
+- **`List` takes `focusable`** (it extends `ViewProps`), and `ListRef` has `scrollToOffset`, `scrollToIndex` and `focus`. With the focus
+  in a focusable scroller, the platform scrolls it for the arrow keys, Page Up and Down, Home, End and Space (see story 2.3).
+  `List` takes no keys of its own, so `j`, `k` and the arrows stay with the action list, which binds them only in the `list` context.
+- **A `.tsx` file in a shell heredoc:** the text `\uXXXX` in a command can reach the file as the character itself, even in a quoted
+  heredoc. Do not write `\u2028` or similar in a regular expression through a command. Compare character codes instead
+  (`src/ui/safe-link.ts`).
+
 ## Before you finish
 
 Name these in your report:

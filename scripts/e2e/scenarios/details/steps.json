@@ -1,0 +1,5 @@
+[
+  {"test": "details-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "details-restart.test.tsx"}
+]

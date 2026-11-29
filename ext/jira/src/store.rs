@@ -9,6 +9,7 @@
 //! - This module makes no network requests. Blocking: call it inside `blocking(...)`.
 
 pub mod change;
+pub mod details;
 pub mod name;
 pub mod read;
 pub mod remove;
@@ -374,15 +375,63 @@ impl Store {
         &self,
         f: impl FnOnce(&Transaction<'_>) -> Result<R, StoreError>,
     ) -> Result<R, StoreError> {
+        self.write_within(None, f)
+    }
+
+    /// [`Store::write`] that gives up after `wait`, for a write that must never hold up a sync's
+    /// save or wait long for it: it waits at most `wait` for the writer connection and for SQLite's
+    /// lock. A timeout is [`StoreError::Io`] ("busy") and changes nothing.
+    pub fn write_quick<R>(
+        &self,
+        wait: Duration,
+        f: impl FnOnce(&Transaction<'_>) -> Result<R, StoreError>,
+    ) -> Result<R, StoreError> {
+        self.write_within(Some(wait), f)
+    }
+
+    fn write_within<R>(
+        &self,
+        wait: Option<Duration>,
+        f: impl FnOnce(&Transaction<'_>) -> Result<R, StoreError>,
+    ) -> Result<R, StoreError> {
         // Links are checked again before each write: the window for a swap is one transaction.
         for each in files_of(&self.path) {
             check_regular(&each, me())?;
         }
-        let mut conn = self.writer.lock().unwrap_or_else(|p| p.into_inner());
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let value = f(&tx)?;
-        tx.commit()?;
+        let mut conn = match wait {
+            None => self.writer.lock().unwrap_or_else(|p| p.into_inner()),
+            Some(wait) => {
+                let end = std::time::Instant::now() + wait;
+                loop {
+                    match self.writer.try_lock() {
+                        Ok(conn) => break conn,
+                        Err(std::sync::TryLockError::Poisoned(p)) => break p.into_inner(),
+                        Err(std::sync::TryLockError::WouldBlock) => {
+                            if std::time::Instant::now() >= end {
+                                return Err(StoreError::Io {
+                                    what: "the database is busy".to_owned(),
+                                });
+                            }
+                            std::thread::sleep(Duration::from_millis(5));
+                        }
+                    }
+                }
+            }
+        };
+        if let Some(wait) = wait {
+            conn.busy_timeout(wait)?;
+        }
+        let result: Result<R, StoreError> = (|| {
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let value = f(&tx)?;
+            tx.commit()?;
+            Ok(value)
+        })();
+        if wait.is_some() {
+            let _ = conn.busy_timeout(BUSY);
+        }
         drop(conn);
+        let value = result?;
         // The data is committed. The files were made with mode 0600 and SQLite gives the WAL and
         // shared-memory files the same mode, so a failed chmod here must not turn a commit into
         // a reported failure.

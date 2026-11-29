@@ -294,3 +294,39 @@ fn no_error_holds_the_token_a_header_or_a_reply_body() {
     assert!(!shown.contains("leak"));
     common::assert_clean(&shown);
 }
+
+#[test]
+fn a_closed_gate_sends_nothing_at_first_and_before_a_retry() {
+    let server = flaky(1, 503, &[]);
+    let (retry, _) = policy();
+    let shut = client(&server.base(), quick(), Some(retry.clone())).with_gate(Arc::new(|| false));
+    assert_eq!(get(&shut), Err(ApiError::Held));
+    assert!(server.requests().is_empty());
+    // The gate is open for the first try and closed before the retry.
+    let asked = Arc::new(Mutex::new(0));
+    let count = asked.clone();
+    let closing = client(&server.base(), quick(), Some(retry)).with_gate(Arc::new(move || {
+        let mut asked = count.lock().unwrap();
+        *asked += 1;
+        *asked == 1
+    }));
+    assert_eq!(get(&closing), Err(ApiError::Held));
+    assert_eq!(server.requests().len(), 1, "the retry was not sent");
+}
+
+#[test]
+fn a_sign_in_is_the_same_only_with_the_same_email_and_token() {
+    let make = |email: &str, token: &str| {
+        Client::new(
+            resolve("https://example.atlassian.net", None).unwrap(),
+            email.to_owned(),
+            Secret::new(token.to_owned()),
+            quick(),
+        )
+        .unwrap()
+    };
+    let one = make(EMAIL, "FAKE-a");
+    assert!(one.same_sign_in(&make(EMAIL, "FAKE-a")));
+    assert!(!one.same_sign_in(&make(EMAIL, "FAKE-b")));
+    assert!(!one.same_sign_in(&make("other@example.com", "FAKE-a")));
+}
