@@ -401,7 +401,8 @@ impl WriteClient {
         };
         match reply.status {
             204 => WriteResult::done("Issues moved", "The issues are in the sprint."),
-            status if rejected(status, &[400, 401, 403, 404]) => WriteResult::rejected(
+            status if rejected(status, &[400, 401, 403, 404]) => WriteResult::rejected_by(
+                status,
                 "The move was rejected",
                 "Jira clearly said no before moving anything. The sprint or issues may not allow it.",
             ),
@@ -434,7 +435,8 @@ impl WriteClient {
         };
         match reply.status {
             204 => WriteResult::done("Issues moved", "The issues are in the backlog."),
-            status if rejected(status, &[400, 401, 403, 404]) => WriteResult::rejected(
+            status if rejected(status, &[400, 401, 403, 404]) => WriteResult::rejected_by(
+                status,
                 "The move was rejected",
                 "Jira clearly said no before moving anything.",
             ),
@@ -586,7 +588,8 @@ impl WriteClient {
                 parsed.result.wait = wait;
                 parsed
             }
-            status if rejected(status, clear) => single(WriteResult::rejected(
+            status if rejected(status, clear) => single(WriteResult::rejected_by(
+                status,
                 "The move was rejected",
                 "Jira clearly said no before moving anything.",
             )),

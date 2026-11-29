@@ -141,7 +141,7 @@ pub async fn on_outbox<T: Send + 'static>(
 }
 
 /// Takes the write lock without waiting. `Ok(None)`: someone else sends.
-async fn take_lock(outbox: &Arc<Outbox>) -> Result<Option<lock::SyncLock>, StoreError> {
+pub(super) async fn take_lock(outbox: &Arc<Outbox>) -> Result<Option<lock::SyncLock>, StoreError> {
     let path = outbox.path().to_path_buf();
     on_blocking(move || lock::try_lock(&path))
         .await
@@ -322,7 +322,7 @@ impl Engine {
 
     /// A hold or a pause from the result of a write. A `Retry-After` sets the shared hold (the later
     /// end wins); a 401 pauses as a sync's 401 does.
-    fn write_result_effects(&self, result: &WriteResult) {
+    pub(super) fn write_result_effects(&self, result: &WriteResult) {
         let error = match (result.wait, result.status) {
             (Some(wait), _) => Some(ApiError::RateLimited { wait }),
             (None, Some(401)) => Some(ApiError::Unauthorized),
@@ -335,6 +335,17 @@ impl Engine {
 
     /// Runs one change with the protocol of the module text. Never panics. Sends at most once.
     pub(super) async fn run_change(self: &Arc<Self>, ready: Ready, plan: Plan) -> WriteAnswer {
+        // A move has its own flow (`moves.rs`): several groups, a result for each issue. It never
+        // goes down this path, which settles ONE part.
+        if matches!(plan.kind, ChangeKind::Move(_)) {
+            return answer(
+                AnswerKind::NotSent,
+                None,
+                "",
+                crate::pending::words::bad_input(),
+                false,
+            );
+        }
         let scope = &ready.scope;
         let local = self.new_local_id();
         let owner = Owner {
@@ -559,7 +570,7 @@ impl Engine {
     }
 }
 
-fn plain(result: &WriteResult) -> Message {
+pub(super) fn plain(result: &WriteResult) -> Message {
     Message::plain(result.title, result.what_to_do)
 }
 
@@ -581,9 +592,10 @@ async fn send(writer: &WriteClient, change: &PendingChange) -> WriteResult {
                 .add_comment_adf(&comment.issue_id, &comment.body)
                 .await
         }
+        // Never reached: `run_change` refuses a move before anything is saved.
         ChangeKind::Move(_) => WriteResult::not_sent(
-            "Moves are not available yet",
-            "Moving issues comes in a later story. Nothing was sent.",
+            "Not a change of one issue",
+            "A move is sent by its own flow. Nothing was sent.",
         ),
     }
 }

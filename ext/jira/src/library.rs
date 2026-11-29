@@ -5,7 +5,7 @@
 //! to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
 //! removes the listener.
 //!
-//! Changes to Jira (stories 8.1 to 8.3) are in `library/changes.rs`.
+//! Changes to Jira (stories 8.1 to 8.3) are in `library/changes.rs`, moves (8.4) in `library/moves.rs`.
 //!
 //! Events: `onChange` fires once after a commit, with a revision and no issue data (read the
 //! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
@@ -14,6 +14,7 @@
 mod boards;
 mod changes;
 mod deliver;
+mod moves;
 mod reads;
 mod start;
 mod types;
@@ -34,6 +35,7 @@ use crate::agile_view::wire::{
 use crate::boards_view::{BoardRefresh, WantedResult};
 use crate::detail_view::{DetailsRead, DetailsRefresh};
 use crate::finder::{FindQuery, FindRead};
+use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::relations::RelationsRead;
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
@@ -462,6 +464,25 @@ impl Session {
             e.change_status(issue_id, list, change_id).await
         })
         .await
+    }
+
+    /// Moves or ranks issues on a board, for a local test server only (story 8.4). One answer with a
+    /// result for each issue. Nothing is sent again by itself: ask `checkChange` for an unclear move.
+    pub async fn move_issues(
+        this: Instance<Self>,
+        request: IssueMoveRequest,
+    ) -> Result<MoveAnswer, String> {
+        Self::move_issues_now(this, request).await
+    }
+
+    /// The status changes that lead one issue into a board column (`status_ids` are the column's
+    /// status IDs). Read-only. Send the chosen one with `changeStatus` and the same list number.
+    pub async fn column_moves(
+        this: Instance<Self>,
+        issue_id: String,
+        status_ids: Vec<String>,
+    ) -> Result<AllowedChanges, String> {
+        Self::column_moves_now(this, issue_id, status_ids).await
     }
 
     /// Searches the people who can be assigned to an issue, one page. A late answer is `stale`.

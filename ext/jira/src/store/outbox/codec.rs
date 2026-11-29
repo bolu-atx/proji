@@ -57,7 +57,8 @@ pub fn kind_to_json(kind: &ChangeKind) -> String {
             "from": a.from, "to": a.to}),
         ChangeKind::Comment(c) => json!({"t": "comment", "issue": c.issue_id,
             "draft": c.draft_id, "body": c.body, "known": c.known_ids}),
-        ChangeKind::Move(m) => json!({"t": "move", "issues": m.issues, "from": m.from_place,
+        ChangeKind::Move(m) => json!({"t": "move", "board": m.board, "issues": m.issues,
+            "from": m.from_place,
             "to": m.to_place, "before": m.anchor.before, "after": m.anchor.after}),
     };
     value.to_string()
@@ -109,6 +110,7 @@ pub fn kind_from_json(source: &str) -> Option<ChangeKind> {
             },
         }),
         "move" => ChangeKind::Move(MoveChange {
+            board: text(&value, "board")?,
             issues: list(&value, "issues")?,
             from_place: list(&value, "from")?,
             to_place: text(&value, "to")?,
@@ -166,6 +168,24 @@ mod tests {
         assert_eq!(kind_from_json(&kind_to_json(&kind)), Some(kind));
         let parts = vec![Part::saved()];
         assert_eq!(parts_from_json(&parts_to_json(&parts)), Some(parts));
+        let moved = ChangeKind::Move(MoveChange {
+            board: "3".to_owned(),
+            issues: vec!["10".to_owned(), "11".to_owned()],
+            from_place: vec!["backlog".to_owned(), "sprint-4".to_owned()],
+            to_place: "sprint-5".to_owned(),
+            anchor: MoveAnchor {
+                before: Some("12".to_owned()),
+                after: None,
+            },
+        });
+        assert_eq!(kind_from_json(&kind_to_json(&moved)), Some(moved));
+        // A move with no board (not written by this code) is not read: it is kept and never sent.
+        assert!(
+            kind_from_json(
+                "{\"t\":\"move\",\"issues\":[\"1\"],\"from\":[\"backlog\"],\"to\":\"sprint-1\",\"before\":null,\"after\":null}"
+            )
+            .is_none()
+        );
         assert!(kind_from_json("{\"t\":\"other\"}").is_none());
         assert!(parts_from_json("[{\"s\":\"partial\",\"end\":null,\"fresh\":null}]").is_none());
     }

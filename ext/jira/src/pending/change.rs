@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::check_comment::is_plain_doc;
 use super::parts::{Part, whole_state};
+use super::place::Place;
 use super::words;
 use super::{PendingError, PendingState, is_open};
 use crate::writes::batches::MAX_BATCH;
@@ -130,12 +131,15 @@ pub struct MoveAnchor {
 /// [`MAX_BATCH`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MoveChange {
+    /// The board (its ID, digits only) that the person saw. Every list, every check and every
+    /// refresh of a move belongs to this board.
+    pub board: String,
     /// The issue IDs in the order they should end up in.
     pub issues: Vec<String>,
     /// Where each issue was: one place per issue, in the same order. A place
-    /// is a sprint or the backlog, named by the caller.
+    /// is `backlog` or `sprint-<digits>` (see [`super::place::Place`]).
     pub from_place: Vec<String>,
-    /// Where the issues go: one sprint or the backlog.
+    /// Where the issues go: `backlog` or `sprint-<digits>`.
     pub to_place: String,
     /// The anchor the first issue goes next to.
     pub anchor: MoveAnchor,
@@ -242,12 +246,15 @@ fn validate_kind(kind: &ChangeKind) -> Result<(), PendingError> {
 }
 
 fn validate_move(moved: &MoveChange) -> bool {
-    if check_issue_list(&moved.issues, MAX_MOVE_ISSUES).is_err() {
+    if check_issue_list(&moved.issues, MAX_MOVE_ISSUES).is_err() || !is_numeric_id(&moved.board) {
         return false;
     }
     if moved.from_place.len() != moved.issues.len()
-        || moved.to_place.is_empty()
-        || moved.from_place.iter().any(String::is_empty)
+        || Place::parse(&moved.to_place).is_none()
+        || moved
+            .from_place
+            .iter()
+            .any(|place| Place::parse(place).is_none())
     {
         return false;
     }
@@ -427,6 +434,7 @@ pub(crate) mod fixtures {
 
     pub fn moved_kind(issues: &[&str], to: &str) -> ChangeKind {
         ChangeKind::Move(MoveChange {
+            board: "1".to_owned(),
             issues: issues.iter().map(|id| (*id).to_owned()).collect(),
             from_place: issues.iter().map(|_| "backlog".to_owned()).collect(),
             to_place: to.to_owned(),
@@ -448,6 +456,7 @@ pub(crate) mod fixtures {
     pub fn moved_many(id: &str, count: usize) -> PendingChange {
         let issues = many_issues(count);
         let kind = ChangeKind::Move(MoveChange {
+            board: "1".to_owned(),
             from_place: issues.iter().map(|_| "backlog".to_owned()).collect(),
             issues,
             to_place: "sprint-1".to_owned(),
@@ -580,6 +589,23 @@ mod tests {
         // Nowhere to go and nothing to rank: the request does nothing.
         assert!(with(&["10001"], none(), "backlog").is_err());
         assert!(with(&["10001"], before("10009"), "backlog").is_ok());
+    }
+
+    #[test]
+    fn a_move_needs_a_board_and_real_places() {
+        let with = |edit: &dyn Fn(&mut MoveChange)| {
+            let ChangeKind::Move(mut moved) = moved_kind(&["10001"], "sprint-1") else {
+                return false;
+            };
+            edit(&mut moved);
+            PendingChange::new(owner("l"), ChangeKind::Move(moved)).is_ok()
+        };
+        assert!(with(&|_| {}));
+        assert!(!with(&|m| m.board = String::new()));
+        assert!(!with(&|m| m.board = "board-1".to_owned()));
+        assert!(!with(&|m| m.to_place = "somewhere".to_owned()));
+        assert!(!with(&|m| m.from_place = vec!["sprint-x".to_owned()]));
+        assert!(with(&|m| m.from_place = vec!["sprint-9".to_owned()]));
     }
 
     #[test]
