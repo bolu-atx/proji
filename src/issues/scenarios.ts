@@ -7,6 +7,7 @@ import { badProjectReport, goodReport, noConfigReport } from "../setup/sample-re
 import type { SessionLike } from "./issues-state";
 import { SAMPLES, sampleStatus } from "./sample-data";
 import { manyComments, note, sampleComment, sampleDetails, sampleProperties, text } from "./sample-details";
+import { jiraRead, jiraRow } from "../find/sample-find";
 import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
 
 /** The names of the scenarios. */
@@ -38,6 +39,16 @@ export const SCENARIOS = [
   "details-unsupported",
   "details-large",
   "details-unknown",
+  // The find window (stories 6.1 and 6.2): the screenshot script presses Cmd+F, types, and for the Jira states presses Cmd+Enter.
+  "find",
+  "find-loading",
+  "find-failed",
+  "find-empty",
+  "find-cut",
+  "find-jira",
+  "find-jira-more",
+  "find-jira-offline",
+  "find-jira-waiting",
 ] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
@@ -123,6 +134,33 @@ function detailsStandIn(name: string) {
   }
 }
 
+/** The stand-in of a find scenario. The words of Rust's answers are made up. */
+function findStandIn(name: string) {
+  switch (name) {
+    case "find-loading":
+      return createStandIn({ find: { hold: () => new Promise<void>(() => {}) } });
+    case "find-failed":
+      return createStandIn({ find: { fail: () => true } });
+    case "find-empty":
+      return createStandIn({ samples: [] });
+    case "find-cut":
+      return createStandIn({ find: { limit: 5 } });
+    default: {
+      const stand = createStandIn();
+      const found = [jiraRow("1", { key: "ZED-1", title: "Retry the export after a timeout" }), jiraRow("2", { key: "APP-142", title: "Keep the selected issue", saved: true, projectKey: "APP", meta: "In Progress · APP" })];
+      stand.find.jira.start = () =>
+        Promise.resolve(
+          name === "find-jira-offline"
+            ? jiraRead(1, [], { outcome: "offline", text: "Jira cannot be reached. Check your network connection and `site`, then search again." })
+            : name === "find-jira-waiting"
+              ? jiraRead(1, [], { outcome: "waiting", text: "Jira asked proji to slow down. proji tries again at 08:10." })
+              : jiraRead(1, found, name === "find-jira-more" ? { more: true, moreText: "Load more from Jira" } : {}),
+        );
+      return stand;
+    }
+  }
+}
+
 /** What opens the window's session in a scenario. */
 export function scenarioOpen(name: string): () => Promise<SessionLike> {
   switch (name) {
@@ -161,6 +199,7 @@ export function scenarioOpen(name: string): () => Promise<SessionLike> {
     case "sync-failed":
       return () => Promise.resolve(createStandIn({ status: syncStatus(name) }).session);
     default:
+      if (name.startsWith("find")) return () => Promise.resolve(findStandIn(name).session);
       if (name.startsWith("details")) return () => Promise.resolve(detailsStandIn(name).session);
       return () => Promise.resolve(createStandIn().session);
   }

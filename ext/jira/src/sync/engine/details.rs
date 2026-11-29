@@ -100,19 +100,19 @@ pub fn needs_refresh(fresh: &Freshness, now: SystemTime) -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum Halt {
+pub(super) enum Halt {
     Superseded,
     Closed,
 }
 
-struct Parts {
-    outcome: RefreshOutcome,
-    text: Option<String>,
+pub(super) struct Parts {
+    pub(super) outcome: RefreshOutcome,
+    pub(super) text: Option<String>,
     details: Option<DetailsView>,
 }
 
 /// Why `run` ended early.
-enum Flow {
+pub(super) enum Flow {
     Halt(Halt),
     Done(Box<Parts>),
 }
@@ -123,7 +123,7 @@ impl From<Halt> for Flow {
     }
 }
 
-fn said(outcome: RefreshOutcome, text: String) -> Flow {
+pub(super) fn said(outcome: RefreshOutcome, text: String) -> Flow {
     Flow::Done(Box::new(Parts {
         outcome,
         text: Some(text),
@@ -139,7 +139,7 @@ fn plain(outcome: RefreshOutcome) -> Parts {
     }
 }
 
-async fn on_blocking<T: Send + 'static>(
+pub(super) async fn on_blocking<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, StoreError> {
     tokio::task::spawn_blocking(work)
@@ -182,6 +182,8 @@ impl Engine {
 
     pub(super) fn drop_client(&self) {
         self.gate().cached = None;
+        // A search was made with the old sign-in: it ends too.
+        self.cancel_search();
     }
 
     /// A sync loaded its sign-in again: a kept client with another email or token goes.
@@ -199,14 +201,14 @@ impl Engine {
     /// `client` with a gate that is asked before every send and every retry: closed during a
     /// hold, and for an automatic refresh also during a pause. The kept client has no gate, so
     /// the engine does not hold itself.
-    fn gated(self: &Arc<Self>, client: &Client, mode: Mode) -> Client {
+    pub(super) fn gated(self: &Arc<Self>, client: &Client, mode: Mode) -> Client {
         let engine = self.clone();
         client.clone().with_gate(Arc::new(move || {
             engine.hold().is_none() && !(mode == Mode::Auto && engine.pause_why().is_some())
         }))
     }
 
-    fn halt(&self) -> Halt {
+    pub(super) fn halt(&self) -> Halt {
         if self.cancel.is_set() {
             Halt::Closed
         } else {
@@ -215,7 +217,11 @@ impl Engine {
     }
 
     /// Runs `future` unless the engine stops or a newer request replaces this one.
-    async fn guarded<T>(&self, mine: &Cancel, future: impl Future<Output = T>) -> Result<T, Halt> {
+    pub(super) async fn guarded<T>(
+        &self,
+        mine: &Cancel,
+        future: impl Future<Output = T>,
+    ) -> Result<T, Halt> {
         match self.cancel.guard(mine.guard(future)).await {
             Ok(Ok(value)) => Ok(value),
             _ => Err(self.halt()),
@@ -407,7 +413,7 @@ impl Engine {
 
     /// A client for the details of this account: the kept one if it is still good, else a new one
     /// whose account was checked.
-    async fn details_client(
+    pub(super) async fn details_client(
         self: &Arc<Self>,
         account: &str,
         saved_at: Option<&str>,
@@ -488,7 +494,7 @@ impl Engine {
     }
 
     /// A settings or account problem: the same pause as a sync's, and the kept client goes.
-    fn account_flow(&self, error: SyncError) -> Flow {
+    pub(super) fn account_flow(&self, error: SyncError) -> Flow {
         self.drop_client();
         self.fail(&error);
         self.wake_status();
@@ -522,7 +528,7 @@ impl Engine {
 
     /// What a failed request does. `account` is true for the `/myself` check: there a 403 or 404 is
     /// a problem of the account, as in a sync. For the issue itself it only means "not available".
-    fn api_flow(&self, error: ApiError, account: bool, saved_at: Option<&str>) -> Flow {
+    pub(super) fn api_flow(&self, error: ApiError, account: bool, saved_at: Option<&str>) -> Flow {
         let shown = self.shown();
         match error {
             ApiError::Unauthorized => self.account_flow(SyncError::Api(error, Where::Account)),

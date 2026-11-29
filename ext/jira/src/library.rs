@@ -19,7 +19,9 @@ use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
 use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
+use crate::finder::{self, FindQuery, FindRead};
 use crate::relations::{self, RelationsRead};
+use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
 use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
 use crate::store::read::{self, IssueRow, LinkRow};
@@ -295,6 +297,75 @@ impl Session {
     pub async fn cancel_details(this: Instance<Self>) {
         if let Some(engine) = this.with(|s| s.engine.clone()) {
             engine.cancel_details();
+        }
+    }
+
+    /// Quick find (story 6.1): the saved issues by key or title, ready to draw (see `finder.rs`). It
+    /// needs no network and no token. The index of the revision is built once, off the engine thread,
+    /// and shared. A failed read rejects with a sentence, so the window can offer to try again.
+    pub async fn find(this: Instance<Self>, query: FindQuery) -> Result<FindRead, String> {
+        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
+        let Some(engine) = engine else {
+            let problem = problem.unwrap_or_else(|| {
+                sync_problem::store(&crate::store::StoreError::Io {
+                    what: "closed".to_owned(),
+                })
+            });
+            return Err(format!("{}. {}", problem.title, problem.fix));
+        };
+        let store = engine.store().clone();
+        let result = blocking(move || finder::read(engine.find_service(), &store, &query.text))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Searches Jira for `text`, only because a person asked (story 6.2). It saves nothing. Every end is
+    /// an outcome with a ready sentence. See `sync/engine/search.rs` for the rules.
+    pub async fn start_jira_search(this: Instance<Self>, text: String) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(
+                0,
+                JiraOutcome::Stopped,
+                Some("The saved issues are not open.".to_owned()),
+            );
+        };
+        background(async move { engine.search_start(text).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(0, JiraOutcome::Stopped, None))
+    }
+
+    /// Loads the next page of search `number`, only because a person asked.
+    pub async fn more_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_more(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// The saved flags of the loaded Jira results again, by ID, for the current revision. It asks
+    /// Jira for nothing.
+    pub async fn recheck_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_recheck(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// Cancels the running Jira search and forgets it: the window closed or the text changed.
+    pub async fn cancel_jira_search(this: Instance<Self>) {
+        if let Some(engine) = this.with(|s| s.engine.clone()) {
+            engine.cancel_search();
         }
     }
 

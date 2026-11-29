@@ -6,7 +6,8 @@
 // rule 4).
 
 import { Text, View } from "nsh";
-import { Command, Dialog, type CommandItem } from "nsh/base";
+import type { JSX } from "nsh/types";
+import { Command, Dialog, type CommandEntry, type CommandItem, type CommandRef } from "nsh/base";
 
 import type { Action } from "../shortcuts/action";
 import { CommandRow } from "./command-row";
@@ -22,17 +23,35 @@ export function CommandDialog(props: {
   searchLabel: string;
   placeholder: string;
   /** The short sentence that shows when nothing matches. */
-  empty: string;
+  empty: string | (() => string);
   emptyTestID: string;
   /** The dialog's classes: its width, its look. */
   class: string;
   open: () => boolean;
   /** The rows, made when the dialog opened. */
   rows: () => CommandItem[];
-  /** The actions of the list, by ID, to find a row's keys. */
-  actions: ReadonlyMap<string, Action>;
-  /** The keys that a row shows. */
-  keys: (action: Action) => readonly string[];
+  /** The actions of the list, by ID, to find a row's keys. Not used when `renderRow` draws the rows. */
+  actions?: ReadonlyMap<string, Action>;
+  /** The keys that a row shows. Not used when `renderRow` draws the rows. */
+  keys?: (action: Action) => readonly string[];
+  // The find window (story 6.1) answers its own search: these are what it adds. The palette and the help leave
+  // them out, and then nothing changes for them.
+  /** The query, owned by the caller (controlled). Left out: the field keeps its own. */
+  query?: () => string;
+  /** The person typed, or Escape cleared the field. */
+  onQuery?: (query: string) => void;
+  /** False when the caller's rows already are the answer to the query. Default true: `Command` filters. */
+  filterable?: boolean;
+  /** An answer is on its way. */
+  loading?: () => boolean;
+  /** What shows under the rows. */
+  footer?: JSX.Element;
+  /** Draws a row instead of an action's label and keys. */
+  renderRow?: (entry: CommandEntry) => JSX.Element;
+  /** The highlight moved: the item's ID, or `null`. */
+  onHighlight?: (id: string | null) => void;
+  /** The caller gets the `Command`, to move the highlight. */
+  commandRef?: (command: CommandRef) => void;
   /** A row was chosen (Return or a press). Left out, choosing a row does nothing. */
   onSelect?: (id: string) => void;
   onClose: () => void;
@@ -52,7 +71,14 @@ export function CommandDialog(props: {
     >
       <Command
         testID={`${props.testID}-command`}
+        ref={props.commandRef}
         items={props.rows()}
+        query={props.query?.()}
+        filterable={props.filterable}
+        loading={props.loading?.()}
+        footer={props.footer}
+        onQueryChange={(event) => props.onQuery?.(event.query)}
+        onHighlightChange={(event) => props.onHighlight?.(event.highlighted)}
         autoFocus
         accessibilityLabel={props.listName}
         searchAccessibilityLabel={props.searchLabel}
@@ -65,12 +91,13 @@ export function CommandDialog(props: {
         separator={false}
         empty={
           <View testID={props.emptyTestID} class="items-center px-2 py-6">
-            <Text class="text-[13px] text-muted-foreground">{props.empty}</Text>
+            <Text class="text-[13px] text-muted-foreground">{typeof props.empty === "string" ? props.empty : props.empty()}</Text>
           </View>
         }
         renderItem={(entry) => {
-          const action = props.actions.get(entry.id);
-          return <CommandRow label={entry.label} keys={action === undefined ? [] : props.keys(action)} disabled={entry.disabled} />;
+          if (props.renderRow !== undefined) return props.renderRow(entry);
+          const action = props.actions?.get(entry.id);
+          return <CommandRow label={entry.label} keys={action === undefined || props.keys === undefined ? [] : props.keys(action)} disabled={entry.disabled} />;
         }}
         onSelect={(event) => props.onSelect?.(event.id)}
       />
