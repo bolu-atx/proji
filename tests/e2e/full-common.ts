@@ -26,6 +26,16 @@ export function id(key: string): string {
 /** The IDs of the rows of these keys. */
 export const ids = (keys: readonly string[]) => keys.map(id);
 
+/** This Mac's local calendar day, `offset` days from today: what the fixture's `@date+N` gives
+ * (`mock_times.py`, local day, not the UTC day). */
+export function day(offset: number): string {
+  const now = new Date();
+  now.setDate(now.getDate() + offset);
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const date = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${date}`;
+}
+
 /** Opens the filter menu, chooses a label (the search narrows the long list first) and closes the menu.
  * `count` is the number of issues that have the label in the whole view. Waits until the view says how
  * many match. */
