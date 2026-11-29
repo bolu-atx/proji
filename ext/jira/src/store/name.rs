@@ -50,3 +50,9 @@ pub fn file_name(site: &str, test_base: Option<&str>) -> String {
         }
     }
 }
+
+/// True if `name` is the file name of a local test server's data (see [`file_name`]). A real site
+/// never gives such a name. The change flows use it as their first check.
+pub fn is_test_name(name: &str) -> bool {
+    name.starts_with("jira-test-")
+}

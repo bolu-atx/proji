@@ -80,6 +80,7 @@ seconds.
 | `src/issues/` sort and filter | `list-filter-state.ts` (choices, layer), `filter-menu.tsx`, `sort-menu.tsx`, `filter-chips.tsx`; `src/ui/popup-menu.tsx` and `choice-list.tsx` wrap `Popover` and `Command`. Rust: `ext/jira/src/views/{sort,filter,choices}.rs`, `priorities.rs` |
 | `src/issues/details*.ts(x)`, `src/ui/rich-text.tsx` | The details pane (story 4.1). `RichText` is the only file that imports `TextView`: all Jira text goes through it |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
+| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `writes_view.rs`, `library/changes.rs` | Changes to Jira (stories 8.1 to 8.3, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words. See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

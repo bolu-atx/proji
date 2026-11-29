@@ -63,8 +63,12 @@ pub struct Prepared {
 pub fn read(store: &Store) -> Result<Data, StoreError> {
     let raw = store.read(load::read_in)?;
     let (links, targets) = (raw.links.clone(), raw.targets.clone());
+    let mut loaded = load::finish(raw);
+    if let Some(overlay) = store.overlay() {
+        overlay.apply_loaded(&mut loaded);
+    }
     Ok(Data {
-        loaded: load::finish(raw),
+        loaded,
         links,
         targets,
     })

@@ -14,6 +14,10 @@ the delta sync, retries and `Retry-After`, removal, and the queue for "sync now"
 sync" below). Their Rust tests and end-to-end scenarios exist, but nobody has run them. The TSX
 half (the sidebar, `Cmd+R`) comes later. Nothing here has been tried against a real Jira site.
 
+**Written, not yet run:** stories 8.1 to 8.3 (status, assignee, comments) added the Rust half of changes to
+Jira, for a LOCAL TEST SERVER ONLY (see "Changes to Jira" below). Their Rust tests exist
+(`ext/jira/tests/changes_*.rs`). Nobody has run them. No TSX screen exists. No end-to-end scenario exists yet.
+
 **Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
 1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
 the target design. The last section lists what is still not tested.
@@ -823,6 +827,127 @@ two software issue endpoints accept `fields` with a custom field and return `sta
 fixture and the contradiction check assume that it holds no issue of an active or future sprint); that
 `nextPageToken` lists are stable; which project types and permissions give a 403 or a 404; and whether a board that
 nobody can see answers 404.
+
+## Changes to Jira (stories 8.1 to 8.3, Rust half)
+
+**Written, not yet run. Local test server only.** A live write is NOT approved. No setting, flag,
+environment variable, build option or test hook makes one possible. For a real site every write
+action is unavailable, with Rust's words ("Changes to Jira are not available yet"), before the
+outbox is opened, before anything is saved, and before any request (not even `/myself`).
+
+**Layers that keep a write local** (each is checked again right before a request):
+
+1. `store::name::is_test_name(db_name)` in `Engine::ready` (`sync/engine/writes.rs`): the data file belongs to
+   a test server (`JIRA_API_BASE` made its name). A real site stops here, before `prepare()`.
+2. `prepared.client.endpoint().local` in `Engine::ready`.
+3. `WriteClient::for_test_server` (`writes.rs`), the only constructor of a write client.
+4. Every `WriteClient` method checks `endpoint().local` again (`writes/apply.rs`).
+5. `Client::send_once` refuses a non-local endpoint, never retries, never follows a redirect.
+
+Drafts of comments, and reading the changes, still work for a real site (no request).
+
+### The outbox
+
+A SEPARATE SQLite file next to the issue cache: `changes-<site>.sqlite` (the cache is `jira-<site>.sqlite`),
+with its own migrations and `user_version` (`store/outbox/schema.rs`). Rebuilding, replacing or migrating the
+cache never touches it. It is a `Store`, so it has the same private folder and mode 0600, link and owner
+checks, and a foreign or newer file is an error that leaves the file as it is (never deleted or replaced).
+Then changes are unavailable, with words, and the issues still read (`Engine::init_changes` ignores the
+error at opening; each action says it). Every row has its site (the cache file name) and its account. Reads
+take both, so rows of another account are never shown, checked or sent. A row that
+`PendingChange::restore` refuses is kept, never sent, and listed as `unreadable` with words.
+Tables: `changes`, `drafts`, `used_comments`. The file holds draft and comment text (it is private to the
+user), never a token or an email, and the text never goes to a log, an error, an event or `Debug` output.
+
+**Durability.** `synchronous=FULL` and `fullfsync=ON` (`Store::make_durable`). After an app crash (the Mac
+keeps running) every committed row is there. After a power failure the same holds, because a commit returns
+only after the data is on disk (`fullfsync` makes macOS flush the drive's cache), and the request is sent only
+after the commit of "Sending" returned. A commit that did not return may be lost, and then nothing went out.
+The one file the app shares with the cache code is `Store::open_with`; nothing opens the cache as an outbox.
+
+### The order of one change (`sync/engine/writes.rs`)
+
+check (local, account, site, no hold, valid input, no other open change for it) > write lock > recover
+orphans and check again > save `Saved` > `mark_sending`, save `Sending` > gate again > send ONCE > save the
+result. A crash after each step leaves: nothing / nothing / rows made final / `Saved` (next start: `NotSent`) /
+`Sending` (next start: `Unclear`) / `Sending` (`Unclear`) / `Sending` (`Unclear`) / `Sending` (`Unclear`).
+If a save before the request fails, nothing is sent. If the save of the result fails, the file still says
+`Sending`: the answer is "not known", and nothing is ever sent again (a part that is not `Saved` cannot be
+marked `Sending`). Nothing is ever retried or sent again by itself. Closing the session or quitting during a
+send drops the future: the row stays `Sending` and becomes `Unclear` at the next start. A cancel never turns a
+started request into "not sent".
+
+**Locks.** One write at a time for all windows and processes: the file lock `changes-<site>.sqlite.lock`
+(`sync::lock::try_lock`, `flock`: the system frees it when its process dies, and two sessions of one process
+also exclude each other). It is held from "write lock" to "save the result". A `Saved` or `Sending` row exists
+only while its writer holds the lock, so whoever gets the lock knows that every such row belongs to a process
+that is gone, and `Outbox::recover` (`after_restart`) runs for exactly those rows: when the outbox opens and
+before each send. A second process that cannot get the lock answers "Another change is being sent" and sends
+nothing. A check or a close takes the same lock for its save.
+
+### Reads and results
+
+- Requests use the same checked account, site, kept client, gate, hold and pause rules as an explicit details
+  refresh (`Engine::details_client`, `gated`). A `Retry-After` in a result sets the shared hold (the later end
+  wins; the sidebar shows it). A 401 pauses as a sync's 401 does (`WriteResult::status`).
+- Status: the allowed changes are read just before choosing, with what Jira shows for the status by ID. The list
+  is kept (`LIST_FOR`, 2 minutes) with a number; a choice must match both. A change that needs fields, is not
+  available or is unclear is "open in Jira". If the old status cannot be read nothing is sent, and old = new is
+  refused.
+- Assignee: people are searched for the issue (`assignable/search`, 50 a page, account IDs only, a late answer
+  is `stale`). Two people with the same name get a mark from the end of their account IDs. Inactive people
+  cannot be chosen. "Assign to me" uses the checked account. The old assignee is read by ID.
+- Comments: drafts are saved after each edit with an edit number (an older save never replaces a newer one),
+  survive errors, restarts and cache rebuilds. Posting reads the draft at that moment, then a COMPLETE list of
+  comment IDs. If that read fails, nothing is sent unless the person confirms (`needsConfirmation`), and the
+  change can then never be proved. The draft is deleted in the same commit that saves `Done`, only if its edit
+  number is the posted one. One comment ID proves one change (`used_comments`). A same-draft repost after an
+  unclear one needs the warning accepted. The limit is 30,000 characters.
+- After `Done`, the engine refreshes that issue by ID with the safe details code. If that fails the change is
+  still `Done`. The details save does not write the status or assignee of the `issues` row: the next sync does
+  (a delta every 30 seconds). Until then the pane and rows say "changed in Jira, waiting for the next sync".
+
+### Checks of unclear changes (`sync/engine/writes_check.rs`)
+
+A check is a read by ID (a complete comment list for a comment) that starts after the request ended;
+`pending::check_*` decide. When: a person asks (also during a pause, never during a hold); and by itself ONCE for
+each run of the app and each change, after a sync that worked, at least 60 seconds after the request ended (the
+run is saved before the check, so nothing loops), never during a hold or a pause. A check that proves nothing
+leaves it unclear. A person can close an unclear change after a warning (`ClosedUnknown`, never done, never not
+sent). Final rows are removed after a week, but never a `Done` row until a newer read is saved, and never a
+message that was not dismissed. **Clock:** times are wall clock seconds. If the clock jumps back, a read that
+starts at or before the request end proves nothing and the change stays unclear, and a `Done` row keeps showing
+its value until a later read (the safe side). A jump forward can end the 60 seconds early, so "not made" may come
+too soon; "done" never depends on that wait.
+
+### Display: one function, every reader (`overlay.rs`)
+
+`Overlay` is built from the open changes of the current site and account (`pending::show`). The engine sets it on
+the issue `Store` (`Store::set_overlay`), so each reader calls it without a new parameter. A pending or unclear
+status keeps the SYNCED category when it leads to `done`: the issue is not hidden and no issue it blocks looks
+unblocked before Jira confirms. The blocked markers are always worked out from synced values. Rejected, not made
+and not sent changes show the synced value and keep their message until dismissed. Rows and the pane say
+"Pending" or "Unclear" in words (`ViewRow.warning` and `name`, the `Status` and `Assignee` properties).
+
+| Reader | Uses the pending value? | How |
+| --- | --- | --- |
+| List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee yes; category only if not `done` | `Overlay::apply_loaded` |
+| Blocked, blocking and unknown markers | no, synced values only | computed before the overlay |
+| Timeline (`timeline_view::build::read`) | as the list | `apply_loaded` |
+| `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
+| Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
+| Details pane (`Engine::read_details`) | status and assignee properties, with words | `apply_details` |
+| Quick find, remote search | not connected to the store yet (story 6): must call the overlay when it is | none |
+| Board readers (`store/boards`) | no: boards read `board_issues` (owned by story 7.1); a board save has its own `updated` guard | none |
+
+A sync never changes an open change. Per issue, the start of the read that made the stored values is
+`issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
+never bring the old value back. Syncs run one at a time, so a later sync is never older than the stored one.
+
+### Not done
+
+Moves (story 8.4) are refused with words and nothing is sent; the engine does not make them harder. There is no
+TSX screen, no end-to-end scenario, no new `SessionLike` method.
 
 ## Reference code in ghit
 

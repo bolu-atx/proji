@@ -38,7 +38,7 @@ pub use apply::{BatchMoveResult, RankTo};
 pub use batches::{RankStep, rank_plan, split_groups};
 pub use ids::{is_account_id, is_change_id, is_issue_id, is_numeric_id};
 pub use outcome::{WriteOutcome, WriteResult};
-pub use reads::{AllowedChange, AssignablePerson, CommentPage};
+pub use reads::{AllowedChange, AssignablePerson, CommentPage, CurrentValues};
 pub use text::{MAX_COMMENT_CHARS, comment_adf};
 
 use crate::api::Client;

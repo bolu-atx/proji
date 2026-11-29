@@ -42,6 +42,9 @@ pub struct WriteResult {
     /// The `Retry-After` wait Jira asked for, if one could be read. The
     /// caller decides what to do with it; the write is never retried here.
     pub wait: Option<Duration>,
+    /// The HTTP status of a clear rejection, so that the engine can pause on a 401. `None` for
+    /// every other result.
+    pub status: Option<u16>,
     /// A short title for the screen. Holds no data from Jira or the request.
     pub title: &'static str,
     /// What to do next. Holds no data from Jira or the request.
@@ -55,6 +58,7 @@ impl WriteResult {
             outcome: WriteOutcome::Done,
             comment_id: None,
             wait: None,
+            status: None,
             title,
             what_to_do,
         }
@@ -66,6 +70,7 @@ impl WriteResult {
             outcome: WriteOutcome::Done,
             comment_id: Some(id),
             wait: None,
+            status: None,
             title: "Comment added",
             what_to_do: "The comment is on the issue.",
         }
@@ -77,8 +82,17 @@ impl WriteResult {
             outcome: WriteOutcome::Rejected,
             comment_id: None,
             wait: None,
+            status: None,
             title,
             what_to_do,
+        }
+    }
+
+    /// Jira clearly said no with this HTTP status.
+    pub fn rejected_by(status: u16, title: &'static str, what_to_do: &'static str) -> Self {
+        Self {
+            status: Some(status),
+            ..Self::rejected(title, what_to_do)
         }
     }
 
@@ -88,6 +102,7 @@ impl WriteResult {
             outcome: WriteOutcome::NotSent,
             comment_id: None,
             wait: None,
+            status: None,
             title,
             what_to_do,
         }
@@ -99,6 +114,7 @@ impl WriteResult {
             outcome: WriteOutcome::Unclear,
             comment_id: None,
             wait,
+            status: None,
             title,
             what_to_do,
         }

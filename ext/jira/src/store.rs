@@ -12,6 +12,7 @@ pub mod boards;
 pub mod change;
 pub mod details;
 pub mod name;
+pub mod outbox;
 pub mod read;
 pub mod remove;
 pub mod save;
@@ -151,6 +152,9 @@ pub struct Store {
     path: PathBuf,
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
+    /// Puts open changes to Jira on top of what the readers show (`overlay.rs`). Empty until the
+    /// engine opens its outbox.
+    overlay: Mutex<Option<crate::overlay::OverlaySource>>,
 }
 
 impl std::fmt::Debug for Store {
@@ -351,9 +355,42 @@ impl Store {
             path,
             writer: Mutex::new(writer),
             readers: Mutex::new(Vec::new()),
+            overlay: Mutex::new(None),
         };
         store.secure_files()?;
         Ok(store)
+    }
+
+    /// Sets `synchronous=FULL` and `fullfsync=ON` on the writer connection, so that a commit is
+    /// on disk before it returns (also through a power failure; `fullfsync` makes macOS flush the
+    /// drive's cache). Used by the outbox, never by the issue cache. Blocking.
+    pub fn make_durable(&self) -> Result<(), StoreError> {
+        let conn = self.writer.lock().unwrap_or_else(|p| p.into_inner());
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "fullfsync", true)?;
+        conn.pragma_update(None, "checkpoint_fullfsync", true)?;
+        Ok(())
+    }
+
+    /// The value of `PRAGMA synchronous` on the writer connection (2 is FULL). For tests.
+    pub fn synchronous_level(&self) -> Result<i64, StoreError> {
+        let conn = self.writer.lock().unwrap_or_else(|p| p.into_inner());
+        Ok(conn.pragma_query_value(None, "synchronous", |row| row.get(0))?)
+    }
+
+    /// Sets where the readers get the table of open changes (see `overlay.rs`).
+    pub fn set_overlay(&self, source: crate::overlay::OverlaySource) {
+        *self.overlay.lock().unwrap_or_else(|p| p.into_inner()) = Some(source);
+    }
+
+    /// The table of open changes, or `None`. Reads the outbox in its own transaction.
+    pub fn overlay(&self) -> Option<crate::overlay::Overlay> {
+        let source = self
+            .overlay
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()?;
+        source(self)
     }
 
     /// The path of the database file.

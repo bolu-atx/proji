@@ -119,6 +119,14 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
     if let Some(warning) = parts.warning {
         name.push_str(&format!(" {warning}."));
     }
+    if let Some(pending) = &node.pending {
+        name.push_str(&format!(" {pending}"));
+    }
+    let warning = match (parts.warning, &node.pending) {
+        (Some(warning), Some(pending)) => Some(format!("{warning}. {pending}")),
+        (Some(warning), None) => Some(warning.to_owned()),
+        (None, pending) => pending.clone(),
+    };
     ViewRow {
         id: node.id.clone(),
         kind: RowKind::Issue,
@@ -143,7 +151,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         count_text,
         count_tip: parts.count_tip.map(str::to_owned),
         dimmed: parts.dimmed,
-        warning: parts.warning.map(str::to_owned),
+        warning,
         blocked: parts.block.blocked.clone(),
         blocked_unknown: parts.block.unknown.clone(),
         blocking: parts.block.blocking.clone(),

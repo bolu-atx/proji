@@ -22,6 +22,7 @@ pub mod folders;
 pub mod issue;
 pub mod library;
 pub mod onboarding;
+pub mod overlay;
 pub mod pending;
 pub mod priorities;
 pub mod problem;
@@ -38,6 +39,7 @@ pub mod timeline_view;
 pub mod token;
 pub mod views;
 pub mod writes;
+pub mod writes_view;
 
 pub use onboarding::{Onboarding, OnboardingSession};
 pub use setup::Setup;

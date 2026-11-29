@@ -1,0 +1,172 @@
+//! Writes a change to JSON and reads it back. A comment body is the ADF of the draft, never the raw
+//! text. Reading is strict: anything unknown gives `None`, and the row is then kept but never sent
+//! (`PendingChange::restore` checks the rest).
+
+use serde_json::{Value, json};
+
+use crate::pending::{
+    AssigneeChange, ChangeKind, CommentChange, MoveAnchor, MoveChange, Part, PendingState,
+    StatusChange,
+};
+
+/// The name of a state in the file. `Partial` is never a state of a part.
+pub fn state_name(state: PendingState) -> &'static str {
+    match state {
+        PendingState::Saved => "saved",
+        PendingState::Sending => "sending",
+        PendingState::Unclear => "unclear",
+        PendingState::Done => "done",
+        PendingState::Rejected => "rejected",
+        PendingState::NotSent => "not_sent",
+        PendingState::NotMade => "not_made",
+        PendingState::ClosedUnknown => "closed_unknown",
+        PendingState::Partial => "partial",
+    }
+}
+
+fn state_of(name: &str) -> Option<PendingState> {
+    Some(match name {
+        "saved" => PendingState::Saved,
+        "sending" => PendingState::Sending,
+        "unclear" => PendingState::Unclear,
+        "done" => PendingState::Done,
+        "rejected" => PendingState::Rejected,
+        "not_sent" => PendingState::NotSent,
+        "not_made" => PendingState::NotMade,
+        "closed_unknown" => PendingState::ClosedUnknown,
+        _ => return None,
+    })
+}
+
+/// The name of a field in the `field` column.
+pub fn field_name(kind: &ChangeKind) -> &'static str {
+    match kind {
+        ChangeKind::Status(_) => "status",
+        ChangeKind::Assignee(_) => "assignee",
+        ChangeKind::Comment(_) => "comment",
+        ChangeKind::Move(_) => "move",
+    }
+}
+
+/// The JSON text of a change's details.
+pub fn kind_to_json(kind: &ChangeKind) -> String {
+    let value = match kind {
+        ChangeKind::Status(s) => json!({"t": "status", "issue": s.issue_id,
+            "transition": s.transition_id, "from": s.from_status, "to": s.to_status}),
+        ChangeKind::Assignee(a) => json!({"t": "assignee", "issue": a.issue_id,
+            "from": a.from, "to": a.to}),
+        ChangeKind::Comment(c) => json!({"t": "comment", "issue": c.issue_id,
+            "draft": c.draft_id, "body": c.body, "known": c.known_ids}),
+        ChangeKind::Move(m) => json!({"t": "move", "issues": m.issues, "from": m.from_place,
+            "to": m.to_place, "before": m.anchor.before, "after": m.anchor.after}),
+    };
+    value.to_string()
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value.get(key)?.as_str().map(str::to_owned)
+}
+
+fn maybe(value: &Value, key: &str) -> Option<Option<String>> {
+    match value.get(key)? {
+        Value::Null => Some(None),
+        Value::String(s) => Some(Some(s.clone())),
+        _ => None,
+    }
+}
+
+fn list(value: &Value, key: &str) -> Option<Vec<String>> {
+    value
+        .get(key)?
+        .as_array()?
+        .iter()
+        .map(|item| item.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Reads the details back, or `None` if the text is not a change that this code wrote.
+pub fn kind_from_json(source: &str) -> Option<ChangeKind> {
+    let value: Value = serde_json::from_str(source).ok()?;
+    Some(match value.get("t")?.as_str()? {
+        "status" => ChangeKind::Status(StatusChange {
+            issue_id: text(&value, "issue")?,
+            transition_id: text(&value, "transition")?,
+            from_status: text(&value, "from")?,
+            to_status: text(&value, "to")?,
+        }),
+        "assignee" => ChangeKind::Assignee(AssigneeChange {
+            issue_id: text(&value, "issue")?,
+            from: maybe(&value, "from")?,
+            to: maybe(&value, "to")?,
+        }),
+        "comment" => ChangeKind::Comment(CommentChange {
+            issue_id: text(&value, "issue")?,
+            draft_id: text(&value, "draft")?,
+            body: value.get("body")?.clone(),
+            known_ids: match value.get("known")? {
+                Value::Null => None,
+                _ => Some(list(&value, "known")?),
+            },
+        }),
+        "move" => ChangeKind::Move(MoveChange {
+            issues: list(&value, "issues")?,
+            from_place: list(&value, "from")?,
+            to_place: text(&value, "to")?,
+            anchor: MoveAnchor {
+                before: maybe(&value, "before")?,
+                after: maybe(&value, "after")?,
+            },
+        }),
+        _ => return None,
+    })
+}
+
+/// The JSON text of the parts.
+pub fn parts_to_json(parts: &[Part]) -> String {
+    let items: Vec<Value> = parts
+        .iter()
+        .map(|p| json!({"s": state_name(p.state), "end": p.request_ended, "fresh": p.fresh_from}))
+        .collect();
+    Value::Array(items).to_string()
+}
+
+/// Reads the parts back, or `None`.
+pub fn parts_from_json(source: &str) -> Option<Vec<Part>> {
+    let value: Value = serde_json::from_str(source).ok()?;
+    value
+        .as_array()?
+        .iter()
+        .map(|item| {
+            Some(Part {
+                state: state_of(item.get("s")?.as_str()?)?,
+                request_ended: match item.get("end")? {
+                    Value::Null => None,
+                    other => Some(other.as_i64()?),
+                },
+                fresh_from: match item.get("fresh")? {
+                    Value::Null => None,
+                    other => Some(other.as_i64()?),
+                },
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_survives_the_round_trip() {
+        let kind = ChangeKind::Assignee(AssigneeChange {
+            issue_id: "10001".to_owned(),
+            from: None,
+            to: Some("acc-1".to_owned()),
+        });
+        assert_eq!(kind_from_json(&kind_to_json(&kind)), Some(kind));
+        let parts = vec![Part::saved()];
+        assert_eq!(parts_from_json(&parts_to_json(&parts)), Some(parts));
+        assert!(kind_from_json("{\"t\":\"other\"}").is_none());
+        assert!(parts_from_json("[{\"s\":\"partial\",\"end\":null,\"fresh\":null}]").is_none());
+    }
+}

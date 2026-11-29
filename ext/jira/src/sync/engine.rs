@@ -47,6 +47,11 @@ use crate::sync::{Progress, SyncError, delta, lock, problem};
 
 pub mod boards;
 pub mod details;
+pub mod writes;
+pub mod writes_actions;
+pub mod writes_check;
+pub mod writes_read;
+pub mod writes_state;
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
@@ -68,6 +73,8 @@ pub enum Wake {
     Committed(i64),
     /// The status changed: progress, a failure, or the end of a sync.
     Status,
+    /// The changes to Jira were updated (stories 8.1 to 8.3). The number grows with each update.
+    Changes(u32),
 }
 
 /// Settings of an engine that tests change.
@@ -88,6 +95,8 @@ pub struct Options {
     pub details_hook: Option<details::DetailsHook>,
     /// A hook that runs after each step of a board save (the list, or one board's data).
     pub board_hook: Option<boards::BoardHook>,
+    /// A hook that runs at each step of a change to Jira. For tests: it can only fail or wait.
+    pub write_hook: Option<crate::store::outbox::WriteHook>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -147,6 +156,9 @@ pub struct Engine {
     /// The boards that a person asked to read now, until each was tried (story 7.1).
     board_asks: Mutex<boards::Asks>,
     board_hook: Option<boards::BoardHook>,
+    /// The outbox and the state of the change flows (stories 8.1 to 8.3).
+    writes: Mutex<writes_state::State>,
+    write_hook: Option<crate::store::outbox::WriteHook>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -231,6 +243,8 @@ impl Engine {
             details_hook: options.details_hook,
             board_asks: Mutex::new(boards::Asks::default()),
             board_hook: options.board_hook,
+            writes: Mutex::new(writes_state::State::default()),
+            write_hook: options.write_hook,
         });
         Ok((engine, receiver))
     }
@@ -576,6 +590,8 @@ impl Engine {
                 Some((kind, manual)) => {
                     if let Some((ran, context)) = self.run(kind, manual) {
                         self.boards_after_sync(ran, manual, context);
+                        // A good sync means a good connection: unclear changes may be checked.
+                        self.checks_after_sync();
                     }
                 }
                 None => self.boards_asked(),

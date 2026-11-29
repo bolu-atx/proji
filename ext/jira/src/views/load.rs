@@ -54,6 +54,9 @@ pub struct Node {
     /// The fix versions. `None` means unknown (never synced or unreadable), which is not the same
     /// as `Some(vec![])`, no version.
     pub versions: Option<Vec<VersionRef>>,
+    /// Words for a change to Jira that shows on this issue: `Pending: ...`, `Unclear: ...`, or the
+    /// message of a change that did not work (`overlay.rs`). `None` for most issues.
+    pub pending: Option<String>,
 }
 
 /// A fix version of an issue.
@@ -126,7 +129,11 @@ fn parse_versions(text: Option<String>) -> Option<Vec<VersionRef>> {
 /// Reads the state, the projects and the issues.
 pub fn load(store: &Store) -> Result<Loaded, StoreError> {
     let raw = store.read(read_in)?;
-    Ok(finish(raw))
+    let mut loaded = finish(raw);
+    if let Some(overlay) = store.overlay() {
+        overlay.apply_loaded(&mut loaded);
+    }
+    Ok(loaded)
 }
 
 /// What one read transaction returns, before the markers are worked out. The timeline reads it in its own
@@ -208,6 +215,7 @@ pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
                 versions: parse_versions(row.get(19)?),
                 start: row.get(20)?,
                 type_level: row.get(21)?,
+                pending: None,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

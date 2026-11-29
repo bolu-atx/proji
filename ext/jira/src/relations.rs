@@ -508,7 +508,20 @@ pub fn build(raw: &Raw, shown: &Shown) -> RelationsView {
 
 /// Reads and builds the relationships of one issue. Blocking: SQLite. Never touches the network.
 pub fn view(store: &Store, issue_id: &str, shown: &Shown) -> Result<RelationsView, StoreError> {
-    Ok(build(&read::read(store, issue_id)?, shown))
+    let mut raw = read::read(store, issue_id)?;
+    if let Some(overlay) = store.overlay() {
+        overlay.apply_known(&mut raw.subject);
+        for parent in &mut raw.parents {
+            overlay.apply_known(&mut parent.known);
+        }
+        for child in &mut raw.children {
+            overlay.apply_known(&mut child.known);
+        }
+        for link in &mut raw.links {
+            overlay.apply_known(&mut link.other);
+        }
+    }
+    Ok(build(&raw, shown))
 }
 
 #[cfg(test)]
