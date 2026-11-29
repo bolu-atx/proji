@@ -185,8 +185,9 @@ the app cannot send, such as a wrong method.) The runner fails a scenario if:
 
 - the test or client fails;
 - the mock logs an unknown request. An unknown request is logged before the sign-in check. These
-  are unknown: a path that is not a route, any query string, and a method that a route does not
-  accept. The log never holds a query value;
+  are unknown: a path that is not a route, a query name that a route does not take (or a repeated
+  one), any query string on a route that takes none, and a method that a route does not accept. The
+  log never holds a query value;
 - the fake token is in the nsh log, the mock log, the data folder or the config folder, in **any
   form** (`scripts/e2e/leaks.py`): plain, percent-encoded, and the Base64 of `email:token` for the
   fixture's email and the email in `config.toml`, standard and URL-safe, with and without padding.
@@ -232,6 +233,45 @@ shows the saved details, with Rust's offline sentence above them. The Rust tests
 tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.tsx` and `src/ui/safe-link.test.ts`.
 `native/screenshots.native.tsx` takes the states of the pane. **None of these has been run.**
 
+**The mock server for the boards and sprints (story 7.1, written, not run).** Six GET routes live in
+`scripts/e2e/mock_boards.py`, which `mock_jira.py` imports and calls; `mock_jira.py` owns no board route of its
+own. The paths and the query names are the ones `ext/jira/src/boards.rs` and `ext/jira/src/boards/issues.rs`
+send, and each name may appear once:
+
+| Route | Query names |
+| --- | --- |
+| `/rest/agile/1.0/board` | `projectKeyOrId`, `startAt`, `maxResults` |
+| `/rest/agile/1.0/board/<boardId>/configuration` | none |
+| `/rest/agile/1.0/board/<boardId>/sprint` | `state`, `startAt`, `maxResults` |
+| `/rest/software/1.0/board/<boardId>/issue` | `fields`, `maxResults`, then `nextPageToken` |
+| `/rest/software/1.0/board/<boardId>/sprint/<sprintId>/issue` | `fields`, `maxResults`, `nextPageToken` |
+| `/rest/software/1.0/board/<boardId>/backlog` | `fields`, `maxResults`, `nextPageToken` |
+
+A missing required name, a name that the route does not take, a repeated name, another method and any other
+path are unknown requests, so they fail the scenario. **The deprecated `/rest/agile/1.0/` issue lists**
+(`.../board/<id>/issue`, `.../sprint/<id>/issue`, `.../backlog`) are not routes: the app must use
+`/rest/software/1.0/` only. Sign-in works as on every other route, and an unknown request is logged before it.
+
+The fixture's optional `boards` section holds the boards with their columns, limits, estimation, ranking field,
+ordered issue lists, backlogs and sprints (each with its state, dates, goal, backlog position and ordered issues).
+**A fixture without it answers 404 on all six routes**, like a site without Jira Software, so every existing
+scenario behaves as before. Boards and sprints page with `startAt`; issue lists page with `nextPageToken`, which
+holds the offset of the next page plus a digest of the list and its query, so a token is only valid for the same
+list, `fields` and `maxResults`. Page sizes come from the fixture (`board_page_size`, `sprint_page_size`,
+`issue_page_size`). Sprints are ordered as the spec orders them, by state (`closed`, `active`, `future`) and then
+by backlog position, and `state` filters them. A list that changes between pages shows what a real one shows,
+because a token holds an offset. Scenario rules work here too (`status`, `times`, `headers` for `Retry-After`,
+`delay`, `bad_json`, `unknown`), and `when` may name `board`, `sprint` and `page`. `after_page` stays a search
+rule: a board's data changes between pages with a `mutate` op between two requests. `/__e2e/mutate` has three more
+ops: `board_order`, `sprint_membership` and `sprint_state`, each checked like the existing ones. The fixture is
+`fixtures/jira-boards.json`: two scrum boards that share one issue, a kanban board, a simple board, 2 active, 2
+future and 6 closed sprints (the newest closed one is not last in Jira's order), a sprint with no dates, a
+board-only issue from a project that is not in the config, five columns with one that has no statuses, an
+unmapped status, an exceeded column limit, every estimate shape and epics with stories. Issue replies now carry a
+`status.id` in every fixture, which no parser reads yet and boards will need.
+**No scenario reads these routes yet:** the app does not send board requests until story 7.2, so only the two
+must-fail cases below use them. **None of this has been run.**
+
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
 
@@ -247,6 +287,8 @@ code, and its output must hold the text in the last column. They are in `scripts
 | `issue-by-key` | A client reads an issue by its key (`/issue/APP-1`): "the mock server got an unknown request" |
 | `issue-unknown-query` | A client adds `expand=` to the issue route: "the mock server got an unknown request" |
 | `comment-unknown-query` | A client repeats `startAt` and adds `expand=` to the comment route: "the mock server got an unknown request" |
+| `board-unknown-query` | A client adds `type=scrum` to the board list: "the mock server got an unknown request" (the value is never logged) |
+| `board-deprecated-issue-list` | A client reads `/rest/agile/1.0/board/11/issue`: a path that is not a route, so "the mock server got an unknown request" |
 | `broken-scenario` | The test expects text that is never drawn: "the test or client failed with exit code" |
 | `config-changed` | The run rewrites `config.toml`: "config.toml was changed during the run" |
 | `leak-plain` | The mock logs the plain token: "LEAK: mock.log holds the plain form" |
