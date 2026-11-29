@@ -71,6 +71,28 @@ fn the_search_covers_only_the_saved_projects_and_names_no_other() {
 }
 
 #[test]
+fn a_saved_project_that_left_the_settings_is_not_searched() {
+    let (_w, _script, seen, opened) = ready(|_| page(&["10"], None));
+    // A sync keeps the rows of projects that left the settings.
+    opened
+        .engine
+        .store()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO projects (id, key, name, last_synced_at)
+                 VALUES ('99', 'OLD', 'Old project', '2026-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(start(&opened.engine, "login").outcome, JiraOutcome::Loaded);
+    let body = seen.lock().unwrap()[0].clone();
+    let jql = body["jql"].as_str().unwrap();
+    assert!(jql.starts_with("project IN (\"APP\") AND"), "{jql}");
+}
+
+#[test]
 fn the_next_page_loads_only_when_asked_and_the_count_is_never_a_total() {
     let (_w, _script, seen, opened) = ready(|body| match body["nextPageToken"].as_str() {
         None => page(&["10", "20"], Some("t2")),

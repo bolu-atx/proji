@@ -341,10 +341,12 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     const now = untracked(ids);
     if (open === null || !now.some((one) => ancestors.includes(one))) return false;
     const next = now.filter((one) => !ancestors.includes(one));
+    const start = snapshot();
     const trial: ViewQuery = { ...query(), selected: id, selectedIndex: null, ...(untracked(listFilter.active) ? { filterClosed: next } : { closed: next }) };
     try {
       const result = await open.readView(trial);
-      if (closed || !result.rows.some((row) => row.id === id)) return false;
+      // The person changed the view, its filters or the selection meanwhile: this answer is for the old one.
+      if (closed || snapshot() !== start || !result.rows.some((row) => row.id === id)) return false;
     } catch {
       return false;
     }

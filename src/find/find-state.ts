@@ -60,6 +60,9 @@ export function createFind(options: {
   let seq = 0; // the newest ask of the saved issues
   let jiraSeq = 0; // the newest request to Jira
   let shownRevision = 0;
+  let olderAnswers = 0; // older answers in a row
+  /** The last cancel. A new search waits for it: Rust could run them in the other order and forget the new search. */
+  let cancelling: Promise<void> = Promise.resolve();
   let command: CommandRef | null = null;
 
   const rowsById = computed(() => new Map((read()?.rows ?? []).map((row) => [row.id, row] as const)));
@@ -115,10 +118,13 @@ export function createFind(options: {
     session.find({ text: wanted }).then(
       (answer) => {
         if (mine !== seq || !untracked(open)) return; // a newer text was typed, or the window closed
-        if (answer.revision < shownRevision) {
+        if (answer.revision < shownRevision && olderAnswers === 0) {
+          olderAnswers++;
           ask(keepId); // an older index answered: its rows never replace newer ones
           return;
         }
+        // Two older answers in a row: the saved data was replaced, and its revisions start again. Never ask forever.
+        olderAnswers = 0;
         shownRevision = answer.revision;
         batch(() => {
           read.set(answer);
@@ -162,7 +168,11 @@ export function createFind(options: {
       jiraBusy.set(false);
       jiraNote.set(null);
     });
-    if (had) void options.session()?.cancelJiraSearch().catch(() => {});
+    const session = options.session();
+    if (had && session !== null) cancelling = Promise.all([cancelling, session.cancelJiraSearch()]).then(
+      () => {},
+      () => {},
+    );
   }
 
   function apply(answer: JiraRead, mine: number, fallback: string | null, keepId: string | null) {
@@ -190,6 +200,8 @@ export function createFind(options: {
       jiraBusy.set(true);
     });
     try {
+      await cancelling;
+      if (mine !== jiraSeq) return;
       const answer = await session.startJiraSearch(wanted);
       apply(answer, mine, answer.rows[0] === undefined ? null : JIRA + answer.rows[0].id, null);
     } catch (failure) {

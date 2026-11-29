@@ -199,13 +199,7 @@ impl Engine {
         if self.cancel.is_set() {
             return Err(Halt::Closed);
         }
-        let scope = {
-            let store = self.store.clone();
-            self.guarded(mine, on_blocking(move || read_scope(&store)))
-                .await?
-                .and_then(|result| result)
-        };
-        let Ok(scope) = scope else {
+        let Some(scope) = self.search_scope(mine).await? else {
             return Ok(wire::bare(number, JiraOutcome::Failed, Some(read_failed())));
         };
         let Some(account) = scope.account else {
@@ -317,13 +311,7 @@ impl Engine {
         if self.cancel.is_set() {
             return Err(Halt::Closed);
         }
-        let scope = {
-            let store = self.store.clone();
-            self.guarded(mine, on_blocking(move || read_scope(&store)))
-                .await?
-                .and_then(|result| result)
-        };
-        let Ok(scope) = scope else {
+        let Some(scope) = self.search_scope(mine).await? else {
             return Ok(read_of(run, JiraOutcome::Failed, Some(read_failed())));
         };
         if scope.account.as_deref() != Some(run.account.as_str()) || scope.projects != run.projects
@@ -387,16 +375,6 @@ impl Engine {
     /// The saved flags of the loaded results, by ID, at the current revision. The window asks again
     /// when the revision changes. Nothing is requested from Jira.
     pub async fn search_recheck(self: &Arc<Self>, number: u32) -> JiraRead {
-        let items = {
-            let state = self.search_state();
-            match &state.run {
-                Some(run) if run.number == number => Some(run.items.clone()),
-                _ => None,
-            }
-        };
-        let Some(mut items) = items else {
-            return wire::bare(number, JiraOutcome::Superseded, None);
-        };
         let built = {
             let (store, find) = (self.store.clone(), self.search.find.clone());
             on_blocking(move || find.index(&store))
@@ -406,15 +384,39 @@ impl Engine {
         let Ok(built) = built else {
             return wire::bare(number, JiraOutcome::Failed, Some(read_failed()));
         };
-        wire::mark_saved(&mut items, &|id| built.is_saved(id));
+        // The rows are marked where they are, under the lock: a page that came meanwhile stays.
         let mut state = self.search_state();
         match &mut state.run {
             Some(run) if run.number == number => {
-                run.items = items;
+                wire::mark_saved(&mut run.items, &|id| built.is_saved(id));
                 read_of(run, JiraOutcome::Loaded, None)
             }
             _ => wire::bare(number, JiraOutcome::Superseded, None),
         }
+    }
+
+    /// The account and the projects that a search may ask for. `projects` keeps the rows of projects
+    /// that left the settings, so only the saved projects that are STILL in the settings count. With
+    /// unusable settings `details_client` says why, and nothing is sent. `None`: the read failed.
+    async fn search_scope(&self, mine: &Arc<Cancel>) -> Result<Option<Scope>, Halt> {
+        let (store, source) = (self.store.clone(), self.settings_source.clone());
+        let read = self
+            .guarded(mine, on_blocking(move || (read_scope(&store), source())))
+            .await?;
+        Ok(match read {
+            Ok((Ok(mut scope), settings)) => {
+                if let Ok(settings) = settings {
+                    scope.projects.retain(|key| {
+                        settings
+                            .projects
+                            .iter()
+                            .any(|wanted| wanted.eq_ignore_ascii_case(key))
+                    });
+                }
+                Some(scope)
+            }
+            _ => None,
+        })
     }
 
     /// The index of the saved issues, built off the engine thread. `None` if the read failed.

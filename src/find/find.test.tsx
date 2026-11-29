@@ -204,6 +204,19 @@ test("an answer from an older revision never replaces a newer one", async () => 
   expect(rowNames(app).includes(NAME_143)).toBe(false);
 });
 
+test("saved data that starts again with older revisions shows, and the window never asks forever", async () => {
+  const stand = createStandIn();
+  const { app } = await inAll({ stand });
+  stand.change(SAMPLES, 50);
+  await openFind(app);
+  await typeFind(app, "APP-143");
+  await app.waitUntil(() => rowNames(app).includes(NAME_143));
+  const asked = stand.find.calls.finds.length;
+  stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 2);
+  await app.waitUntil(() => !rowNames(app).includes(NAME_143));
+  expect(stand.find.calls.finds.length - asked).toBe(2);
+});
+
 test("opening a result in the tree opens its closed parents and says so", async () => {
   const { app } = await inAll({ storage: { "issues.closed.all": JSON.stringify(["170", "171", "172"]) } });
   expect(app.shows("id:row:174")).toBe(false);
