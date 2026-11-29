@@ -1,0 +1,392 @@
+{
+ "note": "Made-up data and a fake token. Timestamps like @now-3h are resolved when a request arrives. A field that is left out of an issue is ABSENT in the reply; a field set to null is NULL. This fixture (story 4.3) has priorities and fix versions.",
+ "auth": {
+  "email": "e2e@example.test",
+  "token": "FAKE-proji-e2e-token-4c1d9b=?>"
+ },
+ "myself": {
+  "accountId": "acc-e2e-0001",
+  "displayName": "E2E Tester",
+  "emailAddress": "e2e@example.test",
+  "active": true
+ },
+ "page_size": 2,
+ "projects": {
+  "APP": {
+   "short": {
+    "id": "10001",
+    "key": "APP",
+    "name": "App Platform"
+   },
+   "full": {
+    "id": "10001",
+    "key": "APP",
+    "name": "App Platform",
+    "projectTypeKey": "software"
+   }
+  },
+  "OPS": {
+   "short": {
+    "id": "10002",
+    "key": "OPS",
+    "name": "Operations"
+   },
+   "full": {
+    "id": "10002",
+    "key": "OPS",
+    "name": "Operations",
+    "projectTypeKey": "software"
+   }
+  }
+ },
+ "fields": [
+  {
+   "id": "summary",
+   "name": "Summary",
+   "custom": false,
+   "schema": {
+    "type": "string",
+    "system": "summary"
+   }
+  },
+  {
+   "id": "duedate",
+   "name": "Due date",
+   "custom": false,
+   "schema": {
+    "type": "date",
+    "system": "duedate"
+   }
+  },
+  {
+   "id": "customfield_10015",
+   "name": "Start date",
+   "custom": true,
+   "schema": {
+    "type": "date",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+    "customId": 10015
+   }
+  },
+  {
+   "id": "customfield_10016",
+   "name": "Start date",
+   "custom": true,
+   "schema": {
+    "type": "date",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+    "customId": 10016
+   }
+  },
+  {
+   "id": "customfield_10018",
+   "name": "Planned start",
+   "custom": true,
+   "schema": {
+    "type": "datetime",
+    "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datetime",
+    "customId": 10018
+   }
+  }
+ ],
+ "issues": [
+  {
+   "id": "101",
+   "key": "APP-1",
+   "project": "APP",
+   "fields": {
+    "summary": "Faster sync",
+    "status": {
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [
+     "backend"
+    ],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": "2026-12-31",
+    "customfield_10015": "2026-11-01",
+    "priority": {
+     "id": "30",
+     "name": "Urgent"
+    },
+    "fixVersions": [
+     {
+      "id": "500",
+      "name": "1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "102",
+   "key": "APP-2",
+   "project": "APP",
+   "fields": {
+    "summary": "Store issues by ID",
+    "status": {
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": {
+     "accountId": "acc-ada-0002",
+     "displayName": "Ada Lovelace"
+    },
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": "2026-12-01",
+    "customfield_10015": "2026-11-20",
+    "priority": {
+     "id": "10",
+     "name": "Normal"
+    },
+    "fixVersions": [
+     {
+      "id": "500",
+      "name": "1.0"
+     },
+     {
+      "id": "501",
+      "name": "1.1"
+     }
+    ]
+   },
+   "parent": "101"
+  },
+  {
+   "id": "103",
+   "key": "APP-3",
+   "project": "APP",
+   "fields": {
+    "summary": "Test with reordered rows",
+    "status": {
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10002",
+     "name": "Sub-task",
+     "hierarchyLevel": -1,
+     "subtask": true
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": "2026-11-25",
+    "customfield_10015": null,
+    "priority": {
+     "id": "20",
+     "name": "Later"
+    },
+    "fixVersions": []
+   },
+   "parent": "102"
+  },
+  {
+   "id": "104",
+   "key": "APP-4",
+   "project": "APP",
+   "fields": {
+    "summary": "Retry after a rate limit",
+    "status": {
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10003",
+     "name": "Bug",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "priority": null,
+    "fixVersions": []
+   },
+   "parent": "201"
+  },
+  {
+   "id": "105",
+   "key": "APP-5",
+   "project": "APP",
+   "fields": {
+    "summary": "Fix a typo",
+    "status": {
+     "name": "Done",
+     "statusCategory": {
+      "key": "done"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": null,
+    "priority": {
+     "id": "10",
+     "name": "Normal"
+    },
+    "fixVersions": [
+     {
+      "id": "501",
+      "name": "1.1"
+     }
+    ]
+   }
+  },
+  {
+   "id": "201",
+   "key": "OPS-1",
+   "project": "OPS",
+   "fields": {
+    "summary": "Renew certificates",
+    "status": {
+     "name": "To Do",
+     "statusCategory": {
+      "key": "new"
+     }
+    },
+    "issuetype": {
+     "id": "10000",
+     "name": "Epic",
+     "hierarchyLevel": 1,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": "2027-01-15",
+    "priority": {
+     "id": "20",
+     "name": "Later"
+    },
+    "fixVersions": [
+     {
+      "id": "600",
+      "name": "1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "202",
+   "key": "OPS-2",
+   "project": "OPS",
+   "fields": {
+    "summary": "Rotate keys",
+    "status": {
+     "name": "In Progress",
+     "statusCategory": {
+      "key": "indeterminate"
+     }
+    },
+    "issuetype": {
+     "id": "10001",
+     "name": "Story",
+     "hierarchyLevel": 0,
+     "subtask": false
+    },
+    "labels": [],
+    "assignee": null,
+    "created": "@now-20d",
+    "updated": "@now-3h",
+    "duedate": "2026-12-10",
+    "customfield_10015": "2026-12-02",
+    "priority": {
+     "id": "30",
+     "name": "Urgent"
+    }
+   },
+   "parent": "201"
+  }
+ ],
+ "links": [
+  {
+   "id": "30001",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "102",
+   "to": "104"
+  },
+  {
+   "id": "30002",
+   "type": {
+    "id": "10200",
+    "name": "Blocks",
+    "inward": "is blocked by",
+    "outward": "blocks"
+   },
+   "from": "202",
+   "to": "102"
+  },
+  {
+   "id": "30003",
+   "type": {
+    "id": "10201",
+    "name": "Causes",
+    "inward": "is caused by",
+    "outward": "causes"
+   },
+   "from": "105",
+   "to": "202"
+  }
+ ],
+ "bulk_errors": [
+  "999"
+ ],
+ "priorities": [
+  {
+   "id": "30",
+   "name": "Urgent"
+  },
+  {
+   "id": "10",
+   "name": "Normal"
+  },
+  {
+   "id": "20",
+   "name": "Later"
+  }
+ ],
+ "priority_page_size": 2
+}

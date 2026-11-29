@@ -12,6 +12,10 @@ with "unknown mock request:" and the runner fails the scenario):
   GET  /rest/api/3/field
   GET  /rest/api/3/project/search     onboarding's project list: startAt, maxResults,
                                       orderBy and action, each at most once
+  GET  /rest/api/3/priority/search    the site's priority order (story 4.3): startAt and maxResults,
+                                      each exactly once. The fixture's "priorities" list gives the
+                                      order. A fixture with none answers 404, as a site that refuses
+                                      the read does: the sync still works and the order is unknown.
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
   POST /__e2e/rules                   test control: replace the scenario rules (no sign-in)
@@ -413,6 +417,10 @@ def bulk(fixture, body):
     return 200, {"issues": issues, "issueErrors": errors}
 
 
+PRIORITY_PATH = "/rest/api/3/priority/search"
+# The one query of the priority route. Both names are needed, each once. A value is never logged.
+PRIORITY_QUERY = {"startAt", "maxResults"}
+
 ROUTES = [
     ("GET", re.compile(r"^/rest/api/3/myself$")),
     ("GET", re.compile(r"^/rest/api/3/field$")),
@@ -435,6 +443,9 @@ def is_known(method, path, query):
     if method == "GET" and path == SEARCH_PATH:
         names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
         return len(names) == len(set(names)) and set(names) <= SEARCH_QUERY
+    if method == "GET" and path == PRIORITY_PATH:
+        names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
+        return len(names) == len(set(names)) and set(names) == PRIORITY_QUERY
     if query:
         return False
     return any(method == known and pattern.fullmatch(path) for known, pattern in ROUTES)
@@ -461,10 +472,35 @@ def project_search(fixture, query):
     }
 
 
+def priority_search(fixture, query):
+    """`GET /rest/api/3/priority/search`: a page of the fixture's priorities, in the fixture's order.
+    A fixture without "priorities" answers 404."""
+    listed = fixture.data.get("priorities")
+    if listed is None:
+        return 404, {"errorMessages": ["priorities are not available"]}
+    values = dict(urllib.parse.parse_qsl(query, keep_blank_values=True))
+    try:
+        start = int(values["startAt"])
+        size = min(int(values["maxResults"]), int(fixture.data.get("priority_page_size", 100)))
+    except ValueError:
+        return 400, {"errorMessages": ["bad paging"]}
+    if start < 0 or size < 1:
+        return 400, {"errorMessages": ["bad paging"]}
+    return 200, {
+        "values": listed[start : start + size],
+        "startAt": start,
+        "maxResults": size,
+        "total": len(listed),
+        "isLast": start + size >= len(listed),
+    }
+
+
 def route(fixture, method, path, body, log, rule=None, query=""):
     """(status, payload) for a known request."""
     if method == "GET" and path == SEARCH_PATH:
         return project_search(fixture, query)
+    if method == "GET" and path == PRIORITY_PATH:
+        return priority_search(fixture, query)
     if method == "GET" and path == "/rest/api/3/myself":
         return 200, fixture.data["myself"]
     if method == "GET" and path == "/rest/api/3/field":

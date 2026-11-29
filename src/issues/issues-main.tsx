@@ -3,6 +3,7 @@ import { View } from "nsh";
 import type { Shortcuts } from "../shortcuts/bind";
 import { SetupScreen } from "../setup/setup-screen";
 import type { SetupCheck } from "../setup/setup-state";
+import { FilterChips } from "./filter-chips";
 import type { Issues } from "./issues-state";
 import { RowList } from "./row-list";
 import { Banner, Empty, Loading, Problem, ReadError, ReadFailed, Syncing } from "./states";
@@ -17,6 +18,7 @@ export function IssuesMain(props: { issues: Issues; shortcuts: Shortcuts; setup:
     <View class="flex-1">
       <ViewHeader issues={props.issues} shortcuts={props.shortcuts} />
       <Banner issues={props.issues} shortcuts={props.shortcuts} setup={props.setup} again={props.again} />
+      <FilterChips issues={props.issues} shortcuts={props.shortcuts} />
       <ReadError issues={props.issues} shortcuts={props.shortcuts} />
       <If when={mode() === "list"}>
         <RowList issues={props.issues} onWidth={props.issues.setWidth} />

@@ -23,7 +23,7 @@ use crate::api::ApiError;
 use crate::day::Day;
 
 /// The fields every search asks for, besides the start date field.
-pub const BASE_FIELDS: [&str; 11] = [
+pub const BASE_FIELDS: [&str; 13] = [
     "summary",
     "status",
     "issuetype",
@@ -35,6 +35,8 @@ pub const BASE_FIELDS: [&str; 11] = [
     "assignee",
     "created",
     "updated",
+    "priority",
+    "fixVersions",
 ];
 
 /// The field names to request. `start_field` is the configured start date
@@ -159,6 +161,26 @@ pub struct Person {
     pub display_name: Option<String>,
 }
 
+/// An issue priority. Jira sites name and order their own priorities: the ID and the name are
+/// data, never a rank.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Priority {
+    /// The priority ID.
+    pub id: Option<String>,
+    /// The priority name.
+    pub name: Option<String>,
+}
+
+/// A fix version of an issue (Jira's `fixVersions`). The ID is unique, the name is not: two
+/// projects can have a version with the same name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// The version ID.
+    pub id: String,
+    /// The version name.
+    pub name: Option<String>,
+}
+
 /// An issue that is named by another issue: a parent or a link target. Jira
 /// sends only some fields for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,6 +276,12 @@ pub struct Issue {
     pub due: DateField,
     /// The configured start date field. [`DateField::Absent`] if none is set.
     pub start: DateField,
+    /// The priority. Same four states as the dates: `Absent` and `Invalid` keep what is saved,
+    /// `Null` clears it.
+    pub priority: Field<Priority>,
+    /// The fix versions. `Absent` and `Invalid` (also an array with one entry that cannot be read)
+    /// keep what is saved. `Null` and an empty array clear it.
+    pub versions: Field<Vec<Version>>,
 }
 
 /// Jira's `2024-05-01T10:00:00.000+0000` as the UTC RFC 3339 form. Text that
@@ -399,6 +427,46 @@ fn parse_date(fields: &Value, name: &str) -> DateField {
     }
 }
 
+fn parse_priority(fields: &Value) -> Field<Priority> {
+    match fields.get("priority") {
+        None => Field::Absent,
+        Some(Value::Null) => Field::Null,
+        Some(value) if value.is_object() => {
+            let id = id_of(value.get("id"));
+            let name = text(value, "name");
+            if id.is_none() && name.is_none() {
+                Field::Invalid
+            } else {
+                Field::Value(Priority { id, name })
+            }
+        }
+        Some(_) => Field::Invalid,
+    }
+}
+
+fn parse_versions(fields: &Value) -> Field<Vec<Version>> {
+    match fields.get("fixVersions") {
+        None => Field::Absent,
+        Some(Value::Null) => Field::Null,
+        Some(Value::Array(list)) => {
+            let mut versions: Vec<Version> = Vec::new();
+            for entry in list {
+                let Some(id) = id_of(entry.get("id")) else {
+                    return Field::Invalid;
+                };
+                if !versions.iter().any(|seen| seen.id == id) {
+                    versions.push(Version {
+                        id,
+                        name: text(entry, "name"),
+                    });
+                }
+            }
+            Field::Value(versions)
+        }
+        Some(_) => Field::Invalid,
+    }
+}
+
 /// Reads one issue from a search or bulk fetch reply. An issue without a string
 /// `id` and `key` is a bad reply.
 pub fn parse_issue(value: &Value, start_field: Option<&str>) -> Result<Issue, ApiError> {
@@ -431,5 +499,7 @@ pub fn parse_issue(value: &Value, start_field: Option<&str>) -> Result<Issue, Ap
         updated: stamp("updated"),
         due: parse_date(fields, "duedate"),
         start: start_field.map_or(DateField::Absent, |name| parse_date(fields, name)),
+        priority: parse_priority(fields),
+        versions: parse_versions(fields),
     })
 }

@@ -204,6 +204,66 @@ problem (its status then has state `closed` and the problem). `status()`, `readI
 site, to find the file: no network, no token. Results and errors carry a stable code
 (`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
 
+## Sort and filter (story 4.3)
+
+Written and compiled, **not run**. Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which
+take plain data), `views/choices.rs` (the values to choose from, the chips, the words), `priorities.rs` (the read of the site's
+priority order), and changes in `views.rs`, `views/{load,tree,status}.rs`, `issue.rs`, `store/{save,schema,change}.rs`
+and `sync/{fetch,delta}.rs`. TSX: `src/issues/list-filter-state.ts`, `filter-menu.tsx`, `sort-menu.tsx`,
+`filter-chips.tsx`, `src/ui/{popup-menu,choice-list}.tsx`.
+
+**Data.** The sync asks for `priority` and `fixVersions` and saves them on the issue (`priority_id`, `priority_name`,
+`fix_versions`). "Version" means Jira's `fixVersions`. Both follow the four-state rule of the dates: absent or unreadable
+keeps what is saved, `null` clears. An empty `fixVersions` list also clears. A list with one entry that has no ID is
+unreadable as a whole. The versions are a JSON column, like the labels, not a table: one upsert saves them, and a removed
+issue takes them with its row (a table would need its own delete). `fix_versions` NULL means unknown (never synced),
+`[]` means none: the filter "No version" matches only `[]`. A change of a priority, a version (also its name) or the
+priority order changes the delta's fingerprint (`store/change.rs`). **Migration 3** adds the columns and the `priorities`
+table, and clears `full_projects`, so that the next sync is a full one (`sync/kind.rs` `needs_full`). It removes no row.
+
+**The order of the priorities.** Jira sites name and order their own priorities, so proji never ranks by name or ID. A FULL
+sync reads `GET /rest/api/3/priority/search` (paged by `startAt`, `maxResults`) and saves each priority's place in the order
+of the reply, in the sync's transaction (`priorities` table: replaced as a whole). Checked on 2026-11-29 in Atlassian's
+OpenAPI file: `GET /rest/api/3/priority` is deprecated ("Use Search priorities"); `priority/search` is not, and needs only
+"Permission to access Jira"; the endpoints that give a `sequence` (`PriorityWithSequence`, the priority schemes) need
+"Administer Jira". **The file does not say in which order `priority/search` lists its values.** proji takes the order of
+the reply as the site's order. This is an assumption that no real Jira has confirmed: check it with a real site before
+trusting the "priority" sort (`priorities.rs` is the only place to change). A 403 or 404 does not fail the sync: the order is
+then unknown and the last saved order stays. Any other failure fails the sync like every other request. A delta never reads
+the order. The sort puts a priority that is not in the saved order after the known ones (by name), and an issue with no
+priority last. Nothing invents an order. **Cmd+R "also refreshes versions"**: a full sync already brings fresh versions with
+the issues, so there is no extra request for them.
+
+**Sort.** `ViewQuery.sort` and `reverse`: created, updated, priority or key. The default is created, oldest first. Keys sort by
+project and then by number (`APP-9` before `APP-10`). Unknown values go last in both directions. Ties break by issue ID as a
+number, always ascending. In the tree the sort works only among issues with the same parent, in the status layout inside each
+group (the groups keep their order). Loops are still cut at the oldest issue by created date, so the cut does not depend on
+the sort.
+
+**Filters.** `ViewQuery.filters` has four lists of choice IDs: `status:<category>:<name>`, `user:<account ID>`,
+`label:<label>`, `version:<ID>`, and `none` ("Unassigned", "No label", "No version"). OR inside a type, AND between types. A
+choice that no issue has matches nothing. Matches keep all their parents (dimmed). Counts include only matches. The header
+says `3 of 12 issues`. With no match the read has the empty state "No issues match these filters" and the action
+`clearFilters`. **Closed rows while filtering:** Rust ignores `closed` while a filter is on and uses `filterClosed` instead, so
+every match shows under a closed parent. A row that a person closes during a filter goes into `filterClosed`, which TSX keeps in
+memory only and empties whenever the filter changes or the person leaves the view. So a closed row lasts only until the
+filter changes, it is never saved, and clearing the filter brings back the saved closed rows as they were.
+
+**Choices.** `Session.readChoices({ view, kind, selected, text })` returns the values of one type from the SAVED issues of the
+view, ignoring every filter: sorted, with a count and ready-made text, a search (case-insensitive, over the text and the
+project) and a cap of 300 (`cutText` says it; chosen values are never cut). A chosen ID that no issue has any more is
+returned marked `missing` ("no longer available"). A version shows its project, because two projects can have a version with
+the same name. The same module gives the chips and the sort words in `ViewRead.filters` and `ViewRead.sort`. TSX draws them.
+
+**TSX.** The sort and the filters of each view are saved as `issues.sort.<view>` and `issues.filters.<view>` (IDs only,
+at most 50 for each type, every value checked, `choices.ts`). Both layouts of a view share them. A change keeps the old rows
+until the new read arrives, drops late results, and scrolls the selected issue into view once. The menus are `Popover` and
+`Command` from `nsh/base`, wrapped in `src/ui/`. While a menu is open, `AppLayout` gets a shortcut **layer**
+(`list-filter-state.ts`, passed as `layer` to `AppLayout`): the app's keys are removed, so typing `j`, `g` or `f` in the
+search field only types. The menus' own actions (`list.sort.*`, `list.filter.clear`) are on the layer's allow list. The
+palette (story 4.4) adds its own layer: combine the two in the one `layer: () => props.layer?.() ?? null` line of
+`src/layout/app-layout.tsx`.
+
 ## Background sync (stories 3.1 to 3.4, Rust half)
 
 Written, not yet run. Files: `api/retry.rs`, `sync/{kind,schedule,delta,removal}.rs`,

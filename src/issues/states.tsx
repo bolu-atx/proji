@@ -62,17 +62,18 @@ export function ReadFailed(props: { issues: Issues; shortcuts: Shortcuts }) {
 /** No row in this view. Rust writes the sentence and chooses the one action. */
 export function Empty(props: { issues: Issues; shortcuts: Shortcuts }) {
   const empty = () => props.issues.read()?.empty;
+  /** The one action of the empty state: Rust chooses it. */
+  const action = () => {
+    const wanted = empty()?.action;
+    return wanted === "allIssues" ? "view.all" : wanted === "clearFilters" ? "list.filter.clear" : "sync.now";
+  };
   return (
     <Message
       testID="state:empty"
       icon="list-checks"
       text={empty()?.text ?? ""}
       button={
-        <Button
-          testID="state:action"
-          label={props.shortcuts.labelOf(empty()?.action === "allIssues" ? "view.all" : "sync.now")}
-          onPress={() => props.shortcuts.run(empty()?.action === "allIssues" ? "view.all" : "sync.now")}
-        />
+        <Button testID="state:action" label={props.shortcuts.labelOf(action())} onPress={() => props.shortcuts.run(action())} />
       }
     />
   );
