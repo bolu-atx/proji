@@ -632,6 +632,7 @@ impl Engine {
             ReadFail::Api(_) => self.note(account, board, &problem("reply")),
             ReadFail::Moved => self.note(account, board, &problem("moved")),
             ReadFail::Contradiction => self.note(account, board, &problem("contradiction")),
+            ReadFail::NoSprints => self.note(account, board, &problem("no_sprints")),
             ReadFail::TooBig => self.note(account, board, &problem("too_big")),
             ReadFail::TooManySprints => self.note(account, board, &problem("too_many_sprints")),
         }

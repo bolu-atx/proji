@@ -718,7 +718,7 @@ pub fn due_boards(
         )?;
         let mut statement = tx.prepare(
             "SELECT id FROM boards
-             WHERE wanted = 1 AND availability <> 'unsupported' AND kind = 'scrum'
+             WHERE wanted = 1 AND availability <> 'unsupported' AND kind IN ('scrum', 'simple')
                AND (attempt_at IS NULL OR attempt_at <= ?1
                     OR id IN (SELECT value FROM json_each(?2)))
              ORDER BY id IN (SELECT value FROM json_each(?2)) DESC, attempt_at IS NOT NULL,
@@ -741,7 +741,7 @@ pub fn askable(store: &Store, asked: &[u64]) -> Result<Vec<u64>, StoreError> {
     store.read(|tx| {
         let list = serde_json::to_string(asked).unwrap_or_else(|_| "[]".to_owned());
         let mut statement = tx.prepare(
-            "SELECT id FROM boards WHERE wanted = 1 AND kind = 'scrum'
+            "SELECT id FROM boards WHERE wanted = 1 AND kind IN ('scrum', 'simple')
                AND availability <> 'unsupported' AND id IN (SELECT value FROM json_each(?1))
              ORDER BY id",
         )?;
