@@ -2,11 +2,16 @@
 //! and the bulk fetch from data that a test can change at any time.
 //!
 //! The search checks the WHOLE JQL: the project, the filter (open, or became Done within the last
-//! N minutes of the fixed test time) and the order (`created`, then `key`). A JQL in any other
-//! form is answered with 400 and recorded in `unknown_jql`: a test must assert that it is empty.
+//! N minutes of the fixed test time), for a delta also `updated >= "-Dm"`, and the order (`created`,
+//! then `key`). A JQL in any other form is answered with 400 and recorded in `unknown_jql`: a test
+//! must assert that it is empty.
+//!
+//! Switches for the story 3 tests: `hidden` (the search leaves an issue out, bulk fetch still finds it),
+//! `search_copy` (the search shows an older copy), `fail_next` ("fail N times, then work", also with
+//! `Retry-After`) and `bulk_extra_*` (a reply that names an ID that was not asked for).
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -119,6 +124,17 @@ pub struct FakeLink {
     pub to: String,
 }
 
+/// "Fail N times, then work", for one kind of request: `myself`, `project`, `search` or `bulk`.
+#[derive(Clone)]
+pub struct FailRule {
+    pub kind: String,
+    /// How many more requests fail.
+    pub remaining: u32,
+    pub status: u16,
+    /// The `Retry-After` header to send, as text.
+    pub retry_after: Option<String>,
+}
+
 /// What runs after each served page: `(state, project, page index)`.
 pub type PageHook = Arc<dyn Fn(&mut State, &str, usize) + Send + Sync>;
 
@@ -157,6 +173,27 @@ pub struct State {
     pub now_secs: u64,
     /// The minutes of each JQL that was understood.
     pub minutes: Vec<u64>,
+    /// The `updated` minutes of each delta JQL.
+    pub delta_minutes: Vec<u64>,
+    /// IDs that the search never returns, while bulk fetch still finds them (a search that is out of
+    /// date, or an issue that moved between pages).
+    pub hidden: HashSet<String>,
+    /// For these IDs the search shows this copy, not the real issue (a change that search does not
+    /// show yet).
+    pub search_copy: HashMap<String, FakeIssue>,
+    /// Requests that fail a number of times, in order. The first rule of the kind that is not used
+    /// up applies.
+    pub fail_next: Vec<FailRule>,
+    /// An issue that a bulk fetch also returns, which was not asked for.
+    pub bulk_extra_issue: Option<String>,
+    /// An ID that a bulk fetch also names in `issueErrors`, which was not asked for.
+    pub bulk_extra_error: Option<String>,
+    /// The `fields` of each bulk fetch request.
+    pub bulk_fields: Vec<Vec<String>>,
+    /// Leave `statuscategorychangedate` out of every reply, also when it is asked for.
+    pub omit_category_date: bool,
+    /// IDs of issues whose reply has no `project`.
+    pub omit_project: HashSet<String>,
 }
 
 /// The fake. Clone it to share the data with the server.
@@ -191,6 +228,15 @@ impl FakeJira {
                 searches: 0,
                 now_secs: NOW_SECS,
                 minutes: Vec::new(),
+                delta_minutes: Vec::new(),
+                hidden: HashSet::new(),
+                search_copy: HashMap::new(),
+                fail_next: Vec::new(),
+                bulk_extra_issue: None,
+                bulk_extra_error: None,
+                bulk_fields: Vec::new(),
+                omit_category_date: false,
+                omit_project: HashSet::new(),
             })),
         }
     }
@@ -207,6 +253,25 @@ impl FakeJira {
             let path = request.path.split('?').next().unwrap_or("");
             let mut state = state.lock().unwrap();
             let body: Value = serde_json::from_str(&request.body).unwrap_or(Value::Null);
+            let kind = match (request.method.as_str(), path) {
+                ("GET", "/rest/api/3/myself") => "myself",
+                ("POST", "/rest/api/3/search/jql") => "search",
+                ("POST", "/rest/api/3/issue/bulkfetch") => "bulk",
+                ("GET", _) if path.starts_with("/rest/api/3/project/") => "project",
+                _ => "",
+            };
+            if let Some(rule) = state
+                .fail_next
+                .iter_mut()
+                .find(|rule| rule.kind == kind && rule.remaining > 0)
+            {
+                rule.remaining -= 1;
+                let mut reply = Reply::json(rule.status, "{}");
+                if let Some(after) = &rule.retry_after {
+                    reply.headers.push(("Retry-After".into(), after.clone()));
+                }
+                return reply;
+            }
             match (request.method.as_str(), path) {
                 ("GET", "/rest/api/3/myself") => Reply::ok(
                     &json!({"accountId": state.account_id, "displayName": "Test User"}).to_string(),
@@ -274,6 +339,10 @@ fn render(state: &State, issue: &FakeIssue, wanted: &HashSet<String>) -> Value {
             None => Value::Null,
         },
     );
+    fields.insert(
+        "statuscategorychangedate".into(),
+        json!(jira_stamp(issue.changed)),
+    );
     fields.insert("created".into(), json!(jira_stamp(issue.created)));
     fields.insert("updated".into(), json!(jira_stamp(issue.updated)));
     if let Some(due) = &issue.due {
@@ -325,6 +394,12 @@ fn render(state: &State, issue: &FakeIssue, wanted: &HashSet<String>) -> Value {
         }
     };
     fields.insert("issuelinks".into(), links);
+    if state.omit_category_date {
+        fields.remove("statuscategorychangedate");
+    }
+    if state.omit_project.contains(&issue.id) {
+        fields.remove("project");
+    }
     if !wanted.is_empty() {
         fields.retain(|name, _| wanted.contains(name));
     }
@@ -345,19 +420,43 @@ fn wanted_fields(body: &Value) -> Vec<String> {
 /// The least minutes that a full sync sends: 90 days plus the margin of 60 minutes.
 pub const MIN_MINUTES: u64 = 90 * 24 * 60 + 60;
 
-/// `(project key, minutes)` of the one JQL form that a full sync sends. The window must hold the
-/// 90 days and the margin: fewer minutes is not the sync's JQL.
-fn parse_jql(jql: &str) -> Option<(String, u64)> {
+/// What the JQL of a sync says.
+struct Parsed {
+    project: String,
+    /// The minutes of the 90-day rule.
+    minutes: u64,
+    /// The minutes of the `updated` filter, in a delta.
+    delta: Option<u64>,
+}
+
+/// The two JQL forms that a sync sends: a full sync's, and a delta's, which adds
+/// `AND updated >= "-Dm"`. The window must hold the 90 days and the margin: fewer minutes is not the
+/// sync's JQL.
+fn parse_jql(jql: &str) -> Option<Parsed> {
     let rest = jql.strip_prefix("project = \"")?;
     let (key, rest) = rest.split_once('"')?;
     let rest =
         rest.strip_prefix(" AND (statusCategory != Done OR statusCategoryChangedDate >= \"-")?;
     let (minutes, rest) = rest.split_once("m\")")?;
-    if rest != " ORDER BY created ASC, key ASC" {
+    let minutes: u64 = minutes.parse().ok()?;
+    if minutes < MIN_MINUTES {
         return None;
     }
-    let minutes: u64 = minutes.parse().ok()?;
-    (minutes >= MIN_MINUTES).then(|| (key.to_owned(), minutes))
+    let delta = if rest == " ORDER BY created ASC, key ASC" {
+        None
+    } else {
+        let rest = rest.strip_prefix(" AND updated >= \"-")?;
+        let (delta, rest) = rest.split_once("m\"")?;
+        if rest != " ORDER BY created ASC, key ASC" {
+            return None;
+        }
+        Some(delta.parse().ok()?)
+    };
+    Some(Parsed {
+        project: key.to_owned(),
+        minutes,
+        delta,
+    })
 }
 
 fn search(state: &mut State, body: &Value) -> Reply {
@@ -366,12 +465,21 @@ fn search(state: &mut State, body: &Value) -> Reply {
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let Some((project, minutes)) = parse_jql(&jql) else {
+    let Some(Parsed {
+        project,
+        minutes,
+        delta,
+    }) = parse_jql(&jql)
+    else {
         state.unknown_jql.push(jql);
         return Reply::json(400, r#"{"errorMessages":["unknown JQL"]}"#);
     };
     state.jqls.push(jql);
     state.minutes.push(minutes);
+    if let Some(delta) = delta {
+        state.delta_minutes.push(delta);
+    }
+    let updated_from = delta.map(|d| state.now_secs.saturating_sub(d * 60));
     state.searches += 1;
     let wanted_list = wanted_fields(body);
     state.search_fields.push(wanted_list.clone());
@@ -380,7 +488,10 @@ fn search(state: &mut State, body: &Value) -> Reply {
     let mut found: Vec<&FakeIssue> = state
         .issues
         .iter()
+        .filter(|i| !state.hidden.contains(&i.id))
+        .map(|i| state.search_copy.get(&i.id).unwrap_or(i))
         .filter(|i| i.project == project && (i.category != "done" || i.changed >= cutoff))
+        .filter(|i| updated_from.is_none_or(|from| i.updated >= from))
         .collect();
     found.sort_by(|a, b| (a.created, &a.key).cmp(&(b.created, &b.key)));
     let size = state.page_size;
@@ -435,6 +546,7 @@ fn bulk(state: &mut State, body: &Value) -> Reply {
         return Reply::json(400, "{}");
     }
     state.bulk_requests.push(ids.clone());
+    state.bulk_fields.push(wanted_fields(body));
     let wanted: HashSet<String> = wanted_fields(body).into_iter().collect();
     let mut issues: Vec<(u64, Value)> = Vec::new();
     let mut errors: Vec<Value> = Vec::new();
@@ -449,6 +561,14 @@ fn bulk(state: &mut State, body: &Value) -> Reply {
         if let Some(issue) = state.issues.iter().find(|i| &i.id == id) {
             issues.push((id.parse().unwrap_or(0), render(state, issue, &wanted)));
         }
+    }
+    if let Some(id) = state.bulk_extra_issue.clone()
+        && let Some(issue) = state.issues.iter().find(|i| i.id == id)
+    {
+        issues.push((id.parse().unwrap_or(0), render(state, issue, &wanted)));
+    }
+    if let Some(id) = state.bulk_extra_error.clone() {
+        errors.push(json!({"id": id, "errorMessage": "not asked for"}));
     }
     issues.sort_by_key(|(id, _)| *id);
     let issues: Vec<Value> = issues.into_iter().map(|(_, v)| v).collect();

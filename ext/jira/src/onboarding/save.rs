@@ -470,5 +470,11 @@ pub fn config_bytes(config: &Config) -> Vec<u8> {
     if let Some(field) = &config.start_date_field {
         table.insert("start_date_field".to_owned(), text(field));
     }
+    if let Some(seconds) = config.sync_interval_seconds {
+        table.insert(
+            "sync_interval_seconds".to_owned(),
+            toml::Value::Integer(i64::from(seconds)),
+        );
+    }
     toml::to_string(&table).unwrap_or_default().into_bytes()
 }

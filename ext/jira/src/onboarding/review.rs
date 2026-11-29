@@ -24,7 +24,7 @@ use super::view::{FileLine, ReviewState, SaveResult};
 /// What will be written.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Plan {
-    /// The settings to write. Its `token_command` and `start_date_field` are kept from a valid
+    /// The settings to write. Its `token_command`, `start_date_field` and `sync_interval_seconds` are kept from a valid
     /// old `config.toml`.
     pub(super) config: Config,
     /// True if `config.toml` already says the same, so it is left alone.
@@ -205,6 +205,7 @@ impl Session {
             projects,
             token_command: None,
             start_date_field: None,
+            sync_interval_seconds: None,
         };
         let mut notes = Vec::new();
         if (self.env)(TOKEN_VAR).is_some() {
@@ -271,6 +272,7 @@ impl Session {
             (Content::Real, Some(old)) => {
                 config.token_command = old.token_command.clone();
                 config.start_date_field = old.start_date_field.clone();
+                config.sync_interval_seconds = old.sync_interval_seconds;
                 let same_projects = old.projects.len() == config.projects.len()
                     && old.projects.iter().all(|key| config.projects.contains(key));
                 unchanged = old.site == config.site && old.email == config.email && same_projects;
@@ -283,6 +285,9 @@ impl Session {
                 }
                 if old.start_date_field.is_some() {
                     kept.push("start_date_field");
+                }
+                if old.sync_interval_seconds.is_some() {
+                    kept.push("sync_interval_seconds");
                 }
                 if !kept.is_empty() {
                     notes.push(format!(

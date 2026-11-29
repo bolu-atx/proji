@@ -8,7 +8,9 @@ app ever uses the keychain again) can depend on it.
 **Status:** foundation, the action list, the app layout, the Jira setup check, the issue store with the first
 sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
 sidebar, a details summary and the sync status. The Rust and TSX code for these compiles, but **its tests have not
-been run**. The docs describe the target unless they say that something works today.
+been run**. Stories 3.1 to 3.4 added the Rust half of background sync (the schedule, the delta sync, retries and
+`Retry-After`, removal, the queue for "sync now"): it is written, **not run**, and has no TSX yet. The docs describe
+the target unless they say that something works today.
 
 ## Read first
 

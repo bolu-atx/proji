@@ -215,14 +215,14 @@ fn a_changed_start_field_forces_a_full_sync_and_never_mixes_dates() {
     );
     drop(opened);
 
-    // Issues 3 and 4 leave the sync scope (closed long ago). Issue 4 is gone for Jira.
+    // The search does not return issues 3 and 4 any more (it is out of date). Jira finds 3, and it is
+    // in scope, so it is saved fresh. Issue 4 cannot be looked up now (an error for that ID): it is
+    // kept as it is, and its old date, from the other field, is cleared.
     w.fake.with(|s| {
         for id in ["3", "4"] {
-            let issue = s.issues.iter_mut().find(|i| i.id == id).unwrap();
-            issue.category = "done".to_owned();
-            issue.changed = days_ago(300);
+            s.hidden.insert(id.to_owned());
         }
-        s.bulk_not_found.insert("4".to_owned());
+        s.bulk_failed.insert("4".to_owned());
         s.issues[0]
             .start
             .insert(CF2.to_owned(), serde_json::Value::Null);
@@ -277,7 +277,7 @@ fn a_changed_start_field_forces_a_full_sync_and_never_mixes_dates() {
     assert_eq!(
         (r4.start_date, r4.start_field),
         (None, None),
-        "not found: the old date is cleared"
+        "the lookup gave an error for it: kept, and the old date is cleared"
     );
     let looked_up = w.fake.with(|s| s.bulk_requests.last().cloned().unwrap());
     assert_eq!(
@@ -347,14 +347,13 @@ fn a_start_field_added_after_a_sync_looks_up_every_saved_issue_that_was_not_retu
     assert_eq!(row(opened.engine.store(), "3").unwrap().start_field, None);
     drop(opened);
 
-    // Issues 3 and 4 leave the scope. The settings now name a start field.
+    // The search stops returning issues 3 and 4 (it is out of date). The settings now name a start
+    // field.
     w.fake.with(|s| {
         for id in ["3", "4"] {
-            let issue = s.issues.iter_mut().find(|i| i.id == id).unwrap();
-            issue.category = "done".to_owned();
-            issue.changed = days_ago(300);
+            s.hidden.insert(id.to_owned());
         }
-        s.bulk_not_found.insert("4".to_owned());
+        s.bulk_failed.insert("4".to_owned());
         s.bulk_requests.clear();
     });
     w.config(SITE, &["APP"], Some(CF1));
@@ -368,7 +367,7 @@ fn a_start_field_added_after_a_sync_looks_up_every_saved_issue_that_was_not_retu
         (r3.start_date.as_deref(), r3.start_field.as_deref()),
         (Some("2027-06-01"), Some(CF1))
     );
-    // 4: not found: nothing is known, nothing is invented.
+    // 4: its lookup gave an error: it is kept, and nothing is invented.
     let r4 = row(store, "4").unwrap();
     assert_eq!((r4.start_date, r4.start_field), (None, None));
     // The context parent was refreshed through the parent lookup, with the new field.

@@ -2,7 +2,8 @@
 //
 // It calls the real `jira` module (`Library.open()`) and draws what Rust returns. It has no data
 // logic: every count, text and code comes from Rust. A row of text for each saved issue lets a
-// test read the saved data. A test presses "Sync now" to start another sync.
+// test read the saved data. A test presses "Sync now" to start another sync, or "Start syncing" to turn on the schedule (the
+// launch sync is a delta if a recent full sync was saved).
 
 import { mount, signal, Text, View } from "nsh";
 import { Button } from "nsh/base";
@@ -16,6 +17,7 @@ function Screen() {
   const changes = signal(0);
   const starts = signal(0);
   const outcome = signal("Start: none");
+  const scheduled = signal("Schedule: none");
   let session: Session | null = null;
 
   async function reload() {
@@ -33,6 +35,16 @@ function Screen() {
       starts.update((n) => n + 1);
       status.set(result.status);
       outcome.set(`Start #${starts()}: ${result.outcome}${result.problem ? ` (${result.problem.code})` : ""}`);
+    } catch (error) {
+      failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  async function schedule() {
+    if (!session) return;
+    try {
+      const result = await session.startSyncing();
+      scheduled.set(`Schedule: ${result.outcome}`);
+      status.set(result.status);
     } catch (error) {
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -63,6 +75,11 @@ function Screen() {
       <Text class="text-xs text-foreground">{`State: ${status()?.state ?? "none"}`}</Text>
       <Text class="text-xs text-foreground">{`Needs sync: ${status()?.needsFullSync ?? "none"}`}</Text>
       <Text class="text-xs text-foreground">{outcome()}</Text>
+      <Text class="text-xs text-foreground">{scheduled()}</Text>
+      <Text class="text-xs text-foreground">{`Sidebar: ${status()?.sidebarText ?? ""}`}</Text>
+      <Text class="text-xs text-foreground">
+        {`Busy: ${status()?.busy ?? "none"} Kind: ${status()?.kind ?? "none"} Queued: ${status()?.queued ?? "none"} Paused: ${status()?.paused ?? "none"}`}
+      </Text>
       <Text class="text-xs text-foreground">{`Change events: ${changes()}`}</Text>
       <Text class="text-xs text-foreground">{`Revision: ${status()?.revision ?? 0}`}</Text>
       <Text class="text-xs text-foreground">{`Account: ${status()?.accountId ?? "none"}`}</Text>
@@ -85,6 +102,13 @@ function Screen() {
           class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
         >
           <Text class="text-xs font-medium text-secondary-foreground">Sync now</Text>
+        </Button>
+        <Button
+          testID="schedule"
+          onPress={() => void schedule()}
+          class="rounded-md border border-input bg-secondary px-3 py-1.5 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Text class="text-xs font-medium text-secondary-foreground">Start syncing</Text>
         </Button>
         <Button
           testID="reload"

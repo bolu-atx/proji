@@ -13,13 +13,18 @@ pub const FILE_NAME: &str = "config.toml";
 
 /// Keys that look like a token. The file must not hold any of them.
 const TOKEN_KEYS: [&str; 5] = ["token", "api_token", "apitoken", "password", "secret"];
-const KNOWN_KEYS: [&str; 5] = [
+const KNOWN_KEYS: [&str; 6] = [
     "site",
     "email",
     "projects",
     "token_command",
     "start_date_field",
+    "sync_interval_seconds",
 ];
+/// The seconds between delta syncs when `sync_interval_seconds` is not set.
+pub const DEFAULT_SYNC_INTERVAL: u32 = 30;
+/// The least and the most seconds that `sync_interval_seconds` may be.
+pub const SYNC_INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 10..=3600;
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 /// The most project keys. Each is checked with its own request.
 pub const MAX_PROJECTS: usize = 50;
@@ -41,6 +46,15 @@ pub struct Config {
     pub token_command: Option<Vec<String>>,
     /// The ID of the start date field, such as `customfield_10015`.
     pub start_date_field: Option<String>,
+    /// The seconds between delta syncs, 10 to 3600. `None`: 30.
+    pub sync_interval_seconds: Option<u32>,
+}
+
+impl Config {
+    /// The seconds between delta syncs: the setting, or 30.
+    pub fn sync_interval(&self) -> u32 {
+        self.sync_interval_seconds.unwrap_or(DEFAULT_SYNC_INTERVAL)
+    }
 }
 
 impl std::fmt::Debug for Config {
@@ -51,6 +65,7 @@ impl std::fmt::Debug for Config {
             .field("projects", &self.projects)
             .field("token_command", &self.token_command.is_some())
             .field("start_date_field", &self.start_date_field)
+            .field("sync_interval_seconds", &self.sync_interval_seconds)
             .finish()
     }
 }
@@ -182,12 +197,14 @@ pub fn parse(text: &str, path: &Path, allow_http: bool) -> Result<Config, Config
     let projects = projects_of(&table)?;
     let token_command = token_command_of(&table)?;
     let start_date_field = start_field_of(&table)?;
+    let sync_interval_seconds = interval_of(&table)?;
     Ok(Config {
         site,
         email,
         projects,
         token_command,
         start_date_field,
+        sync_interval_seconds,
     })
 }
 
@@ -370,6 +387,25 @@ fn start_field_of(table: &toml::Table) -> Result<Option<String>, ConfigError> {
         ));
     }
     Ok(Some(text.to_owned()))
+}
+
+fn interval_of(table: &toml::Table) -> Result<Option<u32>, ConfigError> {
+    let Some(value) = table.get("sync_interval_seconds") else {
+        return Ok(None);
+    };
+    let seconds = match value {
+        toml::Value::Integer(number) => u32::try_from(*number)
+            .ok()
+            .filter(|seconds| SYNC_INTERVAL_RANGE.contains(seconds)),
+        _ => None,
+    };
+    seconds.map(Some).ok_or_else(|| {
+        invalid(
+            Some("sync_interval_seconds"),
+            "Set `sync_interval_seconds` to a whole number from 10 to 3600, or remove it."
+                .to_owned(),
+        )
+    })
 }
 
 /// The path of the settings file in `dir`.

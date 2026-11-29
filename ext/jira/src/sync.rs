@@ -1,21 +1,27 @@
-//! The full sync: read everything from Jira first, then save it in one transaction.
+//! The sync: read everything from Jira first, then save it in one transaction.
 //!
-//! - `fetch.rs` does all the network work and parsing and returns a finished `Batch`.
+//! - `fetch.rs` (full sync) and `delta.rs` (only what changed) do all the network work and parsing and
+//!   return a finished `Batch`. `removal.rs` decides which saved issues go, in a full sync only.
 //! - `store/save.rs` saves it in one short transaction.
 //! - `engine.rs` runs one sync at a time on its own thread, keeps the status and sends the events.
+//!   `schedule.rs` decides when the next automatic sync starts, `kind.rs` which kind it is.
 //!
 //! A sync that fails, is stopped or reads partial data saves nothing, not even the sync time.
-//! No issue is ever removed here (story 3.3 does that), except context issues that nothing needs.
+//! Only a full sync that read every page removes issues, after a lookup by ID (see `removal.rs`).
 
 pub mod cancel;
 pub mod clock;
+pub mod delta;
 pub mod engine;
 pub mod fetch;
 pub mod jql;
+pub mod kind;
 pub mod lock;
 pub mod open;
 pub mod plan;
 pub mod problem;
+pub mod removal;
+pub mod schedule;
 pub mod status;
 
 use nsh_core::prelude::PropEnum;
@@ -91,6 +97,8 @@ pub enum Phase {
     Parents,
     /// Looking up dates after a start field change.
     Dates,
+    /// Checking the saved issues that the search did not return, before any of them is removed.
+    Checking,
     /// Saving.
     Saving,
 }
@@ -136,6 +144,7 @@ impl Progress {
                 self.context, self.issues
             ),
             Phase::Dates => "Looking up start dates after the start field changed.".to_owned(),
+            Phase::Checking => "Checking saved issues that the search did not return.".to_owned(),
             Phase::Saving => format!("Saving {} issues.", self.issues),
         }
     }

@@ -56,7 +56,7 @@ export function scenarioOpen(name: string): () => Promise<SessionLike> {
           createStandIn({
             status: sampleStatus({
               summary: "Synced 26 issues and 1 context issue at 2026-11-20T09:30:00Z. The last sync failed at 2026-11-29T08:00:00Z: Jira could not be reached.",
-              lastFailure: { at: "2026-11-29T08:00:00Z", problem: NO_NETWORK },
+              lastFailure: { at: "2026-11-29T08:00:00Z", atText: "08:00", problem: NO_NETWORK },
             }),
             attention: { problem: NO_NETWORK, setup: false },
             staleText: "Showing the issues saved at 2026-11-20T09:30:00Z.",

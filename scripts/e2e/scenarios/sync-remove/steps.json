@@ -1,0 +1,5 @@
+[
+  {"test": "sync-first.test.tsx"},
+  {"mutate": [{"op": "remove", "id": "90020"}, {"op": "patch", "id": "90012", "patch": {"search_hidden": true}}]},
+  {"test": "sync-remove.test.tsx"}
+]

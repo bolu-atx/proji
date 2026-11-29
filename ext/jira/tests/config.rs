@@ -346,3 +346,34 @@ fn at_most_fifty_projects_are_accepted() {
     assert_eq!(error.setting.as_deref(), Some("projects"));
     assert!(error.fix.contains("at most 50"), "{}", error.fix);
 }
+
+#[test]
+fn sync_interval_seconds_is_optional_with_a_default_of_30() {
+    let config = parse(&config_text(&["APP"])).unwrap();
+    assert_eq!(config.sync_interval_seconds, None);
+    assert_eq!(config.sync_interval(), 30);
+}
+
+#[test]
+fn sync_interval_seconds_accepts_10_to_3600_and_nothing_else() {
+    let with = |value: &str| {
+        parse(&format!(
+            "site = \"https://x.net\"\nemail = \"a@b.c\"\nprojects = [\"APP\"]\nsync_interval_seconds = {value}\n"
+        ))
+    };
+    for good in ["10", "30", "3600"] {
+        let config = with(good).unwrap();
+        assert_eq!(config.sync_interval().to_string(), good);
+    }
+    for bad in [
+        "9", "3601", "0", "-30", "30.0", "\"30\"", "true", "[30]", "1e2",
+    ] {
+        let error = with(bad).unwrap_err();
+        assert_eq!(error.kind, ConfigErrorKind::Invalid, "{bad}");
+        assert_eq!(
+            error.setting.as_deref(),
+            Some("sync_interval_seconds"),
+            "{bad}"
+        );
+    }
+}

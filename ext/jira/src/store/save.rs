@@ -14,11 +14,15 @@ use crate::account::{Account, ProjectInfo};
 use crate::day::Day;
 use crate::issue::{DateField, Direction, Field, Issue, IssueRef, Link};
 use crate::store::read::StoredState;
-use crate::store::{Store, StoreError};
+use crate::store::{Store, StoreError, change, remove};
+use crate::sync::kind::Kind;
 
 /// What one sync saves. Every list is plain data.
 #[derive(Debug, Clone)]
 pub struct Batch {
+    /// A full sync or a delta. A delta removes nothing and does not touch the project rows or the
+    /// full sync state.
+    pub kind: Kind,
     /// When the sync started (UTC, `YYYY-MM-DDTHH:MM:SSZ`), taken before the first request.
     pub started_at: String,
     /// When the network work ended.
@@ -27,8 +31,10 @@ pub struct Batch {
     pub account: Account,
     /// The configured start date field, if any.
     pub start_field: Option<String>,
-    /// The configured projects, as Jira described them.
+    /// The configured projects, as Jira described them. Empty in a delta.
     pub projects: Vec<ProjectInfo>,
+    /// The project keys of the settings, as written. A full sync saves them as its scope.
+    pub config_projects: Vec<String>,
     /// The issues the search returned. One entry for each ID.
     pub issues: Vec<Issue>,
     /// Parents (and parents of parents) found by ID. Not in `issues`.
@@ -38,6 +44,10 @@ pub struct Batch {
     /// Start dates found by ID for issues that were not returned, after the start field changed:
     /// `Some(day)` or `None` for a date that is empty in Jira. Only known results are listed.
     pub start_dates: Vec<(String, Option<Day>)>,
+    /// Saved normal issues that a full sync found are no longer in scope, or not available. Each
+    /// one becomes a context issue (with its fresh data from `context`, if Jira sent any) and stays
+    /// only if a saved issue needs it as a parent. One that is also in `unavailable` never stays.
+    pub gone: Vec<String>,
 }
 
 /// One step of the save. The hook runs after the step's work.
@@ -51,6 +61,8 @@ pub enum Step {
     Issues,
     /// Save the context issues.
     Context,
+    /// Turn the issues that went out of scope into context issues.
+    Gone,
     /// Fix start dates from another field.
     StartDates,
     /// Save and remove links.
@@ -66,11 +78,12 @@ pub enum Step {
 }
 
 /// Every step, in order.
-pub const STEPS: [Step; 10] = [
+pub const STEPS: [Step; 11] = [
     Step::Account,
     Step::Projects,
     Step::Issues,
     Step::Context,
+    Step::Gone,
     Step::StartDates,
     Step::Links,
     Step::Parents,
@@ -82,8 +95,13 @@ pub const STEPS: [Step; 10] = [
 /// What a save did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Saved {
-    /// The new revision.
+    /// The revision after the save. A delta that changed nothing keeps the old one.
     pub revision: i64,
+    /// False only for a delta that changed nothing that a screen shows.
+    pub changed: bool,
+    /// For a full sync: how many saved issues are no longer normal issues because they went out of
+    /// scope or are not available (each may stay as a context issue). `None` for a delta.
+    pub removed: Option<usize>,
     /// Issues the sync returned.
     pub issues: usize,
     /// Context issues saved after the sync.
@@ -354,6 +372,7 @@ fn check_batch(batch: &Batch) -> Result<(), StoreError> {
             return Err(bad("two issues have the same ID"));
         }
     }
+    let returned = seen.clone();
     for issue in &batch.context {
         if !seen.insert(issue.id.as_str()) {
             return Err(bad("a context issue is also a returned issue"));
@@ -361,6 +380,18 @@ fn check_batch(batch: &Batch) -> Result<(), StoreError> {
     }
     if batch.account.account_id.is_empty() {
         return Err(bad("the account has no ID"));
+    }
+    let mut gone: HashSet<&str> = HashSet::new();
+    for id in &batch.gone {
+        // An issue that this sync returned is in scope. It can never be removed.
+        if returned.contains(id.as_str()) || !gone.insert(id.as_str()) {
+            return Err(bad(
+                "an issue to remove is also returned, or is listed twice",
+            ));
+        }
+    }
+    if batch.kind == Kind::Delta && !batch.gone.is_empty() {
+        return Err(bad("a delta sync cannot remove issues"));
     }
     Ok(())
 }
@@ -376,6 +407,13 @@ pub fn save(
     store.write(|tx| {
         let at = batch.started_at.as_str();
         let field = batch.start_field.as_deref();
+        let delta = batch.kind == Kind::Delta;
+        // A delta that changes nothing keeps the revision (see `store/change.rs`).
+        let before = if delta {
+            Some(change::fingerprint(tx)?)
+        } else {
+            None
+        };
 
         // Account. One file holds one account's data. A different account on the same site is
         // refused, because two accounts see different issues and "My issues" would mix them.
@@ -411,6 +449,14 @@ pub fn save(
             upsert_issue(tx, issue, true, field, at)?;
         }
         hook(Step::Context)?;
+
+        // The issues that went out of scope are context issues from here on. Whether one stays is
+        // decided below, after every other change of this save.
+        let removed = (!delta)
+            .then(|| remove::count_normal(tx, &batch.gone))
+            .transpose()?;
+        remove::mark_gone(tx, &batch.gone)?;
+        hook(Step::Gone)?;
 
         // Start dates from another field. A date that was found by ID is replaced by that known
         // result. Every date that still comes from another field is cleared: a date from the old
@@ -448,47 +494,92 @@ pub fn save(
             )?;
         }
         // A parent that Jira says is not available: a saved CONTEXT row for it is stale, so it is
-        // deleted here (never a normal row). Its own context parents go in the cleanup below if
-        // nothing else needs them, because the chain is followed from normal issues only.
-        for id in &batch.unavailable {
-            tx.execute("DELETE FROM issues WHERE id = ?1 AND is_context = 1", [id])?;
+        // deleted here (never a normal row, except one that just went out of scope: it was turned
+        // into a context issue above, and it cannot stay). Its own context parents go in the cleanup
+        // below if nothing else needs them, because the chain is followed from normal issues only.
+        // A delta removes nothing: it never saved the parents that it finds unavailable.
+        if !delta {
+            let gone: HashSet<&str> = batch.gone.iter().map(String::as_str).collect();
+            let released: Vec<String> = batch
+                .unavailable
+                .iter()
+                .filter(|id| gone.contains(id.as_str()))
+                .cloned()
+                .collect();
+            remove::release_links(tx, &released)?;
+            for id in &batch.unavailable {
+                tx.execute("DELETE FROM issues WHERE id = ?1 AND is_context = 1", [id])?;
+            }
         }
         hook(Step::Parents)?;
 
         // The only rows that are ever removed: context issues that no issue needs (reached from a
         // normal issue through `parent_id`, so a loop of unneeded ones goes too), and the notes
-        // and link details that nothing refers to.
+        // and link details that nothing refers to. A delta removes no issue.
+        if !delta {
+            let unneeded = remove::unneeded_context(tx)?;
+            let gone: HashSet<&str> = batch.gone.iter().map(String::as_str).collect();
+            let released: Vec<String> = unneeded
+                .iter()
+                .filter(|id| gone.contains(id.as_str()))
+                .cloned()
+                .collect();
+            remove::release_links(tx, &released)?;
+            remove::delete_issues(tx, &unneeded)?;
+        }
         tx.execute_batch(
-            "WITH RECURSIVE needed (id) AS (
-                 SELECT parent_id FROM issues WHERE is_context = 0 AND parent_id IS NOT NULL
-                 UNION
-                 SELECT i.parent_id FROM issues i JOIN needed n ON i.id = n.id
-                 WHERE i.parent_id IS NOT NULL)
-             DELETE FROM issues WHERE is_context = 1 AND id NOT IN (SELECT id FROM needed);
-             DELETE FROM parent_unavailable
+            "DELETE FROM parent_unavailable
                  WHERE parent_id NOT IN (SELECT parent_id FROM issues WHERE parent_id IS NOT NULL);
              DELETE FROM link_targets WHERE id NOT IN
                  (SELECT source_id FROM links UNION SELECT target_id FROM links);",
         )?;
         hook(Step::Cleanup)?;
 
-        let context: i64 = tx.query_row(
-            "SELECT count(*) FROM issues WHERE is_context = 1",
+        // The counts are the saved totals, never the size of this sync's reply (a delta returns
+        // only a few issues).
+        let count = |context: i64| -> Result<i64, StoreError> {
+            Ok(tx.query_row(
+                "SELECT count(*) FROM issues WHERE is_context = ?1",
+                [context],
+                |row| row.get(0),
+            )?)
+        };
+        let (issues, context) = (count(0)?, count(1)?);
+        let (previous, old_projects, old_full_at, old_full_projects): (
+            i64,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+        ) = tx.query_row(
+            "SELECT revision, project_count, last_full_finished_at, full_projects
+             FROM sync_state WHERE id = 1",
             [],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
-        // The projects of THIS sync. Rows of projects that left the settings stay in `projects`.
-        let projects = batch.projects.len() as i64;
-        let previous: i64 =
-            tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
-                row.get(0)
-            })?;
-        let revision = previous + 1;
+        // Only a full sync describes the projects and the scope of the full sync. Rows of projects
+        // that left the settings stay in `projects`.
+        let (projects, full_at, full_projects) = if delta {
+            (old_projects, old_full_at, old_full_projects)
+        } else {
+            let mut keys = batch.config_projects.clone();
+            keys.sort();
+            (
+                Some(batch.projects.len() as i64),
+                Some(batch.finished_at.clone()),
+                Some(serde_json::to_string(&keys).unwrap_or_else(|_| "[]".to_owned())),
+            )
+        };
+        let changed = match before {
+            Some(before) => before != change::fingerprint(tx)?,
+            None => true,
+        };
+        let revision = previous + i64::from(changed);
         tx.execute(
             "UPDATE sync_state SET revision = ?1, account_id = ?2, account_name = ?3,
                  start_field = ?4, last_started_at = ?5, last_finished_at = ?6,
                  issue_count = ?7, context_count = ?8, project_count = ?9,
-                 unreadable_links = ?10, incomplete_link_lists = ?11
+                 unreadable_links = ?10, incomplete_link_lists = ?11,
+                 last_full_finished_at = ?12, full_projects = ?13
              WHERE id = 1",
             rusqlite::params![
                 revision,
@@ -497,17 +588,21 @@ pub fn save(
                 field,
                 at,
                 batch.finished_at,
-                batch.issues.len() as i64,
+                issues,
                 context,
                 projects,
                 plan.unreadable as i64,
-                plan.incomplete_lists as i64
+                plan.incomplete_lists as i64,
+                full_at,
+                full_projects
             ],
         )?;
         hook(Step::SyncState)?;
         hook(Step::BeforeCommit)?;
         Ok(Saved {
             revision,
+            changed,
+            removed,
             issues: batch.issues.len(),
             context: usize::try_from(context).unwrap_or(0),
             unreadable_links: plan.unreadable,
@@ -520,11 +615,13 @@ pub fn save(
                 start_field: batch.start_field.clone(),
                 last_started_at: Some(batch.started_at.clone()),
                 last_finished_at: Some(batch.finished_at.clone()),
-                issue_count: Some(batch.issues.len() as i64),
+                issue_count: Some(issues),
                 context_count: Some(context),
-                project_count: Some(projects),
+                project_count: projects,
                 unreadable_links: plan.unreadable as i64,
                 incomplete_link_lists: plan.incomplete_lists as i64,
+                last_full_finished_at: full_at,
+                full_projects: full_projects.and_then(|text| serde_json::from_str(&text).ok()),
             },
         })
     })
@@ -537,6 +634,8 @@ pub struct Known {
     pub normal: HashSet<String>,
     /// IDs of saved context issues, to refresh.
     pub context: Vec<String>,
+    /// IDs of parents that Jira said are not available at the last look.
+    pub unavailable: HashSet<String>,
     /// The saved account ID, if there was a sync.
     pub account_id: Option<String>,
     /// The saved start field.
@@ -562,6 +661,10 @@ pub fn known(store: &Store) -> Result<Known, StoreError> {
             }
         }
         known.context.sort();
+        let mut marks = tx.prepare("SELECT parent_id FROM parent_unavailable")?;
+        for row in marks.query_map([], |row| row.get::<_, String>(0))? {
+            known.unavailable.insert(row?);
+        }
         let (account, field, started): (Option<String>, Option<String>, Option<String>) = tx
             .query_row(
                 "SELECT account_id, start_field, last_started_at FROM sync_state WHERE id = 1",

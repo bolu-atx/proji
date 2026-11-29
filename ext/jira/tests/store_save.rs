@@ -423,10 +423,11 @@ fn the_project_count_is_this_syncs_and_old_project_rows_stay() {
     });
     commit(&store, &first);
     assert_eq!(read::state(&store).unwrap().project_count, Some(2));
-    // The next sync has one project and one issue. The count and the issue count are its own.
+    // The next sync has one project and one issue. The project count is its own. The issue count is
+    // the saved total (story 3.1): the save itself removes nothing, so issues 2 and 3 are still there.
     let saved = commit(&store, &batch(T2, vec![issue("1", "APP-1")]));
     let state = read::state(&store).unwrap();
-    assert_eq!((state.project_count, state.issue_count), (Some(1), Some(1)));
+    assert_eq!((state.project_count, state.issue_count), (Some(1), Some(3)));
     assert_eq!(saved.state, state, "what a save reports is what it wrote");
     let rows: i64 = store
         .read(|tx| Ok(tx.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?))

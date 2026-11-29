@@ -35,7 +35,9 @@ dates are cleared.
   no start field, the timeline still works with due dates. If the chosen field
   is no longer available, show a setup error. Do not choose another field.
 - Changing the start field needs a full sync. Until it succeeds, keep the old
-  dates and say that they are old. Do not mix dates from two fields.
+  dates and say that they are old. Do not mix dates from two fields. Since story 3.3 the
+  saved issues that the sync did not return are looked up by ID in the same lookup that decides
+  removals: one with an error keeps its row and loses its old date (written, not run).
 - Get both dates in every full and delta sync. Save them with the issue. If a
   date becomes empty in Jira, clear the saved date. A field that is missing from
   the response is unknown, not empty. See "What story 2.3 decided" below.

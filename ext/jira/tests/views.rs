@@ -88,8 +88,17 @@ fn query(view: &str, layout: Layout) -> ViewQuery {
     }
 }
 
+/// A fixed time and zone, so the words about time are the same on every Mac.
+fn shown() -> jira::sync::clock::Shown {
+    jira::sync::clock::Shown {
+        now: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000),
+        mono: std::time::Duration::ZERO,
+        zone: jira::sync::clock::fixed_zone(2 * 3600),
+    }
+}
+
 fn read(store: &Store, q: &ViewQuery) -> ViewRead {
-    read_view(store, q, YEAR).unwrap()
+    read_view(store, q, YEAR, &shown()).unwrap()
 }
 
 fn ids(read: &ViewRead) -> Vec<&str> {
@@ -741,4 +750,19 @@ fn only_setup_problems_ask_for_the_setup_check() {
         problem(ProblemCode::StoreDamaged),
     );
     assert!(read.rows.is_empty() && read.attention.is_some());
+}
+
+#[test]
+fn the_saved_at_sentence_uses_local_words_and_never_raw_utc() {
+    let (_d, store) = new_store();
+    // Nothing saved yet: no sentence.
+    assert_eq!(read(&store, &query("all", Layout::Tree)).stale_text, None);
+    save_all(&store, &[mk("1", "APP-1", 1)], &[], &[]);
+    // T1 is 10:00 UTC on the day of `shown()`'s "now". The zone is +2 hours, so it reads 12:00.
+    assert_eq!(
+        read(&store, &query("all", Layout::Tree))
+            .stale_text
+            .as_deref(),
+        Some("Showing the issues saved at 12:00.")
+    );
 }
