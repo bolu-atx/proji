@@ -1,0 +1,113 @@
+# Architecture
+
+**Works today:** TSX calls a synchronous Rust function. Everything else here is
+the target design. The NSH risks below are not resolved.
+
+```
+TSX UI ── async calls ──> ext/jira ──> SQLite
+       <─ change events ─          └─> Jira Cloud REST v3
+```
+
+## Boundaries
+
+| Part | Owns | Must not |
+| --- | --- | --- |
+| TSX | Layout, input, focus, selection, view state | Call Jira, open SQLite or read tokens |
+| Action list (TSX) | Actions, shortcuts, contexts and hints. See [shortcuts.md](shortcuts.md) | Hold issue data or bypass the Rust API |
+| Rust API | Typed calls and change events for TSX | Contain sync or SQL logic |
+| Jira client | Auth, requests, paging, retries, parsing | Write to SQLite |
+| Store | Schema, queries, transactions | Make network requests |
+| Sync | Schedule, full and delta sync, removal | Know about the UI |
+
+The UI reads issues from SQLite through Rust. Explicit Jira searches are the
+exception. A change event tells the UI what to read again. It does not carry a
+second copy of the data.
+
+Opening an issue shows cached details first. Rust fetches them if they are
+missing or stale.
+
+## Data rules
+
+- Use one database per Jira site.
+- Use Jira's issue ID as the primary key. Issue keys can change when an issue
+  moves, so store the key as data.
+- Store account IDs for people, not only display names. Assignment needs them.
+- Planned tables: `projects`, `issues`, `details` (including comments),
+  `links`, `versions` and `sync_state`.
+- SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
+  that exists nowhere else.
+
+## Sync rules
+
+| Trigger | Action |
+| --- | --- |
+| Launch | Show the cache. Then run a delta sync, or a full sync if there is no previous sync |
+| Every 30 seconds | Delta sync with a 3-minute overlap. The interval is configurable |
+| Every 30 minutes | Full sync |
+| `Cmd+R` | Full sync, plus the open issue and versions |
+
+By default, sync covers open issues and issues closed in the last 7 days.
+
+These rules must always hold. Each one needs a test:
+
+1. Only one sync runs at a time. If a delta is running, `Cmd+R` queues one full
+   sync. Repeated presses do not queue more.
+2. Save fetched issues and the new sync time in one transaction. The sync time
+   is when the sync started, not when it ended.
+3. A failed or partial sync changes neither the cached issues nor the sync
+   time.
+4. Remove issues only after a full sync reads every page with no row cap. Do
+   not remove issues after a delta sync. Sort full syncs by creation date,
+   oldest first, because an edit can move an issue between pages sorted by
+   update time. A missing issue is only a candidate. Look it up by ID, and
+   remove it only if a successful lookup shows that it is outside the sync
+   scope or not available. If the lookup fails, keep the issue. Removal does
+   not prove that Jira deleted it.
+5. If a moved issue keeps its ID, update its row. Do not create a second one.
+6. Every request has a timeout. Retries have a limit. All requests, including
+   `Cmd+R`, obey `Retry-After`.
+7. The cache stays readable during a sync and after an error.
+
+## Credentials
+
+Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then the
+macOS keychain through Rust's `keyring` crate. Run `token_command` without a
+shell. NSH `Storage` is plaintext, so never use it for tokens. Redact tokens in
+errors and debug output.
+
+## Reference code in ghit
+
+Paths are relative to `../ghit/crates/ghit-core/src`. The reviewed commit is
+`18578e8`.
+
+| Source | Use |
+| --- | --- |
+| `jira/{auth,search,query,detail,meta}.rs` | Copy and adapt, with tests |
+| `model/adf.rs` | Copy and adapt the Jira rich-text converter, with tests |
+| `jira/sync.rs`, `store.rs` | Reference only. Write new code |
+| `../../../scripts/e2e/mock_jira.py` and its fixtures | Adapt for sync tests |
+
+Copied tests define the behavior to keep. Change a copied test only for an
+intended difference, and say why in the PR.
+
+Do not copy these behaviors:
+
+- Using the number in an issue key as its identity
+- One global project key
+- GitHub repository setup and PR sync
+- No removal of deleted or moved issues
+- Requests without timeouts or retries
+- A 500-row cap with no way to get the remaining rows
+
+## NSH risks to test first
+
+| Risk | What must work |
+| --- | --- |
+| Background updates | A Rust task updates the UI while the user types and scrolls. Use NSH's documented task pattern. Its docs do not say whether callbacks are safe from any thread |
+| List performance | 5,000 grouped rows meet the targets in [vision.md](vision.md) |
+| List keyboard use | Selection, collapse and `j`/`k` work. The NSH docs we read do not describe them for `List` |
+| Shortcuts | Partly tested: `g i` works and does not run while the user types. Test focus changes, dialogs, `Cmd` keys during a sequence, and the packaged app |
+| Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild |
+
+If background updates or list performance fail, review this design before
+building features on it.

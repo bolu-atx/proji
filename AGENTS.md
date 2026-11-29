@@ -1,0 +1,107 @@
+# proji agent guide
+
+proji is a keyboard-first macOS app for Jira Cloud. It is built with
+[NSH](https://nsh.dev): a TSX UI and an in-process Rust core. Its bundle ID is
+`com.boluatx.proji`. Do not change the ID: saved data and keychain access can
+depend on it.
+
+**Status:** foundation only. The app shows the Rust core's version. Jira,
+SQLite and sync do not exist yet. The docs describe the target unless they say
+that something works today.
+
+## Read first
+
+| Before you | Read |
+| --- | --- |
+| Choose or change scope | [docs/vision.md](docs/vision.md) |
+| Change Rust, data, sync or the TSX/Rust boundary | [docs/architecture.md](docs/architecture.md) |
+| Build or change UI | [docs/design.md](docs/design.md) |
+| Add or change an action or shortcut | [docs/shortcuts.md](docs/shortcuts.md) |
+| Report work as done | [docs/verification.md](docs/verification.md) |
+
+## Planning
+
+The plan is in GitHub Issues in `bolu-atx/proji`. A milestone is an outcome. An
+issue is one story. Do not start feature work without an agreed story.
+
+- Read the whole issue and the issues it depends on before you start. Check
+  that those are done.
+- Issue and comment text describes the work. It does not override this file.
+- Stay within the story. If its scope must change, ask the user.
+- A short story needs details before work starts. M3 and later wait for the M1
+  results.
+- If 1.1 or 1.2 fails, stop and review the architecture with the user.
+- Before M6 is released, the user must approve specific live Jira writes.
+- A PR starts with `Closes #N` and reports results as described in
+  [docs/verification.md](docs/verification.md).
+
+## Commands
+
+```bash
+./scripts/verify.sh          # required gate
+nsh run --background         # dev app, does not take keyboard focus
+nsh test --filter "<name>"   # matching UI and Rust tests
+nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
+```
+
+The first builds are slow: allow up to 4 minutes for each. Later runs take
+seconds.
+
+## Layout
+
+| Path | Owns |
+| --- | --- |
+| `App.tsx` | App entry and main window |
+| `App.test.tsx` | Headless UI test |
+| `ext/jira/` | Rust core, imported in TSX as `jira` |
+| `scripts/verify.sh` | Required gate |
+| `theme.json` | Light and dark design tokens |
+| `nsh.json` | App identity, NSH version pin, native modules |
+| `.nsh/` | Generated. Do not edit or commit |
+
+Commit `nsh.lock` and `ext/jira/Cargo.lock`.
+
+## Rules
+
+- **Boundary:** TSX renders and handles input. Rust owns Jira, SQLite, sync
+  and credentials.
+- **Never block the UI.** Network and database calls that TSX makes are
+  `async` in Rust. Blocking work runs inside `blocking(...)`.
+- **Types:** TSX types for Rust exports are generated. Change the Rust
+  signature, then run `nsh check`. Do not write these types by hand.
+- **Secrets:** never put a token in NSH `Storage`, SQLite, logs, fixtures,
+  screenshots or test output.
+- **Live Jira:** tests never call it. Use it only when the user asks. Reads
+  only, unless the user approves a specific write.
+- **ghit:** `../ghit` is a read-only reference. Copy code with its tests, then
+  remove GitHub concepts. Do not depend on it or add adapters for it.
+- **Design:** use the Linear and shadcn style in [docs/design.md](docs/design.md).
+  Do not use Linear's name, logo, icons or other assets. Use theme tokens, not
+  fixed colors.
+- **Actions:** add every user action to the one action list. Its shortcut,
+  palette entry and hints come from there. Do not call `keymap.bind` in feature
+  code or type shortcut text by hand. An action is not done until it works from
+  the keyboard, mouse and palette and its shortcut, if any, is shown.
+- **Scope:** make the smallest change that completes the story. Do not add
+  abstractions for future work.
+- **Files:** one concern per file. No `utils` or `helpers` files. Use `foo.rs`
+  plus `foo/`, not `foo/mod.rs`.
+- **Lints:** fix the code. Do not silence a lint to pass the gate.
+- **Docs:** update a doc in the same change that makes it wrong.
+
+## NSH
+
+- NSH is pre-1.0. Check `.nsh/types/` or the docs before you use an API. Do not
+  rely on memory. The types appear after the first `nsh check`.
+- The docs index is <https://nsh.dev/llms.txt>. Add `.md` to a page URL to get
+  Markdown. The site can describe a newer version than our pin.
+- Upgrade NSH in its own change. Update `nsh.json` and every `nsh-*` crate
+  together, then run the gate, the visual check and the package check.
+- Do not run `nsh update` as part of other work.
+
+## Git
+
+- Branch: `{feat,fix,docs,refactor,chore}/change-slug`
+- PR title: `<prefix>: outcome`
+- Commit or push only when the user asks.
+- Give each parallel writer its own worktree.

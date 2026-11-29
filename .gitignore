@@ -1,0 +1,8 @@
+.nsh/
+target/
+.worktrees/
+.env
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.claude/settings.local.json

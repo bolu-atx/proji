@@ -1,0 +1,5 @@
+# One toolchain for every build. Bump it on purpose, in its own change.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

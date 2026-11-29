@@ -1,0 +1,75 @@
+# Vision
+
+proji makes daily Jira work fast and calm. Open the app, see your work at once, and
+move through it from the keyboard, even when Jira is slow or offline.
+
+The app is for one person who works in Jira Cloud on a Mac. Jira stays the
+source of truth. The app keeps a local copy to make reading fast.
+
+## Goals
+
+1. **Instant:** show cached issues without waiting for the network.
+2. **Trustworthy:** show the last sync time and any error. Never show a failed
+   or partial sync as complete.
+3. **Keyboard-first:** every action works from the keyboard and mouse, and is
+   in the command palette. The app shows its shortcuts where people need them.
+   See [shortcuts.md](shortcuts.md).
+4. **Focused:** a dense, quiet, Linear-like interface in light and dark themes.
+5. **Private:** data goes only between this Mac and the user's Jira site. No
+   telemetry. Tokens come from the environment, a token command or the
+   keychain. The app saves them only in the keychain.
+
+## First release
+
+- My Issues, All Issues and project views
+- Issues grouped by status, with collapse, sort and filter
+- Issue details: description, comments, links, sub-issues and properties
+- Shortcuts, `g` sequences, a hint bar and a searchable `?` help screen
+- Command palette, local search and Jira search
+- Background sync, forced refresh and visible sync status
+- Open in browser and copy issue key
+
+Status changes, assignment and comments come next. ghit has none of these for
+Jira, so they are new work.
+
+## Not in the first release
+
+GitHub PRs and their links to issues, dependency maps, boards, sprints, custom
+fields, issue creation, offline writes, Jira Server or Data Center, multiple
+Jira sites, and platforms other than macOS.
+
+## Principles
+
+- **Speed is a feature.** Interaction never waits for the network.
+- **Honest state beats a clean screen.** Show stale, loading and failed states.
+- **Do less, well.** This is not a full Jira replacement.
+- **Prove risky parts first.** NSH is new. Test it before we depend on it.
+
+## Performance targets
+
+These targets are agreed but not yet measured. Measure with 5,000 cached issues in a packaged release build.
+
+| Measure | Target |
+| --- | --- |
+| Launch to cached list | under 1 second |
+| Key press to visible selection change | under 50 ms |
+| Open an issue with cached details | under 100 ms |
+| List scrolling | no visible stutter |
+
+## Decisions
+
+**Agreed:** NSH for the UI, a modern Linear and shadcn look
+([design.md](design.md)), local SQLite, periodic sync and
+forced refresh, plus:
+
+| Topic | Decision |
+| --- | --- |
+| Name | proji |
+| Bundle ID | `com.boluatx.proji` |
+| Writes | After the read-only release |
+| Jira scope | One site, many projects |
+| GitHub PRs | Left out |
+| Platform | macOS only |
+| Architecture | TSX UI with an in-process Rust core |
+| ghit code | Copy the useful parts and their tests |
+| Testing | ghit's approach: unit tests and a mock Jira server |

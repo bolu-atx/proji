@@ -1,0 +1,169 @@
+# Design
+
+The app should look modern, quiet and precise. Follow Linear for layout,
+density and keyboard use. Follow shadcn/ui for tokens and component style. Use
+our own name, icons and colors. Do not use Linear's logo, icons or other
+assets.
+
+**Works today:** the colors and radius in [`theme.json`](../theme.json). The
+shared components, icons, Inter font and app layout do not exist yet. We tried
+the colors, main sizes and focus styles in a temporary mockup, not in the app.
+
+## Principles
+
+1. **Content first.** Issue titles stand out most. Keys, dates and labels are
+   quieter.
+2. **Neutral surfaces.** Indigo is for primary actions, focus and done status.
+   Other status colors also have a meaning. Do not use color as decoration.
+3. **Borders before shadows.** Separate panes with 1pt borders. Only floating
+   items, such as menus, dialogs and the command palette, have large shadows.
+   Do not put cards inside cards. Do not use gradients.
+4. **Dense, not cramped.** Use small text with clear alignment and spacing.
+5. **The keyboard is always visible.** Focus and selection are easy to see and
+   look different from each other.
+
+## Tokens
+
+`theme.json` uses shadcn's token names. All values must be inside `cssVars`.
+The app follows the system's light or dark setting.
+
+| Use | Token |
+| --- | --- |
+| Main area and detail pane | `background` |
+| Sidebar | `sidebar`; selected item: `sidebar-accent` |
+| Group header | `muted` |
+| Selected row | `accent` |
+| Hovered row | `accent` at 50% |
+| Main and secondary text | `foreground`, `muted-foreground` |
+| Pane and divider lines | `border` |
+| Label and input outlines | `input`. `border` disappears on a selected row |
+| Focus outline | `ring`; in the sidebar: `sidebar-ring` |
+| Menus, dialogs and command palette | `popover` |
+| Main action | `primary` |
+| Status icons | `status-todo`, `status-progress`, `status-done` |
+| Messages | `warning`, `success`, `destructive` |
+
+- Do not put hex colors or Tailwind palette colors, such as `bg-zinc-900`, in
+  components. Add a token only when it has a new meaning. Set it in both themes.
+- Text needs a contrast of at least 4.5:1 with its background. Status icons and
+  focus outlines need 3:1. On 2026-11-28, we calculated 32 color pairs in each
+  theme. All passed. Check again when you change a color. The 50% hover color
+  was not checked.
+- Choose the status icon from Jira's status category (to do, in progress or
+  done). Status names can differ between projects, so show the name from Jira.
+  Never use color alone to show status.
+
+## Type
+
+Use Inter. Until a story adds its font files and license, use the system font.
+Then set `font-sans` to `Inter, sans-serif` in `theme.json`.
+
+| Use | Size and weight |
+| --- | --- |
+| Issue title in details | 18, semibold |
+| Rows, navigation and body text | 13, regular; body line height is 20 |
+| Group headers, view title and selected navigation | 13, medium |
+| Buttons and sidebar section names | 12, medium |
+| Keys, dates, counts and property names | 12, regular |
+| Labels and key hints | 11, regular |
+
+Use sentence case. Use `tabular-nums` for keys, dates and counts. Shorten list
+titles to one line with `truncate`. NSH does not support `numberOfLines` on
+`Text`.
+
+## Layout
+
+```
+┌─────────┬──────────────────────┬────────────┐
+│ Sidebar │ View header          │ Details    │
+│ 224     │ Group header         │ 320        │
+│         │ Issue rows           │            │
+│ Sync    │ (uses the rest)      │            │
+├─────────┴──────────────────────┴────────────┤
+│ Hint bar                                    │
+└─────────────────────────────────────────────┘
+```
+
+| Item | Size in points |
+| --- | --- |
+| Smallest window | 1000 x 640 |
+| View header | 44 high |
+| Group header | 32 high |
+| Issue row | 36 high |
+| Sidebar item, property row or button | 28 high |
+| Hint bar | 28 high |
+| Label | 20 high, fully rounded |
+| Icons | 14 in rows, 16 elsewhere |
+
+- Use 2, 4, 8, 12, 16, 24 and 32 for spacing. View content has 16 on each side.
+  The sidebar has 8.
+- Use `rounded-md` for controls. Issue rows use the full width and have no
+  rounded corners.
+- Panes can be resized. The sizes above are their starting widths.
+- Each row shows the key, status icon, title, labels and date, in that order.
+  The key and date have fixed widths. The title uses the remaining space. Hide
+  labels before the title becomes too short to read.
+- Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
+  window buttons. This is not tested yet.
+- Keep surfaces solid. Do not use blurred or see-through sidebars.
+
+## Components
+
+NSH's `nsh/base` components handle behavior, focus and accessibility, but most
+have no style. Build shadcn-style versions in `src/ui/`:
+
+- Feature code imports components from `src/ui/`, not from `nsh/base`.
+- Create a component when a story first needs it. Do not build a full library
+  in advance.
+- Buttons have four variants: primary, outline, ghost and destructive. Use only
+  one primary button in each area.
+- Use `Command` inside a `Dialog` for `Cmd+K`.
+- Show every key with the `Kbd` component. See [shortcuts.md](shortcuts.md) for
+  its style and where hints appear.
+- Use Lucide icons as SVG files, colored with tokens. Add only the icons we
+  use, and include their license. Keep them in one `Icon` component. Do not use
+  emoji or text as icons. Use SVGs for status icons too: in our screenshots, a
+  small filled circle made from a `View` looked like an octagon.
+- `shadcn-nsh` is a community project that copies styled components into an
+  app. We have not reviewed its code or license. Do not add it without
+  approval.
+
+## States
+
+| State | Style |
+| --- | --- |
+| Hover | Half-strength `accent`. No movement or size change |
+| Selected | Full `accent`. Stays visible when focus moves to another pane |
+| Keyboard focus | `focus-visible:outline-2 focus-visible:outline-ring` |
+| Disabled | Lower opacity. Explain why if it is not clear |
+| Loading | Keep cached content visible. Use placeholders only when there is none |
+| Empty | One short sentence and one useful action |
+| Error or stale | Keep cached content. Show the problem and last sync time in the sidebar |
+
+- **Use `outline-*` for focus, not `ring-*`.** In our macOS screenshots,
+  `outline-2` appeared in both themes, but `ring-2` did not. NSH drew those
+  images inside the app, so this does not prove that rings fail on screen. We
+  tested outlines that were always on. Test `focus-visible:` when you build the
+  first control.
+- Keep selection on the same issue ID after a refresh.
+- Do not hide important actions until hover. Icon-only buttons need a tooltip
+  and an accessible name. The tooltip includes the shortcut, if there is one.
+
+## Motion
+
+Moving through the list is instant: do not animate selection or scrolling.
+Small color and opacity changes take 100 to 150 ms. Menus and dialogs can fade
+for up to 150 ms. Do not use bounce effects. Turn off non-essential motion when
+the system asks for reduced motion.
+
+## Review
+
+Follow the visual check in [verification.md](verification.md) at 1280x800 and
+1000x640, in light and dark. Ask:
+
+- Are issue titles the first thing you notice?
+- Can you tell group headers, hovered rows, selected rows and focus apart?
+- Do columns line up, and do long titles shorten cleanly?
+- Are the right shortcut hints visible without competing with the content?
+- Are labels and borders visible on selected rows?
+- Does every strong color have a meaning?
