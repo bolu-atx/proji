@@ -1,17 +1,18 @@
-//! The network half of a full sync. It reads everything and returns a finished
-//! [`Batch`]. It never touches SQLite for writing. If anything fails, the caller gets an error
-//! and has saved nothing.
+//! The network half of a sync. It reads everything and returns a finished [`Batch`]. It never touches
+//! SQLite for writing. If anything fails, the caller gets an error and has saved nothing. This file
+//! holds the full sync and the pieces that the delta (`delta.rs`) shares.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::time::Duration;
 
 use crate::account::ProjectInfo;
 use crate::api::{ApiError, Client};
-use crate::day::Day;
-use crate::issue::{DateField, Issue};
+use crate::issue::Issue;
 use crate::store::save::{Batch, Known};
 use crate::sync::cancel::Cancel;
 use crate::sync::clock::{Clock, Mono, stamp};
+use crate::sync::kind::Kind;
+use crate::sync::removal::{self, Scope};
 use crate::sync::{Phase, Progress, SyncError, Where, jql, plan};
 
 /// The most parent levels that are followed. A longer chain fails the sync: it is never cut.
@@ -29,10 +30,6 @@ pub struct Params<'a> {
     pub start_field: Option<&'a str>,
     /// What the store already holds.
     pub known: &'a Known,
-    /// Saved issues whose start date must be looked up by ID: every saved issue (normal or
-    /// context) when the start field changed since the last sync, else none. Issues that this
-    /// sync returns or finds as parents are skipped.
-    pub date_ids: &'a [String],
     /// The clock.
     pub clock: &'a Clock,
     /// A clock that cannot go backwards, to time the reads of a project.
@@ -43,12 +40,15 @@ pub struct Params<'a> {
     pub report: &'a dyn Fn(&Progress),
 }
 
-fn api(error: ApiError, place: Where) -> SyncError {
+pub(crate) fn api(error: ApiError, place: Where) -> SyncError {
     SyncError::Api(error, place)
 }
 
 /// Looks `ids` up. `failed` IDs fail the sync: a guess about them could lose data.
-async fn lookup(p: &Params<'_>, ids: &[String]) -> Result<crate::search::Fetched, SyncError> {
+pub(crate) async fn lookup(
+    p: &Params<'_>,
+    ids: &[String],
+) -> Result<crate::search::Fetched, SyncError> {
     let fetched = p
         .cancel
         .guard(p.client.issues_by_id(ids, p.start_field))
@@ -60,24 +60,24 @@ async fn lookup(p: &Params<'_>, ids: &[String]) -> Result<crate::search::Fetched
     Ok(fetched)
 }
 
-async fn read_project(
+/// Reads every page of one JQL. `margin` is the longest that the whole read may take: the window of a
+/// relative time slides while the pages are read, and past the margin an issue could be missed.
+pub(crate) async fn read_pages(
     p: &Params<'_>,
     key: &str,
-    cutoff: std::time::SystemTime,
+    text: &str,
+    margin: Duration,
     progress: &mut Progress,
     out: &mut Vec<Issue>,
 ) -> Result<(), SyncError> {
-    let minutes = jql::window_minutes(cutoff, (p.clock)());
-    let text = jql::full(key, minutes);
     let place = || Where::Search(key.to_owned());
     let mut token: Option<String> = None;
     let mut seen: HashSet<String> = HashSet::new();
     let began = (p.mono)();
-    let margin = Duration::from_secs(jql::MARGIN_MINUTES * 60);
     for _ in 0..MAX_PAGES {
         let page = p
             .cancel
-            .guard(p.client.search_page(&text, p.start_field, token.as_deref()))
+            .guard(p.client.search_page(text, p.start_field, token.as_deref()))
             .await?
             .map_err(|error| api(error, place()))?;
         progress.issues += u32::try_from(page.issues.len()).unwrap_or(u32::MAX);
@@ -101,29 +101,42 @@ async fn read_project(
 
 /// Looks up the parents that this sync did not return, level by level.
 ///
-/// - A parent that is a returned issue, or a saved normal issue, is not looked up.
-/// - Saved context issues are looked up again, to refresh them.
+/// - `roots` are the issues whose parents are needed: the returned issues, the fresh copies of
+///   issues that were not returned, and the copies of issues that went out of scope (one of them may
+///   stay as a context issue).
+/// - A parent that a root is, or a saved normal issue, is not looked up. In a delta, neither is a
+///   saved context issue or a parent that Jira said is not available: only NEW parents are looked up.
+/// - In a full sync, saved context issues are looked up again, to refresh them. A delta refreshes none.
 /// - Found issues are context issues. Their own parents are looked up in the next round. IDs
 ///   that were already looked up are not asked for again, so a loop ends.
 /// - Not found means "not available". A failed lookup fails the sync. So does a parent with no ID.
-async fn resolve_parents(
+pub(crate) async fn resolve_parents(
     p: &Params<'_>,
-    issues: &[Issue],
+    kind: Kind,
+    roots: &[&Issue],
     progress: &mut Progress,
 ) -> Result<(Vec<Issue>, Vec<String>), SyncError> {
-    let synced: HashSet<&str> = issues.iter().map(|issue| issue.id.as_str()).collect();
-    let skip = |id: &str| synced.contains(id) || p.known.normal.contains(id);
+    let synced: HashSet<&str> = roots.iter().map(|issue| issue.id.as_str()).collect();
+    let saved_context: HashSet<&str> = p.known.context.iter().map(String::as_str).collect();
+    let skip = |id: &str| {
+        synced.contains(id)
+            || p.known.normal.contains(id)
+            || (kind == Kind::Delta
+                && (saved_context.contains(id) || p.known.unavailable.contains(id)))
+    };
     let mut frontier: BTreeSet<String> = BTreeSet::new();
-    for issue in issues {
+    for issue in roots {
         if let Some(parent) = plan::parent_of(issue)?
             && !skip(parent)
         {
             frontier.insert(parent.to_owned());
         }
     }
-    for id in &p.known.context {
-        if !skip(id) {
-            frontier.insert(id.clone());
+    if kind == Kind::Full {
+        for id in &p.known.context {
+            if !skip(id) {
+                frontier.insert(id.clone());
+            }
         }
     }
     let mut checked: HashSet<String> = HashSet::new();
@@ -158,61 +171,14 @@ async fn resolve_parents(
     ))
 }
 
-/// After the start field changed (also when it was not set before): the start dates of EVERY saved
-/// issue, normal or context, that this sync did not return, looked up by ID in batches. Only a known result is listed: a day, or an empty date. An issue Jira did not
-/// find, or that has no readable date in the new field, is left out, and the save clears its old
-/// date. A failed lookup fails the sync.
-async fn resolve_start_dates(
-    p: &Params<'_>,
-    issues: &[Issue],
-    context: &[Issue],
-    progress: &mut Progress,
-) -> Result<Vec<(String, Option<Day>)>, SyncError> {
-    if p.start_field.is_none() {
-        return Ok(Vec::new());
-    }
-    let have: HashSet<&str> = issues
-        .iter()
-        .chain(context.iter())
-        .map(|issue| issue.id.as_str())
-        .collect();
-    let ids: Vec<String> = p
-        .date_ids
-        .iter()
-        .filter(|id| !have.contains(id.as_str()))
-        .cloned()
-        .collect();
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    progress.phase = Phase::Dates;
-    (p.report)(progress);
-    let fetched = lookup(p, &ids).await?;
-    Ok(fetched
-        .found
-        .into_iter()
-        .filter_map(|issue| match issue.start {
-            DateField::Day(day) => Some((issue.id, Some(day))),
-            DateField::Empty => Some((issue.id, None)),
-            DateField::Absent | DateField::Invalid => None,
-        })
-        .collect())
-}
-
-/// Reads everything a full sync saves. The start time is taken before the first request.
-pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
-    let started = (p.clock)();
-    let started_at = stamp(started);
-    let mut progress = Progress::new(u32::try_from(p.projects.len()).unwrap_or(u32::MAX));
-    progress.phase = Phase::Projects;
-    (p.report)(&progress);
-
+/// The account check, which every sync starts with. One database holds one account's data, so a
+/// different account stops the sync before the big reads.
+pub(crate) async fn check_account(p: &Params<'_>) -> Result<crate::account::Account, SyncError> {
     let account = p
         .cancel
         .guard(p.client.myself())
         .await?
         .map_err(|error| api(error, Where::Account))?;
-    // One database holds one account's data. Stop before the big reads.
     if p.known
         .account_id
         .as_deref()
@@ -220,6 +186,22 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
     {
         return Err(SyncError::AccountChanged);
     }
+    Ok(account)
+}
+
+/// Reads everything a full sync saves. The start time is taken before the first request.
+///
+/// Order: the account, the projects, every page of every project, then the lookup of the saved issues
+/// that were not returned (`removal.rs`), then the missing parents, then the batch. Nothing is
+/// saved here.
+pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
+    let started = (p.clock)();
+    let started_at = stamp(started);
+    let mut progress = Progress::new(u32::try_from(p.projects.len()).unwrap_or(u32::MAX));
+    progress.phase = Phase::Projects;
+    (p.report)(&progress);
+
+    let account = check_account(p).await?;
     let mut projects: Vec<ProjectInfo> = Vec::new();
     for key in p.projects {
         let info = p
@@ -232,28 +214,44 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
 
     progress.phase = Phase::Issues;
     let cutoff = jql::cutoff(started);
+    let margin = Duration::from_secs(jql::MARGIN_MINUTES * 60);
     let mut all: Vec<Issue> = Vec::new();
     for key in p.projects {
-        read_project(p, key, cutoff, &mut progress, &mut all).await?;
+        let text = jql::full(key, jql::window_minutes(cutoff, (p.clock)()));
+        read_pages(p, key, &text, margin, &mut progress, &mut all).await?;
         progress.projects_done += 1;
         (p.report)(&progress);
     }
-    let issues = plan::merge(all);
+    let mut issues = plan::merge(all);
     progress.issues = u32::try_from(issues.len()).unwrap_or(u32::MAX);
 
-    let (context, unavailable) = resolve_parents(p, &issues, &mut progress).await?;
-    let start_dates = resolve_start_dates(p, &issues, &context, &mut progress).await?;
+    // Every page of every project was read: now the saved issues that were not returned may go.
+    let scope = Scope {
+        project_ids: projects.iter().map(|info| info.id.clone()).collect(),
+        oldest_done: started - jql::removal_age(),
+    };
+    let found = removal::reconcile(p, &issues, &scope, &mut progress).await?;
+    issues.extend(found.fresh);
+
+    let roots: Vec<&Issue> = issues.iter().chain(found.demoted.iter()).collect();
+    let (mut context, mut unavailable) =
+        resolve_parents(p, Kind::Full, &roots, &mut progress).await?;
+    context.extend(found.demoted);
+    unavailable.extend(found.unavailable);
     progress.phase = Phase::Saving;
     (p.report)(&progress);
     Ok(Batch {
+        kind: Kind::Full,
         started_at,
         finished_at: stamp((p.clock)()),
         account,
         start_field: p.start_field.map(str::to_owned),
         projects,
+        config_projects: p.projects.to_vec(),
         issues,
         context,
         unavailable,
-        start_dates,
+        start_dates: Vec::new(),
+        gone: found.gone,
     })
 }

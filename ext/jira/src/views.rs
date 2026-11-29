@@ -349,13 +349,23 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
 }
 
 /// Reads the saved issues and builds the view, in one read transaction.
-pub fn read_view(store: &Store, query: &ViewQuery, year: i32) -> Result<ViewRead, StoreError> {
+///
+/// `shown` gives the time and the zone for `stale_text`, which says when the issues were saved in
+/// local time that people can read (the saved time stays in UTC).
+pub fn read_view(
+    store: &Store,
+    query: &ViewQuery,
+    year: i32,
+    shown: &crate::sync::clock::Shown,
+) -> Result<ViewRead, StoreError> {
     let loaded = load::load(store)?;
     let mut read = build(&loaded, query, year);
-    read.stale_text = loaded
-        .last_started_at
-        .as_deref()
-        .map(|at| format!("Showing the issues saved at {at}."));
+    read.stale_text = loaded.last_started_at.as_deref().map(|at| {
+        format!(
+            "Showing the issues saved at {}.",
+            crate::sync::clock::readable_stamp(at, shown)
+        )
+    });
     Ok(read)
 }
 

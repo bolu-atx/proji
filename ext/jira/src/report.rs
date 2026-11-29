@@ -76,6 +76,8 @@ pub enum ProblemCode {
     SyncStopped,
     /// A sync is already running.
     SyncRunning,
+    /// Jira asked proji to slow down (429, or 503 with `Retry-After`). proji waits.
+    RateLimited,
 }
 
 /// One problem. It says what is wrong and how to fix it.

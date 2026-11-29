@@ -8,8 +8,10 @@ app ever uses the keychain again) can depend on it.
 **Status:** foundation, the action list, the app layout, the Jira setup check, the issue store with the first
 sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
 sidebar, a details summary and the sync status, and first-run onboarding, now connected: `App.tsx` mounts
-`src/start/start-app.tsx`, which shows onboarding or the Issues view. The Rust and TSX code for these compiles, but
-**its tests have not been run**. The docs describe the target unless they say that something works today.
+`src/start/start-app.tsx`, which shows onboarding or the Issues view. Stories 3.1 to 3.4 added background sync in
+Rust (the schedule, the delta sync, retries and `Retry-After`, removal, the queue for "sync now"). The TSX half is
+written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). All of this
+compiles, but **its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
 

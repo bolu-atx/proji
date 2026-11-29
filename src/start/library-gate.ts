@@ -27,7 +27,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       onStatus: (listener) => session.onStatus(listener),
       status: () => session.status(),
       readView: (query) => session.readView(query),
-      startSyncIfNeeded: () => session.startSyncIfNeeded(),
+      startSyncing: () => session.startSyncing(),
       startSync: () => session.startSync(),
       close: () => track((async () => session.close())()),
     };

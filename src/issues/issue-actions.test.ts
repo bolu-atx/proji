@@ -46,10 +46,14 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(keys("list.layout")).toEqual(["t"]);
   expect(keys("issue.openInJira")).toEqual(["o"]);
   expect(keys("issue.copyKey")).toEqual(["mod+shift+c"]);
-  for (const id of ["list.openAll", "list.closeAll", "sync.now"]) expect(keys(id)).toEqual([]); // no shortcut yet
+  for (const id of ["list.openAll", "list.closeAll"]) expect(keys(id)).toEqual([]); // no shortcut yet
+  expect(keys("sync.now")).toEqual(["mod+r"]);
+  expect(list.get("sync.now")?.label).toBe("Sync now");
+  expect(list.get("sync.now")?.contexts).toEqual(["global"]);
+  expect(list.get("sync.now")?.repeat).toBeUndefined(); // holding Cmd+R does not repeat
   expect(list.get("issue.openInJira")?.contexts).toEqual(["list", "details"]);
   expect(list.get("issue.copyKey")?.contexts).toEqual(["list", "details"]);
-  // Only movement repeats.
+  // Only movement repeats: holding Cmd+R does not start more syncs.
   expect([...list.values()].filter((a) => a.repeat === true).map((a) => a.id).sort()).toEqual(["list.next", "list.previous"]);
   // Space leaves a focused button alone: no `forFocus`.
   expect([...list.values()].some((a) => a.forFocus === true)).toBe(false);

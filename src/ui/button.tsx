@@ -2,6 +2,8 @@ import { Text } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 import type { ViewRef } from "nsh/types";
 
+import { keyDescription } from "../shortcuts/labels";
+import { ActionTooltip } from "./action-tooltip";
 import { FocusEnd } from "./focus-end";
 import { Icon, type IconName } from "./icon";
 
@@ -18,12 +20,14 @@ const LOOK: Record<ButtonVariant, { box: string; text: string }> = {
 };
 
 /** A text button, 28 points high. A press, Space and Return run `onPress`. It shows the keyboard
- * focus with an outline. */
+ * focus with an outline. `keys` (the action's key, from `Shortcuts.keyOf`) adds a tooltip with the label
+ * and the shortcut. */
 export function Button(props: {
   label: string;
   onPress: () => void;
   variant?: ButtonVariant;
   icon?: IconName;
+  keys?: string;
   disabled?: boolean;
   testID?: string;
   ref?: ViewRef | ((node: ViewRef) => void);
@@ -36,6 +40,8 @@ export function Button(props: {
         ref={props.ref}
         disabled={props.disabled}
         onPress={props.onPress}
+        accessibilityHint={props.keys === undefined ? undefined : `Shortcut ${keyDescription(props.keys)}`}
+        tooltip={props.keys === undefined ? undefined : <ActionTooltip label={props.label} keys={props.keys} testID={props.testID === undefined ? undefined : `${props.testID}:tooltip`} />}
         class={`h-7 flex-row items-center justify-center gap-2 rounded-md px-3 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 ${look().box}`}
       >
         <If when={props.icon}>{(name) => <Icon name={name()} tone={props.variant === "primary" ? "primary" : props.variant === "destructive" ? "destructive" : "foreground"} />}</If>

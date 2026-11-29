@@ -202,12 +202,17 @@ export function sampleStatus(overrides: Partial<SyncStatus> = {}): SyncStatus {
     summary: "Synced 26 issues and 1 context issue at 2026-11-28T09:30:00Z.",
     needsFullSync: false,
     progress: null,
-    lastSuccess: { startedAt: "2026-11-28T09:30:00Z", finishedAt: "2026-11-28T09:30:04Z", issues: 26, contextIssues: 1, projects: 2, warnings: [] },
+    lastSuccess: { startedAt: "2026-11-28T09:30:00Z", startedText: "09:30", finishedAt: "2026-11-28T09:30:04Z", finishedText: "09:30", issues: 26, contextIssues: 1, projects: 2, warnings: [] },
     lastFailure: null,
     accountId: "stand-in-account-0001",
     accountName: "Test Person",
     revision: 1,
     problem: null,
+    manual: false,
+    busy: false,
+    queued: false,
+    paused: false,
+    sidebarText: "Synced at 09:30.",
     ...overrides,
   };
 }

@@ -1,0 +1,1 @@
+{"rules": [{"match": "POST /rest/api/3/search/jql", "status": 429, "headers": {"Retry-After": "2"}, "body": {"errorMessages": ["slow down"]}, "times": 1}]}

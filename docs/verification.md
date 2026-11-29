@@ -148,7 +148,8 @@ app, say so and ask the user to check it.
 
 **Partly built (stories 2.3 and 2.4, written but not yet run).** The client, token, settings and
 setup checks (2.3) and the store and first full sync (2.4) have Rust tests and end-to-end
-scenarios. Delta sync and removal tests wait for stories 3.1 and 3.3. Follow ghit's two test layers. Neither layer calls live Jira.
+scenarios. Stories 3.1 to 3.4 (delta sync, retries, removal, the queue for "sync now") have Rust tests and three
+end-to-end scenarios, all written and not yet run. Follow ghit's two test layers. Neither layer calls live Jira.
 
 1. **Rust unit tests** use inline JSON. They cover JQL, parsing, mapping, auth
    and rich text. Copy ghit's tests with the code. Use temporary databases, and
@@ -204,6 +205,19 @@ the app cannot send, such as a wrong method.) The runner fails a scenario if:
 The runner starts the mock server, `nsh test` and a watchdog each in its own process group. On
 EXIT, INT, TERM and HUP it stops only those, by ID, and removes its temporary folder. The exit code
 after a signal is 130 (INT), 143 (TERM) or 129 (HUP). It works with macOS Bash 3.2.
+
+**The mock server for sync (stories 3.1 to 3.3, written, not run).** `mock_jira.py` checks the WHOLE JQL for
+both forms that a sync sends: the full one, and the delta one that adds `AND updated >= "-Dm"` (D from 9 up to
+one day more). It filters by `updated` for a delta. `statuscategorychangedate` is in a reply only if the request
+asked for it (only the removal lookup does). A rule may have `times: N` ("fail N times, then work") and `headers`
+(`Retry-After`). `after_page` may insert, patch or remove an issue after a page, to change data between pages.
+A fixture issue may be out of date for the search only: `search_hidden` (the search leaves it out, bulk fetch
+has it) and `search_stale` (the search shows these fields changed back). `mutate` has the ops `patch` and `remove`.
+Any other JQL or request is still an unknown request and fails the scenario. Scenarios: `sync-delta` (a delta
+picks up an edit), `sync-retry-after` (a 429 with `Retry-After: 2`, then success), `sync-remove` (a removal that
+bulk fetch confirms, and an out-of-date search that removes nothing). The Rust tests with the fake server in
+`ext/jira/tests/common/fake_jira.rs` cover the rest (`api_retry.rs`, `sync_delta.rs`, `sync_remove.rs`,
+`sync_schedule.rs`, `store_remove.rs`).
 
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
