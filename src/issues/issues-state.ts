@@ -13,6 +13,7 @@ import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameReques
 
 import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
+import type { SettingsSession } from "../settings/controls";
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, loadChoices, NO_FILTERS, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
 import { createListFilter } from "./list-filter-state";
@@ -23,7 +24,7 @@ import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession, RelationsSession, FindSession {
+export interface SessionLike extends DetailsSession, RelationsSession, FindSession, SettingsSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;

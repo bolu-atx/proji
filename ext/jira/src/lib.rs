@@ -32,6 +32,7 @@ pub mod remote_view;
 pub mod report;
 pub mod search;
 pub mod secret;
+pub mod settings;
 pub mod setup;
 pub mod store;
 pub mod sync;

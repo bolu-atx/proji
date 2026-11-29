@@ -3,6 +3,7 @@
 // or one sentence and one action. Every sentence that depends on data is Rust's.
 
 import { effect, Text, View } from "nsh";
+import { Button as BaseButton } from "nsh/base";
 
 import { FilterChips } from "../issues/filter-chips";
 import { FilterMenu } from "../issues/filter-menu";
@@ -11,7 +12,9 @@ import type { Issues } from "../issues/issues-state";
 import { Loading, Message, Problem, Syncing } from "../issues/states";
 import type { Layout } from "../layout/layout-state";
 import type { Shortcuts } from "../shortcuts/bind";
+import { SETTINGS_CLOSED_ID } from "../settings/settings-actions";
 import { Button } from "../ui/button";
+import { FocusEnd } from "../ui/focus-end";
 import { Icon } from "../ui/icon";
 import { IconButton } from "../ui/icon-button";
 import { GanttBody } from "./gantt-list";
@@ -55,13 +58,24 @@ function Header(props: { timeline: Timeline; shortcuts: Shortcuts }) {
 }
 
 /** The notice about old closed issues, which always shows, and the message about the last action. */
-function NoticeRow(props: { timeline: Timeline; issues: Issues }) {
+function NoticeRow(props: { timeline: Timeline; issues: Issues; shortcuts: Shortcuts }) {
   const timeline = props.timeline;
   /** The message about the last action: the Issues state keeps the one of "Open in Jira" and "Copy issue key". */
   const message = () => timeline.notice() ?? props.issues.notice();
   return (
     <View class="shrink-0 flex-row items-center gap-3 border-b border-border px-4" style={{ height: 24 }}>
       <Text testID="closed-notice" class="text-xs text-muted-foreground">{timeline.read()?.notice ?? ""}</Text>
+      <FocusEnd>
+        <BaseButton
+          testID="closed-notice-change"
+          role="link"
+          accessibilityLabel="Change how long closed issues are kept, in Settings"
+          onPress={() => props.shortcuts.run(SETTINGS_CLOSED_ID)}
+          class="h-5 flex-row items-center rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <Text class="text-xs font-medium text-primary underline">Change</Text>
+        </BaseButton>
+      </FocusEnd>
       <View testID="notice" role="group" accessibilityLabel={message() ?? ""} accessibilityLiveRegion="polite" class="flex-1 items-end">
         <If when={message()}>{(text) => <Text class="truncate text-xs text-muted-foreground">{text()}</Text>}</If>
       </View>
@@ -145,7 +159,7 @@ export function GanttMain(props: { timeline: Timeline; issues: Issues; shortcuts
     <View class="relative flex-1">
       <View class="flex-1">
         <Header timeline={timeline} shortcuts={shortcuts} />
-        <NoticeRow timeline={timeline} issues={issues} />
+        <NoticeRow timeline={timeline} issues={issues} shortcuts={shortcuts} />
         <Banner issues={issues} shortcuts={shortcuts} />
         <FilterChips issues={timeline} shortcuts={shortcuts} />
         <If when={timeline.mode() === "timeline"}>

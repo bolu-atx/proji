@@ -44,6 +44,16 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       moreJiraSearch: (number) => session.moreJiraSearch(number),
       recheckJiraSearch: (number) => session.recheckJiraSearch(number),
       cancelJiraSearch: () => session.cancelJiraSearch(),
+      settingsCopy: () => session.settingsCopy(),
+      readSettings: () => session.readSettings(),
+      loadSettingsChoices: () => session.loadSettingsChoices(),
+      checkSettings: (change) => session.checkSettings(change),
+      saveSettings: (reviewId) => session.saveSettings(reviewId),
+      checkToken: (token) => session.checkToken(token),
+      saveToken: (confirmed) => session.saveToken(confirmed),
+      forgetSettings: () => session.forgetSettings(),
+      disconnectPlan: () => session.disconnectPlan(),
+      disconnect: (confirmed) => session.disconnect(confirmed),
       close: () => track((async () => session.close())()),
     };
   };

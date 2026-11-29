@@ -5,6 +5,7 @@
 import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import { createFindStandIn, type FindStandInOptions } from "../find/sample-find";
+import { createSettingsStandIn, type SettingsScript } from "../settings/sample-settings";
 import { createTimelineStandIn } from "../timeline/sample-timeline";
 import type { SessionLike } from "./issues-state";
 import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
@@ -53,6 +54,8 @@ export interface StandInOptions {
   readRelations?: (issueId: string) => RelationsRead | Promise<RelationsRead>;
   /** The quick find stand-in (story 6.1): `hold`, `fail` and `limit` of `find`. */
   find?: Pick<FindStandInOptions, "hold" | "fail" | "limit">;
+  /** What the Settings members answer (story 6.3). The default answers from made-up data and removes nothing. */
+  settings?: SettingsScript;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -73,6 +76,7 @@ export function createStandIn(options: StandInOptions = {}) {
   const onStatus = new Set<(value: SyncStatus) => void>();
 
   const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
+  const settings = createSettingsStandIn(options.settings);
   const finder = createFindStandIn({ samples: () => samples, revision: () => revision, ...options.find });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
     queries.push(query);
@@ -134,6 +138,7 @@ export function createStandIn(options: StandInOptions = {}) {
     timelineStep: (request) => timeline.step(request),
     timelineDetails: (request) => timeline.details(request),
     ...finder.session,
+    ...settings.session,
   };
 
   return {
@@ -146,6 +151,8 @@ export function createStandIn(options: StandInOptions = {}) {
     timeline: { calls: timeline.calls, frames: timeline.frames },
     /** The calls of `find` and of the Jira search (story 6.1 and 6.2), and the script of the Jira calls. */
     find: { calls: finder.calls, jira: finder.script },
+    /** The calls of the Settings members, in order (a token is only its length), and whether it is still connected. */
+    settings: { calls: settings.calls, set: settings.set, connected: settings.connected },
     refreshes,
     reads,
     relationReads,

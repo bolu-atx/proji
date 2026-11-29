@@ -604,8 +604,9 @@ fn wanted_fields(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The least minutes that a full sync sends: 90 days plus the margin of 60 minutes.
-pub const MIN_MINUTES: u64 = 90 * 24 * 60 + 60;
+/// The least minutes that a full sync sends: the shortest period (7 days) plus the margin of 60
+/// minutes. Tests that check the exact minutes of a period say so themselves.
+pub const MIN_MINUTES: u64 = 7 * 24 * 60 + 60;
 
 /// What the JQL of a sync says.
 struct Parsed {
@@ -617,7 +618,7 @@ struct Parsed {
 }
 
 /// The two JQL forms that a sync sends: a full sync's, and a delta's, which adds
-/// `AND updated >= "-Dm"`. The window must hold the 90 days and the margin: fewer minutes is not the
+/// `AND updated >= "-Dm"`. The window must hold the shortest period and the margin: fewer minutes is not the
 /// sync's JQL.
 fn parse_jql(jql: &str) -> Option<Parsed> {
     let rest = jql.strip_prefix("project = \"")?;

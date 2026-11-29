@@ -1,0 +1,130 @@
+// The Settings actions for the one action list (story 6.3). No NSH calls: the state gives the functions, so a test
+// can check the list with stand-ins. Every action works from the keyboard, the mouse (a button runs it by
+// its ID) and the palette. Typing in a field never runs one: the keys have `mod` or are Esc.
+
+import type { Action } from "../shortcuts/action";
+import type { Settings } from "./settings-state";
+
+/** The action that opens Settings (Cmd+,), from every view. */
+export const SETTINGS_OPEN_ID = "settings.open";
+/** The action that opens Settings at "how long closed issues are kept" (the timeline's notice runs it). */
+export const SETTINGS_CLOSED_ID = "settings.closedIssues";
+
+/** What Settings needs from the window: where "back" goes. */
+export interface SettingsHost {
+  /** Leaves for the Issues view (or the view that was before). */
+  leaveTo: () => void;
+}
+
+/** The actions. The view's own work only in the `settings` context (the main area while the view shows). */
+export function settingsActions(settings: Settings, host: SettingsHost): Action[] {
+  const inView = ["settings"] as const;
+  return [
+    {
+      id: SETTINGS_OPEN_ID,
+      label: "Open Settings",
+      group: "Settings",
+      keys: ["mod+,"],
+      contexts: ["global"],
+      run: () => settings.show(null),
+    },
+    {
+      id: SETTINGS_CLOSED_ID,
+      label: "Change how long closed issues are kept",
+      group: "Settings",
+      keys: [],
+      contexts: ["global"],
+      run: () => settings.show("closed"),
+    },
+    {
+      id: "settings.back",
+      label: "Leave Settings",
+      group: "Settings",
+      keys: ["escape"],
+      contexts: inView,
+      enabled: () => settings.open(),
+      run: () => settings.back(host.leaveTo),
+    },
+    {
+      id: "settings.loadChoices",
+      label: "Load the projects and fields from Jira",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canEdit(),
+      run: () => void settings.loadChoices(),
+    },
+    {
+      id: "settings.check",
+      label: "Check the settings with Jira",
+      group: "Settings",
+      keys: ["mod+enter"],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canEdit(),
+      run: () => void settings.check(),
+    },
+    {
+      id: "settings.save",
+      label: "Save the settings",
+      group: "Settings",
+      keys: ["mod+s"],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canSave(),
+      run: () => void settings.save(),
+    },
+    {
+      id: "settings.checkToken",
+      label: "Check the new token",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canCheckToken(),
+      run: () => void settings.checkToken(),
+    },
+    {
+      id: "settings.saveToken",
+      label: "Save the new token",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canSaveToken(),
+      run: () => void settings.saveToken(),
+    },
+    {
+      id: "settings.disconnect",
+      label: "Disconnect from Jira",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.busy() === null && settings.plan() === null,
+      run: () => void settings.showPlan(),
+    },
+    {
+      id: "settings.confirmDisconnect",
+      label: "Confirm: disconnect and remove the saved issues",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canConfirmDisconnect(),
+      run: () => void settings.confirmDisconnect(),
+    },
+    {
+      id: "settings.keepEditing",
+      label: "Keep editing the settings",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.discarding() !== null,
+      run: () => settings.back(host.leaveTo),
+    },
+    {
+      id: "settings.discard",
+      label: "Discard the changes and leave Settings",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.discarding() !== null,
+      run: () => settings.discard(),
+    },
+  ];
+}

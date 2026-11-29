@@ -206,6 +206,7 @@ impl Session {
             token_command: None,
             start_date_field: None,
             sync_interval_seconds: None,
+            closed_issue_days: None,
         };
         let mut notes = Vec::new();
         if (self.env)(TOKEN_VAR).is_some() {
@@ -273,6 +274,7 @@ impl Session {
                 config.token_command = old.token_command.clone();
                 config.start_date_field = old.start_date_field.clone();
                 config.sync_interval_seconds = old.sync_interval_seconds;
+                config.closed_issue_days = old.closed_issue_days;
                 let same_projects = old.projects.len() == config.projects.len()
                     && old.projects.iter().all(|key| config.projects.contains(key));
                 unchanged = old.site == config.site && old.email == config.email && same_projects;
@@ -288,6 +290,9 @@ impl Session {
                 }
                 if old.sync_interval_seconds.is_some() {
                     kept.push("sync_interval_seconds");
+                }
+                if old.closed_issue_days.is_some() {
+                    kept.push("closed_issue_days");
                 }
                 if !kept.is_empty() {
                     notes.push(format!(

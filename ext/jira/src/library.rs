@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
+mod deliver;
 use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
@@ -23,11 +24,16 @@ use crate::finder::{self, FindQuery, FindRead};
 use crate::relations::{self, RelationsRead};
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
+use crate::settings::view::{
+    ChangeReview, DisconnectOutcome, DisconnectPlan, JiraChoices, SaveOutcome, SettingsChange,
+    SettingsCopy, SettingsView, TokenCheck,
+};
+use crate::settings::{self, Ctx as SettingsCtx, hold::Hold as SettingsHold};
 use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
 use crate::store::read::{self, IssueRow, LinkRow};
 use crate::sync::clock::{self, Shown};
 use crate::sync::engine::details::Mode;
-use crate::sync::engine::{Engine, Start, Wake};
+use crate::sync::engine::{Engine, Start};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
 use crate::timeline_view::{
@@ -94,6 +100,8 @@ pub struct Session {
     on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
     /// The prepared timeline of the project that shows (story 5.1). It lives on the engine thread.
     timeline: timeline_view::Service,
+    /// What Settings holds between calls: a checked token, a reviewed change (`settings.rs`).
+    settings: Arc<SettingsHold>,
 }
 
 fn stopped<E>(_: E) -> String {
@@ -506,12 +514,16 @@ impl Session {
             );
             return Ok(this.with_mut(|s| s.timeline.install(none)));
         };
+        let days = engine.closed_days();
         let store = engine.store().clone();
         let built = blocking(move || timeline_view::build(&store, &query, now, number))
             .await
             .map_err(stopped)?;
         match built {
-            Ok(prepared) => Ok(this.with_mut(|s| s.timeline.install(prepared))),
+            Ok(mut prepared) => {
+                prepared.read.notice = crate::timeline::closed_notice(days);
+                Ok(this.with_mut(|s| s.timeline.install(prepared)))
+            }
             Err(error) => {
                 let problem = sync_problem::store(&error);
                 Err(format!("{}. {}", problem.title, problem.fix))
@@ -633,11 +645,85 @@ impl Session {
         }))
     }
 
+    /// The fixed texts of the Settings view.
+    pub fn settings_copy(&self) -> SettingsCopy {
+        settings::text::copy()
+    }
+
+    /// What is set now. Files only: no request, no command, no token.
+    pub async fn read_settings(this: Instance<Self>) -> Result<SettingsView, String> {
+        settings::session::read(this.with(|s| s.engine.clone())).await
+    }
+
+    /// The projects and date fields of the site, only because a person pressed the button.
+    pub async fn load_settings_choices(this: Instance<Self>) -> Result<JiraChoices, String> {
+        settings::choices::load(&SettingsCtx::system(), &this.with(|s| s.settings.clone())).await
+    }
+
+    /// Checks a change with Jira and says what it will change. Nothing is written.
+    pub async fn check_settings(
+        this: Instance<Self>,
+        change: SettingsChange,
+    ) -> Result<ChangeReview, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        let store = engine.map(|e| e.store().clone());
+        settings::review::check_change(&SettingsCtx::system(), &hold, store, change).await
+    }
+
+    /// Writes the settings that `check_settings` accepted, and tells the engine.
+    pub async fn save_settings(
+        this: Instance<Self>,
+        review_id: u32,
+    ) -> Result<SaveOutcome, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::save::save_change_async(SettingsCtx::system(), hold, engine, review_id).await
+    }
+
+    /// Checks a typed token (passed in once, held in Rust, never sent back).
+    pub async fn check_token(this: Instance<Self>, token: String) -> Result<TokenCheck, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::session::check_token(hold, engine, token).await
+    }
+
+    /// Saves the token that `check_token` accepted. `confirmed` is the yes to "plain text".
+    pub async fn save_token(this: Instance<Self>, confirmed: bool) -> Result<SaveOutcome, String> {
+        let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
+        settings::token::save_token_async(SettingsCtx::system(), hold, engine, confirmed).await
+    }
+
+    /// Forgets a checked token and a reviewed change; stops the request that runs.
+    pub fn forget_settings(&self) {
+        self.settings.reset();
+    }
+
+    /// What Disconnect would remove (real paths) and what stays. Changes nothing.
+    pub async fn disconnect_plan(this: Instance<Self>) -> Result<DisconnectPlan, String> {
+        this.with(|_| ());
+        settings::session::plan().await
+    }
+
+    /// Disconnects: stops the schedule and every request, waits, then removes the token, the settings
+    /// and the saved issues of this site, in that order. The session is closed after it.
+    pub async fn disconnect(
+        this: Instance<Self>,
+        confirmed: bool,
+    ) -> Result<DisconnectOutcome, String> {
+        settings::session::disconnect(confirmed, move || {
+            this.with_mut(|s| {
+                s.timeline.clear();
+                s.settings.reset();
+                s.engine.take()
+            })
+        })
+        .await
+    }
+
     /// Stops a running sync (it saves nothing) and waits for the worker, without blocking the
     /// UI. Call it when the app quits.
     pub async fn close(this: Instance<Self>) -> Result<(), String> {
         let engine = this.with_mut(|s| {
             s.timeline.clear();
+            s.settings.reset();
             s.engine.clone()
         });
         if let Some(engine) = engine {
@@ -688,6 +774,7 @@ impl Library {
                 on_change: Rc::new(RefCell::new(None)),
                 on_status: Rc::new(RefCell::new(None)),
                 timeline: timeline_view::Service::system(),
+                settings: Arc::new(SettingsHold::default()),
             },
             Ok(opened) => {
                 let session = Session {
@@ -696,8 +783,9 @@ impl Library {
                     on_change: Rc::new(RefCell::new(None)),
                     on_status: Rc::new(RefCell::new(None)),
                     timeline: timeline_view::Service::system(),
+                    settings: Arc::new(SettingsHold::default()),
                 };
-                deliver(
+                deliver::deliver(
                     Arc::downgrade(&opened.engine),
                     opened.wakes,
                     session.on_change.clone(),
@@ -708,41 +796,4 @@ impl Library {
         };
         Ok(session)
     }
-}
-
-/// The task on the engine thread. It turns what the worker sent into callbacks, one delivery for
-/// everything that waits. Only plain data comes through the channel.
-fn deliver(
-    engine: std::sync::Weak<Engine>,
-    mut wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
-    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
-    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
-) {
-    spawn(async move {
-        while let Some(first) = wakes.recv().await {
-            let mut committed = None;
-            let mut note = |wake: Wake| {
-                if let Wake::Committed(revision) = wake {
-                    committed = Some(revision);
-                }
-            };
-            note(first);
-            while let Ok(next) = wakes.try_recv() {
-                note(next);
-            }
-            let Some(engine) = engine.upgrade() else {
-                break;
-            };
-            if let Some(revision) = committed
-                && let Some(listener) = on_change.borrow().as_ref()
-            {
-                listener.post(ChangeEvent {
-                    revision: u32::try_from(revision).unwrap_or(u32::MAX),
-                });
-            }
-            if let Some(listener) = on_status.borrow().as_ref() {
-                listener.post(engine.status());
-            }
-        }
-    });
 }

@@ -18,6 +18,8 @@ export interface RailView {
  * rail has no views until story 2.5. Its width does not change. */
 export function Rail(props: {
   views: readonly RailView[];
+  /** Views at the bottom of the rail (Settings). */
+  footer?: readonly RailView[];
   current: () => string | null;
   shortcuts: Shortcuts;
   onFocusIn: () => void;
@@ -43,6 +45,21 @@ export function Rail(props: {
           />
         )}
       </Each>
+      <View class="flex-1" />
+      <View testID="rail-footer" class="items-center gap-1 pb-2">
+        <Each of={props.footer ?? []} key={(view) => view.id}>
+          {(view) => (
+            <RailItem
+              testID={`rail:${view().id}`}
+              icon={view().icon}
+              label={view().label}
+              keys={props.shortcuts.keyOf(view().actionId)}
+              selected={props.current() === view().id}
+              onPress={() => props.shortcuts.run(view().actionId)}
+            />
+          )}
+        </Each>
+      </View>
     </View>
   );
 }

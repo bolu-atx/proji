@@ -80,7 +80,7 @@ missing or stale (see "Issue details" below).
 | Every 30 minutes | Full sync |
 | `Cmd+R` | Full sync, plus the open issue's details (story 4.1; versions come later). The open issue is refreshed once, also while a full sync runs or is queued: no second sync starts |
 
-By default, sync covers open issues and issues closed in the last 90 days.
+By default, sync covers open issues and issues closed in the last 90 days. The period is the setting `closed_issue_days` (7 to 365, default 90; see "Settings").
 
 These rules must always hold. Each one needs a test:
 
@@ -175,7 +175,7 @@ or reads bad data saves nothing, not even the sync time. A stop (the app quits) 
 once and rolls back a save at its next step. Only a full sync removes issues, after a lookup by ID
 (story 3.3, see "Removal").
 
-**The 90-day rule** (`sync/jql.rs`). JQL: `project = "KEY" AND (statusCategory != Done OR
+**The 90-day rule** (`sync/jql.rs`; every "90" in this section is the default of `closed_issue_days`, and `jql::cutoff(started, days)`, `jql::removal_age(days)`, the scope of the saved full sync and the timeline notice all take the days of the setting). JQL: `project = "KEY" AND (statusCategory != Done OR
 statusCategoryChangedDate >= "-Nm") ORDER BY created ASC, key ASC`. An issue is kept if it is open, or
 became Done in the last 90 days. `statusCategoryChangedDate` is the field that Atlassian documents as
 the time a status category changed (`resolutiondate` can be empty for a closed issue, and `updated`
@@ -359,7 +359,7 @@ that is no longer in the settings. It is never confirmed with a search. It is lo
 | an error for the ID (`issueErrors`), or an entry that cannot be understood | keep, unchanged |
 | neither found nor an error, in a reply that names only the IDs asked for | not available: it goes |
 | found, in a project that is not one of this sync's projects (by ID) | outside the scope: it goes |
-| found, category Done, and a readable change date older than the widest search window (90 days, the 60-minute margin and the rounding minute) | it goes |
+| found, category Done, and a readable change date older than the widest search window (the period, 90 days by default, the 60-minute margin and the rounding minute) | it goes |
 | found, in scope (the search was out of date, or the issue moved between pages) | keep, saved fresh as a normal issue |
 | found, but project, category or date is missing or unreadable | keep; the fresh copy is saved only if its parent is readable |
 
@@ -382,8 +382,8 @@ from Rust: `kind` (`full` or `delta`), `manual`, `busy`, `queued`, `paused` and 
 not today). The times in the data stay UTC. A quiet delta is `state` running but NOT `busy`, and it sends no
 status when it starts, so the sidebar does not flicker: draw a running sync only if `busy`.
 
-**Config.** `sync_interval_seconds` is a whole number from 10 to 3600 (default 30). Onboarding keeps a valid
-old value when it rewrites `config.toml`.
+**Config.** `sync_interval_seconds` is a whole number from 10 to 3600 (default 30). `closed_issue_days` is a whole
+number from 7 to 365 (default 90, story 6.3). Onboarding keeps valid old values when it rewrites `config.toml`.
 
 **Not checked:** all of the above against a real Jira site; that a real `bulkfetch` always sends `issueErrors`
 (if it leaves the list out when it is empty, nothing is removed, because the reply is then not understood); that
@@ -741,6 +741,56 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
      once. The typed token goes only to the `OnboardingSession`.
   9. The root `nsh.json` has no `capabilities`, so `openUrl` works. If capabilities are added, grant
      `openUrl` for `https`.
+
+## Settings (story 6.3)
+
+**Written and compiled, not run.** `Session` has the calls (`ext/jira/src/library.rs`, code in `ext/jira/src/settings/`):
+`settingsCopy`, `readSettings`, `loadSettingsChoices`, `checkSettings`, `saveSettings`, `checkToken`, `saveToken`,
+`forgetSettings`, `disconnectPlan`, `disconnect`. They are members of the session on purpose: a test that replaces
+`Library.open` replaces all of them, and `scripts/check-app-opens.py` checks that the stand-in covers each one. TSX
+(`src/settings/`, the view at the bottom of the rail, `Cmd+,`) only draws what Rust returns.
+
+- **Reads** (`read.rs`): files only. No request, no command, no token. Shows the site, the email, the account name of the saved
+  issues, which token source applies (`JIRA_API_TOKEN`, `token_command`, `credentials.json`, none), the projects, the start field, the
+  period and the paths. In a test run (`JIRA_API_BASE`) nothing can be saved or removed, as in onboarding.
+- **Change** (projects, start date field, period): `checkSettings` builds the new settings and runs them through `config::parse`
+  (the same strict reader as the file), asks Jira with the token of the saved settings (`check::run`: account, each project, the start
+  field by ID), refuses a token of another account than the saved issues, and says what will change and whether the next sync is a full
+  one. It writes nothing. `saveSettings` writes only `config.toml` (`onboarding::save::write_config_only`: one temporary file, one
+  rename, read back), after checking that `config.toml` is still the file that was reviewed. The file is written again from the
+  settings: **comments and layout are not kept** (the reader refuses unknown keys, so nothing else is lost; `token_command` and every
+  other setting are kept). The screen says so before saving. No backup is made. A double press saves once (the review is taken).
+- **Period**: replaces the fixed 90 days everywhere: the JQL (`jql::cutoff`), the margin, the kind of sync (the saved scope
+  `sync_state.full_projects` holds the period as `closed_issue_days=N`, nothing for the default, so no migration and old files read as 90),
+  the removal rules (`jql::removal_age`), the timeline notice. Details and boards do not use it. Not wired yet: the closed-sprint text
+  of Planning and Sprint (`agile/sprints.rs` still has a fixed "90 days" in its tests): the work that builds it must use `closed_days()`.
+- **After a save** (`sync/engine/reset.rs`, `Engine::settings_saved`): one engine, one schedule. It reads the settings again, ends the
+  running details request and search, drops the kept client, ends a pause because of a 401, and pokes the schedule. A sync that is
+  running keeps the token and settings it started with; its result is saved if it worked (the saved scope then differs, so the next
+  sync is full), its failure never pauses the schedule, and one full sync is queued. A changed period, project or start field makes the
+  next sync a full one. A failed or partial sync removes nothing. A shorter period or a removed project removes saved issues only in a full
+  sync that worked, by the lookup by ID of story 3.3. A full sync deletes the `projects` row of a project that left the settings
+  (before: the rows stayed), so the sidebar and the project lists show only the settings' projects; search already used only those. The
+  `boards` rows of a removed project follow the 7-day rule of the board list. The review says "at most N saved issues" for removed
+  projects (exact upper bound) and never a number for a shorter period (Jira decides).
+- **Token** (`token.rs`): the token is passed to `checkToken` once; TSX clears its field at once, also on failure and when the view closes.
+  Rust checks `/myself` at the saved site with the saved email, and the account must be the saved issues' account. It is held as a
+  `Secret` (`hold.rs`) until `saveToken` (which needs the yes to "plain text"), `forgetSettings` or a session close. The save
+  writes `credentials.json` only, by `onboarding::save::write_files`, after a new look at both files (changed: nothing is written). With
+  `JIRA_API_TOKEN` or `token_command`, or in a test run, the token cannot be replaced. After the save the engine forgets every request
+  and client made with the old token. Not covered by a test: a board read that is running when the token is replaced is not cancelled (it
+  ends by itself).
+- **Disconnect** (`disconnect.rs`, `remove.rs`): refused before anything is touched for no yes, a test run, unreadable settings,
+  `token_command` or `JIRA_API_TOKEN` (the app would connect again by itself), or unsent work (`unsent_work`: the one place where the
+  drafts and pending changes of the Jira-changes work must be checked; it returns nothing today). Then `Session.disconnect` stops the
+  schedule and every request, waits, and takes the sync lock of the database (held: another copy syncs, nothing removed; an idle second
+  copy is not seen). It removes, in this order and by name, relative to the open folders, never through a link: `credentials.json`,
+  `config.toml`, `<db>-wal`, `<db>-shm`, `<db>`, `<db>.lock` (the lock file last, while held). Only regular files with one link that this user
+  owns. A failure stops the run and says what is removed and what is left; running it again removes the rest. Never removed: other sites'
+  databases, any other file (a drafts file of a later version too), folders, your environment, your command, NSH `Storage` (it holds only
+  view choices, no site data), the token at Atlassian (the screen links to where it is revoked). After it the session is closed and the
+  app shows onboarding in the same window. Stops: after the token file only, the settings have no token (onboarding asks for one); after
+  `config.toml`, the app is "not set up" (the same site later finds its issues again, the account check protects them).
 
 ## Boards and sprints (story 7.1)
 

@@ -19,6 +19,11 @@ source:
      folder opens as its App.tsx) may appear only as the first argument of `openRealApp(`.
   4. The helper src/setup/open-app.ts has a `modules` option that names "Setup.check", "Library.open",
      "Views.issueUrl", "Onboarding.status", "Onboarding.open", openUrl and "Clipboard.writeText".
+  5. Settings (story 6.3) are members of the `Session` that `Library.open` gives. The stand-in session that
+     the helper uses by default must answer every one of them without Rust, so a test can never run
+     Disconnect, a save or a token check on real files: src/settings/sample-settings.ts defines each member and
+     imports no value from "jira", src/issues/stand-in.ts spreads it into the session, and
+     src/start/library-gate.ts passes each member on.
 Run it from anywhere: `python3 -I scripts/check-app-opens.py`. It prints each problem, exits 1 if there is
 one or if it cannot run, and 0 if all is fine. It runs no app code.
 """
@@ -80,6 +85,43 @@ def helper_problems() -> list:
     ]
 
 
+SESSION_MEMBERS = (
+    "settingsCopy",
+    "readSettings",
+    "loadSettingsChoices",
+    "checkSettings",
+    "saveSettings",
+    "checkToken",
+    "saveToken",
+    "forgetSettings",
+    "disconnectPlan",
+    "disconnect",
+)
+
+
+def read(*parts: str) -> str:
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+def session_problems() -> list:
+    """Every Settings member of the Session has a stand-in that calls no Rust, and the gate passes it on."""
+    stand_in = read("src", "settings", "sample-settings.ts")
+    problems = []
+    for line in stand_in.splitlines():
+        if re.match(r"""\s*import\s+(?!type\b)[^;]*from\s+["']jira["']""", line):
+            problems.append("src/settings/sample-settings.ts: import only types from jira: a value import could reach Rust")
+    if "...settings.session" not in read("src", "issues", "stand-in.ts"):
+        problems.append("src/issues/stand-in.ts: the stand-in session must spread the Settings stand-in (...settings.session)")
+    gate = read("src", "start", "library-gate.ts")
+    for name in SESSION_MEMBERS:
+        if not re.search(rf"\b{name}\s*[:(]", stand_in):
+            problems.append(f"src/settings/sample-settings.ts: no stand-in for Session.{name}")
+        if f"session.{name}(" not in gate:
+            problems.append(f"src/start/library-gate.ts: Session.{name} is not passed on")
+    return problems
+
+
 def main() -> int:
     problems = []
     seen = 0
@@ -87,6 +129,7 @@ def main() -> int:
         print("error: the helper src/setup/open-app.ts or App.tsx is missing", file=sys.stderr)
         return 1
     problems.extend(helper_problems())
+    problems.extend(session_problems())
     for path in files():
         seen += 1
         if path in ALLOWED:

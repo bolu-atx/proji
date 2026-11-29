@@ -100,10 +100,12 @@ dates are cleared.
 
 ## Old closed issues
 
-By default, the app saves issues closed in the last 90 days. Older completed
-work is missing, so the timeline always shows a notice such as "Closed issues
-older than 90 days are not included". The notice links to the setting once it
-exists.
+By default, the app saves issues closed in the last 90 days. The period is the
+setting `closed_issue_days` (7 to 365). Older completed work is missing, so the
+timeline always shows a notice such as "Closed issues older than 90 days are not
+included", with the days of the setting (Rust: `closed_notice`, from the days that the
+engine last read). The notice has a "Change" link that opens Settings at that field
+(action `settings.closedIssues`; story 6.3, written, not run).
 
 ## Layout
 

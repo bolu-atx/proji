@@ -143,7 +143,7 @@ fn email_error(email: &str) -> Option<&'static str> {
 }
 
 /// A token that is fit to send: no line break, not the example text, not empty.
-fn token_problem(token: &str) -> Option<Problem> {
+pub(crate) fn token_problem(token: &str) -> Option<Problem> {
     let token = token.trim();
     let fix = if token.is_empty() {
         "Paste your API token."

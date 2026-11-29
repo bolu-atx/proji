@@ -14,7 +14,7 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { cleanup, computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
 import type { Report } from "jira";
 
 import { findHost } from "../find/find-host";
@@ -22,6 +22,9 @@ import { createFind } from "../find/find-state";
 import { AppLayout } from "../layout/app-layout";
 import type { RailView } from "../layout/rail";
 import { loadLastView, saveLastView } from "../layout/view-choice";
+import { settingsActions, SETTINGS_OPEN_ID } from "../settings/settings-actions";
+import { SettingsMain } from "../settings/settings-screen";
+import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
 import { GanttMain } from "../timeline/gantt-main";
 import { GanttSidebar } from "../timeline/gantt-sidebar";
@@ -41,6 +44,8 @@ const VIEWS: readonly RailView[] = [
   { id: "gantt", label: "Gantt", icon: "chart-gantt", actionId: "view.gantt" },
 ];
 const VIEW_IDS = VIEWS.map((view) => view.id);
+/** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
+const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
@@ -51,12 +56,17 @@ export function IssuesApp(props: {
   check: () => Promise<Report>;
   onSetupAgain?: () => void;
   takeOver?: () => boolean;
+  /** Settings removed the connection: the app shows onboarding. */
+  onDisconnected?: () => void;
 }) {
   const view = signal<"issues" | "gantt">("issues");
   const gantt = () => view() === "gantt";
   const setup = createSetupCheck(props.check, { auto: false });
   const issues = createIssues({ open: props.open, active: () => view() === "issues" });
   const timeline = createTimeline({ issues, active: gantt });
+  // Settings (story 6.3): a view over the current one. It uses the window's session, starts nothing by itself,
+  // and asks before it is left with changes that are not saved.
+  const settings = createSettings({ session: issues.session, openLink: openUrl, onDisconnected: () => props.onDisconnected?.() });
   // The check starts when the setup screen shows (no saved issues, and a setup problem). With saved
   // issues the banner shows the same problem, and its button starts the check.
   const showsSetup = computed(() => issues.mode() === "setup" && view() === "issues");
@@ -85,6 +95,7 @@ export function IssuesApp(props: {
 
   /** Goes to the timeline. The selected issue stays selected if the timeline has it. */
   function showGantt(save = true) {
+    if (settings.open()) return settings.leave(() => showGantt(save));
     switched = true;
     const id = untracked(issues.selectedId);
     timeline.controls.activate();
@@ -95,6 +106,7 @@ export function IssuesApp(props: {
   }
   /** Goes to the Issues list. The selected issue stays selected if the list has it. */
   function showIssues() {
+    if (settings.open()) return settings.leave(showIssues);
     switched = true;
     const id = untracked(timeline.selectedId);
     view.set("issues");
@@ -184,13 +196,19 @@ export function IssuesApp(props: {
     openFirstBlocker: () => shownOf().openFirstBlocker(),
     canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
   };
-  const actions = [...issueActions(controls), ...relationsActions(relations), ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue })];
+  const actions = [
+    ...issueActions(controls),
+    ...relationsActions(relations),
+    ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
+    ...settingsActions(settings, { leaveTo: () => {} }),
+  ];
   return (
     <AppLayout
       views={VIEWS}
-      currentView={() => view()}
+      footerViews={FOOTER}
+      currentView={() => (settings.open() ? "settings" : view())}
       // While the details open over the dates have their relationships focused, the main area's context is `relations`.
-      mainContext={() => (gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : "list")}
+      mainContext={() => (settings.open() ? "settings" : gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : "list")}
       detailsContext={() => (shownOf().focused() ? "relations" : "details")}
       onContext={(context) => {
         issues.focus.context = context;
@@ -200,14 +218,14 @@ export function IssuesApp(props: {
       find={findHost(find)}
       layer={() => (gantt() ? timeline.filter.layer() : issues.filter.layer())}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
-      detailsShown={() => !gantt() || timeline.detailsPane()}
-      sidebarHiddenAtStart={(name, width) => name === "gantt" && width < SIDEBAR_HIDDEN_BELOW}
+      detailsShown={() => !settings.open() && (!gantt() || timeline.detailsPane())}
+      sidebarHiddenAtStart={(name, width) => name === "settings" || (name === "gantt" && width < SIDEBAR_HIDDEN_BELOW)}
       sidebarOf={(shortcuts) => (
         <>
-          <If when={!gantt()}>
+          <If when={!gantt() && !settings.open()}>
             <IssuesSidebar issues={issues} shortcuts={shortcuts} />
           </If>
-          <If when={gantt()}>
+          <If when={gantt() && !settings.open()}>
             <GanttSidebar timeline={timeline} issues={issues} shortcuts={shortcuts} />
           </If>
         </>
@@ -217,11 +235,14 @@ export function IssuesApp(props: {
         timeline.focus.main = focusMain;
         return (
           <>
-            <If when={!gantt()}>
+            <If when={!gantt() && !settings.open()}>
               <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} again={props.onSetupAgain !== undefined} />
             </If>
-            <If when={gantt()}>
+            <If when={gantt() && !settings.open()}>
               <GanttMain timeline={timeline} issues={issues} shortcuts={shortcuts} layout={layout} />
+            </If>
+            <If when={settings.open()}>
+              <SettingsMain settings={settings} shortcuts={shortcuts} />
             </If>
           </>
         );

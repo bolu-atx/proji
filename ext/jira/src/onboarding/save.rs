@@ -197,7 +197,7 @@ pub enum SaveError {
 
 /// The config folder, open.
 pub struct Folder {
-    fd: rustix::fd::OwnedFd,
+    pub(crate) fd: rustix::fd::OwnedFd,
     /// The path, for messages.
     pub path: PathBuf,
 }
@@ -448,6 +448,24 @@ pub fn write_files(
     }
 }
 
+/// Writes only `config.toml` (Settings, story 6.3): one temporary file, one rename. `credentials.json`
+/// is not touched. `agreed` is the identity of the `config.toml` that the person saw, or `None` if
+/// there was none. Reads the file back with the normal code and compares it with `expect`. A stop
+/// before the rename leaves the old file as it was; after it, the new one is complete.
+pub fn write_config_only(
+    folder: &Folder,
+    bytes: &[u8],
+    agreed: Option<Identity>,
+    expect: &Config,
+    hook: Hook<'_>,
+) -> Result<(), SaveError> {
+    write_one(folder, Which::Config, bytes, agreed, hook)?;
+    match config::load(&folder.path, false) {
+        Ok(loaded) if &loaded == expect => Ok(()),
+        _ => Err(SaveError::ReadBack),
+    }
+}
+
 /// The text of `credentials.json`, made with `serde_json`.
 pub fn credentials_bytes(site: &str, email: &str, token: &Secret) -> Vec<u8> {
     let value = serde_json::json!({ "site": site, "email": email, "token": token.expose() });
@@ -474,6 +492,12 @@ pub fn config_bytes(config: &Config) -> Vec<u8> {
         table.insert(
             "sync_interval_seconds".to_owned(),
             toml::Value::Integer(i64::from(seconds)),
+        );
+    }
+    if let Some(days) = config.closed_issue_days {
+        table.insert(
+            "closed_issue_days".to_owned(),
+            toml::Value::Integer(i64::from(days)),
         );
     }
     toml::to_string(&table).unwrap_or_default().into_bytes()

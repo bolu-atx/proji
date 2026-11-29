@@ -23,7 +23,7 @@
 //!   until a manual sync succeeds. Other failures delay the next automatic try by 1, 2, then 5
 //!   minutes. A manual sync may always be tried, except during a hold.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -47,6 +47,7 @@ use crate::sync::{Progress, SyncError, delta, lock, problem};
 
 pub mod boards;
 pub mod details;
+pub mod reset;
 pub mod search;
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
@@ -150,6 +151,9 @@ pub struct Engine {
     /// The boards that a person asked to read now, until each was tried (story 7.1).
     board_asks: Mutex<boards::Asks>,
     board_hook: Option<boards::BoardHook>,
+    /// Grows each time the settings or the token were saved (`reset.rs`). A sync that began under an
+    /// older number used the old token and settings, and its end is not trusted.
+    saved_generation: AtomicU64,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -235,6 +239,7 @@ impl Engine {
             search: search::Parts::default(),
             board_asks: Mutex::new(boards::Asks::default()),
             board_hook: options.board_hook,
+            saved_generation: AtomicU64::new(0),
         });
         Ok((engine, receiver))
     }
@@ -609,7 +614,12 @@ impl Engine {
 
     /// One sync, start to end. Records the result and sends the wakes.
     fn run(self: &Arc<Self>, kind: Kind, manual: bool) -> Option<(Kind, boards::Context)> {
-        match self.run_once(kind) {
+        let generation = self.saved_generation.load(Ordering::SeqCst);
+        let outcome = self.run_once(kind);
+        if self.saved_generation.load(Ordering::SeqCst) != generation {
+            return self.run_stale(outcome);
+        }
+        match outcome {
             Ok((saved, ran, context)) => {
                 {
                     // The state as it was written: nothing is read back after the commit, so
@@ -749,6 +759,7 @@ impl Engine {
             client: &client,
             projects: &prepared.config.projects,
             start_field: settings.start_field.as_deref(),
+            closed_days: settings.closed_days,
             known: &known,
             clock: &self.clock,
             mono: &self.mono,

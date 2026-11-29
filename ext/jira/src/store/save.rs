@@ -513,6 +513,17 @@ pub fn save(
                 rusqlite::params![project.id, project.key, project.name, at],
             )?;
         }
+        // A full sync describes every project of the settings. A row of a project that left the
+        // settings goes, so the sidebar and the project lists show only the settings' projects.
+        // (Its issues leave by the removal rules, and its boards by the rules of the board list.)
+        if !delta && !batch.projects.is_empty() {
+            let keep: Vec<&str> = batch.projects.iter().map(|p| p.id.as_str()).collect();
+            let keep = serde_json::to_string(&keep).unwrap_or_else(|_| "[]".to_owned());
+            tx.execute(
+                "DELETE FROM projects WHERE id NOT IN (SELECT value FROM json_each(?1))",
+                [keep],
+            )?;
+        }
         // The priority order is replaced as a whole, in this transaction. No order (the read was
         // refused, or a delta) keeps the saved one.
         if let Some(order) = &batch.priority_order {
