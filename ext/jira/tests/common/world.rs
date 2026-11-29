@@ -225,3 +225,48 @@ impl Moving {
         })
     }
 }
+
+/// Starts one automatic sync, as the schedule does when one is due, and waits until it ends.
+pub fn auto(engine: &Arc<Engine>) -> Start {
+    let started = engine.start_auto_sync().unwrap();
+    engine.join();
+    started
+}
+
+/// Moves the clock of an engine and the fake's own clock on by `seconds`.
+pub fn advance(moving: &Moving, fake: &FakeJira, seconds: u64) {
+    let offset = moving
+        .offset
+        .fetch_add(seconds, std::sync::atomic::Ordering::SeqCst)
+        + seconds;
+    fake.with(|s| s.now_secs = super::fake_jira::NOW_SECS + offset);
+}
+
+/// The JQL texts of the searches so far that are a delta's.
+pub fn delta_jqls(fake: &FakeJira) -> Vec<String> {
+    fake.with(|s| {
+        s.jqls
+            .iter()
+            .filter(|jql| jql.contains(" AND updated >= "))
+            .cloned()
+            .collect()
+    })
+}
+
+/// How many requests of this kind reached the server: `myself`, `project/` or `search`.
+pub fn requests_to(world: &World, what: &str) -> usize {
+    world
+        .server
+        .requests()
+        .iter()
+        .filter(|r| r.path.contains(what))
+        .count()
+}
+
+/// Engine options with a clock that tests move and a zone that is the same on every Mac.
+pub fn moving_options(moving: &Moving) -> Options {
+    Options {
+        zone: Some(jira::sync::clock::fixed_zone(0)),
+        ..moving.options()
+    }
+}

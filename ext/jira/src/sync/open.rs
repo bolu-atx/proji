@@ -19,7 +19,8 @@ use crate::folders::{self, Kind};
 use crate::problem;
 use crate::report::Problem;
 use crate::store::{Store, name};
-use crate::sync::engine::{Engine, FieldSource, Options, Prepare, Wake};
+use crate::sync::engine::{Engine, Options, Prepare, SettingsSource, Wake};
+use crate::sync::kind::Settings;
 use crate::sync::problem as sync_problem;
 use crate::token::command::Limits;
 
@@ -46,16 +47,13 @@ pub fn prepare_with(env: SharedEnv, home: Option<PathBuf>) -> Prepare {
     })
 }
 
-/// The start field of the settings file as it is now. No token, no network.
-fn start_field_now(
-    env: &SharedEnv,
-    home: Option<&std::path::Path>,
-) -> Result<Option<String>, Problem> {
+/// The settings of the file that the sync needs, as they are now. No token, no network.
+fn settings_now(env: &SharedEnv, home: Option<&std::path::Path>) -> Result<Settings, Problem> {
     let allow_http = env(API_BASE_VAR).is_some();
     let dir =
         folders::locate(Kind::Config, &**env, home).map_err(|error| problem::folder(&error))?;
     let config = config::load(&dir.path, allow_http).map_err(|error| problem::config(&error))?;
-    Ok(config.start_date_field)
+    Ok(Settings::of(&config))
 }
 
 /// Opens the store for the site in the settings. A problem comes back ready to show. `prepare`
@@ -86,17 +84,17 @@ pub fn open_with(
     let dir = folders::prepare_private(&located).map_err(|error| sync_problem::folder(&error))?;
     let db_name = name::file_name(&config.site, endpoint.local.then(|| endpoint.base()));
     let store = Store::open(&dir, &db_name).map_err(|error| sync_problem::store(&error))?;
-    let field_source: FieldSource = {
+    let settings_source: SettingsSource = {
         let env = env.clone();
         let home = home.clone();
-        Arc::new(move || start_field_now(&env, home.as_deref()))
+        Arc::new(move || settings_now(&env, home.as_deref()))
     };
     let (engine, wakes) = Engine::new(
         Arc::new(store),
         prepare,
         db_name,
-        field_source,
-        config.start_date_field.clone(),
+        settings_source,
+        Settings::of(&config),
         options,
     )
     .map_err(|error| sync_problem::store(&error))?;

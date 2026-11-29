@@ -32,7 +32,7 @@ export interface StandInOptions {
   staleText?: string | null;
   /** Answers a read instead of the samples. It may return a promise that a test holds or rejects. */
   read?: (query: ViewQuery) => ViewRead | Promise<ViewRead>;
-  /** What `startSync` and `startSyncIfNeeded` answer. */
+  /** What `startSync` and `startSyncing` answer. */
   started?: StartResult;
 }
 
@@ -42,7 +42,7 @@ export function createStandIn(options: StandInOptions = {}) {
   let status = options.status ?? sampleStatus();
   let revision = status.revision;
   const queries: ViewQuery[] = [];
-  const calls = { startSyncIfNeeded: 0, startSync: 0, close: 0 };
+  const calls = { startSyncing: 0, startSync: 0, close: 0 };
   const onChange = new Set<(value: { revision: number }) => void>();
   const onStatus = new Set<(value: SyncStatus) => void>();
 
@@ -65,8 +65,8 @@ export function createStandIn(options: StandInOptions = {}) {
     },
     status: () => Promise.resolve(status),
     readView: (query) => Promise.resolve(answer(query)),
-    startSyncIfNeeded() {
-      calls.startSyncIfNeeded++;
+    startSyncing() {
+      calls.startSyncing++;
       return Promise.resolve(started());
     },
     startSync() {

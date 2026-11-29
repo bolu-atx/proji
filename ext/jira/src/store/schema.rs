@@ -13,7 +13,7 @@ use crate::store::StoreError;
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
 
 /// The migrations. Migration `n` (counting from 1) takes the database from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
 
 /// The newest version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -112,6 +112,15 @@ CREATE TABLE link_targets (
     type_name TEXT,
     fetched_at TEXT NOT NULL
 ) STRICT;
+";
+
+// Story 3.1. `last_full_finished_at` is when the last FULL sync ended (the schedule runs the next
+// full sync 30 minutes after it). `full_projects` is the list of project keys, as written in the
+// settings, that the last full sync was made for (a JSON array, sorted). A file from version 1 has
+// neither, so it needs a full sync. Migration 1 is never edited.
+const MIGRATION_2: &str = "
+ALTER TABLE sync_state ADD COLUMN last_full_finished_at TEXT;
+ALTER TABLE sync_state ADD COLUMN full_projects TEXT;
 ";
 
 /// Checks, inside a transaction, that the file is ours or still empty, and that its version is not

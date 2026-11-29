@@ -477,10 +477,12 @@ fn a_sync_counts_only_its_own_projects_and_issues_and_keeps_old_project_rows() {
         "{}",
         opened.engine.status().summary
     );
+    // Story 3.3: the 7 OPS issues were not returned. Jira finds them, in a project that this sync
+    // did not read, so they are outside the scope: they go.
     assert_eq!(
         saved_ids(&opened.engine).len(),
-        12,
-        "the OPS issues are not removed"
+        5,
+        "the OPS issues are no longer in scope"
     );
     let rows: i64 = opened
         .engine

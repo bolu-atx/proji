@@ -101,10 +101,10 @@ test("a new failure shows beside the issues, and the end of a sync reads again",
   const stand = createStandIn();
   const { app } = await openList({ stand, storage: STORAGE });
   const reads = stand.queries.length;
-  const failure = { at: "2026-11-29T10:00:00Z", problem: { code: "noNetwork", title: "Jira could not be reached", fix: "Check the network connection.", setting: null, project: null } } as const;
+  const failure = { at: "2026-11-29T10:00:00Z", atText: "10:00", problem: { code: "noNetwork", title: "Jira could not be reached", fix: "Check the network connection.", setting: null, project: null } } as const;
   stand.setStatus(sampleStatus({ lastFailure: failure }));
   await app.waitFor("id:sync-failure");
-  expect(app.texts()).toContain("Check the network connection.");
+  expect(app.texts()).toContain("Failed at 10:00. Check the network connection."); // Rust's time and fix; the icon and the words show the failure
   expect(app.shows("id:row:100")).toBe(true);
   await app.waitUntil(() => stand.queries.length > reads); // the failure changes `attention`: a new read
 });

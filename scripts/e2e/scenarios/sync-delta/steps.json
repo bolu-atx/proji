@@ -1,0 +1,5 @@
+[
+  {"test": "sync-first.test.tsx"},
+  {"mutate": [{"op": "patch", "id": "90002", "patch": {"fields": {"labels": ["edited"], "updated": "@now"}}}]},
+  {"test": "sync-delta.test.tsx"}
+]

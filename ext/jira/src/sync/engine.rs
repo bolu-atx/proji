@@ -1,37 +1,54 @@
-//! Runs one full sync at a time, on its own thread, and keeps the status.
+//! Runs one sync at a time, on its own thread, keeps the status and owns the schedule.
 //!
 //! - One sync at a time in this engine (a flag) and for each database across processes (an OS
-//!   file lock, see `lock.rs`). A second request gets [`Start::AlreadyRunning`], not a second sync.
+//!   file lock, see `lock.rs`). A second request gets [`Start::AlreadyRunning`], or [`Start::Queued`]
+//!   while a delta or a hold is on (see below), not a second sync.
 //! - The worker is a plain thread with its own small runtime. It never runs on the engine
 //!   (UI) thread. It holds only plain data. It sends [`Wake`] values through a channel, and a task
 //!   on the engine thread turns them into UI callbacks (see `library.rs`).
-//! - [`Engine::stop`] stops a running sync at once, also in the middle of a request, and at the
-//!   next step of a save (before the commit). A stopped sync saves nothing.
+//! - The schedule is a second plain thread (`schedule_loop`). It sleeps on a channel with a timeout
+//!   and wakes at once on a poke (a sync ended, a request was queued, a stop). `schedule.rs` makes
+//!   the decision, `kind.rs` picks full or delta. [`Engine::stop`] stops a running sync at once, also
+//!   in the middle of a request or of a retry wait, and at the next step of a save (before the
+//!   commit), and ends the schedule thread. A stopped sync saves nothing.
+//! - A manual sync (`start_full_sync`) is always a full one. If a delta runs, it queues ONE full sync
+//!   (more presses queue nothing more), which starts when the running sync ends, also if that one
+//!   failed. During a hold (a `Retry-After` longer than a request waits for) no request goes out, a
+//!   manual one included: the manual sync is queued and starts when the hold ends.
+//! - After a failure of a sync: 401, 403 and any settings or token problem PAUSE the automatic syncs
+//!   until a manual sync succeeds. Other failures delay the next automatic try by 1, 2, then 5
+//!   minutes. A manual sync may always be tried, except during a hold.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::api::{ApiError, Retry};
 use crate::check::{Failure, Prepared};
-use crate::report::Problem;
+use crate::report::{Problem, ProblemCode};
 use crate::store::read;
 use crate::store::save::{self, Step};
 use crate::store::{Store, StoreError, name};
 use crate::sync::cancel::Cancel;
-use crate::sync::clock::{self, Clock, Mono, stamp};
+use crate::sync::clock::{self, Clock, Mono, Shown, Zone, parse_stamp, readable, stamp};
 use crate::sync::fetch::{self, Params};
-use crate::sync::status::{Live, SyncStatus, build};
-use crate::sync::{Progress, SyncError, lock, problem};
+use crate::sync::kind::{Kind, Settings, choose, needs_full};
+use crate::sync::schedule::{self, Decision, Inputs, Origin};
+use crate::sync::status::{Live, SyncStatus, Wait, build};
+use crate::sync::{Progress, SyncError, delta, lock, problem};
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
 pub type Prepare = Arc<dyn Fn() -> Result<Prepared, Box<Failure>> + Send + Sync>;
 
-/// Reads the start date field from the CURRENT settings file: no token, no network. Blocking (it
-/// reads a file). A settings problem comes back as a problem, never as "no field".
-pub type FieldSource = Arc<dyn Fn() -> Result<Option<String>, Problem> + Send + Sync>;
+/// Reads the settings that decide the kind and the schedule from the CURRENT settings file: no
+/// token, no network. Blocking (it reads a file). A settings problem comes back as a problem, never
+/// as "no field".
+pub type SettingsSource = Arc<dyn Fn() -> Result<Settings, Problem> + Send + Sync>;
 
 /// Runs after each step of the save. For tests; it may fail or wait.
 pub type SaveHook = Arc<dyn Fn(Step) -> Result<(), StoreError> + Send + Sync>;
@@ -39,7 +56,8 @@ pub type SaveHook = Arc<dyn Fn(Step) -> Result<(), StoreError> + Send + Sync>;
 /// What the worker tells the engine thread. Plain data only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Wake {
-    /// A sync was committed. The number is the new revision. Issues must be read again.
+    /// A sync was committed and changed what a screen shows. The number is the new revision. Issues
+    /// must be read again. A delta that changed nothing sends none.
     Committed(i64),
     /// The status changed: progress, a failure, or the end of a sync.
     Status,
@@ -52,8 +70,12 @@ pub struct Options {
     pub clock: Option<Clock>,
     /// A hook that runs after each step of the save.
     pub save_hook: Option<SaveHook>,
-    /// A monotonic clock for timing the reads of a project. The real one if `None`.
+    /// A monotonic clock for timing the reads of a project and the schedule. The real one if `None`.
     pub monotonic: Option<Mono>,
+    /// The zone for the words about time. The zone of this Mac if `None`.
+    pub zone: Option<Zone>,
+    /// The retry policy of the sync's requests. The standard one if `None`.
+    pub retry: Option<Retry>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -61,10 +83,25 @@ pub struct Options {
 pub enum Start {
     /// A sync runs now.
     Started,
-    /// A sync already runs, here or in another process. Nothing started.
+    /// A full sync already runs, here or in another process. Nothing started.
     AlreadyRunning,
+    /// A delta runs, or a hold is on: one full sync is queued and starts by itself.
+    Queued,
+    /// The turn was skipped without an error: another process holds the lock, or a hold is on.
+    Skipped,
     /// The engine was stopped.
     Stopped,
+}
+
+/// Why a sync starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Begin {
+    /// A person asked.
+    Manual,
+    /// The queued full sync. It counts as manual.
+    Queued,
+    /// The schedule.
+    Auto,
 }
 
 /// The sync engine of one database.
@@ -72,16 +109,25 @@ pub struct Engine {
     store: Arc<Store>,
     prepare: Prepare,
     db_name: String,
-    field_source: FieldSource,
-    /// The start field of the settings as last read, or as the last sync used it.
-    configured: Mutex<Option<String>>,
+    settings_source: SettingsSource,
+    /// The settings as last read, or as the last sync used them.
+    configured: Mutex<Settings>,
     live: Mutex<Live>,
     running: AtomicBool,
     cancel: Cancel,
     wake: UnboundedSender<Wake>,
     worker: Mutex<Option<JoinHandle<()>>>,
+    scheduler: Mutex<Option<JoinHandle<()>>>,
+    poke: Sender<()>,
+    poke_receiver: Mutex<Option<Receiver<()>>>,
+    /// True once `start_syncing` was called.
+    auto: AtomicBool,
+    /// True once the launch sync was started.
+    launched: AtomicBool,
     clock: Clock,
     mono: Mono,
+    zone: Zone,
+    retry: Retry,
     save_hook: Option<SaveHook>,
 }
 
@@ -100,45 +146,68 @@ impl Drop for Done {
             let mut live = lock_live(&self.engine.live);
             live.running = false;
             live.progress = None;
+            live.kind = None;
+            live.manual = false;
         }
         self.engine.running.store(false, Ordering::SeqCst);
         let _ = self.engine.wake.send(Wake::Status);
+        // The schedule decides again.
+        let _ = self.engine.poke.send(());
     }
+}
+
+/// True for a failure after which automatic syncs must stop: the person's account could be locked
+/// by repeated bad sign-ins, or nothing can work until a setting or the token is fixed.
+fn pauses(error: &SyncError) -> bool {
+    matches!(
+        error,
+        SyncError::Setup(_)
+            | SyncError::Api(ApiError::Unauthorized | ApiError::Forbidden, _)
+            | SyncError::AccountChanged
+            | SyncError::SettingsChanged
+    )
 }
 
 impl Engine {
     /// Makes an engine for `store`. `db_name` is the file name that the settings map to: a sync
-    /// refuses to run if the settings point to another file later. `field_source` reads the start
-    /// field of the current settings, and `initial_start_field` is what it gave at opening.
+    /// refuses to run if the settings point to another file later. `settings_source` reads the
+    /// settings that matter here from the current file, and `initial` is what it gave at opening.
     /// Returns the engine and the receiver of its wakes.
     pub fn new(
         store: Arc<Store>,
         prepare: Prepare,
         db_name: String,
-        field_source: FieldSource,
-        initial_start_field: Option<String>,
+        settings_source: SettingsSource,
+        initial: Settings,
         options: Options,
     ) -> Result<(Arc<Self>, UnboundedReceiver<Wake>), StoreError> {
         let stored = read::state(&store)?;
         let (wake, receiver) = unbounded_channel();
+        let (poke, poke_receiver) = channel();
+        let clock = options.clock.unwrap_or_else(clock::system);
+        let retry = options
+            .retry
+            .unwrap_or_else(|| Retry::standard(clock.clone()));
         let engine = Arc::new(Self {
             store,
             prepare,
             db_name,
-            field_source,
-            configured: Mutex::new(initial_start_field),
-            live: Mutex::new(Live {
-                running: false,
-                progress: None,
-                stored,
-                failure: None,
-            }),
+            settings_source,
+            configured: Mutex::new(initial),
+            live: Mutex::new(Live::new(stored)),
             running: AtomicBool::new(false),
             cancel: Cancel::new(),
             wake,
             worker: Mutex::new(None),
-            clock: options.clock.unwrap_or_else(clock::system),
+            scheduler: Mutex::new(None),
+            poke,
+            poke_receiver: Mutex::new(Some(poke_receiver)),
+            auto: AtomicBool::new(false),
+            launched: AtomicBool::new(false),
+            clock,
             mono: options.monotonic.unwrap_or_else(clock::monotonic),
+            zone: options.zone.unwrap_or_else(clock::local_zone),
+            retry,
             save_hook: options.save_hook,
         });
         Ok((engine, receiver))
@@ -149,71 +218,297 @@ impl Engine {
         &self.store
     }
 
-    /// The status, ready to draw. Never touches the disk or the network.
-    pub fn status(&self) -> SyncStatus {
-        build(&lock_live(&self.live), self.configured().as_deref())
+    fn shown(&self) -> Shown {
+        Shown {
+            now: (self.clock)(),
+            mono: (self.mono)(),
+            zone: self.zone.clone(),
+        }
     }
 
-    fn configured(&self) -> Option<String> {
+    /// The status, ready to draw. Never touches the disk or the network.
+    pub fn status(&self) -> SyncStatus {
+        build(&lock_live(&self.live), &self.configured(), &self.shown())
+    }
+
+    fn configured(&self) -> Settings {
         self.configured
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 
-    fn set_configured(&self, field: Option<String>) {
+    fn set_configured(&self, settings: Settings) {
         *self
             .configured
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = field;
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = settings;
     }
 
-    /// True if no sync finished yet, or the start field changed since, by the field as last read
-    /// (see [`Engine::needs_full_sync_now`]) or as the last sync used it.
+    /// True if a full sync is needed whatever the time is (none finished yet, the start field
+    /// changed, or the project keys differ from the last full sync's), by the settings as last read
+    /// (see [`Engine::needs_full_sync_now`]) or as the last sync used them.
     pub fn needs_full_sync(&self) -> bool {
         self.status().needs_full_sync
     }
 
-    /// Reads the start field of the CURRENT settings (no token, no network) and says whether a
-    /// full sync is due. Blocking: it reads a file, so call it inside `blocking(...)`. A problem
-    /// with the settings is an error and never "not needed".
+    /// Reads the settings of the CURRENT file (no token, no network) and says whether a full sync is
+    /// due. Blocking: it reads a file, so call it inside `blocking(...)`. A problem with the settings
+    /// is an error and never "not needed".
     pub fn needs_full_sync_now(&self) -> Result<bool, Problem> {
-        let field = (self.field_source)()?;
-        self.set_configured(field);
+        let settings = (self.settings_source)()?;
+        self.set_configured(settings);
         Ok(self.needs_full_sync())
     }
 
     /// Starts a full sync on a new thread, unless one runs. Takes the file lock first, so a sync
-    /// in another process also gives [`Start::AlreadyRunning`]. Blocking for a moment (a file
-    /// lock): call it inside `blocking(...)`.
+    /// in another process also gives [`Start::AlreadyRunning`]. A delta that runs, or a hold, gives
+    /// [`Start::Queued`]. Blocking for a moment (a file lock): call it inside `blocking(...)`.
     pub fn start_full_sync(self: &Arc<Self>) -> Result<Start, StoreError> {
+        self.begin(Begin::Manual)
+    }
+
+    /// Starts the schedule: the launch sync, then deltas and full syncs by themselves. Only the
+    /// first call does anything. Returns true if it did. It never blocks.
+    pub fn start_syncing(self: &Arc<Self>) -> bool {
+        if !self.enable_schedule() {
+            return false;
+        }
+        self.ensure_scheduler();
+        let _ = self.poke.send(());
+        true
+    }
+
+    /// Turns the schedule on WITHOUT its thread: [`Engine::tick`] then decides, and a test drives it
+    /// with a clock that it moves. Returns false if it was on already, or the engine was stopped.
+    pub fn enable_schedule(&self) -> bool {
+        !(self.cancel.is_set() || self.auto.swap(true, Ordering::SeqCst))
+    }
+
+    /// Starts one automatic sync now, as the schedule does when one is due: a delta if the rules
+    /// allow it, else a full sync. A quiet delta is not `busy` in the status.
+    pub fn start_auto_sync(self: &Arc<Self>) -> Result<Start, StoreError> {
+        self.begin(Begin::Auto)
+    }
+
+    /// Asks a running sync to stop, stops new ones and ends the schedule. Returns at once.
+    pub fn stop(&self) {
+        self.cancel.cancel();
+        let _ = self.poke.send(());
+    }
+
+    /// Waits for the worker of the last started sync to end. Never call it on the engine thread.
+    pub fn join(&self) {
+        let handle = self
+            .worker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(handle) = handle {
+            let _ = handle.join();
+        }
+    }
+
+    /// Waits for the schedule thread and the worker to end. Call [`Engine::stop`] first. Never call
+    /// it on the engine thread.
+    pub fn join_all(&self) {
+        let handle = self
+            .scheduler
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(handle) = handle {
+            let _ = handle.join();
+        }
+        self.join();
+    }
+
+    fn wake_status(&self) {
+        let _ = self.wake.send(Wake::Status);
+    }
+
+    /// Starts the schedule thread, once. It also starts a queued sync after a hold, so it runs even
+    /// before `start_syncing`.
+    fn ensure_scheduler(self: &Arc<Self>) {
+        let mut slot = self
+            .scheduler
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_some() || self.cancel.is_set() {
+            return;
+        }
+        let Some(receiver) = self
+            .poke_receiver
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+        else {
+            return;
+        };
+        let engine = self.clone();
+        let spawned = std::thread::Builder::new()
+            .name("proji-schedule".to_owned())
+            .spawn(move || engine.schedule_loop(&receiver));
+        if let Ok(handle) = spawned {
+            *slot = Some(handle);
+        }
+    }
+
+    /// The schedule thread. It ends when the engine is stopped or dropped.
+    fn schedule_loop(self: &Arc<Self>, receiver: &Receiver<()>) {
+        loop {
+            if self.cancel.is_set() {
+                return;
+            }
+            let outcome = match self.tick() {
+                Decision::Run(_) => Ok(()),
+                Decision::Wait(wait) => receiver.recv_timeout(wait),
+                Decision::Idle => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            if matches!(outcome, Err(RecvTimeoutError::Disconnected)) {
+                return;
+            }
+            // Pokes that piled up count once.
+            while receiver.try_recv().is_ok() {}
+        }
+    }
+
+    fn inputs(&self) -> Inputs {
+        let configured = self.configured();
+        let live = lock_live(&self.live);
+        Inputs {
+            now: (self.mono)(),
+            wall: (self.clock)(),
+            auto: self.auto.load(Ordering::SeqCst),
+            launched: self.launched.load(Ordering::SeqCst),
+            interval: Duration::from_secs(u64::from(configured.interval_seconds)),
+            running: self.running.load(Ordering::SeqCst),
+            queued: live.queued,
+            paused: live.paused.is_some(),
+            hold_until: live.hold.map(|wait| wait.mono),
+            backoff_until: live.backoff.map(|wait| wait.mono),
+            last_end: live.last_end,
+            last_full: live
+                .stored
+                .last_full_finished_at
+                .as_deref()
+                .and_then(parse_stamp),
+        }
+    }
+
+    /// One step of the schedule: decides, and starts a sync if one is due. The schedule thread calls
+    /// it in a loop. Tests call it with a clock that they move, so they never wait. It starts a
+    /// worker thread and returns at once.
+    pub fn tick(self: &Arc<Self>) -> Decision {
+        let decision = schedule::decide(&self.inputs());
+        let Decision::Run(origin) = decision else {
+            return decision;
+        };
+        let begin = match origin {
+            Origin::Queued => Begin::Queued,
+            Origin::Launch => {
+                self.launched.store(true, Ordering::SeqCst);
+                Begin::Auto
+            }
+            Origin::Auto => Begin::Auto,
+        };
+        match self.begin(begin) {
+            Ok(Start::Started | Start::Stopped | Start::Queued) => decision,
+            Ok(Start::AlreadyRunning | Start::Skipped) => {
+                // Another process syncs, or a hold is on. This is not an error to show. Try again
+                // soon, and count the turn so that the timed syncs keep their rhythm.
+                lock_live(&self.live).last_end = Some((self.mono)());
+                Decision::Wait(Duration::from_secs(5))
+            }
+            Err(error) => {
+                self.fail(&SyncError::Store(error));
+                self.wake_status();
+                Decision::Wait(Duration::from_secs(5))
+            }
+        }
+    }
+
+    /// Starts a sync on a new thread, if the rules allow it.
+    fn begin(self: &Arc<Self>, origin: Begin) -> Result<Start, StoreError> {
         if self.cancel.is_set() {
             return Ok(Start::Stopped);
+        }
+        let manual = origin != Begin::Auto;
+        let held = lock_live(&self.live)
+            .hold
+            .is_some_and(|wait| wait.mono > (self.mono)());
+        if held {
+            // No request goes out before the hold ends. A manual sync waits in the queue.
+            if origin == Begin::Manual {
+                lock_live(&self.live).queued = true;
+                self.ensure_scheduler();
+                self.wake_status();
+                return Ok(Start::Queued);
+            }
+            return Ok(Start::Skipped);
         }
         if self
             .running
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
-            return Ok(Start::AlreadyRunning);
+            if origin != Begin::Manual {
+                return Ok(Start::Skipped);
+            }
+            let queued = {
+                let mut live = lock_live(&self.live);
+                // A full sync that runs is the answer. Any other sync gets one full sync queued.
+                if live.kind == Some(Kind::Full) {
+                    false
+                } else {
+                    live.queued = true;
+                    true
+                }
+            };
+            if !queued {
+                return Ok(Start::AlreadyRunning);
+            }
+            self.ensure_scheduler();
+            self.wake_status();
+            return Ok(Start::Queued);
         }
-        let held = match lock::try_lock(self.store.path()) {
-            Ok(Some(held)) => held,
+        let lock = match lock::try_lock(self.store.path()) {
+            Ok(Some(lock)) => lock,
             Ok(None) => {
                 self.running.store(false, Ordering::SeqCst);
-                return Ok(Start::AlreadyRunning);
+                return Ok(if origin == Begin::Manual {
+                    Start::AlreadyRunning
+                } else {
+                    Start::Skipped
+                });
             }
             Err(error) => {
                 self.running.store(false, Ordering::SeqCst);
                 return Err(error);
             }
         };
-        {
+        let kind = if manual {
+            Kind::Full
+        } else {
+            let stored = lock_live(&self.live).stored.clone();
+            choose(&stored, &self.configured(), (self.clock)())
+        };
+        let busy = {
             let mut live = lock_live(&self.live);
             live.running = true;
+            live.kind = Some(kind);
+            live.manual = manual;
             live.progress = Some(Progress::new(0));
+            if manual {
+                // This sync is the full sync that was asked for.
+                live.queued = false;
+            }
+            manual || kind == Kind::Full
+        };
+        // A quiet delta sends no status when it starts.
+        if busy {
+            self.wake_status();
         }
-        let _ = self.wake.send(Wake::Status);
         let engine = self.clone();
         let spawned = std::thread::Builder::new()
             .name("proji-sync".to_owned())
@@ -221,8 +516,8 @@ impl Engine {
                 let _done = Done {
                     engine: engine.clone(),
                 };
-                let _held = held;
-                engine.run();
+                let _held = lock;
+                engine.work(kind, manual);
             });
         match spawned {
             Ok(handle) => {
@@ -235,6 +530,7 @@ impl Engine {
                     let mut live = lock_live(&self.live);
                     live.running = false;
                     live.progress = None;
+                    live.kind = None;
                 }
                 self.running.store(false, Ordering::SeqCst);
                 Err(error.into())
@@ -242,26 +538,35 @@ impl Engine {
         }
     }
 
-    /// Asks a running sync to stop, and stops new ones. Returns at once.
-    pub fn stop(&self) {
-        self.cancel.cancel();
-    }
-
-    /// Waits for the worker to end. Never call it on the engine thread.
-    pub fn join(&self) {
-        let handle = self
-            .worker
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
-        if let Some(handle) = handle {
-            let _ = handle.join();
+    /// The worker: one sync, then the queued full sync if there is one and no hold is on.
+    fn work(self: &Arc<Self>, first: Kind, first_manual: bool) {
+        let (mut kind, mut manual) = (first, first_manual);
+        loop {
+            self.run(kind, manual);
+            let again = {
+                let mut live = lock_live(&self.live);
+                let held = live.hold.is_some_and(|wait| wait.mono > (self.mono)());
+                if live.queued && !held && !self.cancel.is_set() {
+                    live.queued = false;
+                    live.kind = Some(Kind::Full);
+                    live.manual = true;
+                    live.progress = Some(Progress::new(0));
+                    true
+                } else {
+                    false
+                }
+            };
+            if !again {
+                return;
+            }
+            (kind, manual) = (Kind::Full, true);
+            self.wake_status();
         }
     }
 
     /// One sync, start to end. Records the result and sends the wakes.
-    fn run(self: &Arc<Self>) {
-        match self.run_once() {
+    fn run(self: &Arc<Self>, kind: Kind, manual: bool) {
+        match self.run_once(kind) {
             Ok(saved) => {
                 {
                     // The state as it was written: nothing is read back after the commit, so
@@ -269,19 +574,61 @@ impl Engine {
                     let mut live = lock_live(&self.live);
                     live.stored = saved.state.clone();
                     live.failure = None;
+                    live.failures = 0;
+                    live.backoff = None;
+                    live.last_end = Some((self.mono)());
+                    if let Some(removed) = saved.removed {
+                        live.removed = removed;
+                    }
+                    if manual {
+                        // A manual sync that works ends a pause.
+                        live.paused = None;
+                    }
                 }
-                let _ = self.wake.send(Wake::Committed(saved.revision));
+                if saved.changed {
+                    let _ = self.wake.send(Wake::Committed(saved.revision));
+                }
             }
             // Quitting is not a failure to show.
             Err(SyncError::Stopped) => {}
-            Err(error) => {
-                let at = stamp((self.clock)());
-                lock_live(&self.live).failure = Some((at, problem::sync(&error)));
-            }
+            Err(error) => self.fail(&error),
         }
     }
 
-    fn run_once(self: &Arc<Self>) -> Result<save::Saved, SyncError> {
+    /// Records a failed sync: the failure, and what the schedule does next.
+    fn fail(&self, error: &SyncError) {
+        let (now, mono) = ((self.clock)(), (self.mono)());
+        let mut found = problem::sync(error);
+        let mut live = lock_live(&self.live);
+        live.last_end = Some(mono);
+        let until = |wait: Duration| Wait {
+            mono: mono + wait,
+            wall: now + wait,
+        };
+        let mut again = None;
+        match error {
+            SyncError::Api(ApiError::RateLimited { wait }, _) => {
+                // No request, not even a manual one, before the wait ends.
+                let hold = until(*wait);
+                live.hold = Some(hold);
+                again = Some(hold.wall);
+            }
+            _ if pauses(error) => live.paused = Some(found.clone()),
+            _ => {
+                live.failures += 1;
+                let wait = until(schedule::backoff(live.failures));
+                live.backoff = Some(wait);
+                again = Some(wait.wall);
+            }
+        }
+        if found.code == ProblemCode::RateLimited {
+            let time = again.map(|at| readable(at, now, &self.zone));
+            found = problem::rate_limited(time.as_deref());
+        }
+        live.failure = Some((stamp(now), found));
+    }
+
+    fn run_once(self: &Arc<Self>, requested: Kind) -> Result<save::Saved, SyncError> {
         let prepared =
             (self.prepare)().map_err(|failure| SyncError::Setup(Box::new(failure.problem)))?;
         let endpoint = prepared.client.endpoint();
@@ -292,24 +639,39 @@ impl Engine {
         if wanted != self.db_name {
             return Err(SyncError::SettingsChanged);
         }
-        let start_field = prepared.config.start_date_field.clone();
-        // The status uses the field that this sync really uses.
-        self.set_configured(start_field.clone());
+        let settings = Settings::of(&prepared.config);
+        // The status and the schedule use the settings that this sync really uses.
+        self.set_configured(settings.clone());
+        let client = prepared.client.clone().with_retry(self.retry.clone());
         let known = save::known(&self.store)?;
-        // After a start field change (also when none was set before), every saved issue that this
-        // sync does not return needs its date looked up. Not on the very first sync.
-        let date_ids: Vec<String> =
-            if start_field.is_some() && known.synced_before && known.start_field != start_field {
-                let mut all: Vec<String> = known.normal.iter().cloned().collect();
-                all.extend(known.context.iter().cloned());
-                all.sort();
-                all
-            } else {
-                Vec::new()
-            };
+        // A delta needs the settings of the last full sync and a recent last sync. If the settings
+        // were changed since the kind was chosen, this sync is a full one.
+        let stored = lock_live(&self.live).stored.clone();
+        let since = stored.last_started_at.as_deref().and_then(parse_stamp);
+        let kind = match (requested, since) {
+            (Kind::Delta, Some(_))
+                if !needs_full(&stored, &settings)
+                    && choose(&stored, &settings, (self.clock)()) == Kind::Delta =>
+            {
+                Kind::Delta
+            }
+            _ => Kind::Full,
+        };
+        if kind != requested {
+            let mut live = lock_live(&self.live);
+            live.kind = Some(kind);
+            drop(live);
+            self.wake_status();
+        }
         let report = |progress: &Progress| {
-            lock_live(&self.live).progress = Some(progress.clone());
-            let _ = self.wake.send(Wake::Status);
+            let busy = {
+                let mut live = lock_live(&self.live);
+                live.progress = Some(progress.clone());
+                live.manual || live.kind == Some(Kind::Full)
+            };
+            if busy {
+                self.wake_status();
+            }
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -319,17 +681,20 @@ impl Engine {
                     what: "the sync runtime could not start".to_owned(),
                 })
             })?;
-        let batch = runtime.block_on(fetch::fetch(&Params {
-            client: &prepared.client,
+        let params = Params {
+            client: &client,
             projects: &prepared.config.projects,
-            start_field: start_field.as_deref(),
+            start_field: settings.start_field.as_deref(),
             known: &known,
-            date_ids: &date_ids,
             clock: &self.clock,
             mono: &self.mono,
             cancel: &self.cancel,
             report: &report,
-        }))?;
+        };
+        let batch = match (kind, since) {
+            (Kind::Delta, Some(since)) => runtime.block_on(delta::fetch_delta(&params, since))?,
+            _ => runtime.block_on(fetch::fetch(&params))?,
+        };
         // The network work is over. The runtime and its connections can go before the save.
         drop(runtime);
         if self.cancel.is_set() {

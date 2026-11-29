@@ -306,6 +306,7 @@ fn a_read_back_that_does_not_match_is_an_error() {
         projects: vec!["APP".into()],
         token_command: None,
         start_date_field: None,
+        sync_interval_seconds: None,
     };
     let wrong = config::Config {
         projects: vec!["OPS".into()],

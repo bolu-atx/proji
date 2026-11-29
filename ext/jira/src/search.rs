@@ -12,6 +12,10 @@
 #[path = "search_tests.rs"]
 mod tests;
 
+mod confirm;
+
+pub use confirm::{Changed, Checked};
+
 use serde_json::{Value, json};
 
 use crate::api::{ApiError, Client};
@@ -137,7 +141,7 @@ pub struct Fetched {
 /// `not_found` only when the reply is fully understood: `issues` and
 /// `issueErrors` are lists, and every entry could be matched. Otherwise each ID
 /// in the chunk that was not returned is `failed`.
-fn sort_chunk(
+pub(crate) fn sort_chunk(
     ids: &[String],
     reply: &Value,
     start_field: Option<&str>,

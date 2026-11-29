@@ -22,7 +22,7 @@ export interface SessionLike {
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
   readView(query: ViewQuery): Promise<ViewRead>;
-  startSyncIfNeeded(): Promise<StartResult>;
+  startSyncing(): Promise<StartResult>;
   startSync(): Promise<StartResult>;
   close(): Promise<void>;
 }
@@ -36,9 +36,8 @@ export type Mode = "loading" | "list" | "setup" | "syncing" | "error" | "empty" 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Makes the state and starts the session. Call it in a component: the session closes with it.
- * `syncNow` starts the sync with `startSync()` instead of `startSyncIfNeeded()`, for the start right
- * after onboarding saved new settings (the projects may have changed). The start calls only one of them. */
-export function createIssues(options: { open: () => Promise<SessionLike>; syncNow?: boolean }) {
+ * It calls `startSyncing()` once for the session: Rust runs the launch sync and then the schedule. */
+export function createIssues(options: { open: () => Promise<SessionLike> }) {
   const read = signal<ViewRead | null>(null);
   const view = signal(DEFAULT_VIEW);
   const layouts = signal<Record<string, Layout>>({});
@@ -49,6 +48,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
   const loading = signal(true);
   const notice = signal<string | null>(null);
   const width = signal(0);
+  /** What the sidebar's live region says. It changes only when the kind of state changes. */
+  const announcement = signal("");
 
   let session: SessionLike | null = null;
   let closed = false;
@@ -79,7 +80,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
     if (now.rows.length > 0) return "list";
     if (now.hasSaved) return "empty"; // other views have issues: a problem is only a banner
     if (now.attention?.setup === true) return "setup";
-    if (status()?.state === "running") return "syncing";
+    if (status()?.busy === true) return "syncing"; // a first sync is always full, so it is busy
     if (now.attention !== undefined && now.attention !== null) return "error";
     return "empty";
   });
@@ -138,11 +139,27 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
     if (text !== null) noticeTimer = setTimeout(() => notice.set(null), NOTICE_MS);
   }
 
+  /** The kind of state that a screen reader hears about. Progress, the clock and a quiet delta are not one. */
+  const kindOf = (next: SyncStatus) =>
+    next.busy ? "busy" : next.queued ? "queued" : next.paused ? "paused" : next.lastFailure ? `failed ${next.lastFailure.at}` : "idle";
+  let announcedKind: string | null = null;
+
+  /** Keeps the status. The announcement is Rust's `sidebarText` at the moment the kind changed. */
+  function keep(next: SyncStatus) {
+    status.set(next);
+    const kind = kindOf(next);
+    if (kind === announcedKind) return;
+    announcedKind = kind;
+    announcement.set(next.sidebarText);
+  }
+
   function onStatus(next: SyncStatus) {
     const before = untracked(status);
-    status.set(next);
-    // The end of a sync, or a new failure, changes `attention`: read again.
-    if (before === null || before.state !== next.state || (before.lastFailure === null || before.lastFailure === undefined) !== (next.lastFailure === null || next.lastFailure === undefined)) {
+    keep(next);
+    // A quiet delta changes none of these. A committed change comes through `onChange`. The end of a
+    // full or manual sync, a new or cleared failure and a pause change `attention`: read again.
+    const failed = (value: SyncStatus) => value.lastFailure !== null && value.lastFailure !== undefined;
+    if (before === null || before.busy !== next.busy || failed(before) !== failed(next) || before.paused !== next.paused) {
       reader.request();
     }
   }
@@ -177,12 +194,12 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
     try {
       const first = await opened.status();
       if (closed) return;
-      status.set(first);
+      keep(first);
       // A store that could not open has nothing to sync. Saved issues show without the network.
       if (first.state !== "closed") {
-        const started = await (options.syncNow === true ? opened.startSync() : opened.startSyncIfNeeded());
+        const started = await opened.startSyncing();
         if (closed) return;
-        status.set(started.status);
+        keep(started.status);
         const problem = started.outcome === "failed" ? started.problem : null;
         if (problem !== null && problem !== undefined) say(`${problem.title}. ${problem.fix}`);
       }
@@ -288,8 +305,12 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
       try {
         const result = await open.startSync();
         if (closed) return;
-        status.set(result.status);
-        say(result.problem === null || result.problem === undefined ? null : `${result.problem.title}. ${result.problem.fix}`);
+        keep(result.status);
+        // "started" and "queued" need no message: the sidebar says it (Rust's text). A refusal that
+        // the status does not show, such as a sync in another process, is Rust's problem text.
+        const shown = result.status.busy || result.status.queued;
+        const problem = result.problem;
+        say(problem === null || problem === undefined || (shown && result.outcome !== "failed") ? null : `${problem.title}. ${problem.fix}`);
       } catch (error) {
         say(message(error));
       }
@@ -354,9 +375,14 @@ export function createIssues(options: { open: () => Promise<SessionLike>; syncNo
     /** Whether the keys of a row can run: there is a selected row of that kind. */
     hasIssue: () => selectedRow()?.kind === "issue",
     canToggle: () => selectedRow()?.canOpen === true,
-    /** Whether "Sync now" can run: the store is open and no sync runs. */
-    canSync: () => status() !== null && status()?.state === "idle",
-    isRunning: () => status()?.state === "running",
+    /** What the sidebar's live region says: Rust's sentence, set when the kind of state changes. */
+    announcement: announcement as () => string,
+    /** Whether "Sync now" can run. A quiet delta or a wait does not stop it (Rust queues one full sync).
+     * Not: no status yet, the store is closed, a full sync runs, or one is queued already. */
+    canSync: () => {
+      const now = status();
+      return now !== null && now.state !== "closed" && !(now.state === "running" && now.kind === "full") && !now.queued;
+    },
   };
 }
 
