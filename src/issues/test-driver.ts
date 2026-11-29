@@ -30,12 +30,16 @@ export async function openList(
   const opened: string[] = [];
   const copied: string[] = [];
   const checks = { calls: 0 };
+  const opens = { calls: 0 };
   const app = await openRealApp("../../App.tsx", {
     width: options.width,
     height: options.height,
     colorScheme: options.colorScheme,
     storage: options.storage,
-    library: () => Promise.resolve(stand.session),
+    library: () => {
+      opens.calls++;
+      return Promise.resolve(stand.session);
+    },
     check: () => {
       checks.calls++;
       return options.check === undefined ? Promise.resolve(goodReport()) : options.check();
@@ -50,7 +54,7 @@ export async function openList(
     },
   });
   if (options.wait !== "none") await app.waitFor("id:list");
-  return { app, stand, opened, copied, checks };
+  return { app, stand, opened, copied, checks, opens };
 }
 
 export type ListApp = Awaited<ReturnType<typeof openList>>["app"];

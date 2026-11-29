@@ -27,8 +27,19 @@ with "unknown mock request:" and the runner fails the scenario):
   GET  /rest/software/1.0/board/<ID>/issue         } A fixture without a "boards" section
   GET  /rest/software/1.0/board/<ID>/sprint/<S>/issue } answers 404 on all six, like a site
   GET  /rest/software/1.0/board/<ID>/backlog       } without Jira Software. See that file.
+  GET  /rest/api/3/issue/<ID>/transitions          } the reads and writes of the write flows
+  GET  /rest/api/3/user/assignable/search          } (stories 8.1 to 8.4), in mock_writes.py.
+  POST /rest/api/3/issue/<ID>/transitions          } They exist ONLY if the fixture has a
+  PUT  /rest/api/3/issue/<ID>/assignee             } "writes" object: without it every one is an
+  POST /rest/api/3/issue/<ID>/comment              } unknown request, as before. See that file
+  POST /rest/agile/1.0/sprint/<S>/issue            } for the routes, the fixture, the rules
+  POST /rest/agile/1.0/backlog/issue               } and the write record.
+  POST /rest/agile/1.0/backlog/<B>/issue           }
+  POST /rest/agile/1.0/board/<B>/issue             }
+  PUT  /rest/agile/1.0/issue/rank                  }
   POST /__e2e/rules                   test control: replace the scenario rules (no sign-in)
   POST /__e2e/mutate                  test control: change the data (no sign-in)
+  GET  /__e2e/writes                  test control: the write record (no sign-in)
   POST /__e2e/shutdown                test control: stop the server (no sign-in)
 
 The search checks the WHOLE JQL: the two forms that a sync sends, a full sync's
@@ -55,7 +66,9 @@ An unknown request is logged BEFORE the sign-in check, so an unknown path with
 a bad token is still caught. These are unknown: a path that is not a route, a
 query string on any route but the project search, a project search query with another
 name or a repeated name, and any HTTP method that a
-route does not accept. The log never holds a query value or a header. Every
+route does not accept. (The write routes, which exist only when the fixture turns them on,
+check their query names and bodies after sign-in and answer 400 with the same log line; see
+mock_writes.py.) The log never holds a query value, a body or a header. Every
 known request needs the fixture's Basic auth pair.
 
 A scenario may set "leak": {"form": F, "email": E} to write ONE form of the
@@ -95,6 +108,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 
 import mock_boards  # noqa: E402  (it needs the path above)
+import mock_writes  # noqa: E402
 
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
@@ -463,6 +477,7 @@ ROUTES = [
     ("POST", re.compile(r"^/rest/api/3/search/jql$")),
     ("POST", re.compile(r"^/rest/api/3/issue/bulkfetch$")),
     ("POST", re.compile(r"^/__e2e/(rules|mutate|shutdown)$")),
+    ("GET", re.compile(r"^/__e2e/writes$")),
 ]
 
 
@@ -472,10 +487,15 @@ SEARCH_PATH = "/rest/api/3/project/search"
 SEARCH_QUERY = {"startAt", "maxResults", "orderBy", "action"}
 
 
-def is_known(method, path, query):
+def is_known(method, path, query, writes=False):
     """True only for a route and method that we serve, with no query string (but the project
-    search and the board routes, which have their known names)."""
+    search, the board routes and, when the fixture turns them on, the write routes).
+
+    A write route's query names are checked by mock_writes, which answers a bad one with 400
+    and logs it; here the method and path are enough. The caller passes `writes`."""
     if mock_boards.is_route(method, path, query):
+        return True
+    if writes and mock_writes.is_route(method, path):
         return True
     if method == "GET" and path == SEARCH_PATH:
         names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
@@ -645,6 +665,7 @@ def main():
             raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             parts = urlsplit(self.path)
             path = parts.path
+            writes_on = mock_writes.enabled(fixture.data)
             header = self.headers.get("Authorization")
             leak = scenario.get("leak")
             if leak:
@@ -655,12 +676,19 @@ def main():
             if path == "/rest/api/3/search/jql":
                 context = search_context(raw)
             else:
-                # A board rule may name a board, a sprint and a page (`when`).
+                # A board rule may name a board, a sprint and a page; a write rule an
+                # issue, a board or a sprint (`when`).
                 context = mock_boards.rule_context(fixture.data, path, parts.query)
+                if context is None:
+                    context = mock_writes.rule_context(self.command, path)
             rule = find_rule(state["rules"], self.command, path, context)
+            # Only a write rule of mock_writes asks for a dropped reply.
+            drop = False
             # Unknown requests are logged before anything else, also with a bad
             # token. The log never holds a query value.
-            if (rule and rule.get("unknown")) or not is_known(self.command, path, parts.query):
+            if (rule and rule.get("unknown")) or not is_known(
+                self.command, path, parts.query, writes_on
+            ):
                 note = " (with a query string)" if parts.query else ""
                 text = f"unknown mock request: {self.command} {path}{note}"
                 log(text)
@@ -682,6 +710,8 @@ def main():
                         problem = fixture.mutate(body.get("ops", []))
                     if problem:
                         status, payload = 400, {"error": problem}
+                elif path == "/__e2e/writes":
+                    status, payload = 200, {"writes": mock_writes.records(fixture)}
                 elif path == "/__e2e/shutdown":
                     threading.Thread(target=lambda: holder["server"].shutdown()).start()
             else:
@@ -692,7 +722,21 @@ def main():
                         body = json.loads(raw) if raw else {}
                     except ValueError:
                         body = None
-                    status, payload = route(fixture, self.command, path, body, log, rule, parts.query)
+                    if writes_on and mock_writes.is_route(self.command, path):
+                        status, payload, drop = mock_writes.answer(
+                            fixture,
+                            self.command,
+                            path,
+                            parts.query,
+                            raw,
+                            body,
+                            rule,
+                            log,
+                        )
+                    else:
+                        status, payload = route(
+                            fixture, self.command, path, body, log, rule, parts.query
+                        )
                 bad_json = False
                 if rule:
                     if rule.get("times") is not None:
@@ -704,9 +748,16 @@ def main():
                     bad_json = bool(rule.get("bad_json"))
                     if rule.get("delay"):
                         time.sleep(float(rule["delay"]))
+            if drop:
+                # A scenario rule asked for a connection closed with no reply.
+                log(f"mock {self.command} {path} dropped")
+                self.close_connection = True
+                return
             log(f"mock {self.command} {path} {status}")
             if bad_json:
                 encoded = b"{this is not json"
+            elif status == 204:
+                encoded = b""  # a 204 has no body
             else:
                 encoded = json.dumps(resolve_now(payload, datetime.now(UTC))).encode()
             try:

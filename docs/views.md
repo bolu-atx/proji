@@ -12,7 +12,9 @@ views.
 
 **Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2). The Issues view works since
 stories 2.5 and 2.6 (written and compiled, not yet run): the rail shows it, and `Cmd+1` moves the focus to
-the list. Planning, Sprint and Gantt do not exist, so the rail does not show them and their keys do nothing. The
+the list. Planning and Sprint do not exist, so the rail does not show them and their keys do nothing. **Gantt exists since stories 5.1 to
+5.3 (written and compiled, not run):** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
+projects. The last view is saved (`app.view`) and shown at the next start. The sidebar starts hidden in Gantt in a window narrower than 1100 points. The
 rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
 it with four views. The sidebar choice is saved for each view in `Storage`, as
 `sidebar.<view>`, and `sidebar.none` while there is no view. The app reads the choices

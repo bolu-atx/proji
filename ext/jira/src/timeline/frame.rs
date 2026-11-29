@@ -199,6 +199,17 @@ fn visible_days(offset: f64, width: f64, points_per_day: f64, range: Range) -> (
     (first.clamp(0, days - 1), last.clamp(0, days - 1))
 }
 
+/// The content x where a frame for this offset and width draws: from the first covered day to the end of
+/// the last one. A viewport inside it needs no new frame.
+pub fn covered_x(range: Range, zoom: Zoom, offset: f64, width: f64) -> (f64, f64) {
+    let points_per_day = day_width(zoom);
+    let (first, last) = visible_days(offset, width, points_per_day, range);
+    (
+        f64::from(first) * points_per_day,
+        (f64::from(last) + 1.0) * points_per_day,
+    )
+}
+
 /// The part of a span that is inside the range, as a left x and a width, or `None` when none of
 /// it is drawn.
 fn bar_x(span: (Day, Day), range: Range, points_per_day: f64) -> Option<(f64, f64)> {

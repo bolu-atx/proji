@@ -11,7 +11,7 @@ import { Icon } from "../ui/icon";
 import type { Issues } from "./issues-state";
 
 /** An icon, a sentence, an optional second line and one action. */
-function Message(props: { testID: string; icon: "loader-circle" | "triangle-alert" | "list-checks"; text: string; detail?: string | null; button?: JSX.Element }) {
+export function Message(props: { testID: string; icon: "loader-circle" | "triangle-alert" | "list-checks"; text: string; detail?: string | null; button?: JSX.Element }) {
   return (
     <View testID={props.testID} class="flex-1 items-center justify-center gap-3 p-4">
       <Icon name={props.icon} tone={props.icon === "triangle-alert" ? "warning" : "muted"} />

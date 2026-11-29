@@ -1,5 +1,12 @@
-// The Issues view in its window: one `Session` for the window, the layout, the actions, and the
-// setup check. `App.tsx` and the test app both use it: they differ only in how the session opens.
+// The app's views in their window: one `Session` for the window, the layout, the actions, and the setup
+// check. `App.tsx` and the test app both use it: they differ only in how the session opens.
+//
+// Two views, the Issues list and the project timeline (Gantt). The session and the sync belong to the window:
+// `createIssues` opens the session and starts the sync schedule ONCE, and the timeline's state uses that
+// session (`issues.session`). A view switch is a signal: it opens nothing, waits for nothing and starts no sync.
+// Each view keeps its own state in its own object, so it is as the person left it when they come back.
+// The action list has each shared action once (the tree, filter, details and issue actions): the window
+// runs it on the view that shows.
 //
 // Startup (docs/architecture.md): the store opens and the saved issues show without waiting for
 // the network or for the setup check. Then `startSyncing` starts Rust's schedule: the launch sync
@@ -7,20 +14,31 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { computed, effect, untracked } from "nsh";
+import { computed, effect, signal, untracked } from "nsh";
 import type { Report } from "jira";
 
 import { AppLayout } from "../layout/app-layout";
 import type { RailView } from "../layout/rail";
+import { loadLastView, saveLastView } from "../layout/view-choice";
 import { createSetupCheck } from "../setup/setup-state";
+import { GanttMain } from "../timeline/gantt-main";
+import { GanttSidebar } from "../timeline/gantt-sidebar";
+import { SIDEBAR_HIDDEN_BELOW } from "../timeline/sizes";
+import { timelineActions } from "../timeline/timeline-actions";
+import { createTimeline } from "../timeline/timeline-state";
 import { IssueDetails } from "./details";
-import { issueActions } from "./issue-actions";
-import { relationsActions } from "./relations-actions";
+import { issueActions, type IssueControls } from "./issue-actions";
+import { relationsActions, type RelationsControls } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
 import { IssuesSidebar } from "./sidebar";
 
-const VIEWS: readonly RailView[] = [{ id: "issues", label: "Issues", icon: "list-checks", actionId: "view.issues" }];
+/** The views of the rail. `Cmd+1` and `Cmd+4` (and `g i`, `g t`) switch to them. */
+const VIEWS: readonly RailView[] = [
+  { id: "issues", label: "Issues", icon: "list-checks", actionId: "view.issues" },
+  { id: "gantt", label: "Gantt", icon: "chart-gantt", actionId: "view.gantt" },
+];
+const VIEW_IDS = VIEWS.map((view) => view.id);
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
@@ -32,11 +50,19 @@ export function IssuesApp(props: {
   onSetupAgain?: () => void;
   takeOver?: () => boolean;
 }) {
+  const view = signal<"issues" | "gantt">("issues");
+  const gantt = () => view() === "gantt";
   const setup = createSetupCheck(props.check, { auto: false });
-  const issues = createIssues({ open: props.open });
+  const issues = createIssues({ open: props.open, active: () => view() === "issues" });
+  const timeline = createTimeline({ issues, active: gantt });
   // The check starts when the setup screen shows (no saved issues, and a setup problem). With saved
   // issues the banner shows the same problem, and its button starts the check.
-  const showsSetup = computed(() => issues.mode() === "setup");
+  const showsSetup = computed(() => issues.mode() === "setup" && view() === "issues");
+  // With nothing saved and a setup problem, only the Issues view has the setup screen (and the way to onboarding). The app
+  // may have opened on the timeline, which has nothing to show then. This is not saved as the last view.
+  effect(() => {
+    if (issues.mode() === "setup" && gantt()) view.set("issues");
+  });
   let askedTakeOver = false;
   effect(() => {
     if (!showsSetup()) return;
@@ -48,36 +74,140 @@ export function IssuesApp(props: {
       setup.controls.start();
     });
   });
-  const actions = [
-    ...issueActions({
-      ...issues.controls,
-      hasIssue: issues.hasIssue,
-      hasTarget: issues.hasTarget,
-      canToggle: issues.canToggle,
-      canSync: issues.canSync,
-      canRefresh: issues.canRefresh,
-      hasFilters: issues.hasFilters,
-    }),
-    ...relationsActions(issues.shown),
-  ];
+
+  // The view that was used last. A person's own switch before the saved one is read wins.
+  let switched = false;
+  void loadLastView(VIEW_IDS).then((saved) => {
+    if (saved === "gantt" && !switched) showGantt(false);
+  });
+
+  /** Goes to the timeline. The selected issue stays selected if the timeline has it. */
+  function showGantt(save = true) {
+    switched = true;
+    const id = untracked(issues.selectedId);
+    timeline.controls.activate();
+    if (id !== null && !timeline.selectIfShown(id)) timeline.preselect(id);
+    view.set("gantt");
+    if (save) saveLastView("gantt");
+    timeline.controls.showMain();
+  }
+  /** Goes to the Issues list. The selected issue stays selected if the list has it. */
+  function showIssues() {
+    switched = true;
+    const id = untracked(timeline.selectedId);
+    view.set("issues");
+    saveLastView("issues");
+    if (id !== null) issues.selectIfShown(id);
+    issues.controls.showList();
+  }
+
+  /** What the actions do: the view that shows decides. Both views share the session, so Sync is one. */
+  const pick = <T,>(onIssues: () => T, onGantt: () => T): T => (gantt() ? onGantt() : onIssues());
+  const controls: IssueControls = {
+    move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step)),
+    toggle: () => pick(issues.controls.toggle, timeline.controls.toggle),
+    right: () => pick(issues.controls.right, timeline.controls.right),
+    left: () => pick(issues.controls.left, timeline.controls.left),
+    openAll: () => pick(issues.controls.openAll, timeline.controls.openAll),
+    closeAll: () => pick(issues.controls.closeAll, timeline.controls.closeAll),
+    setLayout: issues.controls.setLayout,
+    toggleLayout: issues.controls.toggleLayout,
+    goTo: (next) => {
+      if (gantt()) showIssues();
+      issues.controls.goTo(next);
+    },
+    showList: showIssues,
+    showGantt: () => showGantt(),
+    reload: () => pick(issues.controls.reload, timeline.controls.reload),
+    sortBy: issues.controls.sortBy,
+    reverseSort: issues.controls.reverseSort,
+    openFilter: () => pick(issues.controls.openFilter, timeline.controls.openFilter),
+    clearFilters: () => pick(issues.controls.clearFilters, timeline.controls.clearFilters),
+    hasFilters: () => pick(issues.hasFilters, timeline.hasFilters),
+    // Cmd+R: one sync (the window's), and the refresh of the issue that the view shows acts on.
+    syncNow: () => void issues.controls.syncNow(gantt() ? timeline.refreshTarget : undefined),
+    openInJira: () => void pick(() => issues.controls.openInJira(), () => timeline.controls.openInJira()),
+    copyKey: () => void pick(() => issues.controls.copyKey(), () => timeline.controls.copyKey()),
+    hasIssue: () => pick(issues.hasIssue, timeline.hasIssue),
+    hasTarget: () => pick(issues.hasTarget, timeline.hasTarget),
+    canToggle: () => pick(issues.canToggle, timeline.canToggle),
+    canSync: issues.canSync,
+    openDetails: () => pick(issues.controls.openDetails, timeline.controls.openDetails),
+    closeDetails: () => pick(issues.controls.closeDetails, timeline.controls.closeDetails),
+    canRefresh: () => pick(issues.canRefresh, timeline.canRefresh),
+  };
+  /** The relationships and back and forward: listed once, run on the view that shows. In the timeline they work only while its pane is open. */
+  const shownOf = () => (gantt() ? timeline.shown : issues.shown);
+  const paneOpen = () => !gantt() || timeline.detailsOpen();
+  const relations: RelationsControls = {
+    focusRelations: () => shownOf().focusRelations(),
+    canFocusRelations: () => paneOpen() && shownOf().canFocusRelations(),
+    moveActive: (step) => shownOf().moveActive(step),
+    openActive: () => shownOf().openActive(),
+    canOpenActive: () => paneOpen() && shownOf().canOpenActive(),
+    leave: () => shownOf().leave(),
+    back: () => void shownOf().back(),
+    forward: () => void shownOf().forward(),
+    canBack: () => paneOpen() && shownOf().canBack(),
+    canForward: () => paneOpen() && shownOf().canForward(),
+    openParent: () => shownOf().openParent(),
+    canOpenParent: () => paneOpen() && shownOf().canOpenParent(),
+    openFirstChild: () => shownOf().openFirstChild(),
+    canOpenFirstChild: () => paneOpen() && shownOf().canOpenFirstChild(),
+    openFirstBlocker: () => shownOf().openFirstBlocker(),
+    canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
+  };
+  const actions = [...issueActions(controls), ...relationsActions(relations), ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue })];
   return (
     <AppLayout
       views={VIEWS}
-      currentView={() => "issues"}
-      mainContext={() => "list"}
-      detailsContext={() => (issues.shown.focused() ? "relations" : "details")}
+      currentView={() => view()}
+      // While the details open over the dates have their relationships focused, the main area's context is `relations`.
+      mainContext={() => (gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : "list")}
+      detailsContext={() => (shownOf().focused() ? "relations" : "details")}
       onContext={(context) => {
         issues.focus.context = context;
+        timeline.focus.context = context;
       }}
       actions={actions}
-      layer={issues.filter.layer}
+      layer={() => (gantt() ? timeline.filter.layer() : issues.filter.layer())}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
-      sidebarOf={(shortcuts) => <IssuesSidebar issues={issues} shortcuts={shortcuts} />}
-      main={(shortcuts, focusMain) => {
+      detailsShown={() => !gantt() || timeline.detailsPane()}
+      sidebarHiddenAtStart={(name, width) => name === "gantt" && width < SIDEBAR_HIDDEN_BELOW}
+      sidebarOf={(shortcuts) => (
+        <>
+          <If when={!gantt()}>
+            <IssuesSidebar issues={issues} shortcuts={shortcuts} />
+          </If>
+          <If when={gantt()}>
+            <GanttSidebar timeline={timeline} issues={issues} shortcuts={shortcuts} />
+          </If>
+        </>
+      )}
+      main={(shortcuts, focusMain, layout) => {
         issues.focus.main = focusMain;
-        return <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} again={props.onSetupAgain !== undefined} />;
+        timeline.focus.main = focusMain;
+        return (
+          <>
+            <If when={!gantt()}>
+              <IssuesMain issues={issues} shortcuts={shortcuts} setup={setup} again={props.onSetupAgain !== undefined} />
+            </If>
+            <If when={gantt()}>
+              <GanttMain timeline={timeline} issues={issues} shortcuts={shortcuts} layout={layout} />
+            </If>
+          </>
+        );
       }}
-      detailsOf={(shortcuts) => <IssueDetails issues={issues} shortcuts={shortcuts} />}
+      detailsOf={(shortcuts) => (
+        <>
+          <If when={!gantt()}>
+            <IssueDetails issues={issues} shortcuts={shortcuts} />
+          </If>
+          <If when={timeline.detailsPane()}>
+            <IssueDetails issues={timeline} shortcuts={shortcuts} />
+          </If>
+        </>
+      )}
     />
   );
 }

@@ -26,6 +26,7 @@ const issues: IssueControls = {
   toggleLayout: () => {},
   goTo: () => {},
   showList: () => {},
+  showGantt: () => {},
   reload: () => {},
   syncNow: () => {},
   openInJira: () => {},

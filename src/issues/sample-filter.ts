@@ -6,12 +6,13 @@
 
 import type { ActiveFilter, Choice, ChoiceList, ChoicesQuery, FilterInfo, FilterKind, Filters, KindInfo, SortInfo, SortKey } from "jira";
 
+import { FILTER_FIELD } from "./choices";
 import { type Marks } from "./sample-blocks";
 import type { Sample } from "./sample-data";
 
 const KINDS: readonly FilterKind[] = ["status", "assignee", "label", "version", "blocked"];
-const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", blocked: "Blocked" };
-const FIELD = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked" } as const;
+const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", blocked: "Blocked", epic: "Epic" };
+const FIELD = FILTER_FIELD;
 /** The three choices of the Blocked type: ID, text, detail. They always show, and there is no "none". */
 const BLOCKED_CHOICES = [
   { id: "blocked:blocked", text: "Blocked", detail: "Has an open blocker" },
@@ -35,6 +36,8 @@ function values(sample: Sample, kind: FilterKind, marks: Marks): string[] | null
       return (sample.labels ?? []).map((label) => `label:${label}`);
     case "version":
       return sample.versions === undefined ? null : sample.versions.map((version) => `version:${version.id}`);
+    case "epic":
+      return null; // the list has no epic type
   }
 }
 
@@ -121,7 +124,7 @@ function entries(samples: readonly Sample[], kind: FilterKind, marks: Map<string
     for (const c of BLOCKED_CHOICES) if (!table.has(c.id)) table.set(c.id, { id: c.id, text: c.text, detail: c.detail, count: 0, none: false });
     return BLOCKED_CHOICES.map((c) => table.get(c.id)!);
   }
-  if (kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
+  if (kind !== "epic" && kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
   return [...table.values()].sort((a, b) => Number(b.none) - Number(a.none) || a.text.toLowerCase().localeCompare(b.text.toLowerCase()) || a.id.localeCompare(b.id));
 }
 

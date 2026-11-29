@@ -5,13 +5,13 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { FocusEnd } from "../ui/focus-end";
 import { Icon } from "../ui/icon";
-import type { Issues } from "./issues-state";
+import type { FilterHost } from "./filter-host";
 
 /** The row above the list with each active filter: its text (Rust's), a button that removes it,
  * and "Clear filters". It shows only while a filter is on. A value that no issue has any more
  * says so in its text. The remove button's name says what it removes. */
-export function FilterChips(props: { issues: Issues; shortcuts: Shortcuts }) {
-  const chips = () => props.issues.read()?.filters.chips ?? [];
+export function FilterChips(props: { issues: FilterHost; shortcuts: Shortcuts }) {
+  const chips = () => props.issues.filterInfo()?.chips ?? [];
   return (
     <If when={chips().length > 0}>
       <View testID="filter-chips" role="group" accessibilityLabel="Active filters" class="shrink-0 flex-row flex-wrap items-center gap-2 border-b border-border px-4 py-2">

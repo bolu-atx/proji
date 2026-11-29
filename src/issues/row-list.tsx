@@ -11,8 +11,7 @@ import { cleanup, computed, List, type ListRef } from "nsh";
 import type { ViewRow } from "jira";
 
 import { RowContent } from "./row";
-import { afterFrame, claimUserScroll, ownCommand, ownScroll, resetUserScroll, scrollOffset, takeOwnOffsets, userScroll, userScrollCount, userScrolling } from "./scroll-track";
-import { registerAnchor, setScroller } from "./scroll-hooks";
+import { afterFrame } from "./scroll-track";
 import { HEADER_H, ROW_H } from "./sizes";
 import type { Issues } from "./issues-state";
 
@@ -20,6 +19,8 @@ const height = (row: ViewRow) => (row.kind === "group" ? HEADER_H : ROW_H);
 
 /** The rows. `issues` gives the rows, their places and the selection. */
 export function RowList(props: { issues: Issues; onWidth: (width: number) => void }) {
+  const { claimUserScroll, ownCommand, ownScroll, resetUserScroll, scrollOffset, takeOwnOffsets, userScroll, userScrollCount, userScrolling } = props.issues.scroll.track;
+  const { registerAnchor, setScroller } = props.issues.scroll.hooks;
   let list: ListRef | undefined;
   let viewport = 0;
   let alive = true;
