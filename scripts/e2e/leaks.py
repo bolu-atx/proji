@@ -25,7 +25,9 @@ def forms(fixture_path, config_path):
     data = json.loads(Path(fixture_path).read_text())
     token = data["auth"]["token"]
     emails = {"fixture-email": data["auth"]["email"]}
-    match = re.search(r'^\s*email\s*=\s*"([^"\n]*)"', Path(config_path).read_text(), re.M)
+    # A scenario with no config file (`config=none`) has no email of its own to check.
+    config = Path(config_path)
+    match = re.search(r'^\s*email\s*=\s*"([^"\n]*)"', config.read_text(), re.M) if config.is_file() else None
     if match:
         emails["config-email"] = match.group(1)
     found = {"plain": token, "percent": urllib.parse.quote(token, safe="")}

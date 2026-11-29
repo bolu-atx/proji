@@ -1,5 +1,9 @@
 import { Image } from "nsh";
 
+import circleCheck from "../../assets/icons/circle-check.svg";
+import circleMinus from "../../assets/icons/circle-minus.svg";
+import circleX from "../../assets/icons/circle-x.svg";
+import loaderCircle from "../../assets/icons/loader-circle.svg";
 import calendarRange from "../../assets/icons/calendar-range.svg";
 import chartGantt from "../../assets/icons/chart-gantt.svg";
 import kanban from "../../assets/icons/kanban.svg";
@@ -14,6 +18,11 @@ const ICONS = {
   "calendar-range": calendarRange,
   kanban,
   "chart-gantt": chartGantt,
+  // The setup check: passed, problem, not checked, checking.
+  "circle-check": circleCheck,
+  "circle-x": circleX,
+  "circle-minus": circleMinus,
+  "loader-circle": loaderCircle,
 } as const;
 
 /** The name of an icon in `assets/icons/`. */
@@ -25,6 +34,7 @@ const TONES = {
   muted: "tint-muted-foreground",
   primary: "tint-primary-foreground",
   destructive: "tint-destructive",
+  success: "tint-success",
 } as const;
 
 /** The color token of an icon (default `foreground`). */

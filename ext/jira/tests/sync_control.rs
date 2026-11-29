@@ -203,8 +203,7 @@ fn the_same_issues_are_read_after_a_restart_with_no_server_and_no_token() {
     let World { root, server, .. } = w;
     drop(server);
     let _folders = root;
-    let prepare =
-        jira::sync::open::prepare_with(env.clone(), None, Arc::new(common::FakeKeychain::empty()));
+    let prepare = jira::sync::open::prepare_with(env.clone(), None);
     let again = jira::sync::open::open_with(env, None, prepare, options())
         .unwrap_or_else(|p| panic!("{p:?}"));
     assert_eq!(read::snapshot(again.engine.store()).unwrap(), before);

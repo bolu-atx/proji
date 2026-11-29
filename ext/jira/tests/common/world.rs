@@ -13,7 +13,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use jira::report::ProblemCode;
 
 use super::fake_jira::{FakeIssue, FakeJira, days_ago, now};
-use super::{EMAIL, FAKE_TOKEN, FakeKeychain, Server};
+use super::{EMAIL, FAKE_TOKEN, Server};
 
 /// The folders, the fake and its server.
 pub struct World {
@@ -75,10 +75,10 @@ impl World {
         Arc::new(move |name| map.get(name).cloned())
     }
 
-    /// Opens the store and the engine. The keychain is a fake that is never asked.
+    /// Opens the store and the engine.
     pub fn open(&self, options: Options) -> Opened {
         let env = self.env(true);
-        let prepare = prepare_with(env.clone(), None, Arc::new(FakeKeychain::empty()));
+        let prepare = prepare_with(env.clone(), None);
         open_with(env, None, prepare, options)
             .unwrap_or_else(|problem| panic!("open failed: {problem:?}"))
     }

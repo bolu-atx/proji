@@ -1,4 +1,4 @@
-//! Shared test code: a scripted local HTTP server, a fake keychain and small
+//! Shared test code: a scripted local HTTP server, helpers for `credentials.json` and small
 //! helpers. Every test uses its own temporary folder and its own server. No
 //! test changes the process environment: the code under test takes the
 //! environment as a function.
@@ -17,9 +17,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-
-use jira::keychain::{Keychain, KeychainError};
-use jira::secret::Secret;
 
 /// An obviously fake token. It protects nothing. Tests search for exactly this
 /// text in errors, `Debug` output, reports and saved files.
@@ -179,46 +176,36 @@ pub fn config_text(projects: &[&str]) -> String {
     )
 }
 
-/// A fake keychain. It records every read.
-pub struct FakeKeychain {
-    /// What a read returns.
-    pub answer: Result<Option<String>, KeychainError>,
-    /// The `(service, account)` of every read.
-    pub calls: Mutex<Vec<(String, String)>>,
+/// The site that `config_text` uses, as `config.rs` normalizes it.
+pub const SITE: &str = "https://example.atlassian.net";
+
+/// The text of a valid `credentials.json` for `config_text`, with this token.
+pub fn credentials_text(token: &str) -> String {
+    format!("{{\"site\": \"{SITE}\", \"email\": \"{EMAIL}\", \"token\": \"{token}\"}}\n")
 }
 
-impl FakeKeychain {
-    pub fn holding(value: &str) -> Self {
-        Self {
-            answer: Ok(Some(value.to_owned())),
-            calls: Mutex::default(),
-        }
-    }
-    pub fn empty() -> Self {
-        Self {
-            answer: Ok(None),
-            calls: Mutex::default(),
-        }
-    }
-    pub fn failing(error: KeychainError) -> Self {
-        Self {
-            answer: Err(error),
-            calls: Mutex::default(),
-        }
-    }
-    pub fn reads(&self) -> usize {
-        self.calls.lock().unwrap().len()
-    }
+/// Writes `credentials.json` into `dir` with mode 0600. The mode is set directly: the process
+/// umask is never changed, because tests run at the same time.
+pub fn write_credentials(dir: &Path, content: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("credentials.json");
+    std::fs::write(&path, content).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
 }
 
-impl Keychain for FakeKeychain {
-    fn get(&self, service: &str, account: &str) -> Result<Option<Secret>, KeychainError> {
-        self.calls
-            .lock()
-            .unwrap()
-            .push((service.to_owned(), account.to_owned()));
-        self.answer.clone().map(|value| value.map(Secret::new))
-    }
+/// A new temporary config folder (mode 0700) with a valid `credentials.json` for this token.
+pub fn dir_with_token(token: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    write_credentials(dir.path(), &credentials_text(token));
+    dir
+}
+
+/// A new temporary config folder whose `credentials.json` is not JSON at all. If any code reads
+/// it, that code gets an error. Tests use it to prove that a file is NOT read.
+pub fn dir_with_garbage() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    write_credentials(dir.path(), "not json at all");
+    dir
 }
 
 /// One request that the test server received.

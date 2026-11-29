@@ -2,12 +2,12 @@
 
 proji is a keyboard-first macOS app for Jira Cloud. It is built with
 [NSH](https://nsh.dev): a TSX UI and an in-process Rust core. Its bundle ID is
-`com.boluatx.proji`. Do not change the ID: saved data and keychain access can
-depend on it.
+`com.boluatx.proji`. Do not change the ID: saved data (and keychain items, if the
+app ever uses the keychain again) can depend on it.
 
-**Status:** foundation, the action list and the app layout (title bar, rail,
-sidebar, main area, details pane and hint bar, with no view and an empty main
-area). Story 2.3 added Rust code for the settings file, the token and a mock
+**Status:** foundation, the action list, the app layout (title bar, rail,
+sidebar, main area, details pane and hint bar, with no view) and the Jira setup
+check, which the main area shows in place of a view. Story 2.3 added Rust code for the settings file, the token and a mock
 Jira connection. It compiles, but its tests have not been run. SQLite and sync do not exist yet in
 the app. The docs describe the target unless they say that something works today.
 
@@ -46,10 +46,16 @@ issue is one story. Do not start feature work without an agreed story.
 
 ```bash
 ./scripts/verify.sh          # required gate. The coordinator runs it at the end of each phase
-nsh run --background         # dev app, does not take keyboard focus
-nsh test --filter "<name>"   # matching UI and Rust tests
+scripts/safe-env.sh nsh run --background         # dev app, does not take keyboard focus
+scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
 ```
+
+The app checks the Jira setup when it starts: that can read the user's real config and `credentials.json` (the token file) and
+contact their live Jira site. So run it or its tests only through `scripts/safe-env.sh` (empty temporary
+folders, no tokens, a dead local `JIRA_API_BASE`). Tests open the real `App.tsx` only through
+`openRealApp` (`src/setup/open-app.ts`). The gate enforces both. A normal launch by the user uses their
+real settings. See [docs/verification.md](docs/verification.md#safe-settings-for-anything-that-runs-the-app).
 
 The first builds are slow: allow up to 4 minutes for each. Later runs take
 seconds.
@@ -88,7 +94,11 @@ Commit `nsh.lock` and every `Cargo.lock` (`ext/jira/`, and the ones under `probe
 - **Types:** TSX types for Rust exports are generated. Change the Rust
   signature, then run `nsh check`. Do not write these types by hand.
 - **Secrets:** never put a token in NSH `Storage`, SQLite, logs, fixtures,
-  screenshots or test output.
+  screenshots or test output. The only file that may hold a token is the user's own
+  `credentials.json` in their config folder (plain text, mode 0600; the user decided on
+  2026-11-29, "for now", not to use the keychain). It is never in the repo or in a fixture.
+  Tests make fake ones in temporary folders. Never read, write or list the user's real
+  config folder or that file.
 - **Live Jira:** tests never call it. Use it only when the user asks. Reads
   only, unless the user approves a specific write.
 - **ghit:** `../ghit` is a read-only reference. Copy code with its tests, then

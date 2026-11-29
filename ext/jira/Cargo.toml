@@ -10,13 +10,14 @@ publish = false
 nsh-core = "=0.7.2"
 # Jira sends `created` and `updated` with a time zone. Only the parsing is used.
 chrono = { version = "0.4", default-features = false, features = ["std"] }
-# The real keychain. `v1` selects Apple's store on macOS, as in probes/packaged.
-keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # Jira Cloud over HTTPS. rustls checks certificates through the macOS system
 # verifier. No `json` or `http2` feature: the code builds its own JSON bodies.
 # Every client calls `no_proxy()`: proji has no proxy support, whatever the
 # environment says (docs/architecture.md).
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# `credentials.json` is read with a hand-written visitor, so that a repeated key is found and no
+# error carries text from the file. No derive.
+serde = { version = "1", default-features = false, features = ["std"] }
 # Replies are read as `serde_json::Value` and then checked by hand, so that no
 # error repeats a value from a reply.
 serde_json = "1"

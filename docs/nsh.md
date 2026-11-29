@@ -233,6 +233,24 @@ test run and the manual check in the packaged app confirm or correct them.
   changes (`onFocusIn` handlers, tooltips). `app.viewStyle` gives the style as set, so it does not
   show `focus-visible:` styles.
 
+## What we read for story 2.3
+
+From the NSH 0.7.2 source, not yet run in a test:
+
+- **A live region announces only a non-text view.** `nsh-platform-macos` `access.rs:944-960`: when a label
+  changes, a changed label of a non-text view in a live region is announced (`announce`), and a `Text` is
+  not. So the setup status is a `View` (`role="group"`) whose `accessibilityLabel` is the status text, with
+  `accessibilityLiveRegion="polite"`.
+- **Keys scroll the scroll view around the focus.** `nsh-platform-macos` `input.rs:1163-1224` (`key`):
+  arrows, Page Up and Down, Option+Up and Down, Space, Home, End and Cmd+Up and Down scroll the innermost
+  scroll view around the focused view, else the one under the mouse. A `focusable` `Scroll` is a Tab stop and
+  takes them. The F6 focus on the pane body alone does not scroll: the focus must be inside the `Scroll`.
+- **`modules` replaces a native member in a headless test only.** `open`'s `modules` option rejects on a
+  target that cannot honor it, so a macOS test window cannot replace `Setup.check`. The native scripts use a
+  test app with scripted results instead.
+- **`process.env` in a test file** is said to hold the real environment (story 1.1: the app does not see it; not yet checked for 0.7.2 tests). Tests
+  that must run only under `scripts/e2e/run.sh` check `PROJI_E2E` there.
+
 ## Before you finish
 
 Name these in your report:
@@ -259,7 +277,7 @@ are the proof.
 - **What we used.** `reqwest` 0.13 with only the `rustls` feature (certificates through the
   macOS system verifier, `aws-lc-rs` for crypto). Not enabled: `json` (the code builds its own
   JSON), `http2`, `charset`, cookies and compression. `blocking(...)` runs the file,
-  command and keychain work. The network work runs in `background(...)`.
+  command and `credentials.json` work. The network work runs in `background(...)`.
 - **`reqwest` reads `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` by default,** also without the
   `system-proxy` feature (`reqwest-0.13.5` `async_impl/client.rs:310,417`; `proxy.rs:515`). proji calls
   `no_proxy()` on every client. See [architecture.md](architecture.md#credentials).

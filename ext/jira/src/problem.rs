@@ -3,12 +3,14 @@
 //! The text names settings and project keys. It never holds a setting's value,
 //! a token, command output, a reply body or a header.
 
+use std::path::Path;
+
 use crate::api::ApiError;
 use crate::config::{ConfigError, ConfigErrorKind};
+use crate::credentials::{self, CredentialsFailure};
 use crate::endpoint::{API_BASE_VAR, EndpointError};
 use crate::fields::StartFieldCheck;
 use crate::folders::{FolderError, Kind};
-use crate::keychain::KeychainError;
 use crate::report::{Problem, ProblemCode};
 use crate::token::command::CommandFailure;
 use crate::token::{TOKEN_VAR, TokenError, TokenSource};
@@ -71,12 +73,125 @@ fn source_setting(source: TokenSource) -> &'static str {
     match source {
         TokenSource::Env => TOKEN_VAR,
         TokenSource::Command => "token_command",
-        TokenSource::Keychain => "token",
+        TokenSource::File => credentials::FILE_NAME,
     }
 }
 
-/// A problem finding the token.
-pub fn token(error: TokenError) -> Problem {
+/// `path` as one word for a shell: in single quotes, and a single quote inside becomes `'\''`.
+/// The config folder is usually `.../Application Support/...`, which has a space.
+pub fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "'\\''"))
+}
+
+/// A problem with `credentials.json`. `dir` is the config folder. The text shows our own file
+/// name and the folder path, as the config errors do, never anything from the file.
+fn credentials_problem(failure: CredentialsFailure, dir: &Path) -> Problem {
+    let file = dir.join(credentials::FILE_NAME);
+    let (path, folder) = (shell_quote(&file), shell_quote(dir));
+    let (title, fix) = match failure {
+        CredentialsFailure::Unreadable => (
+            "credentials.json cannot be read",
+            format!("Make {path} a file that you can read, and check the disk."),
+        ),
+        CredentialsFailure::Symlink => (
+            "credentials.json is a symbolic link",
+            format!(
+                "Replace the link {path} with a real file. proji does not follow a link to a token file."
+            ),
+        ),
+        CredentialsFailure::NotRegular => (
+            "credentials.json is not a regular file",
+            format!("Remove {path} and create a regular file with that name."),
+        ),
+        CredentialsFailure::WrongOwner => (
+            "credentials.json belongs to another user",
+            format!("Remove {path} and create it again as the user who runs proji."),
+        ),
+        CredentialsFailure::Links => (
+            "credentials.json has more than one hard link",
+            format!(
+                "Remove {path}. Run `touch {path}`, then `chmod 600 {path}`, and only then put \
+                 your site, email and token in it."
+            ),
+        ),
+        CredentialsFailure::Permissions => (
+            "credentials.json is not private",
+            format!(
+                "Run `chmod 600 {path}` so that only you can read it. If other people use this \
+                 Mac, also replace the token in Jira."
+            ),
+        ),
+        CredentialsFailure::TooLarge => (
+            "credentials.json is too large",
+            format!(
+                "Keep only site, email and token in {path}. It may be at most {} KiB.",
+                credentials::MAX_FILE_BYTES / 1024
+            ),
+        ),
+        CredentialsFailure::FolderLink => (
+            "The config folder is a link",
+            format!("Make {folder} a real folder. proji does not follow a link to it."),
+        ),
+        CredentialsFailure::FolderOwner => (
+            "The config folder belongs to another user",
+            format!(
+                "Use a config folder that you own, or move credentials.json into one: {folder}."
+            ),
+        ),
+        CredentialsFailure::FolderWritable => (
+            "Other users can change the config folder",
+            format!("Run `chmod go-w {folder}` so that only you can change it."),
+        ),
+        CredentialsFailure::Format => (
+            "credentials.json has a problem",
+            format!(
+                "Make {path} one JSON object with exactly three text fields, site, email and token. \
+                 No other, repeated or missing key, and nothing after the object."
+            ),
+        ),
+        CredentialsFailure::Placeholder => (
+            "credentials.json holds the example token",
+            format!("Replace the example text in `token` in {path} with your Jira API token."),
+        ),
+        CredentialsFailure::SiteDiffers => (
+            "credentials.json is for another site",
+            format!(
+                "First check that `site` in config.toml is your Jira site. If it is, put the token \
+                 for that site and the same `site` in {path}. proji never sends this token to \
+                 another site."
+            ),
+        ),
+        CredentialsFailure::EmailDiffers => (
+            "credentials.json is for another email",
+            format!(
+                "Make `email` in {path} exactly the same as `email` in config.toml, with the same \
+                 letters."
+            ),
+        ),
+    };
+    problem(
+        ProblemCode::TokenSourceFailed,
+        title,
+        fix,
+        Some(credentials::FILE_NAME),
+    )
+}
+
+/// The text for "no token", with the other ways to give one. `dir` is the config folder.
+fn no_token_fix(dir: &Path) -> String {
+    let path = shell_quote(&dir.join(credentials::FILE_NAME));
+    format!(
+        "Set JIRA_API_TOKEN, add `token_command` to config.toml, or use credentials.json. To use \
+         the file, run `touch {path}`, then `chmod 600 {path}`. Only then put your token in it, \
+         with the same site and email as config.toml, as in \
+         {{\"site\": \"https://example.atlassian.net\", \"email\": \"you@example.com\", \
+         \"token\": \"{}\"}}. The token is stored as plain text.",
+        credentials::PLACEHOLDER
+    )
+}
+
+/// A problem finding the token. `dir` is the config folder.
+pub fn token(error: TokenError, dir: &Path) -> Problem {
     match error {
         TokenError::NoToken { local_only: true } => problem(
             ProblemCode::NoToken,
@@ -88,9 +203,7 @@ pub fn token(error: TokenError) -> Problem {
         TokenError::NoToken { local_only: false } => problem(
             ProblemCode::NoToken,
             "No token",
-            "Set JIRA_API_TOKEN, add `token_command` to the config file, or save a token in the \
-             keychain."
-                .to_owned(),
+            no_token_fix(dir),
             Some("token"),
         ),
         TokenError::Empty(source) => problem(
@@ -99,7 +212,7 @@ pub fn token(error: TokenError) -> Problem {
             match source {
                 TokenSource::Env => "Set JIRA_API_TOKEN to your token, or unset it.",
                 TokenSource::Command => "Fix `token_command`: it printed no token.",
-                TokenSource::Keychain => "Save your token in the keychain again: the saved token is empty.",
+                TokenSource::File => "Put your token in `token` in credentials.json.",
             }
             .to_owned(),
             Some(source_setting(source)),
@@ -108,9 +221,13 @@ pub fn token(error: TokenError) -> Problem {
             ProblemCode::TokenSourceFailed,
             "The token has a line break or control character",
             match source {
-                TokenSource::Env => "Set JIRA_API_TOKEN to the token alone, with no line break inside.",
+                TokenSource::Env => {
+                    "Set JIRA_API_TOKEN to the token alone, with no line break inside."
+                }
                 TokenSource::Command => "Make `token_command` print only the token.",
-                TokenSource::Keychain => "Save your token in the keychain again, without a line break inside.",
+                TokenSource::File => {
+                    "Put the token alone in `token` in credentials.json, with no line break inside."
+                }
             }
             .to_owned(),
             Some(source_setting(source)),
@@ -119,30 +236,22 @@ pub fn token(error: TokenError) -> Problem {
             ProblemCode::TokenSourceFailed,
             "`token_command` failed",
             match failure {
-                CommandFailure::Start => "Check that the program in `token_command` exists and can run.",
-                CommandFailure::Timeout => "Make `token_command` finish faster. It was stopped at its time limit.",
-                CommandFailure::TooMuchOutput => "Make `token_command` print only the token. It printed too much.",
+                CommandFailure::Start => {
+                    "Check that the program in `token_command` exists and can run."
+                }
+                CommandFailure::Timeout => {
+                    "Make `token_command` finish faster. It was stopped at its time limit."
+                }
+                CommandFailure::TooMuchOutput => {
+                    "Make `token_command` print only the token. It printed too much."
+                }
                 CommandFailure::Exit => "Fix `token_command`: it ended with an error.",
                 CommandFailure::NotText => "Make `token_command` print the token as plain text.",
             }
             .to_owned(),
             Some("token_command"),
         ),
-        TokenError::Keychain(failure) => problem(
-            ProblemCode::TokenSourceFailed,
-            "The keychain cannot be read",
-            match failure {
-                KeychainError::Unavailable => {
-                    "This Mac has no usable keychain. Set JIRA_API_TOKEN or `token_command` instead."
-                }
-                KeychainError::Denied => "Allow proji to use the keychain, then check again.",
-                KeychainError::Failed => {
-                    "Check Keychain Access, or set JIRA_API_TOKEN or `token_command` instead."
-                }
-            }
-            .to_owned(),
-            Some("token"),
-        ),
+        TokenError::File(failure) => credentials_problem(failure, dir),
     }
 }
 

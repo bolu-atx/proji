@@ -1,7 +1,7 @@
 //! The setup check: load the settings and the token, then check the account,
 //! each project and the start date field against Jira.
 //!
-//! [`prepare`] does blocking work (files, `token_command`, the keychain) and
+//! [`prepare`] does blocking work (files, `token_command`, `credentials.json`) and
 //! must run in `blocking(...)`. [`run`] does the network work and runs in
 //! `background(...)`. Each problem is data in the [`Report`]. One bad project
 //! never hides the result of another.
@@ -16,9 +16,10 @@ use crate::config::{self, Config};
 use crate::endpoint::{self, API_BASE_VAR};
 use crate::fields::check_start_field;
 use crate::folders::{self, Kind};
-use crate::keychain::{self, Keychain};
 use crate::problem::{self, Scope};
-use crate::report::{AccountReport, CheckState, Problem, ProjectReport, Report, StartFieldReport};
+use crate::report::{
+    self, AccountReport, CheckState, Problem, ProjectReport, Report, StartFieldReport,
+};
 use crate::token::command::Limits;
 use crate::token::{self, TOKEN_VAR, TokenError, TokenSource};
 
@@ -42,8 +43,6 @@ pub struct Inputs<'a> {
     pub env: folders::Env<'a>,
     /// The home folder.
     pub home: Option<&'a Path>,
-    /// The keychain. Tests pass a fake.
-    pub keychain: &'a dyn Keychain,
     /// Limits for `token_command`.
     pub limits: Limits,
     /// Time limits for requests.
@@ -118,17 +117,15 @@ impl Failure {
         let start_field = config
             .as_ref()
             .and_then(|config| config.start_date_field.clone())
-            .map(|id| StartFieldReport {
-                id,
-                name: None,
-                state: CheckState::NotChecked,
-                problem: None,
-            });
+            .map(|id| StartFieldReport::new(id, None, CheckState::NotChecked, None));
+        let site = config.as_ref().and_then(|config| host_of(&config.site));
+        let email = config.as_ref().map(|config| config.email.clone());
         Report {
             ok: false,
             summary: format!("Setup is not complete. {}", self.problem.title),
-            site: config.as_ref().and_then(|config| host_of(&config.site)),
-            email: config.as_ref().map(|config| config.email.clone()),
+            details: report::details(site.as_deref(), email.as_deref(), None),
+            site,
+            email,
             token_source: None,
             account: None,
             projects,
@@ -139,13 +136,7 @@ impl Failure {
 }
 
 fn not_checked_project(key: &str) -> ProjectReport {
-    ProjectReport {
-        key: key.to_owned(),
-        id: None,
-        name: None,
-        state: CheckState::NotChecked,
-        problem: None,
-    }
+    ProjectReport::new(key.to_owned(), None, None, CheckState::NotChecked, None)
 }
 
 fn fail(problem: Problem, config: Option<Config>) -> Box<Failure> {
@@ -153,7 +144,7 @@ fn fail(problem: Problem, config: Option<Config>) -> Box<Failure> {
 }
 
 /// Loads the settings and the token and builds the client. Blocking: it reads
-/// a file, and may run `token_command` or read the keychain.
+/// a file, and may run `token_command` or read `credentials.json`.
 pub fn prepare(inputs: &Inputs<'_>) -> Result<Prepared, Box<Failure>> {
     let api_base = match (inputs.env)(API_BASE_VAR) {
         None => None,
@@ -180,23 +171,22 @@ pub fn prepare(inputs: &Inputs<'_>) -> Result<Prepared, Box<Failure>> {
             Some(text) => Some(text),
             None => {
                 return Err(fail(
-                    problem::token(TokenError::Invalid(TokenSource::Env)),
+                    problem::token(TokenError::Invalid(TokenSource::Env), &located.path),
                     Some(config),
                 ));
             }
         },
     };
-    let host = host_of(&config.site).unwrap_or_default();
-    let account = keychain::account_name(&host, &config.email);
     let found = token::resolve(&token::Sources {
         env_token: env_text,
         local_only: endpoint.local,
         command: config.token_command.as_deref(),
         limits: inputs.limits,
-        keychain: inputs.keychain,
-        account: &account,
+        credentials_dir: &located.path,
+        site: &config.site,
+        email: &config.email,
     })
-    .map_err(|error| fail(problem::token(error), Some(config.clone())))?;
+    .map_err(|error| fail(problem::token(error, &located.path), Some(config.clone())))?;
     let client = Client::new(
         endpoint,
         config.email.clone(),
@@ -232,6 +222,11 @@ pub async fn run(prepared: Prepared) -> Report {
             return Report {
                 ok: false,
                 summary: format!("Jira check failed. {}", problems[0].title),
+                details: report::details(
+                    site.as_deref(),
+                    email.as_deref(),
+                    token_source.as_deref(),
+                ),
                 site,
                 email,
                 token_source,
@@ -241,12 +236,9 @@ pub async fn run(prepared: Prepared) -> Report {
                     .iter()
                     .map(|key| not_checked_project(key))
                     .collect(),
-                start_field: config.start_date_field.map(|id| StartFieldReport {
-                    id,
-                    name: None,
-                    state: CheckState::NotChecked,
-                    problem: None,
-                }),
+                start_field: config
+                    .start_date_field
+                    .map(|id| StartFieldReport::new(id, None, CheckState::NotChecked, None)),
                 problems,
             };
         }
@@ -270,23 +262,11 @@ pub async fn run(prepared: Prepared) -> Report {
     let mut projects = Vec::new();
     for (key, result) in config.projects.iter().cloned().zip(results) {
         projects.push(match result {
-            Ok(info) => ProjectReport {
-                key,
-                id: Some(info.id),
-                name: info.name,
-                state: CheckState::Passed,
-                problem: None,
-            },
+            Ok(info) => ProjectReport::new(key, Some(info.id), info.name, CheckState::Passed, None),
             Err(error) => {
                 let found = problem::api(error, Scope::Project(&key));
                 problems.push(found.clone());
-                ProjectReport {
-                    key,
-                    id: None,
-                    name: None,
-                    state: CheckState::Failed,
-                    problem: Some(found),
-                }
+                ProjectReport::new(key, None, None, CheckState::Failed, Some(found))
             }
         });
     }
@@ -305,26 +285,17 @@ pub async fn run(prepared: Prepared) -> Report {
                     | crate::fields::StartFieldCheck::WrongType { name } => Some(name.clone()),
                     crate::fields::StartFieldCheck::Missing => None,
                 };
-                StartFieldReport {
-                    id,
-                    name,
-                    state: if found.is_none() {
-                        CheckState::Passed
-                    } else {
-                        CheckState::Failed
-                    },
-                    problem: found,
-                }
+                let state = if found.is_none() {
+                    CheckState::Passed
+                } else {
+                    CheckState::Failed
+                };
+                StartFieldReport::new(id, name, state, found)
             }
             Err(error) => {
                 let found = problem::api(error, Scope::StartField);
                 problems.push(found.clone());
-                StartFieldReport {
-                    id,
-                    name: None,
-                    state: CheckState::Failed,
-                    problem: Some(found),
-                }
+                StartFieldReport::new(id, None, CheckState::Failed, Some(found))
             }
         }),
     };
@@ -343,6 +314,7 @@ pub async fn run(prepared: Prepared) -> Report {
     Report {
         ok,
         summary,
+        details: report::details(site.as_deref(), email.as_deref(), token_source.as_deref()),
         site,
         email,
         token_source,

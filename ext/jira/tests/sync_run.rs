@@ -353,7 +353,7 @@ fn each_site_and_each_test_server_has_its_own_file() {
     let c = jira::sync::open::open_with(
         other_env.clone(),
         None,
-        jira::sync::open::prepare_with(other_env, None, Arc::new(common::FakeKeychain::empty())),
+        jira::sync::open::prepare_with(other_env, None),
         options(),
     )
     .unwrap_or_else(|p| panic!("{p:?}"));

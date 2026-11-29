@@ -164,7 +164,7 @@ pub fn parse(text: &str, path: &Path, allow_http: bool) -> Result<Config, Config
             Some(*constant),
             format!(
                 "Remove `{constant}` from the config file. The file must not hold a token: \
-                 use JIRA_API_TOKEN, token_command or the keychain."
+                 use JIRA_API_TOKEN, token_command or credentials.json."
             ),
         ));
     }
@@ -227,54 +227,60 @@ fn list_of<'a>(table: &'a toml::Table, setting: &str) -> Result<Option<Vec<&'a s
         .map(Some)
 }
 
+/// The site as `scheme://host[:port]`, or why it is not accepted. `credentials.json` uses the
+/// same rules, so that both files name the site in the same way.
+pub(crate) fn normalize_site(text: &str, allow_http: bool) -> Result<String, &'static str> {
+    let url = reqwest::Url::parse(text.trim()).map_err(|_| "It is not a web address.")?;
+    match url.scheme() {
+        "https" => {}
+        "http" if allow_http => {}
+        _ => return Err("It must start with https://."),
+    }
+    if url.host_str().is_none() {
+        return Err("It has no host name.");
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("It must not hold a user name or password.");
+    }
+    if !(url.path().is_empty() || url.path() == "/")
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("It must be only the site, with no path or query.");
+    }
+    Ok(url.origin().ascii_serialization())
+}
+
 fn site_of(table: &toml::Table, allow_http: bool) -> Result<String, ConfigError> {
     let text = text_of(table, "site")?.ok_or_else(|| missing("site"))?;
-    let bad = |why: &str| {
+    normalize_site(text, allow_http).map_err(|why| {
         invalid(
             Some("site"),
             format!(
                 "Set `site` to your Jira address, such as https://example.atlassian.net. {why}"
             ),
         )
-    };
-    let url = reqwest::Url::parse(text.trim()).map_err(|_| bad("It is not a web address."))?;
-    match url.scheme() {
-        "https" => {}
-        "http" if allow_http => {}
-        "http" => return Err(bad("It must start with https://.")),
-        _ => return Err(bad("It must start with https://.")),
-    }
-    if url.host_str().is_none() {
-        return Err(bad("It has no host name."));
-    }
-    if !url.username().is_empty() || url.password().is_some() {
-        return Err(bad("It must not hold a user name or password."));
-    }
-    if !(url.path().is_empty() || url.path() == "/")
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return Err(bad("It must be only the site, with no path or query."));
-    }
-    Ok(url.origin().ascii_serialization())
+    })
 }
 
-fn email_of(table: &toml::Table) -> Result<String, ConfigError> {
-    let text = text_of(table, "email")?.ok_or_else(|| missing("email"))?;
-    let bad = || {
-        invalid(
-            Some("email"),
-            "Set `email` to the email address of your Jira account.".to_owned(),
-        )
-    };
+/// True for an email that proji accepts. `credentials.json` uses the same rule.
+pub(crate) fn is_valid_email(text: &str) -> bool {
     let has_at = text
         .find('@')
         .is_some_and(|at| at > 0 && at + 1 < text.len());
     let clean = !text
         .chars()
         .any(|c| c.is_whitespace() || c.is_control() || c == ':');
-    if text.is_empty() || !has_at || !clean {
-        return Err(bad());
+    !text.is_empty() && has_at && clean
+}
+
+fn email_of(table: &toml::Table) -> Result<String, ConfigError> {
+    let text = text_of(table, "email")?.ok_or_else(|| missing("email"))?;
+    if !is_valid_email(text) {
+        return Err(invalid(
+            Some("email"),
+            "Set `email` to the email address of your Jira account.".to_owned(),
+        ));
     }
     Ok(text.to_owned())
 }

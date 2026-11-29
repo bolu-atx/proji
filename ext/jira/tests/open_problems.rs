@@ -10,9 +10,9 @@ use jira::store::name;
 use jira::sync::engine::Options;
 use jira::sync::open::{open_with, prepare_with};
 
+use common::assert_clean;
 use common::fake_jira::FakeJira;
 use common::world::World;
-use common::{FakeKeychain, assert_clean};
 
 const SITE: &str = "https://example.atlassian.net";
 
@@ -23,7 +23,7 @@ fn world() -> World {
 }
 
 fn try_open(env: jira::sync::open::SharedEnv) -> Result<(), jira::report::Problem> {
-    let prepare = prepare_with(env.clone(), None, Arc::new(FakeKeychain::empty()));
+    let prepare = prepare_with(env.clone(), None);
     open_with(env, None, prepare, Options::default()).map(|_| ())
 }
 

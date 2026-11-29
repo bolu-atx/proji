@@ -4,6 +4,7 @@
 import type { Action } from "./shortcuts/action";
 import { toggleHintBar } from "./hint-bar-state";
 import { layoutActions, type LayoutControls } from "./layout/layout-actions";
+import { setupActions, type SetupControls } from "./setup/setup-actions";
 
 /** Shows or hides the hint bar. */
 export const HINT_BAR_ACTION: Action = {
@@ -15,7 +16,8 @@ export const HINT_BAR_ACTION: Action = {
   run: toggleHintBar,
 };
 
-/** Every action of the app. The layout gives its controls: the state that its actions change. */
-export function appActions(layout: LayoutControls): readonly Action[] {
-  return [HINT_BAR_ACTION, ...layoutActions(layout)];
+/** Every action of the app. The layout and the setup check give their controls: the state that their
+ * actions change. A window without a setup check (the layout test app) leaves `setup` out. */
+export function appActions(layout: LayoutControls, setup?: SetupControls): readonly Action[] {
+  return [HINT_BAR_ACTION, ...layoutActions(layout), ...(setup === undefined ? [] : setupActions(setup))];
 }

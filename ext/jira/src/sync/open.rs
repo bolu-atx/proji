@@ -1,7 +1,7 @@
 //! Opens the store and builds the engine from the settings. Blocking.
 //!
-//! Only the site is needed to find the file: opening reads the settings file, never the token
-//! or the keychain, and makes no request. The file name comes from the site (and from the test
+//! Only the site is needed to find the file: opening reads the settings file, never the token,
+//! and makes no request. The file name comes from the site (and from the test
 //! server while `JIRA_API_BASE` is set), see `store/name.rs`. The data folder is the one
 //! `folders.rs` chooses: there is no fallback to another folder.
 
@@ -16,7 +16,6 @@ use crate::check::{self, Inputs};
 use crate::config;
 use crate::endpoint::{self, API_BASE_VAR, EndpointError};
 use crate::folders::{self, Kind};
-use crate::keychain::Keychain;
 use crate::problem;
 use crate::report::Problem;
 use crate::store::{Store, name};
@@ -35,15 +34,12 @@ pub struct Opened {
     pub wakes: UnboundedReceiver<Wake>,
 }
 
-/// The ONE place where the sync calls `check::prepare` (settings, token, client). Every
-/// token source goes through `Inputs`: when the token source changes, change only this function
-/// (and the caller in `setup.rs`).
-pub fn prepare_with(env: SharedEnv, home: Option<PathBuf>, keychain: Arc<dyn Keychain>) -> Prepare {
+/// The one place where the sync calls `check::prepare` (settings, token, client).
+pub fn prepare_with(env: SharedEnv, home: Option<PathBuf>) -> Prepare {
     Arc::new(move || {
         check::prepare(&Inputs {
             env: &*env,
             home: home.as_deref(),
-            keychain: &*keychain,
             limits: Limits::default(),
             timeouts: Timeouts::from_env(&*env),
         })

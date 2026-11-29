@@ -54,3 +54,28 @@ export function expectNoToken(app: E2eApp) {
 export function showsText(app: E2eApp, part: string): boolean {
   return app.texts().some((text) => text.includes(part));
 }
+
+/** Stops the test unless scripts/e2e/run.sh started it. The tests that open the real App.tsx run its real
+ * `Setup.check()`, which reads settings and calls a Jira site, so they must run only against the mock
+ * server and the temporary folders that run.sh sets. run.sh sets PROJI_E2E=1 for the test only. A test
+ * file can read it: `process.env` holds the real environment there (the app cannot see it). */
+export function requireE2e() {
+  let value: string | undefined;
+  try {
+    value = process.env["PROJI_E2E"];
+  } catch {
+    value = undefined;
+  }
+  if (value !== "1") {
+    throw new Error("this test must run under scripts/e2e/run.sh (it opens the real App.tsx and runs the real setup check)");
+  }
+}
+
+/** Opens the real App.tsx, runs its real setup check against the mock Jira, and waits for the result.
+ * It refuses to start outside run.sh. */
+export async function openRealApp(): Promise<E2eApp> {
+  requireE2e();
+  const app = await open("../../App.tsx", { platform: "macos", width: 1000, height: 640 });
+  await app.waitUntil(() => app.enabled("id:setup-check") && !showsText(app, "Checking the Jira setup"), { timeout: 60000 });
+  return app;
+}

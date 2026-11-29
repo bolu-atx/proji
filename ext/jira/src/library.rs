@@ -1,7 +1,7 @@
 //! The `Library` module that TSX calls: the saved issues and the sync.
 //!
 //! All logic and all text are in Rust. TSX opens the library, listens for events, starts a sync
-//! and reads issues. Reading needs no network, no token and no keychain. The sync worker belongs
+//! and reads issues. Reading needs no network, no token. The sync worker belongs
 //! to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
 //! removes the listener.
 //!

@@ -1,0 +1,101 @@
+"""Fails if a test file can open the real App.tsx without src/setup/open-app.ts.
+
+The real app runs `Setup.check()` when it starts: that can read the user's settings, run their
+`token_command`, read their credentials.json (the token file) and call their Jira site. So a test may open the real App.tsx only
+through `openRealApp` (src/setup/open-app.ts), which replaces `Setup.check`. The end-to-end tests in
+tests/e2e are the one exception: scripts/e2e/run.sh starts them with its own mock server and settings.
+probes/ are their own apps.
+
+What it checks, in every .ts and .tsx file outside probes/, tests/e2e/ and the folders that hold no
+source:
+  1. Every `open(` call (a file that imports from "nsh/test") has a plain quoted path as its first
+     argument, followed by `,` or `)`. A variable, a template string or `"a" + "b"` fails.
+  2. No file renames `open` (`open as x`) or imports nsh/test as a namespace.
+  3. A quoted relative path that points at the repository's App.tsx or at the repository folder (an app
+     folder opens as its App.tsx) may appear only as the first argument of `openRealApp(`.
+Run it from anywhere: `python3 -I scripts/check-app-opens.py`. It prints each problem, exits 1 if there is
+one or if it cannot run, and 0 if all is fine. It runs no app code.
+"""
+import os
+import re
+import sys
+
+ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+ALLOWED = {os.path.join(ROOT, "src", "setup", "open-app.ts")}
+SKIP_DIRS = {".git", ".nsh", ".worktrees", "node_modules", "target", "probes", "assets", "ext"}
+SKIP_PREFIXES = (os.path.join(ROOT, "tests", "e2e"),)
+# These drivers open a test app that a test names with a `path` option, so their `open(` has no
+# literal path. Rule 3 still stops a test from naming App.tsx there: only `openRealApp(` may.
+VARIABLE_OPEN = {os.path.join(ROOT, "src", "layout", "test-driver.ts"), os.path.join(ROOT, "src", "shortcuts", "test-driver.ts")}
+APP = os.path.join(ROOT, "App.tsx")
+
+IMPORT_TEST = re.compile(r"""import\s+([^;]*?)\s+from\s+["']nsh/test["']""", re.S)
+OPEN_CALL = re.compile(r"(?<![\w.$])open\s*\(")
+OPEN_LITERAL = re.compile(r"""open\s*\(\s*(["'])([^"'\n]*)\1\s*[,)]""")
+STRING = re.compile(r"""(["'])(\.{1,2}(?:/[^"'\n]*)?)\1""")
+
+
+def points_at_app(base: str, text: str) -> bool:
+    path = os.path.realpath(os.path.join(base, text))
+    candidates = {path, path + ".tsx", path + ".ts", os.path.join(path, "App.tsx")}
+    return APP in candidates or path == ROOT
+
+
+def files():
+    for folder, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not os.path.join(folder, d).startswith(SKIP_PREFIXES)]
+        for name in names:
+            if name.endswith((".ts", ".tsx")):
+                yield os.path.join(folder, name)
+
+
+def main() -> int:
+    problems = []
+    seen = 0
+    if not all(os.path.isfile(p) for p in ALLOWED) or not os.path.isfile(APP):
+        print("error: the helper src/setup/open-app.ts or App.tsx is missing", file=sys.stderr)
+        return 1
+    for path in files():
+        seen += 1
+        if path in ALLOWED:
+            continue
+        rel = os.path.relpath(path, ROOT)
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        imported = IMPORT_TEST.findall(text)
+        for names in imported:
+            if re.search(r"\bopen\s+as\b", names) or "* as" in names:
+                problems.append(f"{rel}: do not rename `open` or import nsh/test as a namespace")
+        if imported and path not in VARIABLE_OPEN:
+            for match in OPEN_CALL.finditer(text):
+                if not OPEN_LITERAL.match(text, match.start()):
+                    line = text.count("\n", 0, match.start()) + 1
+                    problems.append(f"{rel}:{line}: `open(` needs a plain quoted path as its first argument")
+        for match in STRING.finditer(text):
+            if not points_at_app(os.path.dirname(path), match.group(2)):
+                continue
+            before = text[: match.start()]
+            if not re.search(r"openRealApp\s*\(\s*$", before):
+                line = text.count("\n", 0, match.start()) + 1
+                problems.append(f"{rel}:{line}: a path to App.tsx may appear only as the first argument of openRealApp()")
+    if seen == 0:
+        print("error: found no TypeScript files to check", file=sys.stderr)
+        return 1
+    for problem in problems:
+        print(f"error: {problem}", file=sys.stderr)
+    if problems:
+        print(
+            "error: only src/setup/open-app.ts may open the real App.tsx (it replaces Setup.check). "
+            "See docs/verification.md.",
+            file=sys.stderr,
+        )
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except Exception as error:  # a crash must fail the gate
+        print(f"error: the App.tsx open check crashed: {error!r}", file=sys.stderr)
+        sys.exit(1)

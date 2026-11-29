@@ -84,6 +84,26 @@ pub enum CheckState {
     NotChecked,
 }
 
+impl CheckState {
+    /// The word to show for the state: `Passed`, `Problem` or `Not checked`.
+    pub fn text(self) -> &'static str {
+        match self {
+            CheckState::Passed => "Passed",
+            CheckState::Failed => "Problem",
+            CheckState::NotChecked => "Not checked",
+        }
+    }
+}
+
+/// One labelled line of the setup, such as the site or the email. Ready to draw.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct Detail {
+    /// What the line is about, such as `Site`.
+    pub label: String,
+    /// Its value. It is never a token.
+    pub value: String,
+}
+
 /// The account that the token belongs to.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct AccountReport {
@@ -98,6 +118,11 @@ pub struct AccountReport {
 pub struct ProjectReport {
     /// The key from the config file.
     pub key: String,
+    /// The text to show for the project: its name and key, such as `App Platform (APP)`, or
+    /// the key alone before the name is known.
+    pub title: String,
+    /// The text to show for the result: `Passed`, `Problem` or `Not checked`.
+    pub status: String,
     /// The project ID, once found.
     pub id: Option<String>,
     /// The project name, once found.
@@ -113,6 +138,10 @@ pub struct ProjectReport {
 pub struct StartFieldReport {
     /// The field ID from the config file.
     pub id: String,
+    /// The text to show for the field, such as `Start date field: Start date (customfield_10015)`.
+    pub title: String,
+    /// The text to show for the result: `Passed`, `Problem` or `Not checked`.
+    pub status: String,
     /// The field name, once found.
     pub name: Option<String>,
     /// Whether the field passed.
@@ -132,9 +161,12 @@ pub struct Report {
     pub site: Option<String>,
     /// The account email from the config file.
     pub email: Option<String>,
-    /// Where the token came from: `env`, `command` or `keychain`. Never the
+    /// Where the token came from: `env`, `command` or `file`. Never the
     /// token itself.
     pub token_source: Option<String>,
+    /// The site, the email and the token source as labelled lines, ready to draw. A line is left
+    /// out when its value is not known. It has no account ID and no token.
+    pub details: Vec<Detail>,
     /// The account that the token belongs to, if Jira accepted the token.
     pub account: Option<AccountReport>,
     /// One entry for each project key, in config order.
@@ -144,4 +176,145 @@ pub struct Report {
     pub start_field: Option<StartFieldReport>,
     /// Every problem, in the order of the steps. Use it for a problem list.
     pub problems: Vec<Problem>,
+}
+
+impl ProjectReport {
+    /// A project's result, with the texts to show.
+    pub fn new(
+        key: String,
+        id: Option<String>,
+        name: Option<String>,
+        state: CheckState,
+        problem: Option<Problem>,
+    ) -> Self {
+        let title = match name.as_deref() {
+            Some(name) if !name.is_empty() => format!("{name} ({key})"),
+            _ => key.clone(),
+        };
+        Self {
+            key,
+            title,
+            status: state.text().to_owned(),
+            id,
+            name,
+            state,
+            problem,
+        }
+    }
+}
+
+impl StartFieldReport {
+    /// The start date field's result, with the texts to show.
+    pub fn new(
+        id: String,
+        name: Option<String>,
+        state: CheckState,
+        problem: Option<Problem>,
+    ) -> Self {
+        let title = match name.as_deref() {
+            Some(name) if !name.is_empty() => format!("Start date field: {name} ({id})"),
+            _ => format!("Start date field: {id}"),
+        };
+        Self {
+            id,
+            title,
+            status: state.text().to_owned(),
+            name,
+            state,
+            problem,
+        }
+    }
+}
+
+/// The lines for the site, the email and the token source. A line with no value is left out.
+pub fn details(site: Option<&str>, email: Option<&str>, token_source: Option<&str>) -> Vec<Detail> {
+    let token = token_source.map(|name| match name {
+        "env" => "the JIRA_API_TOKEN setting",
+        "command" => "the token_command setting",
+        "file" => "credentials.json",
+        other => other,
+    });
+    [("Site", site), ("Email", email), ("Token from", token)]
+        .into_iter()
+        .filter_map(|(label, value)| {
+            value.map(|value| Detail {
+                label: label.to_owned(),
+                value: value.to_owned(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_shows_its_name_and_key_or_the_key_alone() {
+        let named = ProjectReport::new(
+            "APP".into(),
+            None,
+            Some("App Platform".into()),
+            CheckState::Passed,
+            None,
+        );
+        assert_eq!(
+            (named.title.as_str(), named.status.as_str()),
+            ("App Platform (APP)", "Passed")
+        );
+        let unnamed = ProjectReport::new("NOPE".into(), None, None, CheckState::Failed, None);
+        assert_eq!(
+            (unnamed.title.as_str(), unnamed.status.as_str()),
+            ("NOPE", "Problem")
+        );
+        let empty = ProjectReport::new(
+            "X".into(),
+            None,
+            Some(String::new()),
+            CheckState::NotChecked,
+            None,
+        );
+        assert_eq!(
+            (empty.title.as_str(), empty.status.as_str()),
+            ("X", "Not checked")
+        );
+    }
+
+    #[test]
+    fn the_start_field_shows_its_name_and_id_or_the_id_alone() {
+        let named = StartFieldReport::new(
+            "customfield_1".into(),
+            Some("Start date".into()),
+            CheckState::Passed,
+            None,
+        );
+        assert_eq!(named.title, "Start date field: Start date (customfield_1)");
+        let unnamed = StartFieldReport::new("customfield_9".into(), None, CheckState::Failed, None);
+        assert_eq!(unnamed.title, "Start date field: customfield_9");
+        assert_eq!(unnamed.status, "Problem");
+    }
+
+    #[test]
+    fn details_name_the_token_source_in_words_and_skip_unknown_values() {
+        let all = details(Some("x.net"), Some("a@b.c"), Some("env"));
+        let lines: Vec<(&str, &str)> = all
+            .iter()
+            .map(|d| (d.label.as_str(), d.value.as_str()))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                ("Site", "x.net"),
+                ("Email", "a@b.c"),
+                ("Token from", "the JIRA_API_TOKEN setting")
+            ]
+        );
+        assert_eq!(details(None, None, None), []);
+        let file = details(None, None, Some("file"));
+        assert_eq!(file[0].value, "credentials.json");
+        assert_eq!(
+            details(None, None, Some("command"))[0].value,
+            "the token_command setting"
+        );
+    }
 }

@@ -22,7 +22,10 @@
 #   - the fake token is in any log or in the data folder or config folder, in any form
 #     (plain, percent-encoded, Base64 of email:token, standard and URL-safe, with and
 #     without padding: see leaks.py),
-#   - config.toml in the config folder differs from the scenario's input.
+#   - config.toml in the config folder differs from the scenario's input,
+#   - a credentials.json is in the scenario's input, or appears in the config folder during
+#     the run. (A run that sets JIRA_API_BASE never reads that file. A file there is a
+#     mistake, and it would hold a token. The leak scan covers it too.)
 # The runner fails if it finds no scenario.
 #
 # Processes. The mock server, the test and the watchdog each start in their own process
@@ -31,7 +34,7 @@
 # its temporary folder. The exit code after a signal is 128 plus the signal number (130
 # INT, 143 TERM, 129 HUP). It never signals a group that is not its own child's, never the
 # runner's own group, and never uses pkill, killall or a name. It never uses the real
-# settings, the real keychain or a real Jira site.
+# settings, the real credentials.json or a real Jira site.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -121,7 +124,9 @@ for dir in "${dirs[@]}"; do
     failed=$((failed + 1))
     failed_names="$failed_names $name"
   }
-  if [ ! -f "$conf_file" ] || [ ! -f "$dir/config.toml" ]; then
+  config_mode=""
+  [ ! -f "$conf_file" ] || config_mode="$(conf "$conf_file" config)"
+  if [ ! -f "$conf_file" ] || { [ "$config_mode" != none ] && [ ! -f "$dir/config.toml" ]; }; then
     fail "the folder has no scenario.conf or config.toml"
     continue
   fi
@@ -130,6 +135,10 @@ for dir in "${dirs[@]}"; do
   fixture="$(conf "$conf_file" fixture)"
   rules="$(conf "$conf_file" rules)"
   token_mode="$(conf "$conf_file" token)"
+  if [ -e "$dir/credentials.json" ] || [ -L "$dir/credentials.json" ]; then
+    fail "the scenario input must not hold credentials.json (it would hold a token)"
+    continue
+  fi
   if [ -n "$client" ]; then
     if [ ! -f "$dir/$client" ]; then
       fail "client '$client' not found in the scenario folder"
@@ -150,7 +159,7 @@ for dir in "${dirs[@]}"; do
   echo "=== $name"
   work="$(mktemp -d)"
   mkdir -p "$work/config" "$work/data"
-  cp "$dir/config.toml" "$work/config/config.toml"
+  [ "$config_mode" = none ] || cp "$dir/config.toml" "$work/config/config.toml"
   fixture_path="$here/fixtures/$fixture"
 
   # Job control gives each background job its own process group.
@@ -197,6 +206,8 @@ for dir in "${dirs[@]}"; do
       exit 97
     fi
     export PROJI_CONFIG_DIR="$work/config" PROJI_DATA_DIR="$work/data"
+    # The tests that open the real App.tsx refuse to start without this: they must run only here.
+    export PROJI_E2E=1
     export JIRA_API_BASE="http://127.0.0.1:$port"
     if [ "$token_mode" = "none" ]; then :; else export JIRA_API_TOKEN="$token"; fi
     # Shorter than the default 30 seconds, so a timeout scenario is quick.
@@ -235,9 +246,18 @@ for dir in "${dirs[@]}"; do
   leaks="$(python3 -I "$here/leaks.py" scan "$fixture_path" "$dir/config.toml" \
     --skip "$work/config/config.toml" "$work/nsh.log" "$work/mock.log" "$work/data" "$work/config" 2>&1)" \
     || problem="${problem:+$problem; }the fake token leaked:"$'\n'"$leaks"
+  # No credentials.json may appear during a run, whatever is in it.
+  if [ -e "$work/config/credentials.json" ] || [ -L "$work/config/credentials.json" ]; then
+    problem="${problem:+$problem; }a credentials.json appeared in the config folder during the run"
+  fi
   # config.toml is the input. It must not have changed.
-  cmp -s "$dir/config.toml" "$work/config/config.toml" \
-    || problem="${problem:+$problem; }config.toml was changed during the run"
+  if [ "$config_mode" = none ]; then
+    [ ! -e "$work/config/config.toml" ] \
+      || problem="${problem:+$problem; }a config.toml appeared in a run that has none"
+  else
+    cmp -s "$dir/config.toml" "$work/config/config.toml" \
+      || problem="${problem:+$problem; }config.toml was changed during the run"
+  fi
 
   if [ -z "$problem" ]; then
     echo "--- PASS $name"

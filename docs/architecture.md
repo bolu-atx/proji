@@ -3,7 +3,7 @@
 **Written, not yet run:** story 2.3 added the settings file, the token sources, the Jira client
 (`reqwest`, with timeouts), search and lookup by ID, and `Setup.check()`. Its Rust tests and
 end-to-end scenarios exist, but the coordinator has not run them yet. Nothing here has been
-tried against a real Jira site or the real keychain.
+tried against a real Jira site or a real `credentials.json`.
 
 **Written, not yet run:** story 2.4 added the SQLite store, the first full sync and the `Library`
 module (`ext/jira/src/{store,sync,library}*`). Its Rust tests and end-to-end scenarios exist, but the
@@ -175,12 +175,14 @@ site, to find the file: no network, no token. Results and errors carry a stable 
 
 ## Credentials
 
-Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then the
-macOS keychain through Rust's `keyring` crate. Run `token_command` without a
+Read the token in this order: `JIRA_API_TOKEN`, `token_command`, then
+`credentials.json` in the config folder. **Decision (user, 2026-11-29, "for now"): proji does not use
+the macOS keychain, and needs no proxy.** The token file is plain text: programs that run as this
+user can read it, and backups may include it. Run `token_command` without a
 shell. NSH `Storage` is plaintext, so never use it for tokens. Redact tokens in
 errors and debug output.
 
-Story 2.3 built this (`ext/jira/src/{config,token,keychain,endpoint,api}.rs`):
+Story 2.3 built this (`ext/jira/src/{config,token,credentials,endpoint,api}.rs`):
 
 - **Settings:** `config.toml` in the config folder (`PROJI_CONFIG_DIR` or the normal folder).
   Keys: `site` (https), `email`, `projects` (a list of keys), and the optional `token_command` (a
@@ -189,24 +191,41 @@ Story 2.3 built this (`ext/jira/src/{config,token,keychain,endpoint,api}.rs`):
   looks like a token (`token`, `api_token`, `password`, `secret`). No error repeats a value from the
   file.
 - **Token:** a source that is set but fails gives its own error. The code does not try the next
-  source. The only exception: the keychain is last, and "no entry" means "no token". An empty
+  source. The only exception: `credentials.json` is last, and a missing file means "no token". An empty
   token is an error, also from a variable that is set but empty. `token_command` has a 15-second
   limit and a 16 KiB output limit, and its output never appears in an error. It runs in its own
   process group, and the whole group is stopped when the command ends, fails, times out or prints
   too much, so no helper process stays behind. A helper that keeps the output pipe open does not
   delay the token: after 200 ms the code uses what the command had written when it exited. The
-  output is read without a thread. The keychain account
-  is `email@host` and the service is `com.boluatx.proji`.
-- **This story's `SystemKeychain` has never been run.** The user reported on 2026-11-29 that story
-  1.3 (the packaged-app probe, which has its own keychain code) is okay, with no notes for each
-  step. That does not cover this type. It is behind a trait and is built only in `setup.rs`. Every test uses a fake. A test fails if another file names it. Saving a token comes
-  in story 6.3.
+  output is read without a thread.
+- **`credentials.json`** (`ext/jira/src/credentials.rs`) is one JSON object with exactly three text
+  fields: `{"site": "https://example.atlassian.net", "email": "you@example.com", "token": "..."}`.
+  The code reads only: it never changes permissions and never fixes a file. Rules:
+  - It must have the same `site` (normalized as in `config.toml`) and exactly the same `email` (no
+    letter-case folding, so a typo cannot pass) as `config.toml`. If not, it is an error, so that
+    changing `site` never sends the token to another host.
+  - No other, repeated or missing key, no other type, no data after the object, at most 8 KiB.
+    A hand-written reader finds repeated keys (`serde_json` would keep the last). No error repeats
+    any key, value or piece of the file. The placeholder `PASTE-YOUR-TOKEN-HERE` is refused.
+  - The folder is opened once with `O_NOFOLLOW`, so it cannot be a link itself (links earlier in
+    the path are followed, because macOS has some of its own). Then the file relative to it, once, with `O_NOFOLLOW`, `O_NONBLOCK`,
+    `O_NOCTTY` and `O_CLOEXEC`. `fstat` on that open file: a regular file, owned by the effective
+    user, one hard link, mode 0600 or 0400 and no other bits. The folder must be
+    owned by the user and not writable by group or others (checked only when a file exists).
+  - **Limit:** macOS ACLs can give others access to a 0600 file. Reading them needs an unsafe C
+    call (`acl_get_fd`), so it is not checked. Access through an administrator account, a backup
+    or any program that runs as this user is possible by design.
+  - While `JIRA_API_BASE` is set, the file is not opened, not even to check that it exists.
+  - Saving the token from the app is story 6.3: write a new 0600 temporary file in the same folder,
+    `fsync` it, then `rename` it over the old one.
+  - Story 1.3's packaged-app probe still has its own keychain code (the user reported on 2026-11-29
+    that story 1.3 is okay, with no notes for each step). The main app does not use it.
 - **`JIRA_API_BASE` (tests only):** must be a loopback IP address (`127.0.0.1`, `::1`). It is an
   error if it is set but empty, not an address, or not loopback. While it is set, only
-  `JIRA_API_TOKEN` is read: `token_command` does not run and the keychain is not read. The client
+  `JIRA_API_TOKEN` is read: `token_command` does not run and `credentials.json` is not opened. The client
   `PROJI_HTTP_TIMEOUT_MS` shortens the request time limit, and only
   while `JIRA_API_BASE` is set.
-- **No proxy (decision, 2026-11-29):** proji has no proxy support for now. Every client calls
+- **No proxy (decision, 2026-11-29; the user confirmed that they need none):** proji has no proxy support for now. Every client calls
   `no_proxy()`, so `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are ignored, for a real site and for
   a test server alike. Data goes only between this Mac and the Jira site. Someone who needs a
   proxy needs a new story. `ext/jira/tests/proxy.rs` checks it.
@@ -254,7 +273,7 @@ Do not copy these behaviors:
 | Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
-| Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step, such as whether macOS showed keychain prompts |
+| Packaged app | SQLite (and the probe's keychain code) worked in the packaged probe of story 1.3, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. The main app does not use the keychain for now |
 | `reqwest` in `background` | **Read in the source, not run yet** (story 2.3). `Setup.check()` runs its requests in `background(...)` and the end-to-end scenarios call it. See [nsh.md](nsh.md#what-we-learned-in-story-23) |
 
 If background updates or list performance fail, review this design before
