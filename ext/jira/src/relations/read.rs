@@ -43,7 +43,7 @@ pub struct Known {
 pub struct Parent {
     /// What is known about it.
     pub known: Known,
-    /// True if Jira said that this parent is not available (and it is not saved).
+    /// True if Jira said that this parent is not available. It wins over a saved copy.
     pub unavailable: bool,
 }
 
@@ -111,15 +111,17 @@ SELECT c.id, c.key, c.summary, c.status_name, c.status_category, c.is_context, c
 FROM issues c WHERE c.parent_id = ?1";
 
 /// The links of one issue: those it is the source of, then those it is the target of. Each branch
-/// uses one index. The other end comes from `issues` or else from `link_targets`. Public for the plan test.
+/// uses one index. The other end comes from `issues` or else from `link_targets`, never a mix: a
+/// status that a saved issue does not know stays unknown, whatever an older link says. Public for the plan test.
 pub fn links_sql() -> String {
     let branch = |own: &str, other: &str, outgoing: u8| {
         format!(
             "SELECT l.id, l.type_name, l.inward, l.outward, {outgoing},
                     l.{other}, o.id IS NOT NULL, COALESCE(o.is_context, 0),
-                    COALESCE(o.key, t.key), COALESCE(o.summary, t.summary),
-                    COALESCE(o.status_name, t.status_name),
-                    COALESCE(o.status_category, t.status_category),
+                    CASE WHEN o.id IS NULL THEN t.key ELSE o.key END,
+                    CASE WHEN o.id IS NULL THEN t.summary ELSE o.summary END,
+                    CASE WHEN o.id IS NULL THEN t.status_name ELSE o.status_name END,
+                    CASE WHEN o.id IS NULL THEN t.status_category ELSE o.status_category END,
                     CASE WHEN o.id IS NULL THEN t.fetched_at END
              FROM links l
              LEFT JOIN issues o ON o.id = l.{other}
@@ -207,27 +209,33 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Raw, StoreError> {
                 too_deep = true;
                 break;
             }
-            match saved_issue(tx, &id)? {
+            // As in the tree (`views/tree.rs`): the marker wins over a saved copy, and the path ends.
+            let unavailable: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM parent_unavailable WHERE parent_id = ?1)",
+                [&id],
+                |row| row.get(0),
+            )?;
+            let saved = if unavailable {
+                None
+            } else {
+                saved_issue(tx, &id)?
+            };
+            next = match saved {
                 Some((known, above)) => {
                     parents.push(Parent {
                         known,
                         unavailable: false,
                     });
-                    next = above;
+                    above
                 }
                 None => {
-                    let unavailable: bool = tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM parent_unavailable WHERE parent_id = ?1)",
-                        [&id],
-                        |row| row.get(0),
-                    )?;
                     parents.push(Parent {
                         known: known_from_target(tx, &id)?,
                         unavailable,
                     });
-                    next = None;
+                    None
                 }
-            }
+            };
         }
 
         let children = tx

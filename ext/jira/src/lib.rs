@@ -23,6 +23,7 @@ pub mod onboarding;
 pub mod priorities;
 pub mod problem;
 pub mod relations;
+pub mod remote_search;
 pub mod report;
 pub mod search;
 pub mod secret;

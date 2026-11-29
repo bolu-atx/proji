@@ -684,3 +684,61 @@ fn no_token_or_email_is_in_any_result() {
     }
     let _: Value = json!(null);
 }
+
+#[test]
+fn a_status_that_a_saved_issue_does_not_know_never_comes_from_an_old_link() {
+    let (_d, store) = new_store();
+    save_all(
+        &store,
+        &[
+            mk("1", "APP-1", 1).blocked_by("L1", "2", "APP-2", Some("done")),
+            mk("2", "APP-2", 2).no_category(),
+        ],
+    );
+    // An old copy that says `done`, next to a saved issue whose category is not known.
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT OR REPLACE INTO link_targets (id, key, status_category, fetched_at)
+                 VALUES ('2', 'OLD-2', 'done', '2026-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let v = view(&store, "1");
+    let e = entry(&v, "blocked-by:2");
+    assert!(e.saved);
+    assert_eq!(e.key, "APP-2");
+    assert_eq!(e.status_kind, StatusKind::Unknown);
+    assert_eq!(
+        e.state_text.as_deref(),
+        Some("Not known whether it is done")
+    );
+}
+
+#[test]
+fn a_parent_marked_not_available_wins_over_a_saved_copy_as_in_the_tree() {
+    let (_d, store) = new_store();
+    save_all(
+        &store,
+        &[
+            mk("1", "APP-1", 1),
+            mk("2", "APP-2", 2).parent("1", "APP-1"),
+            mk("3", "APP-3", 3).parent("2", "APP-2"),
+        ],
+    );
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO parent_unavailable (parent_id, checked_at)
+                 VALUES ('2', '2026-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let v = view(&store, "3");
+    assert_eq!(v.ancestor_ids, ["2"], "the path ends there");
+    assert_eq!(entry(&v, "parents:2").key, "Parent not available");
+}
