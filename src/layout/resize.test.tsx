@@ -4,7 +4,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { frame, near, ready, SMALL, where, type TestApp } from "./test-driver";
+import { frame, near, paneShows, ready, SMALL, where, type TestApp } from "./test-driver";
 
 const width = (app: TestApp, pane: string) => frame(app, `pane:${pane}`).width;
 
@@ -107,10 +107,67 @@ test("after a drag, the keyboard steps start from the dragged width", async () =
   await app.waitUntil(() => Math.abs(width(app, "sidebar") - (dragged + 16)) <= 2);
 });
 
+// NSH 0.7.2 gives every handle of a group the same label (docs/nsh.md), so both are "Resize panes".
 test("the dividers are named for screen readers", async () => {
   const app = await ready();
   expect(app.count("label:Resize panes")).toBe(2);
   const hidden = await ready();
   await hidden.keyboard.press("mod+\\");
   await hidden.waitUntil(() => hidden.count("label:Resize panes") === 1);
+});
+
+/** Widens the sidebar to its largest (360) and the details pane to its largest (480). */
+async function widenBoth(app: TestApp) {
+  await focusPane(app, "sidebar");
+  for (let i = 0; i < 12; i++) await app.keyboard.press("mod+alt+right");
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.keyboard.press("f6"); // main
+  await app.keyboard.press("f6"); // details
+  expect(where(app)).toBe("details");
+  for (let i = 0; i < 12; i++) await app.keyboard.press("mod+alt+right");
+  await app.waitUntil(() => Math.abs(width(app, "details") - 480) <= 1);
+}
+
+test("shrinking the window keeps the main area at 320: the sidebar gives way first, then the details pane", async () => {
+  const app = await ready();
+  await widenBoth(app);
+  await app.setViewport(1000, 640);
+  // 936 wide: 936 - 320 = 616 for both. The sidebar drops to 180, the details pane to 436.
+  await app.waitUntil(() => Math.abs(width(app, "main") - 320) <= 1);
+  near(width(app, "sidebar"), 180);
+  near(width(app, "details"), 436);
+  const details = frame(app, "pane:details");
+  expect(details.x + details.width).toBeLessThanOrEqual(1001);
+  // The chosen widths come back when there is room.
+  await app.setViewport(1280, 800);
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  near(width(app, "details"), 480);
+});
+
+test("a sidebar shown again at 1000x640 does not squeeze the main area", async () => {
+  const app = await ready();
+  await focusPane(app, "sidebar");
+  for (let i = 0; i < 12; i++) await app.keyboard.press("mod+alt+right");
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.keyboard.press("mod+\\");
+  await app.waitUntil(() => !paneShows(app, "sidebar"));
+  await app.setViewport(1000, 640);
+  await app.keyboard.press("mod+\\");
+  await app.waitUntil(() => paneShows(app, "sidebar"));
+  // 936 - 320 (main) - 320 (details) = 296 is left for the sidebar.
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 296) <= 1);
+  expect(width(app, "main")).toBeGreaterThanOrEqual(319);
+  near(width(app, "details"), 320);
+});
+
+test("a drag stops where the keyboard stops, at 1000x640", async () => {
+  const app = await ready({ size: SMALL });
+  await app.drag("label:Resize panes >> nth=0", { x: 400 });
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 296) <= 2);
+  expect(width(app, "main")).toBeGreaterThanOrEqual(319);
+  near(width(app, "details"), 320);
+  await app.drag("label:Resize panes >> nth=1", { x: -400 });
+  // The sidebar keeps its 296, so the details pane cannot grow: 936 - 296 - 320 (main) = 320.
+  near(width(app, "details"), 320);
+  expect(width(app, "main")).toBeGreaterThanOrEqual(319);
 });

@@ -29,7 +29,11 @@ export function AppLayout(props: {
   details?: JSX.Element;
   children?: JSX.Element;
 }) {
-  const layout = createLayout({ viewKey: () => props.currentView() ?? NO_VIEW, mainContext: props.mainContext });
+  const layout = createLayout({
+    viewKey: () => props.currentView() ?? NO_VIEW,
+    knownViews: [NO_VIEW, ...props.views.map((view) => view.id)],
+    mainContext: props.mainContext,
+  });
   const shortcuts = bindShortcuts({
     actions: [...appActions(layout.controls), ...(props.actions ?? [])],
     context: layout.context,
@@ -46,7 +50,7 @@ export function AppLayout(props: {
             icon="panel-left"
             label={shortcuts.labelOf("sidebar.toggle")}
             keys={shortcuts.keyOf("sidebar.toggle")}
-            selected={!layout.sidebarHidden()}
+            selected={layout.sidebarShown()}
             onPress={() => shortcuts.run("sidebar.toggle")}
           />
         </View>
@@ -58,9 +62,9 @@ export function AppLayout(props: {
             testID="pane:sidebar"
             size={layout.sidebarWidth()}
             minSize={SIDEBAR.min}
-            maxSize={SIDEBAR.max}
+            maxSize={layout.sidebarMax()}
             fixed
-            visible={!layout.sidebarHidden()}
+            visible={layout.sidebarShown()}
             onResize={layout.setSidebarWidth}
             class="bg-sidebar"
           >
@@ -77,7 +81,7 @@ export function AppLayout(props: {
             testID="pane:details"
             size={layout.detailsWidth()}
             minSize={DETAILS.min}
-            maxSize={DETAILS.max}
+            maxSize={layout.detailsMax()}
             fixed
             onResize={layout.setDetailsWidth}
             class="bg-background"

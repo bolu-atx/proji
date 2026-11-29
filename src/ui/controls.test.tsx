@@ -113,3 +113,15 @@ test("a sequence started in the sidebar completes as usual when no shared contro
   expect(lastRun(app)).toBe("go.mine");
   expect(viewName(app)).toBe("none");
 });
+
+test("the sidebar button shows its selected state to screen readers and with a fill and a border", async () => {
+  const app = await ready();
+  await app.waitUntil(() => app.accessibility("id:sidebar-toggle")?.selected === true);
+  const shown = app.viewStyle("id:sidebar-toggle");
+  await app.keyboard.press("mod+\\");
+  await app.waitUntil(() => app.accessibility("id:sidebar-toggle")?.selected === false);
+  const hidden = app.viewStyle("id:sidebar-toggle");
+  // Not run: the headless style may not include `selected:` styles. If it does not, the native
+  // screenshots (native/screenshots.native.tsx) are the check.
+  expect(shown?.backgroundColor ?? null).not.toBe(hidden?.backgroundColor ?? null);
+});

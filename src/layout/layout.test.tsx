@@ -71,9 +71,14 @@ test("the sidebar button in the title bar and the hint run the same action", asy
   expect(app.accessibility("id:sidebar-toggle")?.name).toBe(listed?.label);
 });
 
-test("a saved hidden sidebar stays hidden after a restart", async () => {
-  const app = await ready({ storage: { "sidebar.none": "hidden" } });
-  await app.waitUntil(() => !paneShows(app, "sidebar"));
+test("a saved hidden sidebar stays hidden after a restart, and never shows first", async () => {
+  const app = await ready({ storage: { "sidebar.none": "hidden" }, sidebar: "any" });
+  expect(paneShows(app, "sidebar")).toBe(false);
+  // A real wait, longer than the read limit (300 ms): the sidebar must not show by default later.
+  await app.wait(500);
+  expect(paneShows(app, "sidebar")).toBe(false);
+  await app.keyboard.press("mod+\\");
+  await app.waitUntil(() => paneShows(app, "sidebar"));
 });
 
 test("a missing, empty or bad saved value shows the sidebar", async () => {

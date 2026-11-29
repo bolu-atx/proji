@@ -5,13 +5,13 @@
 
 import { expect, open, test } from "nsh/test";
 
-import { frame, lastRun, LARGE, near, ready, viewName, where } from "./test-driver";
+import { frame, lastRun, LARGE, near, ready, viewName, where, type TestApp } from "./test-driver";
 
 const VIEWS = [
-  ["issues", "Issues", "⌘1"],
-  ["planning", "Planning", "⌘2"],
-  ["sprint", "Sprint", "⌘3"],
-  ["gantt", "Gantt", "⌘4"],
+  ["issues", "Issues"],
+  ["planning", "Planning"],
+  ["sprint", "Sprint"],
+  ["gantt", "Gantt"],
 ] as const;
 
 test("the rail shows every view it is given, in order, inside its 64 points", async () => {
@@ -29,11 +29,10 @@ test("the rail shows every view it is given, in order, inside its 64 points", as
 
 test("Cmd+1 to Cmd+4 switch views, and the rail marks the current one", async () => {
   const app = await ready();
-  for (const [index, [id, label, key]] of VIEWS.entries()) {
+  for (const [index, [id, label]] of VIEWS.entries()) {
     await app.keyboard.press(`mod+${index + 1}`);
     await app.waitUntil(() => viewName(app) === id);
     expect(lastRun(app)).toBe(`view.${id}`);
-    expect(key).toBe(`⌘${index + 1}`);
     for (const [other] of VIEWS) {
       const node = app.accessibility(`id:rail:${other}`);
       expect(node?.selected).toBe(other === id);
@@ -121,4 +120,28 @@ test("the real app has an empty rail: no views, and Cmd+1 to Cmd+4 do nothing", 
   expect(app.storage()).toEqual({});
   expect(app.accessibility("id:rail")?.children).toEqual([]);
   expect(app.count("id:hint:view.issues")).toBe(0);
+});
+
+/** How many texts on screen read like `⌘3`, for each digit. */
+function shortcutTexts(app: TestApp) {
+  const counts: Record<string, number> = {};
+  for (const text of app.texts()) if (/^⌘\d$/.test(text)) counts[text] = (counts[text] ?? 0) + 1;
+  return counts;
+}
+
+test("the shortcut that a rail item shows is the key that runs it", async () => {
+  // Nothing here knows the keys: the test reads the shortcut from the item's tooltip and presses it.
+  const app = await ready();
+  await app.keyboard.press("tab"); // the sidebar button in the title bar
+  for (const [id] of VIEWS) {
+    const before = shortcutTexts(app);
+    await app.keyboard.press("tab"); // the next rail item
+    await app.waitFor(`id:rail:${id}:tooltip`);
+    const after = shortcutTexts(app);
+    const shown = Object.keys(after).filter((text) => after[text]! > (before[text] ?? 0));
+    expect(shown.length).toBe(1); // the tooltip added one shortcut
+    await app.keyboard.press(`mod+${shown[0]!.slice(1)}`); // "⌘3" is Cmd+3
+    await app.waitUntil(() => viewName(app) === id);
+    expect(lastRun(app)).toBe(`view.${id}`);
+  }
 });

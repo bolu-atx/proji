@@ -3,7 +3,7 @@ import type { JSX } from "nsh/types";
 
 /** Panes side by side. A person resizes them by dragging the divider between two of them. The
  * divider is a 1 point line, in `input` while hovered and `ring` while dragged, and has the
- * accessible name "Resize panes". `onWidth` hears the group's width when it changes. The keyboard
+ * accessible name "Resize panes" (NSH 0.7.2 has one label for all handles of a group, `nsh-base` `resizable/panel.rs:56`, `176`). `onWidth` hears the group's width when it changes. The keyboard
  * does not move a divider (NSH 0.7.2): the app's actions set a `Pane`'s `size`. */
 export function PaneGroup(props: { onWidth: (width: number) => void; children?: JSX.Element }) {
   return (

@@ -17,6 +17,9 @@ export async function ready(
     storage?: Record<string, string>;
     /** The app, relative to the test file. */
     path?: string;
+    /** Whether to wait for the sidebar to show (default). The sidebar does not show until its saved
+     * choice is read, so a test that expects it hidden says `"any"` and checks with a real wait. */
+    sidebar?: "shown" | "any";
   } = {},
 ) {
   const app = await open(options.path ?? "./test-app.tsx", {
@@ -26,6 +29,7 @@ export async function ready(
   });
   await app.waitFor("id:view-name");
   await app.waitFor("id:hint-bar");
+  if (options.sidebar !== "any") await app.waitUntil(() => paneShows(app, "sidebar"));
   return app;
 }
 

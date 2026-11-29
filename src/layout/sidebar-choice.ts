@@ -1,48 +1,65 @@
-// Whether the sidebar is hidden, for each view. The choices go into NSH `Storage`, one key for
-// each view (`sidebar.issues`). Until a view exists, the one view is "none".
+// Whether the sidebar shows, for each view. The choices go into NSH `Storage`, one key for each
+// view (`sidebar.issues`). Until a view exists, the one view is "none".
+//
+// The saved choices of every known view are read once at startup. Until the read is over the sidebar
+// does not show, so it never shows and then hides. The read is over when it finishes, when a read
+// fails (that view shows its sidebar), or after `READ_LIMIT_MS`, whichever comes first. A result
+// after that changes nothing. A toggle before then wins over the saved value.
 
-import { computed, effect, signal, Storage, untracked } from "nsh";
+import { cleanup, computed, signal, Storage, untracked } from "nsh";
 
 /** The key of the "no view" choice. */
 export const NO_VIEW = "none";
 
+/** How long the startup read may take before the sidebar shows by default. */
+export const READ_LIMIT_MS = 300;
+
 const PREFIX = "sidebar.";
 
 /** The sidebar's choice for the current view. `viewKey` is the current view's key, read again when
- * it changes. Call it in a component: it starts an `effect`. */
-export function createSidebarChoice(viewKey: () => string) {
+ * it changes. `known` are the keys of every view, with `NO_VIEW`. Call it in a component. */
+export function createSidebarChoice(viewKey: () => string, known: readonly string[]) {
   /** The views whose sidebar is hidden. Others show it. */
   const hiddenViews = signal<Record<string, boolean>>({});
-  const loaded = new Set<string>();
-  const changed = new Set<string>();
+  /** The views whose choice a person made. A saved value never replaces it. */
+  const touched = signal<Record<string, boolean>>({});
+  /** The startup read is over (done, failed or out of time). */
+  const settled = signal(false);
 
-  async function load(key: string) {
-    if (loaded.has(key)) return;
-    loaded.add(key);
-    try {
-      // A missing or unreadable value leaves the sidebar showing. A choice made before the read
-      // finished wins.
-      if ((await Storage.getItem(PREFIX + key)) === "hidden" && !changed.has(key)) {
-        hiddenViews.update((views) => ({ ...views, [key]: true }));
-      }
-    } catch {
-      // The sidebar stays visible.
-    }
+  let over = false;
+  function finish(saved: Record<string, boolean>) {
+    if (over) return; // a late result changes nothing
+    over = true;
+    hiddenViews.update((now) => {
+      const next = { ...now };
+      for (const [key, hidden] of Object.entries(saved)) if (!untracked(touched)[key]) next[key] = hidden;
+      return next;
+    });
+    settled.set(true);
   }
-  effect(() => {
-    const key = viewKey();
-    untracked(() => void load(key));
-  });
+
+  // A missing, unreadable or odd value leaves that view's sidebar showing.
+  const reads = known.map((key) =>
+    Promise.resolve()
+      .then(() => Storage.getItem(PREFIX + key))
+      .then((value): [string, boolean] => [key, value === "hidden"])
+      .catch((): [string, boolean] => [key, false]),
+  );
+  void Promise.all(reads).then((pairs) => finish(Object.fromEntries(pairs)));
+  const timer = setTimeout(() => finish({}), READ_LIMIT_MS);
+  cleanup(() => clearTimeout(timer));
+
+  /** Whether the current view's sidebar shows now. */
+  const shown = computed(() => (settled() || touched()[viewKey()] === true) && hiddenViews()[viewKey()] !== true);
 
   return {
-    /** Whether the current view's sidebar is hidden. */
-    hidden: computed(() => hiddenViews()[viewKey()] === true),
-    /** Shows the sidebar if it is hidden, hides it if it shows, and saves the choice. */
+    shown,
+    /** Shows the sidebar if it is not showing, hides it if it shows, and saves the choice. */
     toggle() {
       const key = untracked(viewKey);
-      changed.add(key);
-      const hidden = !untracked(hiddenViews)[key];
-      hiddenViews.update((views) => ({ ...views, [key]: hidden }));
+      const hidden = untracked(shown);
+      touched.update((now) => ({ ...now, [key]: true }));
+      hiddenViews.update((now) => ({ ...now, [key]: hidden }));
       // The choice applies until the app closes even if saving fails.
       Storage.setItem(PREFIX + key, hidden ? "hidden" : "shown").catch((error: unknown) => {
         console.error(`proji: could not save the sidebar choice, so it will not survive a restart: ${error}`);

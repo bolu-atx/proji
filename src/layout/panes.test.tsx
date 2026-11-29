@@ -149,15 +149,26 @@ test("the panes are regions with names for screen readers", async () => {
 });
 
 // With no view, the sidebar and the main area share the "global" context, so a context change
-// cannot end the sequence. Only the pane's focus handler can. Not run yet: it needs a headless
-// click to move the focus into the main area, which holds only text.
-test("a click in another pane with the same context ends an open sequence", async () => {
+// cannot end a sequence. Only the pane's own focus handler can. The focus comes from a ref into a
+// focusable view in the main area; a click does the same on macOS (native/pane-click.native.tsx).
+test("focus that comes into another pane with the same context ends an open sequence", async () => {
   const app = await ready();
   await app.keyboard.press("shift+f6");
   await app.waitUntil(() => where(app) === "sidebar");
   await app.keyboard.press("g");
-  await app.waitFor("id:sequence-hints");
-  await app.press("id:pane:main:body");
-  await app.waitUntil(() => !app.shows("id:sequence-hints"), { timeout: 1000 });
+  await app.waitFor("id:sequence-hints"); // a plain press does not end it
+  await app.press("id:focus:main"); // a plain button: its handler calls `focus()` on a view in the main area
+  await app.waitUntil(() => app.texts().includes("pressed: 1"));
+  await app.waitUntil(() => !app.shows("id:sequence-hints"));
   expect(lastRun(app)).toBe("none");
+});
+
+test("the focused pane is set by real focus: a pane that cannot take it leaves the context alone", async () => {
+  // Only `onFocusIn` sets the context. With the sidebar hidden, the "sidebar" pane cannot be
+  // focused, so Shift+F6 from the main area goes to the details pane and the context follows it.
+  const app = await ready();
+  await app.keyboard.press("mod+\\");
+  await app.waitUntil(() => !paneShows(app, "sidebar"));
+  await app.keyboard.press("shift+f6");
+  expect(where(app)).toBe("details");
 });

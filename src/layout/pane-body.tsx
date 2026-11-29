@@ -6,7 +6,9 @@ import type { PaneId } from "./panes";
 
 /** The inside of a pane. It is a stop of the keyboard focus, so that F6 can focus the pane even
  * when it holds nothing that takes focus. It shows the focus with an outline drawn inside its edge.
- * A click or Tab into it sets the action context. `sidebar` panes use the sidebar's ring. */
+ * Only `onFocusIn` sets the action context. A click on empty content in it moves the focus here on
+ * macOS (`nsh-platform-macos` `input.rs:1891-1909`), as Tab and F6 do. `sidebar` panes use the sidebar's
+ * ring. */
 export function PaneBody(props: {
   pane: PaneId;
   label: string;

@@ -75,7 +75,7 @@ function Sidebar() {
       <Button testID="button:ref" label="Ref target" ref={keep("button")} onPress={record("button.ref")} />
       <RailItem testID="rail-item-alone" icon="list-checks" label="Alone" selected={false} onPress={record("railItem")} ref={keep("rail")} />
       {/* Plain buttons, not shared controls: each moves the focus into a shared control above. */}
-      <Each of={["button", "icon", "rail"]} key={(name) => name}>
+      <Each of={["button", "icon", "rail", "main"]} key={(name) => name}>
         {(name) => (
           <PlainButton testID={`focus:${name()}`} onPress={() => { focusCount.update((n) => n + 1); targets[name()]?.focus(); }}>
             <Text class="text-xs text-foreground">{`Focus ${name()}`}</Text>
@@ -93,6 +93,10 @@ function Screen() {
         <Text testID="view-name" class="text-sm text-foreground">{`view: ${current() ?? "none"}`}</Text>
         <Text testID="last-run" class="text-xs text-foreground">{`last: ${last()}`}</Text>
         <Text testID="focus-count" class="text-xs text-foreground">{`pressed: ${focusCount()}`}</Text>
+        {/* A focusable view in the main area, so a test can move the focus into this pane. */}
+        <View testID="main-target" focusable ref={keep("main")}>
+          <Text class="text-xs text-foreground">Main target</Text>
+        </View>
       </View>
     </AppLayout>
   );

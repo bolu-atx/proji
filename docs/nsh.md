@@ -216,6 +216,15 @@ test run and the manual check in the packaged app confirm or correct them.
 - **`tint-<token>` colors an SVG.** `tintColor` masks the image with a color (`nsh-core`
   `tailwind/utilities.rs:2749`, `nsh-platform-macos` `decor.rs:147`). Lucide SVGs draw
   in `currentColor`, so `src/ui/icon.tsx` tints the image, which makes the icon follow the theme.
+- **A click on a `focusable` view moves the focus on macOS.** A press moves the keyboard focus to
+  the nearest `focusable` view above the pressed one, stopping at any view that takes presses
+  (`nsh-platform-macos` `input.rs:1228-1238` and `1891-1909`). So a click on empty pane content
+  focuses the pane, and a click on a button stays with the button. The headless `press` needs a
+  view that hears presses, so `native/pane-click.native.tsx` checks the click.
+- **Every handle of a `ResizablePanelGroup` has the same name.** `handleAccessibilityLabel` is one
+  prop of the group (`nsh-base` `resizable/panel.rs:56` and `176`, the handle built at `168-176`).
+  There is no label for one handle. A screen reader also hears the panel size as the handle's value
+  (`panel.rs:178-181`).
 - **`<Window minSize>`** sets the least size the user may give the window. A test cannot read it.
 - **A tooltip is the `tooltip` prop of a view.** A `Tooltip` shows after the pointer rests on the
   view, and at once when the keyboard moves the focus there.

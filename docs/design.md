@@ -108,8 +108,13 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 - Panes can be resized by mouse (drag the divider) and by keyboard (the
   "Make the pane wider" and "narrower" actions). The sizes above are their
   starting widths. The sidebar is 180 to 360 wide and the details pane 280 to
-  480. The main area keeps at least 320, so at 1000x640 the sidebar can reach
-  296 at most. `src/layout/sizes.ts` holds these numbers.
+  480. The main area keeps at least 320 whatever the window or the panes do. The
+  widths a person chose are kept. What shows is fitted to the window: the
+  sidebar gives way first (down to 180), then the details pane (down to 280),
+  because the sidebar is navigation that reads fine narrow and the details pane
+  holds the issue text. The chosen widths come back when there is room. At
+  1000x640 the sidebar can reach 296 at most, with the details pane at 320.
+  `src/layout/sizes.ts` holds these numbers.
 - An app rail, 64 points wide, sits to the left of the sidebar. See
   [views.md](views.md). The sketch above does not show it. `Cmd+\` hides the
   sidebar.
