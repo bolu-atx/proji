@@ -10,7 +10,12 @@ views.
 | Sprint | `Cmd+3` | Board for one sprint | 7.3 |
 | Gantt | `Cmd+4` | Project timeline, see [timeline.md](timeline.md) | 5.1 |
 
-**Status:** not built yet. The user approved the [mockups](mockups/). They use
+**Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2), but no view
+works yet, so the rail shows no views and `Cmd+1` to `Cmd+4` do nothing. The
+rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
+it with four views. The sidebar choice is saved for each view in `Storage`, as
+`sidebar.<view>`, and `sidebar.none` while there is no view. The views
+themselves are not built yet. The user approved the [mockups](mockups/). They use
 made-up data and only show the look. They do not show exact behavior. If a
 mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
