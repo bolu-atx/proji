@@ -4,6 +4,7 @@ use nsh_core::prelude::*;
 
 pub mod account;
 pub mod adf;
+pub mod agile;
 pub mod api;
 pub mod blockers;
 pub mod boards;

@@ -1,0 +1,159 @@
+//! The data rules of the Planning (story 7.2) and Sprint (story 7.3) views
+//! (`docs/views.md`, "Planning and Sprint").
+//!
+//! Pure data logic: no SQL, no I/O, no network, no clock and no TSX. The store
+//! fills the plain input, the current moment and the time zone; TSX draws what
+//! this returns and handles input, focus and layout. Every rule here is linear
+//! in the issues (plus the sort of the epic sidebar) and none of it recurses.
+//!
+//! The rules, as implemented:
+//!
+//! 1. **Points** (`points`): the unit comes from the board's estimation. A
+//!    `null` estimate is "No estimate", an absent or unreadable one is
+//!    "Estimate not known", and zero is 0. Every issue of a group counts,
+//!    subtasks included: neither the board's estimation nor the docs exclude
+//!    any. Amounts add in millionths, so `0.1 + 0.2` is `0.3`.
+//! 2. **Columns** (`columns`): the done column is the LAST column with statuses,
+//!    matched by status ID. The status category is never used for columns. An
+//!    unmapped status is in no column and is not done; an unknown status ID is
+//!    shown separately and is not known to be unmapped.
+//! 3. **Planning** (`planning`): active sprints in Jira's order, then future
+//!    sprints, then the backlog, with issues in Jira's order. With a filter on,
+//!    only matching rows show and every total has both amounts. An issue in two
+//!    groups is a row in both, and a row ID names its group. An issue that is
+//!    not available is a "not available" row with no made-up data.
+//! 4. **Epics** (`epics`): the nearest parent at issue type level 1, through the
+//!    saved parents and stopping at a loop. With no level anywhere, the
+//!    top-level parent. An unknown chain is unknown, not "No epic". The sidebar
+//!    counts each epic's done and total issues of the board (`planning`).
+//! 5. **The Sprint board** (`board`, `limits`, `nav`): the board's columns in
+//!    its order, cards in the sprint's order, then the unmapped, unknown and
+//!    not-available groups. Column limits follow the board's constraint type,
+//!    and unknown issue type levels make a "without subtasks" verdict unknown
+//!    when it could change.
+//! 6. **Which sprint to show** (`sprints`): the current choice first (any
+//!    state), then the last active one, then the first active one in Jira's
+//!    order, then none with a sentence. The sidebar lists active, future and
+//!    recent closed sprints.
+//! 7. **The Sprint header** (`header`): dates and days left in the given zone,
+//!    done and total points, the blocked issues and the closed-sprint warning.
+//! 8. **Keyboard targets** (`nav`): next and previous card in a lane, and the
+//!    card to go to in the next or previous lane that is not empty (the same
+//!    place, or its last card). A selected card is followed by ID first.
+//! 9. Every word and accessible name that depends on data is made here.
+//!
+//! Files: `columns` (the board's columns), `epics` (one epic per issue),
+//! `points` (units, amounts and words), `days` (dates, days left),
+//! `limits` (column limits), `index` (one board read, prepared once), `text`
+//! (words shared by rows and cards), `planning` (the Planning view), `sprints`
+//! (the sprint choice and sidebar), `header` (the Sprint header), `nav` (the
+//! keyboard targets) and `board` (the Sprint view).
+
+use crate::boards::issues::Estimate;
+use crate::boards::{BoardColumn, BoardConfig, ConstraintType, Estimation};
+use crate::day::Day;
+use crate::views::blocks::Block;
+
+pub mod board;
+pub mod columns;
+pub mod days;
+pub mod epics;
+pub mod limits;
+pub mod planning;
+pub mod points;
+pub mod sprints;
+
+mod header;
+mod index;
+mod nav;
+mod text;
+
+#[cfg(test)]
+#[path = "agile/test_data.rs"]
+mod test_data;
+
+pub use board::{
+    BoardSelection, Card, CardGroup, ColumnView, SelectedCard, SprintBoard, SprintInput,
+};
+pub use columns::{Columns, Place};
+pub use days::{Dates, DaysLeft, Times};
+pub use epics::Epic;
+pub use header::Header;
+pub use limits::{Limit, LimitVerdict};
+pub use planning::{EpicItem, GroupKind, PlanGroup, PlanRow, Planning, PlanningInput};
+pub use points::{PointsTotal, PointsUnit};
+pub use sprints::{SprintItem, SprintList, SprintPick};
+
+/// An issue's assignee, in the three states the data can have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Assignee {
+    /// The person's display name, as Jira gives it.
+    Named(String),
+    /// Jira says the issue has no assignee.
+    Unassigned,
+    /// The assignee is not known: the issue is not saved, or the field was not
+    /// read.
+    Unknown,
+}
+
+/// One issue, as the Planning and Sprint rules need it. The store fills it from
+/// saved issues, context issues and board issues; it is plain data, so these
+/// rules never read SQLite.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AgileIssue {
+    /// Jira's issue ID. It never changes and identifies every row and card.
+    pub id: String,
+    /// The issue key, such as `APP-12`.
+    pub key: String,
+    /// The title.
+    pub title: String,
+    /// The status ID, if known. `None` means not known, not "no status".
+    pub status_id: Option<String>,
+    /// The status name, if known.
+    pub status_name: Option<String>,
+    /// The status category key (`new`, `indeterminate` or `done`), if known. No
+    /// rule here uses it: columns follow the board's status IDs.
+    pub status_category: Option<String>,
+    /// Jira's issue type level: `-1` for a subtask, `0` for a base type and `1`
+    /// for an epic (`docs/relationships.md`). `None` means not known.
+    pub type_level: Option<i32>,
+    /// The parent's issue ID, if it has one.
+    pub parent: Option<String>,
+    /// True when Jira says the parent is not available.
+    pub parent_unavailable: bool,
+    /// The assignee.
+    pub assignee: Assignee,
+    /// The labels. The store's filter picks the matching IDs; no rule here reads
+    /// them.
+    pub labels: Vec<String>,
+    /// The due day, if the issue has one.
+    pub due: Option<Day>,
+    /// The estimate on this board. An issue on two boards has one of these for
+    /// each board, so each board's totals use its own.
+    pub estimate: Estimate,
+    /// The blocker markers and their tips (`crate::views::blocks`).
+    pub blockers: Block,
+}
+
+/// The parts of one board's configuration that these views use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardSettings {
+    /// The columns in the board's order, also the ones with no statuses.
+    pub columns: Vec<BoardColumn>,
+    /// How the column limits count issues.
+    pub constraint: Option<ConstraintType>,
+    /// How the board estimates issues.
+    pub estimation: Estimation,
+}
+
+impl BoardSettings {
+    /// The settings that these views use, from one board's configuration. The
+    /// rest of the configuration, such as the ranking field, is not needed here.
+    pub fn of(config: &BoardConfig) -> BoardSettings {
+        BoardSettings {
+            columns: config.columns.clone(),
+            constraint: config.constraint.clone(),
+            estimation: config.estimation.clone(),
+        }
+    }
+}
