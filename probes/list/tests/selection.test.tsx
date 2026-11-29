@@ -2,9 +2,9 @@
 
 import { expect, test } from "nsh/test";
 
-import { TINY, expectInView, openProbe, pressTimes, rowCount, rowNumber, selected, selectedKey, withIssues } from "./driver";
+import { TINY, expectInView, openProbe, pressTimes, rowCount, rowNumber, selected, selectedKey, withIssues, rowSelector, arrowSelector } from "./driver";
 
-const TREES = ["flat-list", "nsh-tree"] as const;
+const TREES = ["flat-list", "nsh-tree", "rust-list"] as const;
 
 // The rows of TINY, in the tree layout: APP-1 (id 1), APP-2 (2), APP-4 (4), APP-3 (3), OPS-1 (5).
 for (const variant of TREES) {
@@ -12,7 +12,7 @@ for (const variant of TREES) {
     const app = await openProbe(variant, withIssues(TINY));
     await pressTimes(app, "j", 2);
     expect(selected(app)).toBe("4");
-    await app.press("id:arrow-2");
+    await app.press(arrowSelector(app, "2"));
     expect(selected(app)).toBe("2");
     expect(rowCount(app)).toBe(4);
   });
@@ -21,10 +21,10 @@ for (const variant of TREES) {
     const app = await openProbe(variant, withIssues(TINY));
     await pressTimes(app, "j", 2);
     expect(selected(app)).toBe("4");
-    await app.press("id:arrow-1");
+    await app.press(arrowSelector(app, "1"));
     expect(selected(app)).toBe("1");
     expect(rowCount(app)).toBe(2);
-    await app.press("id:arrow-1");
+    await app.press(arrowSelector(app, "1"));
     expect(selected(app)).toBe("1");
     expect(rowCount(app)).toBe(5);
   });
@@ -33,7 +33,7 @@ for (const variant of TREES) {
     const app = await openProbe(variant, withIssues(TINY));
     await pressTimes(app, "j", 3);
     expect(selected(app)).toBe("3");
-    await app.press("id:arrow-2");
+    await app.press(arrowSelector(app, "2"));
     expect(selected(app)).toBe("3");
     expect(rowCount(app)).toBe(4);
   });
@@ -75,8 +75,9 @@ for (const variant of TREES) {
   });
 }
 
-test("status: the selected issue stays selected and in view when the order changes", async () => {
-  const app = await openProbe("status");
+for (const variant of ["status", "rust-status"] as const) {
+test(`${variant}: the selected issue stays selected and in view when the order changes`, async () => {
+  const app = await openProbe(variant);
   await pressTimes(app, "j", 40);
   const id = selected(app);
   for (let i = 0; i < 3; i++) {
@@ -85,19 +86,24 @@ test("status: the selected issue stays selected and in view when the order chang
     expectInView(app, id);
   }
 });
+}
 
-test("status: closing the group of the selected issue selects the group's header", async () => {
-  const app = await openProbe("status", withIssues(TINY));
+
+for (const variant of ["status", "rust-status"] as const) {
+test(`${variant}: closing the group of the selected issue selects the group's header`, async () => {
+  const app = await openProbe(variant, withIssues(TINY));
   // The rows are: To Do (APP-1, APP-4), In Progress (APP-2), Done (APP-3, OPS-1). The selection
   // stays on APP-1 when the layout changes.
   expect(selected(app)).toBe("1");
   await app.keyboard.press("j");
   expect(selected(app)).toBe("4");
-  await app.press("id:arrow-status:To Do");
+  await app.press(arrowSelector(app, "status:To Do"));
   expect(selected(app)).toBe("status:To Do");
-  await app.press("id:arrow-status:To Do");
+  await app.press(arrowSelector(app, "status:To Do"));
   expect(selected(app)).toBe("status:To Do");
 });
+}
+
 
 test("the selection survives a layout switch and a tree component switch, by issue ID", async () => {
   const app = await openProbe("flat-list");

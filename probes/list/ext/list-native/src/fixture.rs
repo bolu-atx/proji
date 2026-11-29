@@ -48,8 +48,29 @@ pub struct Fixture;
 
 #[module]
 impl Fixture {
-    /// Makes 5,000 fake issues from `seed`: several projects and statuses, long titles, 5 levels
-    /// and one parent with 500 children. A parent comes before its children.
+    /// Whether this native module was compiled with optimizations and no debug assertions.
+    pub fn release_build() -> bool {
+        !cfg!(debug_assertions)
+    }
+
+    /// Named fixture for probe state tests. Defaults to full; contains no real data.
+    pub fn dataset() -> String {
+        std::env::var("PROJI_PROBE_DATASET").unwrap_or_else(|_| "full".into())
+    }
+    /// The version to mount first, for isolated first-load comparisons.
+    pub fn initial_version() -> String {
+        std::env::var("PROJI_PROBE_VERSION").unwrap_or_else(|_| "flat-list".into())
+    }
+
+    /// Returns exactly 100 absolute replacements for the seed and round.
+    pub fn updates(seed: u32, round: u32) -> Vec<IssueRow> {
+        proji_fixture::updates(u64::from(seed), round)
+            .into_iter()
+            .map(IssueRow::from)
+            .collect()
+    }
+
+    /// Makes the full initial fixture.
     pub fn issues(seed: u32) -> Vec<IssueRow> {
         proji_fixture::generate(u64::from(seed))
             .into_iter()

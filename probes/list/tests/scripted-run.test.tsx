@@ -110,8 +110,11 @@ test("layout switches mount new views, and their reveal promises settle: the run
     "flat-list/switch-status-to-tree",
     "nsh-tree/switch-tree-to-status",
     "nsh-tree/switch-status-to-tree",
+    "rust-list/switch-layout",
   ]);
   for (const row of report.results) expect(row.samples).toBe(2);
+  const rust = report.results.find((r: { view: string }) => r.view === "rust-list");
+  expect(rust).toMatchObject({ targetMs: null, verdict: null });
   expect(report.timing.revealCoverage.layoutSwitch).toContain("initialScrollIndex");
   expect(report.timing.revealCoverage["nsh-tree"]).toContain("must not decide");
 }, 150_000);

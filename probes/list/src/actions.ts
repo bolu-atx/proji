@@ -3,10 +3,11 @@
 // signal inside a row.
 
 import { batch } from "nsh";
+import { rustCommand } from "./rust-list";
 
 import { headerId, isUnder, type Item } from "./model";
 import { reveal } from "./reveal";
-import { closedGroups, expanded, indexById, issues, items, layout, order, selectedId, tree, treeImpl, type TreeImpl } from "./state";
+import { closedGroups, expanded, indexById, issues, items, layout, order, selectedId, tree, treeImpl, updateIssues, load, type TreeImpl } from "./state";
 
 const NEXT_ORDER = { key: "reverse", reverse: "shuffle", shuffle: "key" } as const;
 
@@ -28,6 +29,7 @@ export function isOpen(id: string): boolean {
 
 /** Selects row `id` and brings it into view. */
 export function select(id: string | null) {
+  if (treeImpl() === "rust-list") { rustCommand("select", id ?? ""); return; }
   if (id === null || id === selectedId()) return;
   selectedId.set(id);
   reveal(id);
@@ -36,6 +38,7 @@ export function select(id: string | null) {
 /** Moves the selection by `delta` rows. It stops at the first and last row: there is no wrap. With
  * no selection, it selects the first row. */
 export function move(delta: number) {
+  if (treeImpl() === "rust-list") { rustCommand("move", String(delta)); return; }
   const list = items();
   if (list.length === 0) return;
   const at = indexById().get(selectedId() ?? "");
@@ -45,6 +48,7 @@ export function move(delta: number) {
 
 /** Opens a parent or group. The selection stays where it is. */
 export function open(id: string) {
+  if (treeImpl() === "rust-list") { rustCommand("open", id); return; }
   if (id.startsWith("status:")) {
     const status = id.slice("status:".length);
     if (closedGroups().has(status)) closedGroups.set(without(closedGroups(), status));
@@ -56,6 +60,7 @@ export function open(id: string) {
 
 /** Closes a parent or group. If the selected row was inside it, the selection goes to it. */
 export function close(id: string) {
+  if (treeImpl() === "rust-list") { rustCommand("close", id); return; }
   batch(() => {
     if (id.startsWith("status:")) {
       const status = id.slice("status:".length);
@@ -75,6 +80,7 @@ export function close(id: string) {
 
 /** Opens a closed parent, or closes an open one. */
 export function toggle(id: string) {
+  if (treeImpl() === "rust-list") { rustCommand("toggle", id); return; }
   if (!isParent(id)) return;
   if (isOpen(id)) close(id);
   else open(id);
@@ -82,6 +88,7 @@ export function toggle(id: string) {
 
 /** `→`: opens the row, or goes to its first child. */
 export function right() {
+  if (treeImpl() === "rust-list") { rustCommand("right", ""); return; }
   const id = selectedId();
   if (id === null || !isParent(id)) return;
   if (!isOpen(id)) {
@@ -94,6 +101,7 @@ export function right() {
 
 /** `←`: closes the row, or goes to its parent (or, in the status layout, to its group header). */
 export function left() {
+  if (treeImpl() === "rust-list") { rustCommand("left", ""); return; }
   const id = selectedId();
   if (id === null) return;
   if (isParent(id) && isOpen(id)) {
@@ -107,6 +115,7 @@ export function left() {
 
 /** `Space`: opens or closes the selected row. */
 export function toggleSelected() {
+  if (treeImpl() === "rust-list") { rustCommand("toggle", ""); return; }
   const id = selectedId();
   if (id !== null) toggle(id);
 }
@@ -114,6 +123,7 @@ export function toggleSelected() {
 /** `t`: switches between the layouts. The selected issue stays selected, and the rows around it
  * open if they must, so that it shows. */
 export function switchLayout() {
+  if (treeImpl() === "rust-list") { rustCommand("layout", ""); return; }
   const selected = selectedId();
   batch(() => {
     const next = layout() === "tree" ? "status" : "tree";
@@ -140,6 +150,7 @@ export function switchLayout() {
 /** Orders the siblings in the next way: key, reverse, shuffle. The selection stays on the same
  * issue, and the issue stays in view. */
 export function reorder() {
+  if (treeImpl() === "rust-list") { rustCommand("reorder", ""); return; }
   order.set(NEXT_ORDER[order()]);
   reveal(selectedId());
 }
@@ -147,7 +158,10 @@ export function reorder() {
 /** Draws the tree layout with the other component. */
 export function setTreeImpl(next: TreeImpl) {
   if (treeImpl() === next) return;
+  const reset = next === "rust-list" || treeImpl() === "rust-list";
   treeImpl.set(next);
+  if (next === "rust-list") issues.set([]);
+  else if (reset) load();
   reveal(selectedId());
 }
 
@@ -155,4 +169,10 @@ function without(set: ReadonlySet<string>, id: string): Set<string> {
   const copy = new Set(set);
   copy.delete(id);
   return copy;
+}
+
+/** Changes the next repeatable 100 issues in the active version. */
+export function update100() {
+  if (treeImpl() === "rust-list") rustCommand("update");
+  else { updateIssues(); reveal(selectedId()); }
 }

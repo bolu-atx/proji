@@ -7,7 +7,7 @@
 
 import { keymap } from "nsh";
 
-import { left, move, reorder, right, setTreeImpl, switchLayout, toggleSelected } from "./actions";
+import { left, move, reorder, right, setTreeImpl, switchLayout, toggleSelected, update100 } from "./actions";
 import { lastGo, treeImpl } from "./state";
 
 /** One action: what it does, and the keystrokes that run it. The toolbar shows its first key. */
@@ -23,6 +23,7 @@ export interface Action {
 }
 
 export const ACTIONS: readonly Action[] = [
+  { id: "issues.update", label: "Update 100", keys: [], repeat: false, run: update100 },
   { id: "row.next", label: "Next row", keys: ["j", "down"], repeat: true, run: () => move(1) },
   { id: "row.previous", label: "Previous row", keys: ["k", "up"], repeat: true, run: () => move(-1) },
   { id: "row.open", label: "Open row, or go to first child", keys: ["right"], repeat: false, run: right },
@@ -35,7 +36,7 @@ export const ACTIONS: readonly Action[] = [
     label: "Switch tree component",
     keys: ["alt+i"],
     repeat: false,
-    run: () => setTreeImpl(treeImpl() === "flat-list" ? "nsh-tree" : "flat-list"),
+    run: () => setTreeImpl(treeImpl() === "flat-list" ? "nsh-tree" : treeImpl() === "nsh-tree" ? "rust-list" : "flat-list"),
   },
 ];
 

@@ -233,7 +233,7 @@ real data.
 ## Performance check
 
 `probes/list/` is the 5,000-issue probe (story 1.1): a generator for fake issues (`probes/fixture/`), a
-tree and a status list, and tools that measure them. Its own checks are in the gate. Final results need
+tree and a status list drawn with NSH Tree, TSX List, or Rust virtual_list, and tools that measure them. Its own checks are in the gate. Final results need
 a packaged release build, with no other builds or agents running:
 
 ```bash
@@ -242,6 +242,39 @@ nsh package --target macos probes/list -o "$out"
 probes/list/tools/measure.sh "$out/proji list probe.app" results.json   # opens a window, quits when done
 nsh test --release --target macos probes/list/bench/list.test.tsx       # real keys in a real window
 ```
+
+The Rust variant is an M1 comparison only. Rust owns its data, rows, open IDs,
+selection, layout and order; TSX owns shortcuts and mirrors only the toolbar
+snapshot. Entering or leaving Rust resets view state, as the hint bar says.
+`Update 100` applies the next deterministic round in all versions. The two TSX
+versions receive only the 100 replacements; Rust keeps its replacements inside
+Rust.
+
+**Choice:** use the TSX `List` for both layouts. It can change its sticky headers
+without being rebuilt, and TSX keeps drawing the UI. NSH's Rust API cannot do
+that (see [nsh.md](nsh.md#what-we-learned-in-story-11)). This is not a speed
+result. The user's scrolling check can still change the choice.
+
+For a repeatable headless comparison (run alone), use:
+
+```bash
+CARGO_NET_OFFLINE=true python3 probes/list/tools/compare.py 3 "$out/commits.json"
+```
+
+This requests release mode, verifies the native module's compiled mode, and
+warns if it is debug-built. Each sample starts a fresh app with only that
+version's data loaded. It reports first-load, move, scroll, largest-parent
+close/open, layout switch and Update 100 commits, first/total commit time,
+list JS, mount items and quiet node counts. Commit sums omit pre-commit work
+on both sides and are not fair action totals; see the report's timing fields.
+The numbers are trial diagnostics, not packaged-app speed evidence.
+
+Rust's ref commands are queued (`nsh-js` `components.rs:1369-1403`,
+`classes.rs:669-708`). Its scripted `handler` omits execution of those commands
+and must not compare versions. Rust reveal tasks are also not awaited by the
+TSX reveal tracker. A low handler sample proves nothing about Rust speed.
+Rust scripted loading is explicitly a reload; the headless tool measures
+isolated first loads. The benchmark prints the actual Rust build mode too.
 
 What the first command measures. The run calls the handlers that the keys call, so it leaves out key
 delivery. A sample starts just before the handler. The times are:

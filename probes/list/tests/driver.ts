@@ -3,9 +3,9 @@
 import { expect, open, type App } from "nsh/test";
 
 /** The three ways to see the issues. */
-export type Variant = "flat-list" | "nsh-tree" | "status";
+export type Variant = "flat-list" | "nsh-tree" | "status" | "rust-list" | "rust-status";
 
-export const VARIANTS: readonly Variant[] = ["flat-list", "nsh-tree", "status"];
+export const VARIANTS: readonly Variant[] = ["flat-list", "nsh-tree", "status", "rust-list", "rust-status"];
 
 /** The window size every probe test uses. Without it NSH tests run as a 390x844 phone. */
 export const WINDOW = { platform: "macos", width: 1280, height: 800 } as const;
@@ -20,16 +20,23 @@ export const FIRST = "10000";
 /** Opens the probe in `variant`, with the first row selected. `modules` can replace Rust exports. */
 export async function openProbe(variant: Variant = "flat-list", modules?: Record<string, Record<string, {} | null | ((...args: any[]) => unknown)>>) {
   const app = await open("../App.tsx", { ...WINDOW, modules });
+  if (variant === "rust-list" || variant === "rust-status") await app.press("id:impl-rust");
   if (variant === "nsh-tree") await app.press("id:impl-tree");
-  if (variant === "status") await app.press("id:layout-status");
+  if (variant === "status" || variant === "rust-status") await app.press("id:layout-status");
   return app;
 }
 
 /** The ID of the selected row: an issue ID, a header's `status:` ID, or `none`. */
+const seenKeys = new WeakMap<App, Map<string, string>>();
+
 export function selected(app: App): string {
   const found = app.texts().find((t) => t.startsWith("id "));
   if (found === undefined) throw new Error("no selected ID on screen");
-  return found.slice(3);
+  const id = found.slice(3);
+  let keys = seenKeys.get(app);
+  if (!keys) { keys = new Map(); seenKeys.set(app, keys); }
+  keys.set(id, selectedKey(app));
+  return id;
 }
 
 /** The key of the selected issue, from the status line. */
@@ -57,7 +64,7 @@ export async function pressTimes(app: App, key: string, times: number) {
 
 /** Checks that row `id` is on screen and inside the list area, whole. */
 export function expectInView(app: App, id: string) {
-  const box = app.layout(`id:row-${id}`);
+  const box = app.layout(rowSelector(app, id));
   expect(box).not.toBeNull();
   expect(box?.hidden).toBe(false);
   expect(box?.y ?? -1).toBeGreaterThanOrEqual(LIST_TOP);
@@ -85,5 +92,27 @@ export const TINY = [
 
 /** `modules` for `openProbe`: Rust gives `issues` instead of the fixture. */
 export function withIssues(issues: unknown) {
-  return { "list-native": { "Fixture.issues": issues as {} } };
+  return { "list-native": { "Fixture.issues": issues as {}, "Fixture.dataset": issues === TINY ? "tiny" : Array.isArray(issues) && issues.length === 0 ? "empty" : "error" } };
+}
+
+/** Rust's test_id is static per cell, so find its row by accessible name; TSX keeps ID selectors.
+ * The name comes from the accessibility snapshot, which can hold a stale node. The name must also
+ * match a real node, and counts and layouts come from the real node tree. */
+export function rowSelector(app: App, id: string): string {
+  if (app.count("id:rust-row") === 0) return `id:row-${id}`;
+  const key = seenKeys.get(app)?.get(id) ?? TINY.find((r) => r.id === id)?.key ?? (id === "10000" ? "APP-100" : "");
+  const prefix = id.startsWith("status:") ? `${id.slice(7)}, ` : `${key} `;
+  const names: string[] = [];
+  const walk = (node: NonNullable<ReturnType<App["accessibility"]>>) => {
+    if (node.role === "treeitem" && node.name.startsWith(prefix)) names.push(node.name);
+    node.children.forEach(walk);
+  };
+  const tree = app.accessibility("id:list");
+  if (tree) walk(tree);
+  const name = names.find((n) => app.count(`label:${n}`) > 0);
+  return name === undefined ? `id:missing-row-${id}` : `label:${name}`;
+}
+
+export function arrowSelector(app: App, id: string): string {
+  return app.count("id:rust-row") > 0 ? `${rowSelector(app, id)} >> role:button` : `id:arrow-${id}`;
 }

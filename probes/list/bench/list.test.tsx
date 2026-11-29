@@ -29,16 +29,18 @@ async function timeIt(app: App, run: () => Promise<void>): Promise<number> {
   return performance.now() - start;
 }
 
-function report(name: string, variant: Variant, samples: number[], limit: number) {
+function report(app: App, name: string, variant: Variant, samples: number[], limit: number) {
+  if (!app.texts().includes("rust release: true")) console.log("WARNING: native Rust is debug-built; these are not release timings.");
   const worst = Math.max(...samples);
-  console.log(`BENCH ${JSON.stringify({ name, variant, n: samples.length, medianMs: median(samples), slowestMs: worst, limitMs: limit, samples })}`);
+  console.log(`BENCH ${JSON.stringify({ rustRelease: app.texts().includes("rust release: true"), name, variant, n: samples.length, medianMs: median(samples), slowestMs: worst, limitMs: limit, samples })}`);
   expect(worst).toBeLessThan(limit);
 }
 
 async function openAt(variant: Variant): Promise<App> {
-  const app = await open("../App.tsx", WINDOW);
+  const entry = variant === "rust-list" || variant === "rust-status" ? "./Rust.tsx" : variant === "nsh-tree" ? "./Tree.tsx" : "../App.tsx";
+  const app = await open(entry, WINDOW);
   if (variant === "nsh-tree") await app.press("id:impl-tree");
-  if (variant === "status") await app.press("id:layout-status");
+  if (variant === "status" || variant === "rust-status") await app.press("id:layout-status");
   return app;
 }
 
@@ -47,18 +49,18 @@ for (const variant of VARIANTS) {
     const app = await openAt(variant);
     const samples: number[] = [];
     for (let i = 0; i < RUNS; i++) samples.push(await timeIt(app, () => app.keyboard.press(i % 2 === 0 ? "j" : "k")));
-    report("j-k", variant, samples, LIMIT.key);
+    report(app, "j-k", variant, samples, LIMIT.key);
   }, 120_000);
 
   test(`bench ${variant}: a held key, 100 presses down the list`, async () => {
     const app = await openAt(variant);
     const samples: number[] = [];
     for (let i = 0; i < 100; i++) samples.push(await timeIt(app, () => app.keyboard.press("down")));
-    report("down-100", variant, samples, LIMIT.key);
+    report(app, "down-100", variant, samples, LIMIT.key);
   }, 120_000);
 }
 
-for (const variant of ["flat-list", "nsh-tree"] as const) {
+for (const variant of ["flat-list", "nsh-tree", "rust-list"] as const) {
   test(`bench ${variant}: open and close the largest parent (500 children)`, async () => {
     const app = await openAt(variant);
     // The first row is the largest parent.
@@ -69,8 +71,8 @@ for (const variant of ["flat-list", "nsh-tree"] as const) {
       closing.push(await timeIt(app, () => app.keyboard.press("left")));
       opening.push(await timeIt(app, () => app.keyboard.press("right")));
     }
-    report("close-largest-parent", variant, closing, LIMIT.toggle);
-    report("open-largest-parent", variant, opening, LIMIT.toggle);
+    report(app, "close-largest-parent", variant, closing, LIMIT.toggle);
+    report(app, "open-largest-parent", variant, opening, LIMIT.toggle);
   }, 120_000);
 
   test(`bench ${variant}: switch layouts`, async () => {
@@ -81,8 +83,8 @@ for (const variant of ["flat-list", "nsh-tree"] as const) {
       toStatus.push(await timeIt(app, () => app.keyboard.press("t")));
       toTree.push(await timeIt(app, () => app.keyboard.press("t")));
     }
-    report("switch-tree-to-status", variant, toStatus, LIMIT.switch);
-    report("switch-status-to-tree", variant, toTree, LIMIT.switch);
+    report(app, "switch-tree-to-status", variant, toStatus, LIMIT.switch);
+    report(app, "switch-status-to-tree", variant, toTree, LIMIT.switch);
   }, 120_000);
 }
 
@@ -95,6 +97,20 @@ test("bench status: close and open the largest group", async () => {
     closing.push(await timeIt(app, () => app.keyboard.press("left")));
     opening.push(await timeIt(app, () => app.keyboard.press("right")));
   }
-  report("close-group", "status", closing, LIMIT.toggle);
-  report("open-group", "status", opening, LIMIT.toggle);
+  report(app, "close-group", "status", closing, LIMIT.toggle);
+  report(app, "open-group", "status", opening, LIMIT.toggle);
 }, 120_000);
+
+for (const variant of ["flat-list", "nsh-tree", "rust-list"] as const) {
+  test(`bench ${variant}: first load and Update 100`, async () => {
+    const loads: number[] = [];
+    const updates: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const start = performance.now();
+      const app = await openAt(variant);
+      loads.push(performance.now() - start);
+      updates.push(await timeIt(app, () => app.press("id:update-100")));
+      if (i === 2) { report(app, "first-load", variant, loads, 5000); report(app, "update-100", variant, updates, 2000); }
+    }
+  }, 120_000);
+}

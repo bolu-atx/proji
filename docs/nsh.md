@@ -191,3 +191,32 @@ Each fact was seen in a test or in the NSH 0.7.2 source. Details are in `probes/
   checked on macOS.
 - **Frame callbacks are not the screen.** See "Performance check" in
   [verification.md](verification.md#performance-check).
+
+- **Rust component ref methods queue work.** `nsh-js` `components.rs:1369-1403`
+  calls `classes.rs:669-708`, which pushes `Op::Rust`. The handler can return
+  before the command runs. The Rust list probe therefore labels its handler
+  samples as excluding command execution; they cannot compare versions.
+- **Commit traces are partial.** `nsh-engine` `lib.rs:3880-4080` includes queued
+  Rust commands, Rust virtual-list rows, list JS and layout. JS handlers and
+  synchronous module calls before that function, and component tasks run at
+  `lib.rs:3056`, are outside it. Adding the commit times is not a fair action
+  total across Rust and TSX. The comparison tool reports commit sums only.
+- **Rust list setters differ from TSX.** `virtual_list.rs:320` takes static
+  sticky-header indices; `builder.rs:2364` takes a static test ID. The probe
+  recreates the Rust list when header indices change, starting at its selected
+  row, so scroll anchoring can differ from the TSX List. It keeps recycled
+  row views and uses accessible names in tests instead of rebuilding rows to
+  update test IDs. Both versions still key rows by issue ID.
+- **Verify release mode at runtime.** In this environment, test-file mode
+  with `nsh test --release` reported a native module
+  with debug assertions enabled. The generated runner workspace has an
+  explicit dev profile with the app crate at opt-level 0. The CLI source is
+  not installed, so the flag propagation defect was not located. The probe
+  displays the compiled mode, and `tools/compare.py` warns when it is debug.
+  Do not treat those trial times as release results.
+
+- **Match the probe's actual text presets.** NSH's `text-sm` is 14pt with a
+  20pt line (`element/style.rs:3835`, `tailwind/theme.rs:719`), while the design
+  target says 13pt. The Rust probe uses the same `text_sm`/`text_xs` presets as
+  the existing TSX rows. Headless geometry tests compare both layouts; this
+  does not replace a visual check.

@@ -172,3 +172,30 @@ impl Build {
         index
     }
 }
+
+/// Makes exactly 100 repeatable replacements, preserving IDs and parents. The first 32
+/// include the largest parent and its first children; the rest rotate through the fixture.
+/// A round is an absolute replacement, so applying it twice is idempotent.
+pub fn updates(seed: u64, round: u32) -> Vec<Issue> {
+    let all = generate(seed);
+    let mut indices: Vec<usize> = (0..32).collect();
+    let start = 32 + ((seed as usize + round as usize * 97) % (ISSUE_COUNT - 32));
+    for offset in 0..68 {
+        indices.push(32 + (start - 32 + offset) % (ISSUE_COUNT - 32));
+    }
+    indices
+        .into_iter()
+        .map(|index| {
+            let mut issue = all[index].clone();
+            let old = STATUSES
+                .iter()
+                .position(|(s, _)| *s == issue.status)
+                .unwrap();
+            let (status, category) = STATUSES[(old + 1 + round as usize % 4) % STATUSES.len()];
+            issue.status = status.to_owned();
+            issue.status_category = category;
+            issue.title = format!("Update {round}: {}", issue.title);
+            issue
+        })
+        .collect()
+}

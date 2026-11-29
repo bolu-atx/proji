@@ -10,10 +10,13 @@ import { windowSize } from "nsh";
 import { Application } from "nsh/desktop";
 import { Probe, type RunConfig } from "list-native";
 
+import { rustSnapshot } from "../rust-list";
+import { rustMeasured } from "./rust-scenarios";
 import { issues, runStatus, SEED } from "../state";
 import { nextFrame } from "./frames";
 import {
   KEY_REPEAT_MIN,
+  dataChange,
   keyRepeat,
   modelWork,
   openCloseLargest,
@@ -31,6 +34,7 @@ import { overall, round, summarize, verdict, type Summary, type Verdict } from "
 const TARGET = { select: 50, openClose: 100, switchLayout: 150 } as const;
 
 const TIMING = {
+  rustCommands: "QUEUED: nsh-js-0.7.2/src/components.rs:1369-1403 calls classes.rs:669-708, which pushes Op::Rust. For Rust list, handler leaves out command execution, model work, row building and reveal tasks. Do not use handler to compare versions.",
   start: "just before the app calls the handler that a key or a click calls (performance.now())",
   times: {
     handler:
@@ -123,6 +127,9 @@ async function plan(config: RunConfig): Promise<Result[]> {
     timed(view, b, target, runs, r[keys[1]]),
   ];
   for (const view of ["flat-list", "nsh-tree"] as const) {
+    for (const action of ["reload", "update"] as const) {
+      await run(view, action === "reload" ? "reload-5000" : "update-100", async () => [timed(view, action === "reload" ? "reload-5000" : "update-100", null, runs, await dataChange(view, action, runs), "reload, not first load; see tools/compare.py for isolated first loads")]);
+    }
     await run(view, "select-between-two-rows", async () => [timed(view, "select-between-two-rows", TARGET.select, runs, await selectBetweenTwoRows(view, runs), TWO_ROWS_NOTE)]);
     await run(view, "select-scrolling-down", async () => [timed(view, "select-scrolling-down", TARGET.select, runs, await selectScrollingDown(view, runs), SCROLL_NOTE)]);
     await run(view, "key-repeat", async () => [timed(view, "key-repeat", TARGET.select, runs, await keyRepeat(view, runs), REPEAT_NOTE)]);
@@ -152,6 +159,16 @@ async function plan(config: RunConfig): Promise<Result[]> {
       ];
     });
   }
+  // No targets: `handler` leaves out the queued Rust work, so a verdict would mean nothing.
+  for (const [command, scenario, arg] of [
+    ["reload", "reload-5000", ""], ["update", "update-100", ""], ["scroll", "scroll-by-offset", ""],
+    ["move", "select-between-two-rows", ""],
+    ["close", "close-largest-parent", "10000"],
+    ["open", "open-largest-parent", "10000"],
+    ["layout", "switch-layout", ""],
+  ] as const) {
+    await run("rust-list", scenario, async () => [timed("rust-list", scenario, null, runs, await rustMeasured(command, runs, arg), "Rust command execution is queued and omitted by handler. afterReveal does not await Rust reveal tasks. Handler must not compare versions.")]);
+  }
   return out;
 }
 
@@ -167,7 +184,7 @@ export async function runScripted(config: RunConfig) {
       requestAnimationFrame((frame) => resolve({ now: performance.now(), frame })),
     );
     const results = await plan(config);
-    const work = modelWork(10);
+    const work = issues().length === 5000 ? modelWork(10) : {};
     const verdicts = results.flatMap((r) => (r.verdict === null ? [] : [r.verdict]));
     const report = {
       schema: 2,
@@ -176,7 +193,7 @@ export async function runScripted(config: RunConfig) {
       machine,
       window: windowSize(),
       seed: SEED,
-      issueCount: issues().length,
+      issueCount: rustSnapshot()?.issueCount ?? issues().length,
       runs: config.runs,
       warmupSamplesDropped: 3,
       run: config.run,

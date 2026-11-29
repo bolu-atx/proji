@@ -4,7 +4,7 @@
 
 import { expect, open, test } from "nsh/test";
 
-import { TINY, VARIANTS, WINDOW, expectInView, openProbe, pressTimes, rowCount, rowNumber, selected, selectedKey, withIssues } from "./driver";
+import { TINY, VARIANTS, WINDOW, expectInView, openProbe, pressTimes, rowCount, rowNumber, selected, selectedKey, withIssues, rowSelector, arrowSelector } from "./driver";
 
 for (const variant of VARIANTS) {
   test(`${variant}: j and k, down and up move the selection one row`, async () => {
@@ -47,7 +47,7 @@ for (const variant of VARIANTS) {
   });
 }
 
-for (const variant of ["flat-list", "nsh-tree"] as const) {
+for (const variant of ["flat-list", "nsh-tree", "rust-list"] as const) {
   test(`${variant}: ← closes an open row, ← on a closed row goes to its parent, → opens, → goes to the first child`, async () => {
     const app = await openProbe(variant);
     const total = rowCount(app);
@@ -102,8 +102,9 @@ for (const variant of ["flat-list", "nsh-tree"] as const) {
   });
 }
 
-test("status: ← goes from an issue to its group header, ← closes the group, → opens it and → goes to its first issue", async () => {
-  const app = await openProbe("status");
+for (const variant of ["status", "rust-status"] as const) {
+test(`${variant}: ← goes from an issue to its group header, ← closes the group, → opens it and → goes to its first issue`, async () => {
+  const app = await openProbe(variant);
   const issue = selected(app);
   expect(issue).toMatch(/^\d+$/);
   await app.keyboard.press("left");
@@ -119,9 +120,12 @@ test("status: ← goes from an issue to its group header, ← closes the group, 
   await app.keyboard.press("right");
   expect(selected(app)).toMatch(/^\d+$/);
 });
+}
 
-test("status: Space opens and closes a group", async () => {
-  const app = await openProbe("status");
+
+for (const variant of ["status", "rust-status"] as const) {
+test(`${variant}: Space opens and closes a group`, async () => {
+  const app = await openProbe(variant);
   await app.keyboard.press("left");
   const header = selected(app);
   const total = rowCount(app);
@@ -131,6 +135,8 @@ test("status: Space opens and closes a group", async () => {
   await app.keyboard.press("space");
   expect(rowCount(app)).toBe(total);
 });
+}
+
 
 test("t switches between the layouts and keeps the selected issue", async () => {
   const app = await openProbe("flat-list");
@@ -154,32 +160,36 @@ test("t works while the Tree component has the focus", async () => {
   expect(rowCount(app)).toBe(5000);
 });
 
-test("t reveals a selected issue that a closed parent hides, in both directions", async () => {
-  const app = await openProbe("flat-list", withIssues(TINY));
+for (const variant of ["flat-list", "rust-list"] as const) {
+test(`${variant}: t reveals a selected issue that a closed parent hides, in both directions`, async () => {
+  const app = await openProbe(variant, withIssues(TINY));
   // The rows are APP-1, APP-2, APP-4, APP-3 and OPS-1.
   await pressTimes(app, "j", 2);
   expect(selectedKey(app)).toBe("APP-4");
   // APP-2 is closed, which hides APP-4 in the tree. The status layout shows it, and t back to the
   // tree opens APP-2 again.
-  await app.press("id:arrow-2");
+  await app.press(arrowSelector(app, "2"));
   expect(selectedKey(app)).toBe("APP-2");
   await app.keyboard.press("t");
   expect(rowCount(app)).toBe(8);
-  await app.press("id:row-4");
+  await app.press(rowSelector(app, "4"));
   expect(selectedKey(app)).toBe("APP-4");
   await app.keyboard.press("t");
   expect(rowCount(app)).toBe(5);
   expect(selectedKey(app)).toBe("APP-4");
   // From a header of a closed group, t takes the group's first issue.
   await app.keyboard.press("t");
-  await app.press("id:arrow-status:To Do");
+  await app.press(arrowSelector(app, "status:To Do"));
   expect(selected(app)).toBe("status:To Do");
   await app.keyboard.press("t");
   expect(selectedKey(app)).toBe("APP-1");
 });
+}
 
-test("a g sequence: g then i runs the action, and the keys do not move the selection", async () => {
-  const app = await openProbe("flat-list");
+
+for (const variant of ["flat-list", "rust-list"] as const) {
+test(`${variant}: a g sequence: g then i runs the action, and the keys do not move the selection`, async () => {
+  const app = await openProbe(variant);
   await app.keyboard.press("j");
   const id = selected(app);
   await app.keyboard.press("g");
@@ -187,9 +197,12 @@ test("a g sequence: g then i runs the action, and the keys do not move the selec
   expect(app.texts()).toContain("go: My issues");
   expect(selected(app)).toBe(id);
 });
+}
 
-test("a g sequence: a wrong key cancels it and does nothing else, then j works again", async () => {
-  const app = await openProbe("flat-list");
+
+for (const variant of ["flat-list", "rust-list"] as const) {
+test(`${variant}: a g sequence: a wrong key cancels it and does nothing else, then j works again`, async () => {
+  const app = await openProbe(variant);
   const id = selected(app);
   await app.keyboard.press("g");
   await app.keyboard.press("j");
@@ -201,9 +214,13 @@ test("a g sequence: a wrong key cancels it and does nothing else, then j works a
   await app.keyboard.press("i");
   expect(app.texts()).toContain("go: none");
 });
+}
 
-test("a g sequence: Escape cancels it, and so does a 1.5 second wait", async () => {
+
+for (const variant of ["flat-list", "rust-list"] as const) {
+test(`${variant}: a g sequence: Escape cancels it, and so does a 1.5 second wait`, async () => {
   const app = await open("../App.tsx", { ...WINDOW, clock: {} });
+  if (variant === "rust-list") await app.press("id:impl-rust");
   await app.keyboard.press("g");
   await app.keyboard.press("escape");
   await app.keyboard.press("i");
@@ -216,4 +233,10 @@ test("a g sequence: Escape cancels it, and so does a 1.5 second wait", async () 
   await app.wait(500);
   await app.keyboard.press("a");
   expect(app.texts()).toContain("go: All issues");
+});
+}
+
+test("only j, k, up and down repeat while held", async () => {
+  const app = await open("./model/Repeat.tsx", WINDOW);
+  expect(app.texts()).toContain("repeat: j down k up");
 });

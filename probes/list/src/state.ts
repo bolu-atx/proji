@@ -1,4 +1,4 @@
-// The probe's view state. TSX owns it: Rust owns only the issues. Everything is kept by issue ID,
+// The two TSX variants' view state. The Rust list owns its separate data and view state. Everything is kept by issue ID,
 // never in a row, because a `List` reuses its rows for other issues.
 
 import { batch, computed, signal, untracked } from "nsh";
@@ -12,8 +12,8 @@ export const SEED = 1;
 /** The two layouts. `t` switches between them. */
 export type Layout = "tree" | "status";
 
-/** The two ways to draw the tree layout. Both draw the same rows from the same data. */
-export type TreeImpl = "nsh-tree" | "flat-list";
+/** The two TSX renderers and the independent Rust-owned comparison. */
+export type TreeImpl = "nsh-tree" | "flat-list" | "rust-list";
 
 /** The issues from Rust. Empty until `load` runs, and also when loading failed. */
 export const issues = signal<readonly IssueRow[]>([]);
@@ -60,6 +60,7 @@ export function load() {
 }
 
 function read() {
+  updateRound = 0;
   try {
     const rows = Fixture.issues(SEED);
     batch(() => {
@@ -76,4 +77,18 @@ function read() {
       selectedId.set(null);
     });
   }
+}
+
+let updateRound = 0;
+/** Applies 100 replacements once, preserving the objects of unchanged issues. */
+export function updateIssues() {
+  const changes = new Map(Fixture.updates(SEED, ++updateRound).map((row) => [row.id, row]));
+  batch(() => {
+    issues.set(issues().map((row) => changes.get(row.id) ?? row));
+    const id = selectedId();
+    const node = id === null ? undefined : tree().byId.get(id);
+    if (layout() === "status" && node && closedGroups().has(node.issue.status)) {
+      const next = new Set(closedGroups()); next.delete(node.issue.status); closedGroups.set(next);
+    }
+  });
 }

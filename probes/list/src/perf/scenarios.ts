@@ -6,10 +6,10 @@
 
 import { batch } from "nsh";
 
-import { close, move, open, switchLayout } from "../actions";
+import { close, move, open, switchLayout, update100 } from "../actions";
 import { buildTree, flatten, groupByStatus, largestParent, parentIds, type Header } from "../model";
 import { scrollToOffset } from "../reveal";
-import { closedGroups, expanded, indexById, issues, items, layout, order, selectedId, tree, treeImpl } from "../state";
+import { closedGroups, expanded, indexById, issues, items, layout, order, selectedId, tree, treeImpl, load } from "../state";
 import type { Variant } from "../variants";
 import { finishTimes, nextFrame, settle, sleep, timeAction, type Times } from "./frames";
 
@@ -287,4 +287,12 @@ export function modelWork(repeats: number): Record<string, number[]> {
     out.groupByStatus.push(performance.now() - t);
   }
   return out;
+}
+
+/** Reload or replace 100 issues through the real TSX action path, with no speed target. */
+export async function dataChange(variant: Exclude<Variant, "status">, action: "reload" | "update", runs: number): Promise<Series> {
+  await show(variant, "first");
+  return sample(runs, () => action === "reload" ? load() : update100(), () => {
+    ensure(issues().length === 5000, `${variant}/${action}`, "fixture count changed");
+  });
 }

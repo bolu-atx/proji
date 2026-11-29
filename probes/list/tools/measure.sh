@@ -51,6 +51,9 @@ import json, sys
 report = json.load(open(sys.argv[1]))
 machine = report["machine"]
 print(f"{machine['model']}, {machine['chip']}, macOS {machine['osVersion']}, rust release: {machine['rustRelease']}")
+if not machine["rustRelease"]:
+    print("WARNING: native Rust is debug-built; these are not release timings.")
+print(report["timing"].get("rustCommands", ""))
 print(f"{report['issueCount']} issues, window {report['window']}, {report['runs']} samples requested for each scenario")
 print("PARTIAL TIMES: none of them reaches the pixels or includes key delivery. 'handler' is never longer than")
 print("the real time, so it alone can show a failure. The others can be shorter or longer. There is no pass.")
@@ -63,7 +66,8 @@ for r in report["results"]:
     if "handler" not in r:
         print(f"{r['view']:<10} {r['scenario']:<26} skipped: {r.get('skipped')}")
         continue
+    target = r["targetMs"] if r["targetMs"] is not None else "-"
     h, f, n, a = r["handler"], r["firstCallback"], r["secondCallback"], r["afterReveal"]
-    print(f"{r['view']:<10} {r['scenario']:<26} {r['requestedSamples']:>3}/{r['samples']:<4} {h['medianMs']:>8.2f}/{h['slowestMs']:<8.2f} {f['medianMs']:>7.2f}/{f['slowestMs']:<8.2f} {n['medianMs']:>10.2f} {a['medianMs']:>10.2f} {r['targetMs']:>6}  {r['verdict']}")
-print("overall:", report["overall"], "(over target = a real failure; not proven = nothing shown, NOT a pass)")
+    print(f"{r['view']:<10} {r['scenario']:<26} {r['requestedSamples']:>3}/{r['samples']:<4} {h['medianMs']:>8.2f}/{h['slowestMs']:<8.2f} {f['medianMs']:>7.2f}/{f['slowestMs']:<8.2f} {n['medianMs']:>10.2f} {a['medianMs']:>10.2f} {target:>6}  {r['verdict']}")
+print("overall:", report["overall"], "(over target = guidance exceeded; not proven = nothing shown, NOT a pass)")
 PY

@@ -166,3 +166,24 @@ fn bench_generate() {
     eprintln!("generate({SEED}): {} issues in {took:.2} ms", issues.len());
     assert!(took < 500.0, "{took:.1} ms is over the limit of 500 ms");
 }
+
+#[test]
+fn updates_are_exact_repeatable_replacements_with_stable_identity() {
+    let all = generate(SEED);
+    for round in [1, 2, 17] {
+        let updates = proji_fixture::updates(SEED, round);
+        assert_eq!(updates, proji_fixture::updates(SEED, round));
+        assert_eq!(updates.len(), 100);
+        assert_eq!(
+            updates.iter().map(|i| &i.id).collect::<HashSet<_>>().len(),
+            100
+        );
+        for row in updates {
+            let old = all.iter().find(|i| i.id == row.id).unwrap();
+            assert_ne!(old.title, row.title);
+            assert_ne!(old.status, row.status);
+            assert_eq!(old.parent_id, row.parent_id);
+            assert_eq!(old.key, row.key);
+        }
+    }
+}
