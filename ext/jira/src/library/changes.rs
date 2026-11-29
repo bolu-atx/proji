@@ -11,7 +11,8 @@ use nsh_core::prelude::*;
 use crate::library::{Session, stopped};
 use crate::sync::engine::Engine;
 use crate::writes_view::{
-    AllowedChanges, AnswerKind, ChangesRead, DraftRead, DraftSaved, PeoplePage, WriteAnswer, say,
+    AllowedChanges, AnswerKind, ChangesAvailable, ChangesRead, DraftRead, DraftSaved, PeoplePage,
+    WriteAnswer, say,
 };
 
 fn sentence(words: crate::pending::Words) -> String {
@@ -23,6 +24,24 @@ fn sentence(words: crate::pending::Words) -> String {
 }
 
 impl Session {
+    /// The body of `changes_available` in `library.rs`. Read only: no request, no file.
+    pub(crate) fn changes_available_now(engine: Option<&Arc<Engine>>) -> ChangesAvailable {
+        let words = match engine {
+            None => say::outbox_unavailable(),
+            Some(engine) if engine.changes_here() => {
+                return ChangesAvailable {
+                    available: true,
+                    text: None,
+                };
+            }
+            Some(_) => say::live_unavailable(),
+        };
+        ChangesAvailable {
+            available: false,
+            text: Some(sentence(words)),
+        }
+    }
+
     /// Runs `work` on the engine, or gives `closed` when the saved issues are not open. A closed
     /// window or a stopped task is an `Err` with a sentence, never a panic.
     pub(crate) async fn with_engine<T, F, Fut>(
@@ -105,5 +124,24 @@ impl Session {
             edit_no: 0,
             problem: Some(sentence(say::outbox_unavailable())),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_closed_session_says_changes_are_not_available() {
+        let said = Session::changes_available_now(None);
+        assert!(!said.available);
+        assert!(said.text.is_some_and(|t| t.contains("not available")));
+    }
+
+    #[test]
+    fn the_words_for_a_real_site_say_that_changes_are_not_available_yet() {
+        let text = sentence(say::live_unavailable());
+        assert!(text.contains("not available yet"), "{text}");
+        assert!(text.contains("Open the issue in Jira"));
     }
 }

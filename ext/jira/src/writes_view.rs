@@ -253,6 +253,16 @@ pub struct DraftSaved {
     pub text: Option<String>,
 }
 
+/// Whether changes to Jira can be made here. A screen says so before a person types a comment.
+/// It decides nothing about sending: the checks before every request are in the write engine.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct ChangesAvailable {
+    /// True only for a local test server with a usable outbox.
+    pub available: bool,
+    /// When not available: why, in words. `None` when available.
+    pub text: Option<String>,
+}
+
 /// The changes were updated: read them again.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct ChangesEvent {

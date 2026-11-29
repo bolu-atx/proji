@@ -28,10 +28,11 @@ pub(crate) const NOT_AVAILABLE_NAME: &str = "An issue that is not available";
 
 /// The status name, or `No status` when it is not known.
 pub(crate) fn status_text(issue: &AgileIssue) -> String {
-    issue
+    let name = issue
         .status_name
         .clone()
-        .unwrap_or_else(|| NO_STATUS.to_owned())
+        .unwrap_or_else(|| NO_STATUS.to_owned());
+    crate::agile::pending::status_words(issue, name)
 }
 
 /// The epic's title, `No epic` or `Epic not known`. It is what the row or card
@@ -66,6 +67,11 @@ pub(crate) fn assignee_text(assignee: &Assignee) -> String {
         Assignee::Unassigned => UNASSIGNED.to_owned(),
         Assignee::Unknown => UNKNOWN_ASSIGNEE.to_owned(),
     }
+}
+
+/// The assignee of an issue as words, with the words of an open change (`Bo (pending)`).
+pub(crate) fn assignee_of(issue: &AgileIssue) -> String {
+    crate::agile::pending::assignee_words(issue, assignee_text(&issue.assignee))
 }
 
 /// The beginning of a row's or a card's accessible name: key, title, status,

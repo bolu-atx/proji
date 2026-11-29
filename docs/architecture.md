@@ -933,6 +933,35 @@ outbox is opened, before anything is saved, and before any request (not even `/m
 
 Drafts of comments, and reading the changes, still work for a real site (no request).
 
+### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
+
+**Written and compiled, not run.** `src/changes/`: `session.ts` (the 15 members of the `Session` that the screens use, `ChangesSession`, part of
+`SessionLike` and passed on by `library-gate.ts`), `stand-in.ts` (made-up data, held or failed calls, a record of the calls; the check script
+`scripts/check-app-opens.py` requires a stand-in for each member and no value import from `jira`), `changes-state.ts` (the one controller: the layer,
+the kept target, the single `onChanges` listener, the changes of the shown issue and of every issue), `status-state.ts`, `assignee-state.ts`,
+`comment-state.ts` (the draft rules) and the drawing files. Rules and where they are:
+
+- **Which issue.** `target()` of each view (`changeTarget`, `target.ts`) is the issue that `o` acts on: the shown issue while the focus is in the details, else the
+  selected one. A screen reads it once, when it opens, and keeps the ID. Not saved (`notSavedText`) or no key: no target.
+- **One listener.** Rust keeps one `onChanges` listener for each session, and a stop clears the slot. `createChanges` adds it once (`registered`). The event
+  calls `issues.notifyChanges` (the list reads again and every view hears it like a committed change: a view that is not on screen is only marked as old,
+  and the find window asks again), `shown.reload()` (relationships) and `details.reread()` (saved details) of each view. TSX applies no open change: every reader
+  applies Rust's overlay.
+- **Draft.** `readDraft` before any edit (a failed read is a state with "Read the draft again" and never lets the editor save). Edit numbers only grow: loaded number
+  plus 1, then +1 for each save, `max(loaded, kept for the issue)` after a post (Rust deletes a posted draft and reads it back as 0, ours keep growing), and a `stale` save moves
+  the counter to Rust's number. Saves go out one at a time and in order after 700 ms of no typing, on close, when the view changes, when the window closes and before a
+  post. A post waits for the newest text to be saved (also edits made meanwhile); a failed, `stale` or `tooLong` save posts nothing and shows Rust's words.
+- **Post.** A second press is ignored. `needsConfirmation` asks Rust's question: a yes is for that one post (`attempt`), never kept, and `acceptUnchecked` and `acceptRepost`
+  are two questions. Only a `done` answer clears the editor, and only if the text was not edited since it was sent. **Gap in the write engine:** the "post again" warning
+  (`post_again_needs_warning`) comes back as `notSent`, not `needsConfirmation` (`refuse_if_open` in `pending/refuse.rs` goes through `refused()` in `writes.rs`), so TSX cannot
+  tell it from another refusal by the answer alone. It asks the question only when the answer is `notSent` and `readChanges(issue)` has an unclear comment change.
+- **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
+  made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
+- **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
+  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. The status ID and the status category
+  stay the synced ones, so a card never changes lane for a pending, unclear or waiting status, and the lanes, limits, totals, points, epic progress and blocked states use synced values.
+  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee.
+
 ### The outbox
 
 A SEPARATE SQLite file next to the issue cache: `changes-<site>.sqlite` (the cache is `jira-<site>.sqlite`),

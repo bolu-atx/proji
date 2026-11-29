@@ -68,6 +68,7 @@ pub mod sprints;
 mod header;
 mod index;
 mod nav;
+mod pending;
 mod text;
 
 #[cfg(test)]
@@ -135,6 +136,12 @@ pub struct AgileIssue {
     pub estimate: Estimate,
     /// The blocker markers and their tips (`crate::views::blocks`).
     pub blockers: Block,
+    /// Words for an open change of the status (`pending`, `unclear`, ...). The name above is then the
+    /// NEW status name, for the row or card text only. The status ID and the category stay the synced
+    /// ones, so a lane, a limit, a total, a point count and a blocked state never move for it.
+    pub status_note: Option<String>,
+    /// The same for an open change of the assignee. The assignee above is then the new person.
+    pub assignee_note: Option<String>,
 }
 
 /// The parts of one board's configuration that these views use.

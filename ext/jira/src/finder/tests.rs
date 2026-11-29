@@ -191,3 +191,46 @@ fn the_reveal_text_says_exactly_what_changed() {
     );
     assert!(pane_only_text("APP-1").contains("details pane only"));
 }
+
+#[test]
+fn a_found_row_says_pending_and_the_order_and_matching_ignore_it() {
+    use crate::overlay::{Overlay, StatusOver};
+    let built = Built::new(&raw(
+        1,
+        vec![
+            node("1", "APP-1", "Login crash", false, None),
+            node("2", "APP-2", "Login page", false, None),
+        ],
+    ));
+    let mut table = Overlay::default();
+    table.status.insert(
+        "2".to_owned(),
+        StatusOver {
+            name: Some("Done".to_owned()),
+            category: Some("done".to_owned()),
+            label: "pending",
+        },
+    );
+    for text in ["login", ""] {
+        let plain = answer(&built, text);
+        let shown = answer_with(&built, text, Some(&table));
+        let ids = |read: &FindRead| read.rows.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(
+            ids(&plain),
+            ids(&shown),
+            "the order never depends on a pending status"
+        );
+        assert_eq!(plain.total, shown.total);
+    }
+    let shown = answer_with(&built, "login", Some(&table));
+    let row = shown.rows.iter().find(|r| r.id == "2").expect("row");
+    assert_eq!(row.status_name, "Done (pending)");
+    assert!(row.meta.starts_with("Done (pending)"));
+    assert!(row.name.contains("Status: Done (pending)."));
+    let other = shown.rows.iter().find(|r| r.id == "1").expect("row");
+    assert_eq!(other.status_name, "In Progress");
+    // The kept index still holds the synced name.
+    let plain = answer(&built, "login");
+    let kept = plain.rows.iter().find(|r| r.id == "2").expect("row");
+    assert_eq!(kept.status_name, "In Progress");
+}

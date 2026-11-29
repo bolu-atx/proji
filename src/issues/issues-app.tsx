@@ -15,8 +15,12 @@
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
 import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
+import { Application } from "nsh/desktop";
 import type { Report } from "jira";
 
+import { changeActions } from "../changes/changes-actions";
+import { ChangesHost } from "../changes/changes-host";
+import { createChanges } from "../changes/changes-state";
 import { findHost } from "../find/find-host";
 import { createFind } from "../find/find-state";
 import { AppLayout } from "../layout/app-layout";
@@ -183,6 +187,48 @@ export function IssuesApp(props: {
     copyKey: (key) => void issues.act.copyText(key),
   });
   cleanup(issues.onChange(() => find.changed()));
+  // The change screens (stories 8.1 to 8.3). The target is the issue that "Open in Jira" acts on in the view that shows. ONE `onChanges` listener, here:
+  // it reads every view again (the views show open changes already: Rust applies them) and the shown issue's changes and details.
+  const views = [issues, timeline, planning, sprint] as const;
+  const changes = createChanges({
+    session: issues.session,
+    target: () => pick(() => issues.target(), () => timeline.target(), () => planning.target(), () => sprint.target()),
+    changed: (revision) => {
+      issues.notifyChanges({ revision });
+      for (const one of views) {
+        one.shown.reload();
+        one.details.reread();
+      }
+    },
+    openInJira: (key) => void issues.act.openKey(key),
+    showIssue: (id, key) => void openFound(id, key),
+    keyOf: async (id) => {
+      try {
+        return (await issues.session()?.readRelations(id))?.relations?.subject.openKey ?? null;
+      } catch {
+        return null;
+      }
+    },
+    say: issues.say,
+  });
+  issues.setChanges(changes);
+  // The details pane shows the changes of its issue: it follows the shown issue of the view on screen.
+  effect(() => {
+    const id = pick(() => issues.shown.id(), () => timeline.shown.id(), () => planning.shown.id(), () => sprint.shown.id());
+    untracked(() => changes.watch(id));
+  });
+  // The draft is saved when the view changes, and when the window closes.
+  effect(() => {
+    view();
+    settings.open();
+    untracked(() => void changes.flush());
+  });
+  cleanup(() => void changes.flush());
+  cleanup(
+    Application.on("quit", async () => {
+      await changes.flush();
+    }),
+  );
   const controls: IssueControls = {
     move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step), () => planning.controls.move(step), () => sprint.controls.move(step)),
     toggle: () => pick(issues.controls.toggle, timeline.controls.toggle, planning.controls.toggle, none),
@@ -264,6 +310,22 @@ export function IssuesApp(props: {
     ...relationsActions(relations),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
     ...settingsActions(settings, { leaveTo: () => {} }),
+    ...changeActions({
+      openStatus: () => changes.controls.open("status"),
+      openAssignee: () => changes.controls.open("assignee"),
+      openComment: () => changes.controls.open("comment"),
+      openList: () => changes.controls.open("list"),
+      hasTarget: changes.hasTarget,
+      commentOpen: () => changes.menu() === "comment",
+      canPost: changes.comment.canPost,
+      post: changes.comment.post,
+      check: () => changes.controls.check(),
+      askClose: () => changes.controls.askClose(),
+      dismiss: () => changes.controls.dismiss(),
+      canCheck: changes.canCheck,
+      canClose: changes.canClose,
+      canDismiss: changes.canDismiss,
+    }),
   ];
   return (
     <AppLayout
@@ -280,7 +342,8 @@ export function IssuesApp(props: {
         sprint.focus.context = context;
       }}
       actions={actions}
-      layer={() => pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      layer={() => changes.layer() ?? pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       detailsShown={() => !settings.open() && (!gantt() || timeline.detailsPane())}

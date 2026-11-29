@@ -54,7 +54,8 @@ use crate::timeline_view::{
 use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{ViewQuery, ViewRead};
 use crate::writes_view::{
-    AllowedChanges, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, WriteAnswer,
+    AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage,
+    WriteAnswer,
 };
 
 /// The saved issues of one site, and the sync that fills them.
@@ -423,6 +424,12 @@ impl Session {
         Stop::new(move || {
             slot.borrow_mut().take();
         })
+    }
+
+    /// Whether changes to Jira can be made here (only against a local test server). Read only: it sends
+    /// nothing and decides nothing about sending, because the checks in the write engine stay as they are.
+    pub fn changes_available(&self) -> ChangesAvailable {
+        Self::changes_available_now(self.engine.as_ref())
     }
 
     /// The changes of one issue, or (`issue_id` empty) every open change, ready to draw. No network.

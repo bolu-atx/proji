@@ -55,6 +55,8 @@ export function createDetails(options: {
   let asked = 0;
   let current: string | null = null;
   let lastRevision = untracked(options.revision);
+  /** The saved details changed (an open change) while the pane was off: read them again when it turns on. */
+  let missedReread = false;
 
   const live = (id: string, t: number, n?: number) => t === ticket && id === current && (n === undefined || n === asked);
 
@@ -109,6 +111,26 @@ export function createDetails(options: {
     if (live(id, t)) await ask(id, t, false);
   }
 
+  /** Reads the SAVED details of the shown issue again, with no network: Rust puts the open changes on them (`Session.readDetails`). The
+   * old details stay until the answer comes. A late answer for another issue is dropped. Used when `onChanges` fires. */
+  function reread() {
+    const id = current;
+    const session = options.session();
+    if (id === null || session === null) return;
+    if (!(options.enabled?.() ?? true)) {
+      missedReread = true;
+      return;
+    }
+    const t = ticket;
+    void session.readDetails(id).then(
+      (read) => {
+        if (!live(id, t) || read.details === null || read.details === undefined) return;
+        view.set(read.details);
+      },
+      () => {},
+    );
+  }
+
   /** The selection changed to `id` (an issue) or to nothing. */
   function select(id: string | null) {
     if (id === current) return;
@@ -137,6 +159,10 @@ export function createDetails(options: {
     const on = options.enabled?.() ?? true;
     untracked(() => {
       if (on) select(id);
+      if (on && missedReread && current !== null) {
+        missedReread = false;
+        reread();
+      }
     });
   });
   // The session opens after the first selection can exist (a saved selection): read again then. A new
@@ -172,6 +198,8 @@ export function createDetails(options: {
       if (id === null || id !== current) return;
       void ask(id, ticket, true);
     },
+    /** Reads the saved details again (an open change was made, checked or closed). */
+    reread,
     /** Whether an issue is selected, so a refresh can run. */
     canRefresh: () => shownId() !== null,
   };

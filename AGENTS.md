@@ -5,7 +5,7 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data (and keychain items, if the
 app ever uses the keychain again) can depend on it.
 
-**Status:** stories 5.1 to 5.3 added the project timeline (Gantt, `Cmd+4`, written and compiled, not run). Before that: foundation, the action list, the app layout, the Jira setup check, the issue store with the first
+**Status:** the change screens (stories 8.1 to 8.3: `s`, `a`, `c`, pending and unclear changes, open changes on Planning, Sprint and quick find) are written and compile, not run. Stories 5.1 to 5.3 added the project timeline (Gantt, `Cmd+4`, written and compiled, not run). Before that: foundation, the action list, the app layout, the Jira setup check, the issue store with the first
 sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
 sidebar, a details summary and the sync status, and first-run onboarding, now connected: `App.tsx` mounts
 `src/start/start-app.tsx`, which shows onboarding or the Issues view. Stories 3.1 to 3.4 added background sync in
@@ -73,6 +73,7 @@ seconds.
 | `App.tsx` | App entry and main window |
 | `App.test.tsx` | Headless UI test |
 | `src/shortcuts/` | Action list types and checks, key bindings, sequences, test app |
+| `src/changes/` | The screens for changes to Jira (stories 8.1 to 8.3, written, not run): status menu `s`, assignee menu `a`, comment editor `c`, the changes of the shown issue, the list of open changes. Local test server only |
 | `src/app-actions.ts` | The app's action list |
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |

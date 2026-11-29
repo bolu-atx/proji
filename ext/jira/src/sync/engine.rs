@@ -46,6 +46,7 @@ use crate::sync::status::{Live, SyncStatus, build};
 use crate::sync::{Progress, SyncError, delta, lock};
 
 pub mod boards;
+mod changes_here;
 pub mod details;
 mod failure;
 pub mod reset;

@@ -1,0 +1,9 @@
+[
+  {"test": "changes-first.test.tsx"},
+  {"expectWrites": {"transition": 1, "assignee": 1, "comment": 1}},
+  {"rules": [{"match": "PUT /rest/api/3/issue/9002/assignee", "drop": true, "times": 1}]},
+  {"test": "changes-unclear.test.tsx"},
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1}},
+  {"test": "changes-restart.test.tsx"},
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1}}
+]
