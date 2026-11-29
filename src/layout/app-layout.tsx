@@ -30,6 +30,11 @@ export function AppLayout(props: {
   views: readonly RailView[];
   currentView: () => string | null;
   mainContext: () => Context;
+  /** The context while the details pane has the focus. Default `details`. A view with a focus place inside the pane (the
+   * relationships of story 4.2) says so here. */
+  detailsContext?: () => Context;
+  /** Called once with the function that gives the context that has the focus now. */
+  onContext?: (context: () => Context) => void;
   actions?: readonly Action[];
   /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
    * the palette or the help comes before it. */
@@ -54,7 +59,9 @@ export function AppLayout(props: {
     mainContext: props.mainContext,
     detailsShown: props.detailsShown,
     sidebarHiddenAtStart: props.sidebarHiddenAtStart,
+    detailsContext: props.detailsContext,
   });
+  props.onContext?.(layout.context);
   const layers = createLayers(layout.context);
   const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.actions ?? [])];
   const shortcuts = bindShortcuts({

@@ -85,7 +85,8 @@ must check these details again before using them.
 - People choose a board. The app remembers it for each project.
 - Use the board's points field. Do not guess a field by its name. Boards can
   also use issue counts or no estimates. Show the right unit. Show missing
-  estimates as "no estimate", not zero.
+  estimates as "no estimate", not zero. Every issue on the board counts for
+  points, subtasks included: the estimation and these rules do not exclude any.
 - Use the board's column order and status mapping. A board can have any number
   of columns. The last column with statuses is its done column. Do not assume
   three columns, and do not put an unmapped status in a column. Show unmapped
@@ -114,8 +115,11 @@ must check these details again before using them.
   last one chosen, or else the first in Jira's order. If there are none, explain
   that.
 - The header shows dates, days left, done and total points, and the number of
-  blocked issues. For a closed sprint, warn that the totals may not match Jira's
-  report. Show column limits, and warn when one is broken.
+  blocked issues. Days left counts whole calendar days in this Mac's time zone,
+  not counting today: the end day itself is "Last day", and a later day says
+  how long ago the sprint ended. A future or closed sprint has no days left.
+  For a closed sprint, warn that the totals may not match Jira's report. Show
+  column limits, and warn when one is broken.
 - Each card shows the status, key, title, blockers, epic, points and assignee.
   `←`/`→` move between columns, and `j`/`k` move between cards. `Enter` opens
   the details.

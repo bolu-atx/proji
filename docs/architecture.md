@@ -204,6 +204,29 @@ problem (its status then has state `closed` and the problem). `status()`, `readI
 site, to find the file: no network, no token. Results and errors carry a stable code
 (`ProblemCode`) and Rust-written text. Progress is counts and a sentence, never a percentage.
 
+## Blocked markers and the Blocked filter (story 4.5)
+
+Written and compiled, **not run**. The rules are in `blockers.rs` and are never copied. `views/blocks.rs` reads them: it turns
+an `IssueReport` into the three markers of a row (`blocked`, `blocked_unknown`, `blocking`, each a `Marker` with a short label
+and Rust's words) and into the `Flags` that the filter reads, so a row and a filter cannot disagree. A done issue has no blocked
+or unknown marker. Blocking means "blocks unfinished (open) work"; a blocked issue whose state is unknown does not count.
+
+**One read.** `views/load.rs` reads the links (four columns: ID, type name, source, target; only those where
+`is_blocker_type` is true are kept) and the link targets (ID, key, status category) in the SAME read transaction as the issues.
+The saved issues (normal and context) are the first entries of the index, so they win over a link target; an end in neither is
+unknown. The index is built once for each read, after the transaction, with no SQL in it: linear in issues plus links, with
+one `report` for each issue (its own links only). No migration: `links_source`, `links_target` and `link_targets` already
+exist. A link whose ends are not in the view still counts. The view decides only which rows show. `read_view` and
+`read_choices` run in `blocking(...)`, never on the engine thread.
+
+**Closed parents (tree only).** A closed parent row gets `below_blocked`: `blockers::below_counts` over the children lists of
+the tree as drawn (after loops are cut), with only issues that are in the view, match the filters and are not done counted
+(dimmed parents are not). An open parent and the status layout's group headers show nothing. **Filter.** The Blocked type has
+the choices `blocked:blocked`, `blocked:blocking` and `blocked:unknown`. They always show, with counts (also 0), and there is no
+`none` choice: a saved `none` matches nothing. Choices saved before 4.5 have no `blocked` list and still load. A delta changes
+the list through `store/change.rs`: it already hashes every column of `links`, and `status_category` of `link_targets` and of
+`issues`.
+
 ## Sort and filter (story 4.3)
 
 Written and compiled, **not run**. Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which
@@ -403,8 +426,19 @@ Jira site.
   (it opens nothing: `nsh-base` `text_view/view.rs` `link_press` is the only `open_url` call and needs `links="open"`), and
   `RichText` opens a link only through the app's `openUrl` and only for http and https. The pane is one `List` (only the rows
   near the viewport exist, so many comments keep selection quick) that is focusable and scrolls with the keyboard.
-- **Place for story 4.2.** `DetailsView` gets a `relationships` field that Rust fills, and `details-parts.tsx` a row kind
-  between the properties and the description. Nothing of it is built.
+- **Relationships (story 4.2, written and compiled, not run).** They are NOT a field of `DetailsView`. `Session.readRelations(id)`
+  (`relations.rs`, `relations/read.rs`) is its own read: one SQLite read transaction, no network, no token, no migration. It
+  uses only indexes (`issues` and `link_targets` by primary key, children by `issues_parent`, links by `links_source` and
+  `links_target`; plan tests in `ext/jira/tests/relations.rs`), and `blockers.rs` for every blocker rule and order. The pane
+  reads it for the shown issue and again when the list's revision changes; late answers are dropped by issue, request and
+  revision. **Loading an issue that is not saved:** `store/details.rs` now accepts an issue that is a row of `issues` OR an end
+  of a saved link (one extra `EXISTS` on `links_source` / `links_target`), and `Freshness.link_end` lets the engine fetch it. Every
+  4.1 rule is unchanged for it (account first, hold, pause, one fetch, 300 ms, freshness, one transaction, no issue row, no
+  revision change), `remove_orphans` already keeps the details of a link end and deletes them with the link in a full sync
+  (`ext/jira/tests/relations_load.rs`). A parent that is not saved is "not available", so it is never loaded. **TSX:**
+  `relations-state.ts` keeps the shown issue, the cursor and the history (`history.ts`); `details.tsx` draws the rows. The
+  action context `relations` (the details pane while the relationships have the focus) is chosen by `AppLayout`'s
+  `detailsContext` prop; `onFocusOut` of the pane ends it.
 - **Not checked:** all of the above against a real Jira site; that a `List` of variable-height `TextView` rows scrolls well with
   hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
   gives oldest first on every site; the look of the pane (screenshots are written, not taken).
@@ -490,7 +524,7 @@ exports it (`ext/jira/src/library.rs`).
   that is known to have no epic above it. An issue whose chain of parents ends at a parent that is not available or not saved, or in
   a loop, is not known to have none: it does not match "No epic" (it still matches an epic found below the break). If no issue of the
   view has a level, the top-level parents (roots with saved children) are offered instead, and the choice list says so (`note`). The
-  list does not offer the epic type (`KINDS` has four; `TIMELINE_KINDS` is label and epic). Filters never change dates, ranges or what is blocked.
+  list does not offer the epic type (`KINDS` has four; `TIMELINE_KINDS` is label and epic). Two more rules: an issue or ancestor whose type level is not saved could be an epic, so with no epic found the result is unknown (the issue's own missing level counts too); and in the top-level mode an issue whose parent is unavailable or not saved is not a known top-level parent (not a choice, chain unknown). Filters never change dates, ranges or what is blocked.
 - **Frames cover more than the screen.** TSX asks for ten rows above and below and one lane width on each side. A scroll event costs
   one signal write and a few comparisons (`ensureFrame` in `src/timeline/timeline-state.ts`) and asks for a frame only when the
   viewport leaves the rows or the dates that the last frame covers (`coversFrom`, `coversTo`, `firstRow`, `rowCount`). Rows are one

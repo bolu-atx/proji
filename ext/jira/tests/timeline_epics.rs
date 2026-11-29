@@ -4,7 +4,7 @@
 mod common;
 
 use jira::views::choices::ChoicesQuery;
-use jira::views::filter::FilterKind;
+use jira::views::filter::{FilterKind, Filters};
 use jira::views::read_choices;
 
 use common::timeline::*;
@@ -183,4 +183,114 @@ fn with_no_level_saved_the_top_level_parents_stand_in_and_rust_says_so() {
     assert_eq!(matched(&prepare(&store, &q)), ["40", "41"]);
     let alone = with_filters("1", |f| f.epics = vec!["none".to_owned()]);
     assert_eq!(matched(&prepare(&store, &alone)), ["42"]);
+}
+
+#[test]
+fn an_ancestor_or_issue_with_no_saved_level_could_be_an_epic_so_nothing_below_is_known_to_have_none()
+ {
+    let (_d, store) = new_store();
+    save(
+        &store,
+        &[
+            mk("10", "APP-10", 1).level(1, "Epic"),
+            mk("20", "APP-20", 2).no_level(), // Jira sent no level: it could be an epic
+            mk("21", "APP-21", 3).parent("20", "APP-20"),
+            mk("22", "APP-22", 4), // a known level and a root: known to have no epic
+            mk("23", "APP-23", 5).no_level().parent("10", "APP-10"), // no level, but an epic is found above it
+        ],
+        &[],
+        &[],
+    );
+    let none = with_filters("1", |f| f.epics = vec!["none".to_owned()]);
+    assert_eq!(
+        matched(&prepare(&store, &none)),
+        ["22"],
+        "APP-20 (its own level is missing) and APP-21 (an ancestor's) are unknown, not no epic"
+    );
+    let epic = with_filters("1", |f| f.epics = vec!["epic:10".to_owned()]);
+    assert_eq!(
+        matched(&prepare(&store, &epic)),
+        ["10", "23"],
+        "an epic that was found still matches"
+    );
+}
+
+#[test]
+fn a_parent_that_is_not_available_is_not_a_known_top_level_parent() {
+    let (_d, store) = new_store();
+    save(
+        &store,
+        &[
+            mk("40", "APP-40", 1).no_level().parent("99", "APP-99"), // its parent is not available
+            mk("41", "APP-41", 2).no_level().parent("40", "APP-40"),
+            mk("42", "APP-42", 3).no_level(),
+            mk("43", "APP-43", 4).no_level().parent("42", "APP-42"),
+            mk("44", "APP-44", 5).no_level(),
+        ],
+        &[],
+        &["99"],
+    );
+    let list = read_choices(
+        &store,
+        &ChoicesQuery {
+            view: "project:1".to_owned(),
+            kind: FilterKind::Epic,
+            selected: vec![],
+            text: String::new(),
+        },
+    )
+    .unwrap();
+    let ids: Vec<&str> = list.choices.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids, ["none", "epic:42"], "APP-40 is not a choice");
+    let none = with_filters("1", |f| f.epics = vec!["none".to_owned()]);
+    assert_eq!(
+        matched(&prepare(&store, &none)),
+        ["44"],
+        "APP-40 and APP-41 are unknown, not no epic"
+    );
+    let top = with_filters("1", |f| f.epics = vec!["epic:42".to_owned()]);
+    assert_eq!(matched(&prepare(&store, &top)), ["42", "43"]);
+}
+
+#[test]
+fn a_filter_type_that_a_view_does_not_offer_never_filters_there() {
+    let (_d, store) = new_store();
+    save(&store, &epic_tree(), &[], &[]);
+    // The timeline offers label and epic only: a saved status or blocked choice does nothing.
+    let timeline = with_filters("1", |f| {
+        f.statuses = vec!["status:done:Done".to_owned()];
+        f.blocked = vec!["blocked:blocked".to_owned()];
+    });
+    let prepared = prepare(&store, &timeline);
+    assert!(!prepared.read.filtered);
+    assert_eq!(visible_ids(&prepared).len(), 6);
+    // The list offers no epic type: a saved epic choice does nothing there.
+    let filters = Filters {
+        epics: vec!["epic:10".to_owned()],
+        ..Filters::default()
+    };
+    let read = jira::views::read_view(
+        &store,
+        &jira::views::ViewQuery {
+            view: "project:1".to_owned(),
+            layout: jira::views::Layout::Tree,
+            closed: Vec::new(),
+            sort: jira::views::sort::SortKey::Created,
+            reverse: false,
+            filters,
+            filter_closed: Vec::new(),
+            selected: None,
+            selected_index: None,
+        },
+        2027,
+        &jira::sync::clock::Shown {
+            now: std::time::SystemTime::UNIX_EPOCH,
+            mono: std::time::Duration::ZERO,
+            zone: jira::sync::clock::fixed_zone(0),
+        },
+    )
+    .unwrap();
+    assert!(!read.filtered);
+    assert_eq!(read.rows.len(), 6);
+    assert!(read.filters.chips.is_empty());
 }

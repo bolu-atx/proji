@@ -28,6 +28,7 @@ import { timelineActions } from "../timeline/timeline-actions";
 import { createTimeline } from "../timeline/timeline-state";
 import { IssueDetails } from "./details";
 import { issueActions, type IssueControls } from "./issue-actions";
+import { relationsActions, type RelationsControls } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
 import { IssuesSidebar } from "./sidebar";
@@ -57,6 +58,11 @@ export function IssuesApp(props: {
   // The check starts when the setup screen shows (no saved issues, and a setup problem). With saved
   // issues the banner shows the same problem, and its button starts the check.
   const showsSetup = computed(() => issues.mode() === "setup" && view() === "issues");
+  // With nothing saved and a setup problem, only the Issues view has the setup screen (and the way to onboarding). The app
+  // may have opened on the timeline, which has nothing to show then. This is not saved as the last view.
+  effect(() => {
+    if (issues.mode() === "setup" && gantt()) view.set("issues");
+  });
   let askedTakeOver = false;
   effect(() => {
     if (!showsSetup()) return;
@@ -118,22 +124,51 @@ export function IssuesApp(props: {
     openFilter: () => pick(issues.controls.openFilter, timeline.controls.openFilter),
     clearFilters: () => pick(issues.controls.clearFilters, timeline.controls.clearFilters),
     hasFilters: () => pick(issues.hasFilters, timeline.hasFilters),
-    syncNow: () => void issues.controls.syncNow(gantt() ? timeline.details.refresh : undefined),
-    openInJira: () => void issues.controls.openInJira(gantt() ? (timeline.selectedRow()?.key ?? undefined) : undefined),
-    copyKey: () => void issues.controls.copyKey(gantt() ? (timeline.selectedRow()?.key ?? undefined) : undefined),
+    // Cmd+R: one sync (the window's), and the refresh of the issue that the view shows acts on.
+    syncNow: () => void issues.controls.syncNow(gantt() ? timeline.refreshTarget : undefined),
+    openInJira: () => void pick(() => issues.controls.openInJira(), () => timeline.controls.openInJira()),
+    copyKey: () => void pick(() => issues.controls.copyKey(), () => timeline.controls.copyKey()),
     hasIssue: () => pick(issues.hasIssue, timeline.hasIssue),
+    hasTarget: () => pick(issues.hasTarget, timeline.hasTarget),
     canToggle: () => pick(issues.canToggle, timeline.canToggle),
     canSync: issues.canSync,
     openDetails: () => pick(issues.controls.openDetails, timeline.controls.openDetails),
     closeDetails: () => pick(issues.controls.closeDetails, timeline.controls.closeDetails),
     canRefresh: () => pick(issues.canRefresh, timeline.canRefresh),
   };
-  const actions = [...issueActions(controls), ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue })];
+  /** The relationships and back and forward: listed once, run on the view that shows. In the timeline they work only while its pane is open. */
+  const shownOf = () => (gantt() ? timeline.shown : issues.shown);
+  const paneOpen = () => !gantt() || timeline.detailsOpen();
+  const relations: RelationsControls = {
+    focusRelations: () => shownOf().focusRelations(),
+    canFocusRelations: () => paneOpen() && shownOf().canFocusRelations(),
+    moveActive: (step) => shownOf().moveActive(step),
+    openActive: () => shownOf().openActive(),
+    canOpenActive: () => paneOpen() && shownOf().canOpenActive(),
+    leave: () => shownOf().leave(),
+    back: () => void shownOf().back(),
+    forward: () => void shownOf().forward(),
+    canBack: () => paneOpen() && shownOf().canBack(),
+    canForward: () => paneOpen() && shownOf().canForward(),
+    openParent: () => shownOf().openParent(),
+    canOpenParent: () => paneOpen() && shownOf().canOpenParent(),
+    openFirstChild: () => shownOf().openFirstChild(),
+    canOpenFirstChild: () => paneOpen() && shownOf().canOpenFirstChild(),
+    openFirstBlocker: () => shownOf().openFirstBlocker(),
+    canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
+  };
+  const actions = [...issueActions(controls), ...relationsActions(relations), ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue })];
   return (
     <AppLayout
       views={VIEWS}
       currentView={() => view()}
-      mainContext={() => (gantt() ? "timeline" : "list")}
+      // While the details open over the dates have their relationships focused, the main area's context is `relations`.
+      mainContext={() => (gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : "list")}
+      detailsContext={() => (shownOf().focused() ? "relations" : "details")}
+      onContext={(context) => {
+        issues.focus.context = context;
+        timeline.focus.context = context;
+      }}
       actions={actions}
       layer={() => (gantt() ? timeline.filter.layer() : issues.filter.layer())}
       setup={{ ...setup.controls, again: props.onSetupAgain }}

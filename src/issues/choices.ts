@@ -2,7 +2,7 @@
 // parents and groups of each view, and (story 4.3) the sort and the filters of each view. Both
 // layouts of a view share its sort and filters. Only IDs and choices are saved, never issue text
 // and never a name: a filter saves the IDs that Rust gave (`status:new:To Do`, `user:<account ID>`,
-// `label:<label>`, `version:<ID>`, `none`). Every value that is read is checked: a missing, old or
+// `label:<label>`, `version:<ID>`, `blocked:blocked`, `blocked:blocking`, `blocked:unknown`, `none`). Every value that is read is checked: a missing, old or
 // bad value gives the default. The sizes are limited.
 //
 // Keys: `issues.view`, `issues.layout.<view>`, `issues.closed.<view>`, `issues.sort.<view>`,
@@ -30,7 +30,7 @@ export const MAX_FILTER_IDS = 50;
 /** The longest filter text kept (a label can be long). */
 const MAX_FILTER_ID = 200;
 /** The most characters of a saved filter value that are read at all. */
-const MAX_FILTER_TEXT = 4 * MAX_FILTER_IDS * (MAX_FILTER_ID + 3) + 100;
+const MAX_FILTER_TEXT = 5 * MAX_FILTER_IDS * (MAX_FILTER_ID + 3) + 100;
 
 /** The saved choices. */
 export interface Choices {
@@ -50,9 +50,13 @@ export interface Sort {
 /** The sort of a view that has none saved: created, oldest first. */
 export const DEFAULT_SORT: Sort = { key: "created", reverse: false };
 /** No filter. */
-export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [], epics: [] };
+export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] };
 /** The field of `Filters` that holds the choices of each type. */
-export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", epic: "epics" };
+export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked", epic: "epics" };
+/** The filters the list may use: a type that it does not offer (the timeline's epic) never filters there, because it would hide issues with no chip to remove. */
+export const forList = (filters: Filters): Filters => ({ ...filters, epics: [] });
+/** The filters the timeline may use: label and epic only. */
+export const forTimeline = (filters: Filters): Filters => ({ ...NO_FILTERS, labels: filters.labels, epics: filters.epics });
 const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key"];
 
 /** The view a person starts in when nothing is saved. */
@@ -120,14 +124,14 @@ function ids(value: unknown): string[] {
   return out;
 }
 
-/** Saved filters: an object of five lists of IDs (`epics` is used by the timeline only). Anything else is no filter. Bad entries are dropped. */
+/** Saved filters: an object of six lists of IDs (`epics` is used by the timeline only). Anything else is no filter. Bad entries are dropped. */
 export function parseFilters(value: unknown): Filters {
   if (typeof value !== "string" || value.length > MAX_FILTER_TEXT) return NO_FILTERS;
   try {
     const data: unknown = JSON.parse(value);
     if (typeof data !== "object" || data === null || Array.isArray(data)) return NO_FILTERS;
     const record = data as Record<string, unknown>;
-    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]), epics: ids(record["epics"]) };
+    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]), blocked: ids(record["blocked"]), epics: ids(record["epics"]) };
   } catch {
     return NO_FILTERS;
   }
@@ -135,12 +139,12 @@ export function parseFilters(value: unknown): Filters {
 
 /** The text to save for filters. */
 export function filtersText(filters: Filters): string {
-  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions), epics: ids(filters.epics) });
+  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions), blocked: ids(filters.blocked), epics: ids(filters.epics) });
 }
 
 /** True if at least one value is chosen. */
 export function hasFilters(filters: Filters): boolean {
-  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length + filters.epics.length > 0;
+  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length + filters.blocked.length + filters.epics.length > 0;
 }
 
 /** Reads the saved choices. A failed read gives the defaults. */

@@ -135,6 +135,36 @@ for (const [name, width, height] of SIZES) {
       await grouped.screenshot(`.nsh/shots/details-group-${name}-${colorScheme}.png`);
     });
 
+    // Story 4.2: the relationships in the details pane. Made-up data (sample-data.ts, sample-relations.ts). Look for: the
+    // sections in order (Parents as a path, Children with a done count, Blocked by with "Open" or "Not known whether it is done"
+    // in words next to the status, Blocks, Other links in groups named for their direction), an issue that is not saved with
+    // its "Not saved here" line, the cursor on one entry (fill and a bar at its left edge, not only colour) after `r`, the
+    // Back and Forward buttons (disabled before there is a step), a pane that fits 1000x640 in both themes, and the pane
+    // that shows an issue the view does not (with Rust's sentence about it).
+    test(`screenshot: relationships, ${name}, ${colorScheme}`, async () => {
+      const window = await open("../src/issues/test-app.tsx", {
+        host: { params: { scenario: "details" } },
+        storage: { "issues.view": "all", "issues.layout.all": "tree" },
+      });
+      await window.setViewport(width, height);
+      await window.setColorScheme(colorScheme);
+      await window.waitFor("id:details:list");
+      await window.waitFor("id:rel:children:120");
+      await window.screenshot(`.nsh/shots/relations-children-${name}-${colorScheme}.png`);
+      await window.press("id:row:151"); // a blocker, links, one of them not saved
+      await window.waitFor("id:rel:blocked-by:144");
+      await window.screenshot(`.nsh/shots/relations-blockers-${name}-${colorScheme}.png`);
+      await window.keyboard.press("r");
+      await window.keyboard.press("j");
+      await window.screenshot(`.nsh/shots/relations-cursor-${name}-${colorScheme}.png`);
+      await window.press("id:rel:link:151>800"); // not saved: what the link says
+      await window.waitFor("id:details:notes");
+      await window.screenshot(`.nsh/shots/relations-unsaved-${name}-${colorScheme}.png`);
+      await window.keyboard.press("mod+[");
+      await window.waitFor("id:rel:blocked-by:144");
+      await window.screenshot(`.nsh/shots/relations-back-${name}-${colorScheme}.png`);
+    });
+
     // Story 4.3: sorted, filtered and no-match lists, and the open menus. Made-up data (sample-data.ts).
     // Look for: the chips row with a remove button on each chip and "Clear filters", the header count
     // "3 of 25 issues", dimmed parents of matches, the filter button filled while a filter is on, the
@@ -149,6 +179,15 @@ for (const [name, width, height] of SIZES) {
         ["filtered-two-types", "tree", { "issues.filters.all": JSON.stringify({ statuses: ["status:done:Done"], assignees: ["user:u1", "none"] }) }],
         ["filtered-missing", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:gone", "label:ops"] }) }],
         ["no-match", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:nothing"] }) }],
+        // Story 4.5. Made-up blockers (sample-data.ts): APP-151 and APP-160 are blocked (octagon, count), APP-144, APP-151 and
+        // OPS-31 block open work (arrow into a wall, count), APP-115 is unknown (question mark, no count), APP-120 is done with an
+        // open blocker (no marker). Look for: three different shapes, markers right-aligned in one column next to the date,
+        // labels hidden before markers at 1000x640, and in the closed rows the "1 below" mark (fill and arrow) of a closed parent.
+        ["blocked-markers", "tree", { "issues.closed.all": JSON.stringify(["110"]) }],
+        ["blocked-markers", "status", {}],
+        ["blocked-closed-parent", "tree", { "issues.closed.all": JSON.stringify(["100", "110", "170"]) }],
+        ["filtered-blocked", "tree", { "issues.filters.all": JSON.stringify({ blocked: ["blocked:blocked", "blocked:unknown"] }) }],
+        ["filtered-blocked", "status", { "issues.filters.all": JSON.stringify({ blocked: ["blocked:blocking"] }) }],
       ] as const;
       for (const [label, layout, extra] of cases) {
         const window = await open("../src/issues/test-app.tsx", {
@@ -174,6 +213,14 @@ for (const [name, width, height] of SIZES) {
       await menu.press("label:Label, 1 chosen");
       await menu.waitFor("id:filter-choices");
       await menu.screenshot(`.nsh/shots/filter-values-${name}-${colorScheme}.png`);
+      // Story 4.5: the Blocked type has three choices that always show, with counts and a second line.
+      await menu.press("id:filter-back");
+      await menu.press("label:Blocked");
+      await menu.waitFor("id:filter-choices");
+      await menu.screenshot(`.nsh/shots/filter-blocked-${name}-${colorScheme}.png`);
+      await menu.press("id:filter-back");
+      await menu.press("label:Label, 1 chosen");
+      await menu.waitFor("id:filter-choices");
       await menu.type("id:filter-choices", "o");
       await menu.screenshot(`.nsh/shots/filter-search-${name}-${colorScheme}.png`);
       await menu.keyboard.press("escape");

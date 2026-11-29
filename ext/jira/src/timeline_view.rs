@@ -32,7 +32,7 @@ use crate::views::ViewRow;
 use crate::views::epic::EpicIndex;
 use crate::views::load::Loaded;
 
-pub use build::{Data, LinkRecord, Prepared, TargetRecord, assemble, build, read};
+pub use build::{Data, Prepared, assemble, build, read};
 pub use steps::{
     DetailsRequest, MoveKind, MoveRequest, Moved, StepKind, StepRequest, StepResult, StepToggle,
     TimelineDetails,

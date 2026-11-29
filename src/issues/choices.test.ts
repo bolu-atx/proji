@@ -1,7 +1,7 @@
 // The saved choices of the list: every value that is read is checked. NONE OF THESE TESTS HAS BEEN RUN.
 import { expect, test } from "nsh/test";
 
-import { closedText, MAX_CLOSED, parseClosed, parseLayout, parseView } from "./choices";
+import { MAX_CLOSED, closedText, parseClosed, parseLayout, parseView } from "./choices";
 
 test("a saved view must be mine, all or a project with a short plain ID. Anything else is the default", () => {
   for (const view of ["mine", "all", "project:10001", "project:ab-C_9"]) expect(parseView(view)).toBe(view);
@@ -29,7 +29,7 @@ test("saved closed IDs are a short list of text. Bad, old or huge values give no
 
 // ---- story 4.3: the sort and the filters ---------------------------------------------------------
 
-import { DEFAULT_SORT, filtersText, hasFilters, MAX_FILTER_IDS, NO_FILTERS, parseFilters, parseSort, sortText } from "./choices";
+import { DEFAULT_SORT, filtersText, forList, forTimeline, hasFilters, MAX_FILTER_IDS, NO_FILTERS, parseFilters, parseSort, sortText } from "./choices";
 
 test("a saved sort is a key and a direction. Anything else is created, oldest first", () => {
   for (const key of ["created", "updated", "priority", "key"] as const) {
@@ -40,8 +40,8 @@ test("a saved sort is a key and a direction. Anything else is created, oldest fi
   expect(parseSort('{"key":"key","reverse":"yes"}')).toEqual({ key: "key", reverse: false }); // only true reverses
 });
 
-test("saved filters are four short lists of IDs. Bad, old or huge values give no filter, and bad entries go", () => {
-  const good = { statuses: ["status:new:To Do"], assignees: ["user:abc", "none"], labels: ["label:api"], versions: ["version:7"], epics: ["epic:10"] };
+test("saved filters are six short lists of IDs. Bad, old or huge values give no filter, and bad entries go", () => {
+  const good = { statuses: ["status:new:To Do"], assignees: ["user:abc", "none"], labels: ["label:api"], versions: ["version:7"], blocked: ["blocked:blocked", "blocked:unknown"], epics: ["epic:10"] };
   expect(parseFilters(filtersText(good))).toEqual(good);
   expect(hasFilters(good)).toBe(true);
   expect(hasFilters(NO_FILTERS)).toBe(false);
@@ -49,13 +49,29 @@ test("saved filters are four short lists of IDs. Bad, old or huge values give no
   // A field that is missing or of the wrong type is empty. An entry that is not short text is dropped. Each ID is kept once.
   expect(parseFilters('{"labels":["a",1,null,"","a","b"],"versions":"7","statuses":{}}')).toEqual({ ...NO_FILTERS, labels: ["a", "b"] });
   expect(parseFilters(JSON.stringify({ labels: ["x".repeat(201)] }))).toEqual(NO_FILTERS);
+  // Filters saved before story 4.5 have no `blocked` list: they still load, with it empty.
+  expect(parseFilters('{"statuses":["status:new:To Do"],"assignees":[],"labels":[],"versions":["version:7"]}')).toEqual({ ...NO_FILTERS, statuses: ["status:new:To Do"], versions: ["version:7"] });
+  // The blocked list is checked like the others: wrong type, bad entries, duplicates and the limits.
+  expect(parseFilters('{"blocked":"blocked:blocked"}')).toEqual(NO_FILTERS);
+  expect(parseFilters('{"blocked":["blocked:unknown",7,null,"","blocked:unknown"]}')).toEqual({ ...NO_FILTERS, blocked: ["blocked:unknown"] });
+  expect(parseFilters(JSON.stringify({ blocked: ["x".repeat(201)] }))).toEqual(NO_FILTERS);
+  expect(parseFilters(JSON.stringify({ blocked: Array.from({ length: MAX_FILTER_IDS + 5 }, (_, n) => `blocked:${n}`) })).blocked.length).toBe(MAX_FILTER_IDS);
+  expect(hasFilters({ ...NO_FILTERS, blocked: ["blocked:blocking"] })).toBe(true);
   const many = Array.from({ length: MAX_FILTER_IDS + 20 }, (_, n) => `label:${n}`);
   expect(parseFilters(JSON.stringify({ labels: many })).labels.length).toBe(MAX_FILTER_IDS);
   expect(JSON.parse(filtersText({ ...NO_FILTERS, labels: many })).labels.length).toBe(MAX_FILTER_IDS);
 });
 
 test("a saved filter holds IDs and never a name or text of an issue", () => {
-  const saved = filtersText({ statuses: ["status:done:Done"], assignees: ["user:acc-1"], labels: ["label:api"], versions: ["version:7"], epics: [] });
+  const saved = filtersText({ statuses: ["status:done:Done"], assignees: ["user:acc-1"], labels: ["label:api"], versions: ["version:7"], blocked: ["blocked:blocked"], epics: [] });
   expect(saved).not.toContain("Ada");
-  expect(Object.keys(JSON.parse(saved)).sort()).toEqual(["assignees", "epics", "labels", "statuses", "versions"]);
+  expect(Object.keys(JSON.parse(saved)).sort()).toEqual(["assignees", "blocked", "epics", "labels", "statuses", "versions"]);
+});
+
+test("a type that a view does not offer never filters there: the list drops epics, the timeline keeps only labels and epics", () => {
+  const all = { statuses: ["status:new:To Do"], assignees: ["user:abc"], labels: ["label:api"], versions: ["version:7"], blocked: ["blocked:blocked"], epics: ["epic:10"] };
+  expect(forList(all)).toEqual({ ...all, epics: [] });
+  expect(forTimeline(all)).toEqual({ ...NO_FILTERS, labels: ["label:api"], epics: ["epic:10"] });
+  expect(hasFilters(forList({ ...NO_FILTERS, epics: ["epic:10"] }))).toBe(false);
+  expect(hasFilters(forTimeline({ ...NO_FILTERS, statuses: ["status:done:Done"], blocked: ["blocked:blocked"] }))).toBe(false);
 });

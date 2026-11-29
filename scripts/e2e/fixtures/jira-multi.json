@@ -97,6 +97,7 @@
       "fields": {
         "summary": "Faster sync",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -128,6 +129,7 @@
       "fields": {
         "summary": "Store issues by ID",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -253,6 +255,7 @@
       "fields": {
         "summary": "Test with reordered rows",
         "status": {
+          "id": "1",
           "name": "To Do",
           "statusCategory": {
             "key": "new"
@@ -280,6 +283,7 @@
       "fields": {
         "summary": "Retry after a rate limit",
         "status": {
+          "id": "1",
           "name": "To Do",
           "statusCategory": {
             "key": "new"
@@ -305,6 +309,7 @@
       "fields": {
         "summary": "Fix a typo",
         "status": {
+          "id": "5",
           "name": "Done",
           "statusCategory": {
             "key": "done"
@@ -330,6 +335,7 @@
       "fields": {
         "summary": "Renew certificates",
         "status": {
+          "id": "1",
           "name": "To Do",
           "statusCategory": {
             "key": "new"
@@ -355,6 +361,7 @@
       "fields": {
         "summary": "Rotate keys",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"

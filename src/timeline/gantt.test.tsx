@@ -9,7 +9,7 @@ import { expect, test } from "nsh/test";
 import { SAMPLES, } from "../issues/sample-data";
 import { createStandIn, NO_NETWORK } from "../issues/stand-in";
 import { sampleStatus } from "../issues/sample-data";
-import { hold } from "../issues/test-driver";
+import { hold, openList } from "../issues/test-driver";
 import { lastFrame, openGantt, rowsShown, selectedRow, viaPalette } from "./test-driver";
 
 test("Cmd+4, g t and the rail show the timeline, Cmd+1 and the rail come back, with one session and one sync", async () => {
@@ -50,8 +50,9 @@ test("a switch never waits for Rust: with every prepare held, the timeline shows
 test("the last view is saved and shown at the next start, and a saved view that is not one is ignored", async () => {
   const first = await openGantt();
   expect(first.app.storage()["app.view"]).toBe("gantt");
-  const again = await openGantt({ storage: { "app.view": "gantt" } });
-  expect(again.app.shows("id:gantt-body")).toBe(true);
+  // No key here: only the saved view can show the timeline.
+  const again = await openList({ wait: "none", storage: { "gantt.project": "1", "app.view": "gantt" } });
+  await again.app.waitFor("id:gantt-body");
   const bad = await openGantt({ storage: { "app.view": "planning" } });
   expect(bad.app.shows("id:gantt-body")).toBe(true); // openGantt pressed Cmd+4 itself; a bad value did not stop it
 });
@@ -103,7 +104,7 @@ test("each kind of row draws its shape, its words and its accessible name", asyn
   const { app } = await openGantt();
   expect(app.shows("id:bar:120")).toBe(true); // start and due: a bar
   expect(app.shows("id:diamond:143")).toBe(true); // due only: a diamond
-  expect(app.shows("id:start:144")).toBe(true); // start only: a marker with a fading line
+  expect(app.shows("id:start:115")).toBe(true); // start only: a marker with a fading line
   expect(app.shows("id:bracket:100")).toBe(true); // no dates, dated children: a calculated bracket
   expect(app.texts()).toContain("No dates"); // APP-133 has none, and no child
   expect(app.shows("id:invalid:160")).toBe(true); // start after due: a warning and no bar
@@ -330,17 +331,15 @@ test("a filter that nothing matches says so and offers to clear it", async () =>
 
 test("blocker lines, markers and a date conflict: lines for the selected issue, `b` for all", async () => {
   const { app } = await openGantt();
-  await app.press("id:row:151"); // 142 blocks it, and 142 is not done: 151 starts before 142 is due
-  await app.waitFor("id:line:APP-142:APP-151");
+  await app.press("id:row:151"); // APP-144 blocks it, and APP-144 is not done: 151 starts before 144 is due
+  await app.waitFor("id:line:APP-144:APP-151");
   expect(app.shows("id:conflict:APP-151")).toBe(true); // an icon next to the bar, with a tooltip
-  expect(app.shows("id:line:APP-112:APP-115")).toBe(false); // not the selected issue's
   await app.keyboard.press("b");
-  await app.waitFor("id:line:APP-112:APP-115");
-  expect(app.shows("id:conflict:APP-115")).toBe(false); // 115 starts after 112 is due
-  // APP-133 has no dates: a marker with the other issue's key, not a made-up line.
-  expect(app.shows("id:marker:9:APP-142") || app.texts().includes("APP-142")).toBe(true);
+  // APP-31 is in another project: a marker with its key, not a line. APP-999 is not saved: a marker too.
+  await app.waitUntil(() => app.texts().includes("APP-31"));
+  expect(app.shows("id:line:APP-31:APP-120")).toBe(false);
   await app.keyboard.press("b");
-  await app.waitUntil(() => !app.shows("id:line:APP-112:APP-115"));
+  await app.waitUntil(() => !app.texts().includes("APP-31"));
 });
 
 test("Enter opens the details, with the dates and the conflicts as text, and Esc closes them and returns the focus", async () => {
@@ -351,7 +350,7 @@ test("Enter opens the details, with the dates and the conflicts as text, and Esc
   await app.waitFor("id:details:title");
   expect(app.texts()).toContain("Retry after a rate limit");
   expect(app.texts()).toContain("Start Dec 7, due Dec 23");
-  expect(app.texts().some((text) => text.includes("APP-151 starts on") && text.includes("before APP-142 is due"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("APP-151 starts on") && text.includes("before APP-144 is due"))).toBe(true);
   // At 1000x640 it opens over the dates.
   expect(app.shows("id:details-overlay")).toBe(true);
   await app.keyboard.press("escape");
@@ -425,6 +424,15 @@ test("a problem with saved issues is a banner above the rows, and with none save
   const second = await openGantt({ stand: none, wait: "body" });
   await second.app.waitFor("id:state:error");
   expect(second.app.texts()).toContain(NO_NETWORK.fix);
+});
+
+test("with nothing saved and a setup problem, the setup screen shows even if the timeline was the last view", async () => {
+  const stand = createStandIn({ samples: [], attention: { problem: NO_NETWORK, setup: true } });
+  const { app } = await openList({ stand, wait: "none", storage: { "gantt.project": "1", "app.view": "gantt" } });
+  await app.waitFor("id:setup-summary");
+  expect(app.shows("id:gantt-body")).toBe(false);
+  expect(app.accessibility("id:rail:issues")?.selected).toBe(true);
+  expect(app.storage()["app.view"]).toBe("gantt"); // the person's last view is kept for when there are issues
 });
 
 test("a prepare that fails shows Rust's sentence and a button to read again", async () => {

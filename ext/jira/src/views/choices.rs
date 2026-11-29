@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use nsh_core::prelude::*;
 
 use crate::views::epic::{self, EpicIndex};
-use crate::views::filter::{FilterKind, Filters, KINDS, NONE, TIMELINE_KINDS};
+use crate::views::filter::{
+    BLOCKED, BLOCKING, FilterKind, Filters, KINDS, NONE, TIMELINE_KINDS, UNKNOWN,
+};
 use crate::views::load::{Loaded, Node};
 use crate::views::{status, text};
 
@@ -127,6 +129,7 @@ pub fn title(kind: FilterKind, epic: epic::Mode) -> &'static str {
         FilterKind::Label => "Label",
         FilterKind::Version => "Version",
         FilterKind::Epic => epic::kind_title(epic),
+        FilterKind::Blocked => "Blocked",
     }
 }
 
@@ -140,6 +143,7 @@ fn placeholder(kind: FilterKind, epic: epic::Mode) -> &'static str {
             epic::Mode::Levels => "Search epics",
             epic::Mode::TopLevel => "Search top-level parents",
         },
+        FilterKind::Blocked => "Search blocked states",
     }
 }
 
@@ -182,6 +186,32 @@ fn bump(
     }
 }
 
+/// The three choices of the Blocked type: ID, text, detail. Their order is the menu's order.
+const BLOCKED_CHOICES: [(&str, &str, &str); 3] = [
+    (BLOCKED, "Blocked", "Has an open blocker"),
+    (BLOCKING, "Blocking", "Blocks unfinished work"),
+    (UNKNOWN, "Unknown", "Blocked state is not known"),
+];
+
+/// One choice of the Blocked type, with a count of 0. They always show, also with no issue.
+fn blocked_entry(place: usize) -> Entry {
+    let (id, text, detail) = BLOCKED_CHOICES[place];
+    Entry {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        detail: Some(detail.to_owned()),
+        count: 0,
+        none: false,
+        order: (
+            1,
+            u8::try_from(place).unwrap_or(u8::MAX),
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+    }
+}
+
 fn none_entry(text: &str) -> Entry {
     Entry {
         id: NONE.to_owned(),
@@ -200,14 +230,30 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
     let nodes = loaded
         .nodes
         .iter()
-        .enumerate()
         .zip(in_view)
-        .filter(|(_, yes)| **yes);
-    for ((at, node), _) in nodes {
+        .enumerate()
+        .filter(|(_, (_, yes))| **yes);
+    for (at, (node, _)) in nodes {
         match kind {
             FilterKind::Epic => {
                 if let Some(index) = &epics {
                     epic_entry(&mut table, loaded, index, at);
+                }
+            }
+            FilterKind::Blocked => {
+                let flags = loaded.block(at).flags();
+                for (place, has) in [flags.blocked, flags.blocking, flags.unknown]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if has {
+                        bump(
+                            &mut table,
+                            BLOCKED_CHOICES[place].0.to_owned(),
+                            || blocked_entry(place),
+                            None,
+                        );
+                    }
                 }
             }
             FilterKind::Status => status_entry(&mut table, node),
@@ -318,8 +364,15 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
             Some(epic::Mode::TopLevel) => "No top-level parent",
             _ => "No epic",
         }),
-        FilterKind::Status => None,
+        FilterKind::Status | FilterKind::Blocked => None,
     };
+    if kind == FilterKind::Blocked {
+        for (place, (id, _, _)) in BLOCKED_CHOICES.iter().enumerate() {
+            table
+                .entry((*id).to_owned())
+                .or_insert_with(|| blocked_entry(place));
+        }
+    }
     if let Some(none_text) = none_text {
         table
             .entry(NONE.to_owned())
@@ -414,6 +467,7 @@ fn missing_text(kind: FilterKind, id: &str, mode: epic::Mode) -> String {
         FilterKind::Assignee => "Unknown person".to_owned(),
         FilterKind::Label => id.strip_prefix("label:").unwrap_or(id).to_owned(),
         FilterKind::Version => "Unknown version".to_owned(),
+        FilterKind::Blocked => "Unknown choice".to_owned(),
     }
 }
 

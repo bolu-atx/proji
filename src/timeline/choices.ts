@@ -10,7 +10,7 @@
 import { Storage } from "nsh";
 import type { Filters } from "jira";
 
-import { closedText, filtersText, NO_FILTERS, parseClosed, parseFilters } from "../issues/choices";
+import { closedText, filtersText, forTimeline, NO_FILTERS, parseClosed, parseFilters } from "../issues/choices";
 
 /** The zoom levels, as Rust names them. */
 export const ZOOMS = ["week", "month", "quarter"] as const;
@@ -110,7 +110,7 @@ export async function loadSaved(): Promise<Saved> {
       for (const [prefix, apply] of [
         [VIEW, (id: string, text: unknown) => Object.assign(entry(id), parseView(text))],
         [CLOSED, (id: string, text: unknown) => Object.assign(entry(id), { closed: parseClosed(text) })],
-        [FILTERS, (id: string, text: unknown) => Object.assign(entry(id), { filters: parseFilters(text) })],
+        [FILTERS, (id: string, text: unknown) => Object.assign(entry(id), { filters: forTimeline(parseFilters(text)) })],
       ] as const) {
         if (!key.startsWith(prefix)) continue;
         const id = parseProject(key.slice(prefix.length));

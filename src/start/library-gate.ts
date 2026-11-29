@@ -38,6 +38,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       timelineMove: (request) => session.timelineMove(request),
       timelineStep: (request) => session.timelineStep(request),
       timelineDetails: (request) => session.timelineDetails(request),
+      readRelations: (issueId) => session.readRelations(issueId),
       close: () => track((async () => session.close())()),
     };
   };

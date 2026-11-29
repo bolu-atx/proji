@@ -21,6 +21,12 @@ with "unknown mock request:" and the runner fails the scenario):
                                       the read does: the sync still works and the order is unknown.
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
+  GET  /rest/agile/1.0/board                       } the boards, sprints and board issues of
+  GET  /rest/agile/1.0/board/<ID>/configuration    } story 7.1: six routes, in mock_boards.py,
+  GET  /rest/agile/1.0/board/<ID>/sprint           } with their own query names and paging.
+  GET  /rest/software/1.0/board/<ID>/issue         } A fixture without a "boards" section
+  GET  /rest/software/1.0/board/<ID>/sprint/<S>/issue } answers 404 on all six, like a site
+  GET  /rest/software/1.0/board/<ID>/backlog       } without Jira Software. See that file.
   POST /__e2e/rules                   test control: replace the scenario rules (no sign-in)
   POST /__e2e/mutate                  test control: change the data (no sign-in)
   POST /__e2e/shutdown                test control: stop the server (no sign-in)
@@ -37,7 +43,9 @@ other JQL, is an UNKNOWN request (400). `updated` is the issue's `updated` field
 `statuscategorychangedate` is in a reply only if the request asked for it (the removal lookup does).
 A fixture issue may be out of date for the search only: `"search_hidden": true` (the search leaves it
 out, bulk fetch still has it) and `"search_stale": {"fields": {...}}` (the search shows these fields
-changed back). A `mutate` op `patch` sets them, and `remove` deletes an issue.
+changed back). A `mutate` op `patch` sets them, and `remove` deletes an issue. The ops of
+`mock_boards.py` (`board_order`, `sprint_membership`, `sprint_state`) change a board's order, a
+sprint's issues or a sprint's state; that module has the rest.
 A fixture may list "generate" entries to make many issues from a seed (no huge file):
 {"project": "APP", "first_id": 10000, "count": 450, "seed": 1}. Issue i is open, or closed
 recently (changed 20 days ago: every 5th), or closed long ago (changed 150 days ago: every
@@ -79,6 +87,14 @@ from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+
+# scripts/e2e/run.sh starts this file with `python3 -I`, which leaves the script's folder out of
+# sys.path. Add it, so that the board routes' module can be imported, and keep the import from
+# writing a __pycache__ folder into the repository.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.dont_write_bytecode = True
+
+import mock_boards  # noqa: E402  (it needs the path above)
 
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
@@ -161,6 +177,8 @@ def generate(spec):
         done_recent = (not done_old) and i % 5 == 4
         category = "done" if (done_old or done_recent) else ("new" if (i + seed) % 3 == 0 else "indeterminate")
         name = {"done": "Done", "new": "To Do", "indeterminate": "In Progress"}[category]
+        # The status ID that the fixture issues carry too, for a board's column mapping.
+        status_id = {"done": "5", "new": "1", "indeterminate": "3"}[category]
         created = f"@now-{200 * 1440 + (count - i) * 3}m"
         issue = {
             "id": str(first + i),
@@ -168,7 +186,7 @@ def generate(spec):
             "project": project,
             "fields": {
                 "summary": f"Generated issue {i + 1} of {project}",
-                "status": {"name": name, "statusCategory": {"key": category}},
+                "status": {"id": status_id, "name": name, "statusCategory": {"key": category}},
                 "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": False},
                 "labels": [],
                 "assignee": None,
@@ -254,6 +272,10 @@ class Fixture:
                 self.data["bulk_missing"] = op.get("missing", [])
             elif kind == "link":
                 self.data.setdefault("links", []).append(op["link"])
+            elif kind in mock_boards.MUTATE_OPS:
+                problem = mock_boards.mutate(self, op)
+                if problem is not None:
+                    return problem
             else:
                 return "unknown op"
         return None
@@ -359,7 +381,9 @@ def search(fixture, body, log, rule=None):
             if start >= len(selected) or start < 0:
                 return 400, {"errorMessages": ["unknown nextPageToken"]}
         chunk = selected[start : start + size]
-        reply = {"issues": [fixture.render(stale_view(issue), wanted, now) for issue in chunk]}
+        reply: dict[str, object] = {
+            "issues": [fixture.render(stale_view(issue), wanted, now) for issue in chunk]
+        }
         if start + size < len(selected):
             reply["nextPageToken"] = f"page-{start // size + 2}"
             reply["isLast"] = False
@@ -450,7 +474,9 @@ SEARCH_QUERY = {"startAt", "maxResults", "orderBy", "action"}
 
 def is_known(method, path, query):
     """True only for a route and method that we serve, with no query string (but the project
-    search, which has its known names)."""
+    search and the board routes, which have their known names)."""
+    if mock_boards.is_route(method, path, query):
+        return True
     if method == "GET" and path == SEARCH_PATH:
         names = [name for name, _ in urllib.parse.parse_qsl(query, keep_blank_values=True)]
         return len(names) == len(set(names)) and set(names) <= SEARCH_QUERY
@@ -549,6 +575,8 @@ def priority_search(fixture, query):
 
 def route(fixture, method, path, body, log, rule=None, query=""):
     """(status, payload) for a known request."""
+    if mock_boards.is_route(method, path, query):
+        return mock_boards.answer(fixture, path, query)
     if method == "GET" and path == SEARCH_PATH:
         return project_search(fixture, query)
     if method == "GET" and path == PRIORITY_PATH:
@@ -624,7 +652,11 @@ def main():
                 email = leak.get("email", fixture.data["auth"]["email"])
                 log("mock leak: " + leak_text(leak["form"], fixture.data["auth"]["token"], email))
             extra_headers = {}
-            context = search_context(raw) if path == "/rest/api/3/search/jql" else None
+            if path == "/rest/api/3/search/jql":
+                context = search_context(raw)
+            else:
+                # A board rule may name a board, a sprint and a page (`when`).
+                context = mock_boards.rule_context(fixture.data, path, parts.query)
             rule = find_rule(state["rules"], self.command, path, context)
             # Unknown requests are logged before anything else, also with a bad
             # token. The log never holds a query value.

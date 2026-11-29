@@ -204,12 +204,21 @@ reading a drawing.
 - **Details.** The pane is the Issues view's pane and code. It starts closed in this view. `Enter` opens it beside the dates, or over
   them when the panes together are narrower than 1100 points (at 1000x640). `Esc` closes it and returns the focus. It shows the dates, the
   problems with them and the date conflicts as text from Rust, also when nothing is drawn.
+- **Relationships and history.** The timeline's pane has its OWN shown issue and back and forward history (`createShown`), like the list. While
+  the pane is closed, or another view shows, it reads no relationships, fetches no details and adds no step. When it opens it catches up once.
+  **Limit:** opening an entry in the pane selects its row only if the row shows now. Otherwise only the pane changes, and Rust's `outsideText` says
+  that the issue is not in these rows. The timeline never opens closed rows for it and never makes a trial `prepareTimeline`, because that would replace
+  the prepared data. (The list keeps its own rule: it may open closed rows above the issue.)
+- **Dates in the pane** are for the issue that the pane SHOWS. If the pane shows an issue that the timeline does not have, or any issue other than the one the
+  words belong to, there are no dates.
+- **Target of `o`, `Cmd+Shift+C` and the refresh part of `Cmd+R`:** the shown issue while the details or relationships have the focus (also when the pane is
+  open over the dates), else the selected row. The pane's own buttons always use the shown issue. Both views use one function to open a URL and one to copy a key.
 - **Sidebar.** It lists the saved projects and starts hidden in a window narrower than 1100 points, unless a saved choice says otherwise.
 - **Keys.** `=` is the key named `plus` in NSH. `Esc` also closes the details in the `timeline` context, because an overlay is inside the main pane.
   While the details are over the dates, `j`, `k` and the arrows still move the selection (the keys of the timeline win).
 - **Name column.** 200 to 560 points, 320 at first, changed with "Make the name column wider / narrower" (buttons and palette, no key) and saved for
   each project. A drag handle is not built.
-- **Filters.** The timeline offers label and epic. See [architecture.md](architecture.md#the-project-timeline-stories-51-to-53) for the epic rules.
+- **Filters.** The timeline offers label and epic. A saved type that a view does not offer never filters there: the list drops `epics`, the timeline drops everything but `labels` and `epics`, both when saved filters load and in Rust. See [architecture.md](architecture.md#the-project-timeline-stories-51-to-53) for the epic rules.
 
 **Left out of the first version (polish):** a drag handle for the name column; a grid or heading for weeks inside the month zoom; the blocker lines are elbow
 lines drawn from views (no arrow head, up to 200); a marker sits on its row's first date and may cover the bar's start; a very fast fling can show blank

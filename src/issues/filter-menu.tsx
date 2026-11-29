@@ -12,7 +12,7 @@ import type { FilterHost } from "./filter-host";
 
 
 /** The filter menu in the view header, in two steps: first the type (status, assignee, label,
- * version), then its values, with a search, several choices, a count for each and a check box that
+ * version, blocked), then its values, with a search, several choices, a count for each and a check box that
  * has a check mark when it is on. `f` opens it.
  *
  * Every word and every list is Rust's: `ViewRead.filters` for the types and `Session.readChoices`

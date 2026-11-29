@@ -190,7 +190,7 @@ export function GanttMain(props: { timeline: Timeline; issues: Issues; shortcuts
         </If>
       </View>
       <If when={timeline.overlay() && timeline.detailsOpen()}>
-        <View testID="details-overlay" class="absolute inset-y-0 right-0 border-l border-border bg-background shadow-lg" style={{ width: OVERLAY_W }}>
+        <View testID="details-overlay" class="absolute inset-y-0 right-0 border-l border-border bg-background shadow-lg" style={{ width: OVERLAY_W }} onFocusIn={() => timeline.controls.setOverlayFocus(true)} onFocusOut={() => timeline.controls.setOverlayFocus(false)}>
           <IssueDetails issues={timeline} shortcuts={shortcuts} />
         </View>
       </If>

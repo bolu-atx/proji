@@ -77,7 +77,7 @@ test("names and bars scroll up and down together, also by a part of a row, and t
 test("a blocker line follows the same offset as the rows, also after a part of a row", async () => {
   const { app } = await openGantt({ height: 500 });
   await app.press("id:row:151");
-  await app.waitFor("id:line:APP-142:APP-151");
+  await app.waitFor("id:line:APP-144:APP-151");
   const rowY = app.layout("id:row:151")?.y ?? 0;
   const conflictY = app.layout("id:conflict:APP-151")?.y ?? 0;
   expect(near(conflictY, rowY + 10, 3)).toBe(true); // the conflict icon sits in its row

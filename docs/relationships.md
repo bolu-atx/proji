@@ -3,9 +3,9 @@
 Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
-**Status (stories 2.5 and 2.6, written and compiled, not yet run):** the tree and status layouts, counts, context
+**Status (stories 2.5 and 2.6 and 4.2, written and compiled, not yet run):** the tree and status layouts, counts, context
 parents, "Parent not available" and loop warnings are built in `ext/jira/src/views/` and drawn by `src/issues/`.
-Blockers, filters and sorting are not. Story 2.3 reads parents, links, issue type levels and IDs from search results
+Blockers (story 4.5, written and compiled, not run: see [architecture.md](architecture.md#blocked-markers-and-the-blocked-filter-story-45)), filters and sorting (story 4.3) are. Story 2.3 reads parents, links, issue type levels and IDs from search results
 into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
 issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`; written, not yet run). The tree and blockers
 are not built yet. The rules below that story 2.4 does not build are the target design.
@@ -213,33 +213,63 @@ state. Check what NSH supports in story 1.1.
 - Blocked rows show an icon and the number of open blockers. Issues that block
   unfinished work have a different icon and count. Tooltips and screen readers
   list the issue keys. Do not use color alone.
-- People can filter for blocked, blocking, or unknown blocked state.
+- People can filter for blocked, blocking, or unknown blocked state: the Blocked type of the filter menu (story 4.5). It reads
+  the same markers as the rows, so a done issue with open blockers is not "Blocked". It has no "none" choice.
+- A blocker in another project, or known only from a link, still counts. Blocking means "blocks unfinished work". A
+  blocked parent row in the tree is not marked because of its children. A closed parent shows "N below" (the issues
+  below it that are blocked or unknown and not done).
 - A parent is not blocked just because its child is. A closed parent row can
   show that issues below it are blocked, but must say so clearly.
 
 ## Issue details
 
 Story 4.1 built the pane's properties, description and comments (see
-[architecture.md](architecture.md#issue-details-story-41)). The sections below are story 4.2's. Rust adds a
-`relationships` field to `DetailsView` (`ext/jira/src/detail_view.rs`) and the pane gets a row kind between the
-properties and the description (`src/issues/details-parts.tsx`). They are not built.
+[architecture.md](architecture.md#issue-details-story-41)). Story 4.2 adds the sections below (written and compiled, **not run**).
+They are NOT a field of `DetailsView`: `Session.readRelations(issueId)` (`ext/jira/src/relations.rs`, `relations/read.rs`)
+reads them from SQLite in one read transaction, with no network, so they show as soon as the saved issue does, also when its
+details were never fetched. The pane puts them as rows of its `List` between the properties and the description
+(`src/issues/details.tsx`, `relations-parts.tsx`).
 
 Show these sections in this order. Hide empty sections.
 
-1. **Parents:** the full path, such as `APP-100 > APP-142`
-2. **Children:** status, title and done count
-3. **Blocked by:** open blockers first
-4. **Blocks**
-5. **Other links:** grouped by Jira's name for that direction, such as "is
-   duplicated by"
+1. **Parents:** the full path, root first, such as `APP-100 > APP-142`. It stops at a loop (and says so), and shows "Parent not
+   available" when Jira said so. A context parent says "Saved only as a parent."
+2. **Children:** status, title and the done count of the list (the same tooltip: old closed children may not be saved). The
+   count leaves out context issues. Each child with children of its own shows its own count. Oldest first, like the list.
+3. **Blocked by:** open blockers first, then unknown, then done (`blockers.rs` owns the rule and the order). Each entry says
+   `Open`, `Done` or `Not known whether it is done` in words. An unknown status is never called open or done.
+4. **Blocks:** open first.
+5. **Other links:** grouped by Jira's name for that direction as seen from this issue (the type's outward text if this issue is
+   the source, the inward text if it is the target), such as "is duplicated by".
 
-- `r` moves focus to the relationships. `j`/`k` and arrow keys move between
-  them. `Enter` opens one. Back and forward return to the previous issue and
-  position in the relationships.
-- The palette can open the parent, first child or first open blocker.
-- Issues that are not saved locally say so. Offer "Open in Jira" for them. The
-  app can also try to load their details.
-- Show when link data may be old.
+- **Entries.** Each has the key (or `an issue that is not saved` if no key is known), title, status, an accessible name, and a stable
+  entry ID (an issue can be in two sections). A saved issue's data wins over what a link said. An issue that is not saved says
+  `Not saved here` and, if a link told us about it, when ("What the link says is from 10:32. It may be old."). Nothing is
+  scanned: a parent with 500 children is one range of `issues_parent` (plan tests in `ext/jira/tests/relations.rs`).
+- `r` moves focus to the relationships (list or details). `j`/`k` and the arrow keys move the cursor between entries, `Enter` opens
+  one, and a press opens it too. This is the action context `relations`: it exists only while the relationships have the focus,
+  so the arrow keys still scroll the pane at any other time. Moving the cursor never changes or scrolls the list. `Esc` goes
+  one step at a time: relationships, the rest of the pane, the list.
+- **The shown issue** can differ from the list's selection. It follows the selection (a new selection, also a press on the selected
+  row, shows that row again). Opening an entry sets it: if the rows show the issue, the list selects it. If it is under closed
+  rows, they open as if the person opened them (the saved closed rows; while a filter is on, the filter's temporary closed rows),
+  but only if that makes the issue show (a trial read decides, so nothing changes otherwise). Filters, view and saved choices
+  never change. If the view cannot show the issue, the pane shows it alone and says so (Rust's sentence). Cmd+R, `o` and
+  Cmd+Shift+C act on the shown issue when the details have the focus, and on the selected row when the list does. The pane's own
+  buttons always act on the shown issue.
+- **Back and forward** (`Go back`, `Go forward`: `Cmd+[`, `Cmd+]`, global; buttons in the pane) return to the issue and to the place
+  in the pane: the entry that had the cursor and the scroll position. Rules (`src/issues/history.ts`): a step is an issue ID and
+  its place; only IDs, in memory, at most 100 (the oldest go first). Opening an issue on purpose (an entry, a palette action, Enter
+  in the list) is a step at once. Moving the selection by hand is a step only if the issue stays shown for 700 ms, so a quick
+  j or k never fills the history. A new step after going back drops the forward history. An issue that is gone shows what is
+  known (it never becomes another issue).
+- The palette has "Open the parent", "Open the first child" and "Open the first open blocker" (no keys). Each is disabled if Rust
+  has no such issue.
+- **Issues that are not saved here** (a link target in another project, say) open in the pane with what the link says, marked as
+  not saved here. "Open in Jira" is offered if the key is known. The app also loads their details, under the rules of 4.1
+  (account, hold, pause, one fetch, 300 ms wait, one save), but ONLY for an issue that a saved link names: `store/details.rs`
+  accepts an issue that is a row of `issues` or an end of a saved link, and a full sync's `remove_orphans` deletes those details
+  when the link goes. A parent that is not saved is "not available" by definition, so it is not loaded.
 
 ## Not included
 
@@ -257,7 +287,7 @@ between sprints, the backlog and board columns.
 | Sync | Parent and link changes in delta and full syncs. Full sync corrects missed changes. Failures change nothing |
 | Tree | Sorting, filters with parents, counts, saved open rows, selection after an update, hidden selection, switching layouts |
 | Blockers | Open, done, mixed, unknown, not saved locally |
-| Use | Keyboard, mouse, accessibility, offline, back and forward |
+| Use | Keyboard, mouse, accessibility, offline, back and forward (`src/issues/relations.test.tsx`, `history.test.ts`, `relations-actions.test.ts`; end to end: scenario `relations`. Written, not run) |
 | Speed | A 5,000-issue tree with at least 4 levels, one parent with 500 children, and many links |
 
 Add these cases to the mock server's data. ghit's fixture has no parents or

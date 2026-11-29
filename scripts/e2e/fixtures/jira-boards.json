@@ -1,0 +1,701 @@
+{
+  "note": "Made-up data and a fake token for the boards and sprints (story 7.1). \"boards\" is optional: a fixture without it answers 404 on every board route, like a site without Jira Software. The board list, the configuration and the sprint and issue lists all read it. A field left out of an issue is ABSENT in the reply; null is NULL. Times like @now-6d are resolved when a request arrives.",
+  "auth": {
+    "email": "e2e@example.test",
+    "token": "FAKE-proji-e2e-token-boards-7b2e"
+  },
+  "myself": {
+    "accountId": "acc-e2e-0001",
+    "displayName": "E2E Tester",
+    "emailAddress": "e2e@example.test",
+    "active": true
+  },
+  "page_size": 2,
+  "projects": {
+    "APP": {
+      "short": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform"
+      },
+      "full": {
+        "id": "10001",
+        "key": "APP",
+        "name": "App Platform",
+        "projectTypeKey": "software"
+      }
+    },
+    "OPS": {
+      "short": {
+        "id": "10002",
+        "key": "OPS",
+        "name": "Operations"
+      },
+      "full": {
+        "id": "10002",
+        "key": "OPS",
+        "name": "Operations",
+        "projectTypeKey": "software"
+      }
+    },
+    "WEB": {
+      "short": {
+        "id": "10003",
+        "key": "WEB",
+        "name": "Web Studio"
+      },
+      "full": {
+        "id": "10003",
+        "key": "WEB",
+        "name": "Web Studio",
+        "projectTypeKey": "software"
+      }
+    }
+  },
+  "fields": [
+    {
+      "id": "summary",
+      "name": "Summary",
+      "custom": false,
+      "schema": {
+        "type": "string",
+        "system": "summary"
+      }
+    },
+    {
+      "id": "customfield_10002",
+      "name": "Story points",
+      "custom": true,
+      "schema": {
+        "type": "number",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float",
+        "customId": 10002
+      }
+    },
+    {
+      "id": "customfield_10004",
+      "name": "Shirt size",
+      "custom": true,
+      "schema": {
+        "type": "number",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float",
+        "customId": 10004
+      }
+    }
+  ],
+  "issues": [
+    {
+      "id": "8001",
+      "key": "APP-201",
+      "project": "APP",
+      "fields": {
+        "summary": "Board work",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10000",
+          "name": "Epic",
+          "hierarchyLevel": 1,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-120d",
+        "updated": "@now-2d"
+      }
+    },
+    {
+      "id": "8002",
+      "key": "APP-202",
+      "project": "APP",
+      "fields": {
+        "summary": "Rank the cards",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [
+          "board"
+        ],
+        "assignee": {
+          "accountId": "acc-ada-0002",
+          "displayName": "Ada Lovelace"
+        },
+        "created": "@now-60d",
+        "updated": "@now-1d",
+        "customfield_10002": 3
+      },
+      "parent": "8001"
+    },
+    {
+      "id": "8003",
+      "key": "APP-203",
+      "project": "APP",
+      "fields": {
+        "summary": "Count the columns",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-55d",
+        "updated": "@now-1d",
+        "customfield_10002": 0
+      },
+      "parent": "8001"
+    },
+    {
+      "id": "8004",
+      "key": "APP-204",
+      "project": "APP",
+      "fields": {
+        "summary": "Show the points",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [
+          "ui"
+        ],
+        "assignee": null,
+        "created": "@now-50d",
+        "updated": "@now-1d",
+        "customfield_10002": 2.5
+      },
+      "parent": "8001"
+    },
+    {
+      "id": "8005",
+      "key": "APP-205",
+      "project": "APP",
+      "fields": {
+        "summary": "No estimate yet",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-45d",
+        "updated": "@now-1d",
+        "customfield_10002": null
+      },
+      "parent": "8001"
+    },
+    {
+      "id": "8006",
+      "key": "APP-206",
+      "project": "APP",
+      "fields": {
+        "summary": "A task with another estimate field",
+        "status": {
+          "id": "4",
+          "name": "In Review",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10002",
+          "name": "Task",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-40d",
+        "updated": "@now-1d",
+        "customfield_10004": 3
+      }
+    },
+    {
+      "id": "8007",
+      "key": "APP-207",
+      "project": "APP",
+      "fields": {
+        "summary": "A status no column maps",
+        "status": {
+          "id": "7",
+          "name": "Waiting",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10002",
+          "name": "Task",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-35d",
+        "updated": "@now-1d",
+        "customfield_10002": 1
+      }
+    },
+    {
+      "id": "8008",
+      "key": "OPS-301",
+      "project": "OPS",
+      "fields": {
+        "summary": "Roll out the board",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [
+          "release"
+        ],
+        "assignee": null,
+        "created": "@now-80d",
+        "updated": "@now-3d",
+        "customfield_10002": 5
+      }
+    },
+    {
+      "id": "8009",
+      "key": "WEB-401",
+      "project": "WEB",
+      "fields": {
+        "summary": "Board-only work in another project",
+        "status": {
+          "id": "3",
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-30d",
+        "updated": "@now-1d",
+        "customfield_10002": 8
+      }
+    }
+  ],
+  "boards": {
+    "board_page_size": 2,
+    "sprint_page_size": 2,
+    "issue_page_size": 2,
+    "items": [
+      {
+        "id": 11,
+        "name": "Apollo",
+        "type": "scrum",
+        "location": {
+          "projectId": 10001,
+          "projectKey": "APP",
+          "projectName": "App Platform"
+        },
+        "columnConfig": {
+          "constraintType": "issueCount",
+          "columns": [
+            {
+              "name": "To Do",
+              "statuses": [
+                {
+                  "id": "1"
+                }
+              ]
+            },
+            {
+              "name": "In Progress",
+              "min": 1,
+              "max": 2,
+              "statuses": [
+                {
+                  "id": "3"
+                }
+              ]
+            },
+            {
+              "name": "In Review",
+              "statuses": [
+                {
+                  "id": "4"
+                }
+              ]
+            },
+            {
+              "name": "Done",
+              "statuses": [
+                {
+                  "id": "5"
+                }
+              ]
+            }
+          ]
+        },
+        "estimation": {
+          "type": "field",
+          "field": {
+            "fieldId": "customfield_10002",
+            "displayName": "Story points"
+          }
+        },
+        "ranking": {
+          "rankCustomFieldId": 10020
+        },
+        "issues": [
+          "8002",
+          "8003",
+          "8004",
+          "8005",
+          "8006",
+          "8007",
+          "8008",
+          "8009"
+        ],
+        "backlog": [
+          "8003",
+          "8005",
+          "8006"
+        ],
+        "sprints": [
+          {
+            "id": 41,
+            "name": "Sprint 7",
+            "state": "active",
+            "position": 3,
+            "issues": [
+              "8003"
+            ]
+          },
+          {
+            "id": 42,
+            "name": "Sprint 8",
+            "state": "active",
+            "position": 1,
+            "startDate": "@now-6d",
+            "endDate": "@now+4d",
+            "goal": "Finish the board",
+            "issues": [
+              "8002",
+              "8004"
+            ]
+          },
+          {
+            "id": 44,
+            "name": "Sprint 9",
+            "state": "future",
+            "position": 2,
+            "startDate": "@now+5d",
+            "endDate": "@now+15d",
+            "goal": "Collections",
+            "issues": [
+              "8005"
+            ]
+          },
+          {
+            "id": 43,
+            "name": "Sprint 10",
+            "state": "future",
+            "position": 5,
+            "startDate": "@now+16d",
+            "endDate": "@now+26d",
+            "goal": "Polish",
+            "issues": []
+          },
+          {
+            "id": 47,
+            "name": "Sprint 1",
+            "state": "closed",
+            "position": 4,
+            "startDate": "@now-120d",
+            "endDate": "@now-110d",
+            "completeDate": "@now-100d",
+            "goal": "First steps",
+            "issues": []
+          },
+          {
+            "id": 49,
+            "name": "Sprint 2",
+            "state": "closed",
+            "position": 6,
+            "startDate": "@now-150d",
+            "endDate": "@now-140d",
+            "completeDate": "@now-130d",
+            "goal": "Second steps",
+            "issues": []
+          },
+          {
+            "id": 45,
+            "name": "Sprint 3",
+            "state": "closed",
+            "position": 7,
+            "startDate": "@now-90d",
+            "endDate": "@now-80d",
+            "completeDate": "@now-70d",
+            "goal": "Third steps",
+            "issues": []
+          },
+          {
+            "id": 48,
+            "name": "Sprint 4",
+            "state": "closed",
+            "position": 8,
+            "startDate": "@now-60d",
+            "endDate": "@now-50d",
+            "completeDate": "@now-40d",
+            "goal": "Fourth steps",
+            "issues": []
+          },
+          {
+            "id": 46,
+            "name": "Sprint 5",
+            "state": "closed",
+            "position": 9,
+            "startDate": "@now-30d",
+            "endDate": "@now-20d",
+            "completeDate": "@now-10d",
+            "goal": "Fifth steps",
+            "issues": [
+              "8008",
+              "8009"
+            ]
+          },
+          {
+            "id": 50,
+            "name": "Sprint 6",
+            "state": "closed",
+            "position": 10,
+            "startDate": "@now-220d",
+            "endDate": "@now-210d",
+            "completeDate": "@now-200d",
+            "goal": "Sixth steps",
+            "issues": []
+          }
+        ]
+      },
+      {
+        "id": 12,
+        "name": "Beacon",
+        "type": "scrum",
+        "location": {
+          "projectId": 10001,
+          "projectKey": "APP",
+          "projectName": "App Platform"
+        },
+        "columnConfig": {
+          "constraintType": "issueCountExclSubs",
+          "columns": [
+            {
+              "name": "Backlog",
+              "statuses": []
+            },
+            {
+              "name": "To Do",
+              "statuses": [
+                {
+                  "id": "1"
+                }
+              ]
+            },
+            {
+              "name": "Doing",
+              "statuses": [
+                {
+                  "id": "3"
+                }
+              ]
+            },
+            {
+              "name": "In Review",
+              "statuses": [
+                {
+                  "id": "4"
+                }
+              ]
+            },
+            {
+              "name": "Done",
+              "max": 1,
+              "statuses": [
+                {
+                  "id": "5"
+                }
+              ]
+            }
+          ]
+        },
+        "estimation": {
+          "type": "issueCount"
+        },
+        "ranking": {
+          "rankCustomFieldId": 10021
+        },
+        "issues": [
+          "8005",
+          "8002"
+        ],
+        "backlog": [],
+        "sprints": []
+      },
+      {
+        "id": 13,
+        "name": "Cobalt",
+        "type": "kanban",
+        "location": {
+          "projectId": 10002,
+          "projectKey": "OPS",
+          "projectName": "Operations"
+        },
+        "columnConfig": {
+          "constraintType": "none",
+          "columns": [
+            {
+              "name": "To Do",
+              "statuses": [
+                {
+                  "id": "1"
+                }
+              ]
+            },
+            {
+              "name": "Doing",
+              "statuses": [
+                {
+                  "id": "3"
+                },
+                {
+                  "id": "4"
+                }
+              ]
+            },
+            {
+              "name": "Done",
+              "min": 1,
+              "statuses": [
+                {
+                  "id": "5"
+                }
+              ]
+            }
+          ]
+        },
+        "estimation": {
+          "type": "none"
+        },
+        "ranking": {
+          "rankCustomFieldId": 10022
+        },
+        "issues": [
+          "8001",
+          "8007",
+          "8009"
+        ],
+        "backlog": [
+          "8001",
+          "8009"
+        ]
+      },
+      {
+        "id": 14,
+        "name": "Delta",
+        "type": "simple",
+        "location": {
+          "projectId": 10001,
+          "projectKey": "APP",
+          "projectName": "App Platform"
+        },
+        "columnConfig": {
+          "columns": [
+            {
+              "name": "To Do",
+              "statuses": [
+                {
+                  "id": "1"
+                }
+              ]
+            },
+            {
+              "name": "Done",
+              "statuses": [
+                {
+                  "id": "4"
+                },
+                {
+                  "id": "5"
+                }
+              ]
+            }
+          ]
+        },
+        "estimation": {
+          "type": "field",
+          "field": {
+            "fieldId": "customfield_10004",
+            "displayName": "Shirt size"
+          }
+        },
+        "ranking": {
+          "rankCustomFieldId": 10023
+        },
+        "issues": [
+          "8006"
+        ],
+        "backlog": [
+          "8006"
+        ]
+      }
+    ]
+  }
+}

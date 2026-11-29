@@ -7,18 +7,27 @@
 import type { ActiveFilter, Choice, ChoiceList, ChoicesQuery, FilterInfo, FilterKind, Filters, KindInfo, SortInfo, SortKey } from "jira";
 
 import { FILTER_FIELD } from "./choices";
+import { type Marks } from "./sample-blocks";
 import type { Sample } from "./sample-data";
 
-const KINDS: readonly FilterKind[] = ["status", "assignee", "label", "version"];
-const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", epic: "Epic" };
+const KINDS: readonly FilterKind[] = ["status", "assignee", "label", "version", "blocked"];
+const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", blocked: "Blocked", epic: "Epic" };
 const FIELD = FILTER_FIELD;
+/** The three choices of the Blocked type: ID, text, detail. They always show, and there is no "none". */
+const BLOCKED_CHOICES = [
+  { id: "blocked:blocked", text: "Blocked", detail: "Has an open blocker" },
+  { id: "blocked:blocking", text: "Blocking", detail: "Blocks unfinished work" },
+  { id: "blocked:unknown", text: "Unknown", detail: "Blocked state is not known" },
+] as const;
 /** The made-up site's priority order, highest first. */
 const PRIORITIES = ["Highest", "High", "Medium", "Low"];
 const NONE = "none";
 
 /** The choice IDs that a sample has for a type. `null`: unknown. */
-function values(sample: Sample, kind: FilterKind): string[] | null {
+function values(sample: Sample, kind: FilterKind, marks: Marks): string[] | null {
   switch (kind) {
+    case "blocked":
+      return [marks.blocked !== null ? "blocked:blocked" : "", marks.blocking !== null ? "blocked:blocking" : "", marks.unknown !== null ? "blocked:unknown" : ""].filter((id) => id !== "");
     case "status":
       return [`status:${sample.category}:${sample.status}`];
     case "assignee":
@@ -33,13 +42,13 @@ function values(sample: Sample, kind: FilterKind): string[] | null {
 }
 
 /** True if the sample passes every type that has a choice. */
-export function passes(sample: Sample, filters: Filters): boolean {
+export function passes(sample: Sample, filters: Filters, marks: Marks): boolean {
   return KINDS.every((kind) => {
     const chosen = filters[FIELD[kind]];
     if (chosen.length === 0) return true;
-    const have = values(sample, kind);
+    const have = values(sample, kind, marks);
     if (have === null) return false;
-    return chosen.some((id) => (id === NONE ? have.length === 0 : have.includes(id)));
+    return chosen.some((id) => (id === NONE ? kind !== "blocked" && have.length === 0 : have.includes(id)));
   });
 }
 
@@ -91,7 +100,7 @@ interface Entry {
   none: boolean;
 }
 
-function entries(samples: readonly Sample[], kind: FilterKind): Entry[] {
+function entries(samples: readonly Sample[], kind: FilterKind, marks: Map<string, Marks>): Entry[] {
   const table = new Map<string, Entry>();
   const bump = (id: string, text: string, detail: string | null, none = false) => {
     const entry = table.get(id) ?? { id, text, detail, count: 0, none };
@@ -99,6 +108,7 @@ function entries(samples: readonly Sample[], kind: FilterKind): Entry[] {
     table.set(id, entry);
   };
   for (const s of samples) {
+    if (kind === "blocked") for (const id of values(s, kind, marks.get(s.id) ?? { blocked: null, unknown: null, blocking: null }) ?? []) bump(id, BLOCKED_CHOICES.find((c) => c.id === id)!.text, BLOCKED_CHOICES.find((c) => c.id === id)!.detail);
     if (kind === "status") bump(`status:${s.category}:${s.status}`, s.status, s.category === "new" ? "To do" : s.category === "done" ? "Done" : "In progress");
     if (kind === "assignee") (s.assignee === undefined ? bump(NONE, "Unassigned", null, true) : bump(`user:${s.assignee.id}`, s.assignee.name, null));
     if (kind === "label") {
@@ -110,19 +120,23 @@ function entries(samples: readonly Sample[], kind: FilterKind): Entry[] {
       for (const v of s.versions) bump(`version:${v.id}`, v.name, s.project === "1" ? "APP" : "OPS");
     }
   }
-  if (kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version", epic: "No epic" }[kind], detail: null, count: 0, none: true });
+  if (kind === "blocked") {
+    for (const c of BLOCKED_CHOICES) if (!table.has(c.id)) table.set(c.id, { id: c.id, text: c.text, detail: c.detail, count: 0, none: false });
+    return BLOCKED_CHOICES.map((c) => table.get(c.id)!);
+  }
+  if (kind !== "epic" && kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
   return [...table.values()].sort((a, b) => Number(b.none) - Number(a.none) || a.text.toLowerCase().localeCompare(b.text.toLowerCase()) || a.id.localeCompare(b.id));
 }
 
 const issues = (n: number) => (n === 1 ? "1 issue" : `${n} issues`);
 
 /** The words for a value that no issue has any more. */
-const missingText = (kind: FilterKind, id: string) => (kind === "assignee" ? "Unknown person" : kind === "version" ? "Unknown version" : kind === "status" ? id.split(":").slice(2).join(":") : id.replace(/^label:/, ""));
+const missingText = (kind: FilterKind, id: string) => (kind === "assignee" ? "Unknown person" : kind === "version" ? "Unknown version" : kind === "blocked" ? "Unknown choice" : kind === "status" ? id.split(":").slice(2).join(":") : id.replace(/^label:/, ""));
 
 /** `ChoicesQuery` answered from the samples of the view. */
-export function choiceList(samples: readonly Sample[], query: ChoicesQuery, revision: number): ChoiceList {
+export function choiceList(samples: readonly Sample[], query: ChoicesQuery, revision: number, marks: Map<string, Marks>): ChoiceList {
   const needle = query.text.trim().toLowerCase();
-  const found = entries(samples, query.kind);
+  const found = entries(samples, query.kind, marks);
   const hit = (text: string, detail: string | null) => needle === "" || text.toLowerCase().includes(needle) || (detail ?? "").toLowerCase().includes(needle);
   const choices: Choice[] = found
     .filter((e) => hit(e.text, e.detail))
@@ -156,10 +170,10 @@ export function choiceList(samples: readonly Sample[], query: ChoicesQuery, revi
 }
 
 /** The chips and the types of a read. */
-export function filterInfo(samples: readonly Sample[], filters: Filters): FilterInfo {
+export function filterInfo(samples: readonly Sample[], filters: Filters, marks: Map<string, Marks>): FilterInfo {
   const chips: ActiveFilter[] = [];
   for (const kind of KINDS) {
-    const found = entries(samples, kind);
+    const found = entries(samples, kind, marks);
     for (const id of filters[FIELD[kind]]) {
       const entry = found.find((e) => e.id === id);
       const words = entry === undefined ? `${missingText(kind, id)} (no longer available)` : kind === "version" && entry.detail !== null ? `${entry.text} (${entry.detail})` : entry.text;

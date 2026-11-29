@@ -1,7 +1,10 @@
 //! Reads the saved issues into plain nodes, in one read transaction. Only the columns that a row
-//! needs: no description, no links.
+//! needs: no description. The blocker links and the link targets are read in the same transaction,
+//! with only the columns the blocker rules need, and turned into the markers of each node.
 
+use crate::blockers::{IssueInput, LinkInput, is_blocker_type};
 use crate::store::{Store, StoreError};
+use crate::views::blocks::{self, Block, CLEAR};
 
 /// One saved issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +89,16 @@ pub struct Loaded {
     pub projects: Vec<Project>,
     /// The issues, in no useful order. Layouts sort them with `rank`.
     pub nodes: Vec<Node>,
+    /// The blocked, blocking and unknown markers of each node, in the order of `nodes`. Empty
+    /// means no marker for anyone.
+    pub blocks: Vec<Block>,
+}
+
+impl Loaded {
+    /// The markers of the node at `at`.
+    pub fn block(&self, at: usize) -> &Block {
+        self.blocks.get(at).unwrap_or(&CLEAR)
+    }
 }
 
 const ISSUES: &str = "
@@ -112,12 +125,45 @@ fn parse_versions(text: Option<String>) -> Option<Vec<VersionRef>> {
 
 /// Reads the state, the projects and the issues.
 pub fn load(store: &Store) -> Result<Loaded, StoreError> {
-    store.read(load_in)
+    let raw = store.read(read_in)?;
+    Ok(finish(raw))
 }
 
-/// The same read inside a transaction that the caller opened, so that it can read more in the same
-/// snapshot (the timeline also reads the links).
-pub fn load_in(tx: &rusqlite::Transaction<'_>) -> Result<Loaded, StoreError> {
+/// What one read transaction returns, before the markers are worked out. The timeline reads it in its own
+/// transaction and calls [`finish`] after the transaction ends.
+#[derive(Debug, Clone)]
+pub struct Raw {
+    /// The revision.
+    pub revision: i64,
+    /// The account of the saved data.
+    pub account_id: Option<String>,
+    /// When the last good sync started.
+    pub last_started_at: Option<String>,
+    /// The saved projects, by key.
+    pub projects: Vec<Project>,
+    /// The issues.
+    pub nodes: Vec<Node>,
+    /// The blocker links (only four columns).
+    pub links: Vec<LinkInput>,
+    /// What links say about issues that are not saved.
+    pub targets: Vec<IssueInput>,
+}
+
+/// Works out the markers: pure work, after the read transaction has ended. One index for the whole read.
+pub fn finish(raw: Raw) -> Loaded {
+    let blocks = blocks::compute(&raw.nodes, &raw.links, raw.targets);
+    Loaded {
+        revision: raw.revision,
+        account_id: raw.account_id,
+        last_started_at: raw.last_started_at,
+        projects: raw.projects,
+        nodes: raw.nodes,
+        blocks,
+    }
+}
+
+/// Only reads, inside a transaction that the caller opened, so that it can read more in the same snapshot.
+pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
     let (revision, account_id, last_started_at) = tx.query_row(
         "SELECT revision, account_id, last_started_at FROM sync_state WHERE id = 1",
         [],
@@ -165,12 +211,45 @@ pub fn load_in(tx: &rusqlite::Transaction<'_>) -> Result<Loaded, StoreError> {
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(Loaded {
+    // Only the blocker links (the rule is `blockers::is_blocker_type`), and only four columns.
+    let links = tx
+        .prepare_cached("SELECT id, type_name, source_id, target_id FROM links")?
+        .query_map([], |row| {
+            Ok(LinkInput {
+                id: row.get(0)?,
+                type_name: row.get(1)?,
+                source: row.get(2)?,
+                target: row.get(3)?,
+            })
+        })?
+        .filter(|link| {
+            link.as_ref()
+                .map_or(true, |link| is_blocker_type(&link.type_name))
+        })
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let targets = if links.is_empty() {
+        Vec::new()
+    } else {
+        tx.prepare_cached("SELECT id, key, status_category FROM link_targets")?
+            .query_map([], |row| {
+                Ok(IssueInput {
+                    id: row.get(0)?,
+                    key: row.get(1)?,
+                    status_category: row.get(2)?,
+                    start: None,
+                    due: None,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    Ok(Raw {
         revision,
         account_id,
         last_started_at,
         projects,
         nodes,
+        links,
+        targets,
     })
 }
 

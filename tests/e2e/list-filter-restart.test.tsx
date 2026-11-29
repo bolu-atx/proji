@@ -8,6 +8,8 @@ test("after a restart with no server the saved filter shows the same rows", asyn
   const app = await openAllIssues();
   await app.waitFor("id:filter-chips", { timeout: 60000 });
   expect(app.texts()).toContain("Version: 1.0 (APP)");
+  expect(app.texts()).toContain("Blocked: Blocked"); // story 4.5: the saved Blocked filter
+  expect(app.shows("id:blocked:102") && app.shows("id:blocking:102")).toBe(true); // the markers come from the saved links
   expect(app.shows("id:row:101") && app.shows("id:row:102")).toBe(true);
   expect(app.shows("id:row:103")).toBe(false);
   expect(app.shows("id:row:105")).toBe(false);

@@ -69,6 +69,8 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
     for (let at = kept?.all.find((r) => r.id === id)?.parentRow ?? null; at !== null && at !== undefined; at = kept?.all.find((r) => r.id === at)?.parentRow ?? null) if (at === of) return true;
     return false;
   };
+  /** The blocker links as (blocker ID, blocked ID), from each sample's `blockedBy`. */
+  const pairs = (): [string, string][] => source.samples().flatMap((s) => (s.blockedBy ?? []).map((blocker): [string, string] => [blocker, s.id]));
   const isDone = (id: string) => sample(id)?.category === "done";
 
   const rowsFor = (filter: boolean): ViewRow[] => {
@@ -214,22 +216,21 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
     const lines: WireLine[] = [];
     const markers: WireMarker[] = [];
     const placed = new Map(drawn.map((row) => [row.id, row]));
-    for (const s of kept.samples) {
-      for (const target of s.blocks ?? []) {
-        const a = placed.get(s.id);
-        const b = placed.get(target);
-        if (!request.showAllBlockers && request.selected !== s.id && request.selected !== target) continue;
-        const spanA = span(s.id);
-        const spanB = span(target);
-        const conflict = !isDone(s.id) && spanA.due !== null && spanB.start !== null && spanB.start < spanA.due ? `${sample(target)?.key} starts on ${spanB.start}, before ${s.key} is due on ${spanA.due}` : null;
-        if (a !== undefined && b !== undefined && spanA.due !== null && spanB.start !== null) {
-          lines.push({ fromRow: a.row, toRow: b.row, fromX: (spanA.due + 1 - RANGE_FIRST) * ppd, toX: (spanB.start - RANGE_FIRST) * ppd, fromKey: s.key, toKey: sample(target)!.key, text: `${s.key} blocks ${sample(target)!.key}`, conflict });
-        } else if (a !== undefined || b !== undefined) {
-          const here = (a ?? b)!;
-          const other = a !== undefined ? sample(target) : s;
-          const inOther = other?.project !== undefined && other.project !== kept.project;
-          markers.push({ row: here.row, x: here.shape === "noDates" ? null : here.x, key: other?.key ?? "", reason: inOther ? "anotherProject" : "notInRows", text: inOther ? `${other?.key} is in another project` : `${other?.key} is not in these rows`, conflict });
-        }
+    for (const [blockerId, target] of pairs()) {
+      const s = sample(blockerId);
+      const a = placed.get(blockerId);
+      const b = placed.get(target);
+      if (!request.showAllBlockers && request.selected !== blockerId && request.selected !== target) continue;
+      const spanA = span(blockerId);
+      const spanB = span(target);
+      const conflict = s !== undefined && !isDone(blockerId) && spanA.due !== null && spanB.start !== null && spanB.start < spanA.due ? `${sample(target)?.key} starts on ${spanB.start}, before ${s.key} is due on ${spanA.due}` : null;
+      if (s !== undefined && a !== undefined && b !== undefined && spanA.due !== null && spanB.start !== null) {
+        lines.push({ fromRow: a.row, toRow: b.row, fromX: (spanA.due + 1 - RANGE_FIRST) * ppd, toX: (spanB.start - RANGE_FIRST) * ppd, fromKey: s.key, toKey: sample(target)!.key, text: `${s.key} blocks ${sample(target)!.key}`, conflict });
+      } else if (a !== undefined || b !== undefined) {
+        const here = (a ?? b)!;
+        const other = a !== undefined ? sample(target) : s;
+        const inOther = other?.project !== undefined && other.project !== kept.project;
+        markers.push({ row: here.row, x: here.shape === "noDates" ? null : here.x, key: other?.key ?? "", reason: inOther ? "anotherProject" : "notInRows", text: inOther ? `${other?.key} is in another project` : `${other?.key ?? "an issue that is not saved"} is not in these rows`, conflict });
       }
     }
     return {
@@ -336,13 +337,12 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
     if (s.start !== null && s.due !== null && s.start > s.due) warnings.push(`Start after due: ${words(s.start)} is after ${words(s.due)}`);
     if (s.due !== null && s.due < day(TODAY) && !isDone(row.id)) warnings.push(`Overdue: it was due on ${words(s.due)} and is not done.`);
     const conflicts: string[] = [];
-    for (const blocker of kept.samples) {
-      for (const target of blocker.blocks ?? []) {
-        if (target !== row.id && blocker.id !== row.id) continue;
-        const a = span(blocker.id);
-        const b = span(target);
-        if (!isDone(blocker.id) && a.due !== null && b.start !== null && b.start < a.due) conflicts.push(`${sample(target)?.key} starts on ${b.start}, before ${blocker.key} is due on ${a.due}`);
-      }
+    for (const [blockerId, target] of pairs()) {
+      if (target !== row.id && blockerId !== row.id) continue;
+      const blocker = sample(blockerId);
+      const a = span(blockerId);
+      const b = span(target);
+      if (blocker !== undefined && !isDone(blockerId) && a.due !== null && b.start !== null && b.start < a.due) conflicts.push(`${sample(target)?.key} starts on ${b.start}, before ${blocker.key} is due on ${a.due}`);
     }
     return { row, dates, warnings, conflicts };
   }

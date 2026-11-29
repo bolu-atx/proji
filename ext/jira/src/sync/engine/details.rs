@@ -17,6 +17,9 @@
 //!   sends requests only if the details are missing, are older than [`FRESH_FOR`], or the saved
 //!   issue's `updated` is newer than the one the details were fetched with ([`needs_refresh`]).
 //!   An explicit refresh skips the wait and these checks.
+//! - **Known issues only.** Only a saved issue, or an end of a saved link (story 4.2: the pane opens
+//!   linked issues that are not saved), is fetched. Anything else is `NotSaved`, with no request. The
+//!   same account, hold, pause, one-fetch, wait and save rules apply to both.
 //! - **Save.** One transaction, after every request worked (`store/details.rs`). A failed or
 //!   cancelled fetch changes nothing. The save never touches the issue rows or the revision.
 //! - **Stop.** `Engine::stop` cancels the wait, the request and the save at once. Nothing is left
@@ -177,8 +180,30 @@ impl Engine {
         }
     }
 
-    fn drop_client(&self) {
+    pub(super) fn drop_client(&self) {
         self.gate().cached = None;
+    }
+
+    /// A sync loaded its sign-in again: a kept client with another email or token goes.
+    pub(super) fn drop_client_unless(&self, fresh: &Client) {
+        let mut gate = self.gate();
+        if gate
+            .cached
+            .as_ref()
+            .is_some_and(|kept| !kept.client.same_sign_in(fresh))
+        {
+            gate.cached = None;
+        }
+    }
+
+    /// `client` with a gate that is asked before every send and every retry: closed during a
+    /// hold, and for an automatic refresh also during a pause. The kept client has no gate, so
+    /// the engine does not hold itself.
+    fn gated(self: &Arc<Self>, client: &Client, mode: Mode) -> Client {
+        let engine = self.clone();
+        client.clone().with_gate(Arc::new(move || {
+            engine.hold().is_none() && !(mode == Mode::Auto && engine.pause_why().is_some())
+        }))
     }
 
     fn halt(&self) -> Halt {
@@ -197,7 +222,7 @@ impl Engine {
         }
     }
 
-    fn hold(&self) -> Option<Wait> {
+    pub(super) fn hold(&self) -> Option<Wait> {
         let now = (self.mono)();
         lock_live(&self.live).hold.filter(|wait| wait.mono > now)
     }
@@ -281,7 +306,7 @@ impl Engine {
         let Some(account) = fresh.account_id.clone() else {
             return Err(said(RefreshOutcome::NoAccount, view::no_account_text()));
         };
-        if !fresh.issue_saved {
+        if !fresh.issue_saved && !fresh.link_end {
             return Err(said(RefreshOutcome::NotSaved, view::issue_not_saved_text()));
         }
         if mode == Mode::Auto && !needs_refresh(&fresh, (self.clock)()) {
@@ -301,7 +326,8 @@ impl Engine {
                 view::paused_text(&why, saved_at, &self.shown()),
             ));
         }
-        let (client, start_field) = self.details_client(&account, saved_at, mine).await?;
+        let (client, start_field) = self.details_client(&account, saved_at, mode, mine).await?;
+        let client = self.gated(&client, mode);
         let before = || {
             !self.cancel.is_set()
                 && !mine.is_set()
@@ -317,7 +343,9 @@ impl Engine {
             .await?;
         let detail = match fetched {
             Ok(detail) => detail,
-            Err(FetchError::Stopped) => return Err(self.stopped_flow(mode, saved_at, mine)),
+            Err(FetchError::Stopped | FetchError::Api(ApiError::Held)) => {
+                return Err(self.stopped_flow(mode, saved_at, mine));
+            }
             Err(FetchError::Api(error)) => return Err(self.api_flow(error, false, saved_at)),
         };
         // The save runs unguarded: its hook stops it at the next step, and it rolls back.
@@ -383,6 +411,7 @@ impl Engine {
         self: &Arc<Self>,
         account: &str,
         saved_at: Option<&str>,
+        mode: Mode,
         mine: &Arc<Cancel>,
     ) -> Result<(Client, Option<String>), Flow> {
         let source = self.settings_source.clone();
@@ -438,8 +467,10 @@ impl Engine {
         }
         let settings = Settings::of(&prepared.config);
         let client = prepared.client.clone().with_retry(self.retry.clone());
-        let who = self.guarded(mine, client.myself()).await?;
+        let asking = self.gated(&client, mode);
+        let who = self.guarded(mine, asking.myself()).await?;
         match who {
+            Err(ApiError::Held) => return Err(self.stopped_flow(mode, saved_at, mine)),
             Err(error) => return Err(self.api_flow(error, true, saved_at)),
             Ok(who) if who.account_id != account => {
                 return Err(self.account_flow(SyncError::AccountChanged));
@@ -495,6 +526,8 @@ impl Engine {
         let shown = self.shown();
         match error {
             ApiError::Unauthorized => self.account_flow(SyncError::Api(error, Where::Account)),
+            // Both callers handle `Held` themselves: it only means that a hold or a pause came.
+            ApiError::Held => Flow::Halt(self.halt()),
             ApiError::RateLimited { .. } => {
                 self.fail(&SyncError::Api(error, Where::Account));
                 self.wake_status();

@@ -14,8 +14,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::Transaction;
-
 use crate::blockers::{IssueInput, LinkInput};
 use crate::day::Day;
 use crate::store::{Store, StoreError};
@@ -31,38 +29,14 @@ use crate::views::sort::{self, SortKey};
 use crate::views::tree;
 use crate::views::{self, ViewRow, text};
 
-/// One saved link, as the timeline needs it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LinkRecord {
-    /// Jira's link ID.
-    pub id: String,
-    /// The link type name.
-    pub type_name: String,
-    /// The issue the link starts at.
-    pub source: String,
-    /// The issue the link points to.
-    pub target: String,
-}
-
-/// What a link says about an issue that is not saved.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TargetRecord {
-    /// The issue ID.
-    pub id: String,
-    /// The key, if known.
-    pub key: Option<String>,
-    /// The status category, if known.
-    pub status_category: Option<String>,
-}
-
 /// Everything one read returns.
 pub struct Data {
     /// The issues, the projects and the revision.
     pub loaded: Loaded,
     /// The links.
-    pub links: Vec<LinkRecord>,
+    pub links: Vec<LinkInput>,
     /// What links say about unsaved issues.
-    pub targets: Vec<TargetRecord>,
+    pub targets: Vec<IssueInput>,
 }
 
 /// A prepared timeline: the rules' answer, and what the screen needs around it. Plain data: it is
@@ -84,45 +58,15 @@ pub struct Prepared {
     pub read: TimelineRead,
 }
 
-fn read_links(tx: &Transaction<'_>) -> Result<Vec<LinkRecord>, StoreError> {
-    let mut statement =
-        tx.prepare_cached("SELECT id, type_name, source_id, target_id FROM links ORDER BY id")?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok(LinkRecord {
-                id: row.get(0)?,
-                type_name: row.get(1)?,
-                source: row.get(2)?,
-                target: row.get(3)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-fn read_targets(tx: &Transaction<'_>) -> Result<Vec<TargetRecord>, StoreError> {
-    let mut statement =
-        tx.prepare_cached("SELECT id, key, status_category FROM link_targets ORDER BY id")?;
-    let rows = statement
-        .query_map([], |row| {
-            Ok(TargetRecord {
-                id: row.get(0)?,
-                key: row.get(1)?,
-                status_category: row.get(2)?,
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(rows)
-}
-
-/// Reads the saved issues, links and link targets in one read transaction.
+/// Reads the saved issues, links and link targets in one read transaction. The markers of the blocker rules
+/// are worked out after the transaction ends (`views::load::finish`).
 pub fn read(store: &Store) -> Result<Data, StoreError> {
-    store.read(|tx| {
-        Ok(Data {
-            loaded: load::load_in(tx)?,
-            links: read_links(tx)?,
-            targets: read_targets(tx)?,
-        })
+    let raw = store.read(load::read_in)?;
+    let (links, targets) = (raw.links.clone(), raw.targets.clone());
+    Ok(Data {
+        loaded: load::finish(raw),
+        links,
+        targets,
     })
 }
 
@@ -165,13 +109,7 @@ fn others_of(
     for target in &data.targets {
         let id = target.id.as_str();
         if wanted.contains(id) && !in_timeline.contains_key(id) && seen.insert(id) {
-            out.push(IssueInput {
-                id: target.id.clone(),
-                key: target.key.clone(),
-                status_category: target.status_category.clone(),
-                start: None,
-                due: None,
-            });
+            out.push(target.clone());
         }
     }
     out
@@ -213,7 +151,9 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
         .map(|node| project.is_some() && views::matches(loaded, node, &view))
         .collect();
     let member_count = members.iter().filter(|&&yes| yes).count();
-    let filters = &query.filters;
+    // The timeline offers label and epic only: any other saved type never filters here.
+    let offered = query.filters.only(&crate::views::filter::TIMELINE_KINDS);
+    let filters = &offered;
     let filtered = filters.is_active();
     let epics = (!filters.epics.is_empty()).then(|| crate::views::epic::index(loaded, &members));
     let in_view: Vec<bool> = if filtered {
@@ -226,7 +166,7 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
                 if !member {
                     return false;
                 }
-                let mut facts = views::facts(node);
+                let mut facts = views::facts(node, loaded.block(at));
                 facts.epics = epics.as_ref().and_then(|index| epics_of(index, loaded, at));
                 filter::matches(filters, &facts)
             })
@@ -308,16 +248,7 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
         .flat_map(|link| [link.source.as_str(), link.target.as_str()])
         .collect();
     let others = others_of(data, &by_issue, &wanted);
-    let links: Vec<LinkInput> = data
-        .links
-        .iter()
-        .map(|link| LinkInput {
-            id: link.id.clone(),
-            type_name: link.type_name.clone(),
-            source: link.source.clone(),
-            target: link.target.clone(),
-        })
-        .collect();
+    let links: Vec<LinkInput> = data.links.clone();
     let first = shown.rows.first().map(|row| row.id.clone());
     let selected_id = pick(
         query.selected.as_deref(),

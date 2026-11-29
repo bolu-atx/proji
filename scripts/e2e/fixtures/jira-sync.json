@@ -124,6 +124,7 @@
       "fields": {
         "summary": "Platform epic",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -148,6 +149,7 @@
       "fields": {
         "summary": "Story under the epic",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -181,6 +183,7 @@
       "fields": {
         "summary": "Blocked by the story",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -207,6 +210,7 @@
       "fields": {
         "summary": "Parent that does not exist",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -232,6 +236,7 @@
       "fields": {
         "summary": "Will move to OPS",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -256,6 +261,7 @@
       "fields": {
         "summary": "Closed 89 days ago",
         "status": {
+          "id": "5",
           "name": "Done",
           "statusCategory": {
             "key": "done"
@@ -281,6 +287,7 @@
       "fields": {
         "summary": "Closed 91 days ago",
         "status": {
+          "id": "5",
           "name": "Done",
           "statusCategory": {
             "key": "done"
@@ -306,6 +313,7 @@
       "fields": {
         "summary": "Closed 10 days ago",
         "status": {
+          "id": "5",
           "name": "Done",
           "statusCategory": {
             "key": "done"
@@ -331,6 +339,7 @@
       "fields": {
         "summary": "Deep chain child",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -356,6 +365,7 @@
       "fields": {
         "summary": "Chain level 1",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -381,6 +391,7 @@
       "fields": {
         "summary": "Chain level 2",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -406,6 +417,7 @@
       "fields": {
         "summary": "Chain level 3",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"
@@ -430,6 +442,7 @@
       "fields": {
         "summary": "Shares a parent",
         "status": {
+          "id": "3",
           "name": "In Progress",
           "statusCategory": {
             "key": "indeterminate"

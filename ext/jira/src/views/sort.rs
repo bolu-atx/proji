@@ -110,7 +110,7 @@ pub fn info(key: SortKey, reverse: bool) -> SortInfo {
 
 /// `APP-10` as `("APP", 10)`. A key that does not look like that sorts by its whole text after the
 /// numbered keys of its project.
-fn key_parts(key: &str) -> (&str, u64) {
+pub(crate) fn key_parts(key: &str) -> (&str, u64) {
     match key.rsplit_once('-') {
         Some((project, number))
             if !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit()) =>

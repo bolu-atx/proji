@@ -2,6 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::views::blocks::Block;
 use crate::views::load::Node;
 use crate::views::{RowKind, StatusKind, ViewRow};
 
@@ -94,6 +95,8 @@ pub struct Parts<'a> {
     pub warning: Option<&'a str>,
     pub count_tip: Option<&'a str>,
     pub parent_key: &'a str,
+    /// The blocked, blocking and unknown markers of the issue.
+    pub block: &'a Block,
 }
 
 /// One issue row. The caller sets the position fields.
@@ -109,6 +112,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
     if !node.labels.is_empty() {
         name.push_str(&format!(" Labels: {}.", node.labels.join(", ")));
     }
+    name.push_str(&parts.block.name_text());
     if parts.dimmed {
         name.push_str(" Shown only as a parent.");
     }
@@ -140,6 +144,10 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         count_tip: parts.count_tip.map(str::to_owned),
         dimmed: parts.dimmed,
         warning: parts.warning.map(str::to_owned),
+        blocked: parts.block.blocked.clone(),
+        blocked_unknown: parts.block.unknown.clone(),
+        blocking: parts.block.blocking.clone(),
+        below_blocked: None,
         name,
     }
 }

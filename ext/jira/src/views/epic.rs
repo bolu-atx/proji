@@ -12,10 +12,16 @@
 //! | reaches a root (no parent) | the epics found, maybe none: `Some(list)` |
 //! | ends at a parent that is not available or not saved | the epics found so far. With none found, unknown (`None`): the issue is not known to have no epic |
 //! | loops | the epics found before the loop. With none found, unknown |
+//! | passes an issue whose type level is not saved (`Levels` mode) | that issue could be an epic. With no epic found on the chain, unknown. Epics found still match |
+//!
+//! **A missing level.** In `Levels` mode an issue with `type_level` `None` (Jira sent none) is not a known epic and
+//! not a known non-epic. It is never a choice. For the issue itself and for every issue below it, "No epic" needs a
+//! known level on the whole chain: the issue's own missing level counts too, because the issue could be an epic.
 //!
 //! **No level saved.** If no issue of the view has a level, nothing can be an epic. The index then uses
-//! the top-level parents instead (`Mode::TopLevel`): a root of the tree that has saved children. A root
-//! that is alone is "no epic". Every chain ends at a root, so nothing is unknown but loops.
+//! the top-level parents instead (`Mode::TopLevel`): a root of the tree that has saved children AND no parent
+//! at all. An issue whose parent is not available or not saved is not a known top-level parent: it is not a
+//! choice, and its chain is unknown, not "No epic". A root that is alone (no parent, no children) is "no epic".
 //!
 //! Linear in the issues times the depth of the tree. The walk is iterative.
 
@@ -102,7 +108,9 @@ pub fn index(loaded: &Loaded, in_view: &[bool]) -> EpicIndex {
     let is_epic: Vec<bool> = (0..nodes.len())
         .map(|at| match mode {
             Mode::Levels => nodes[at].type_level == Some(1),
-            Mode::TopLevel => link[at].is_none() && has_children[at],
+            Mode::TopLevel => {
+                link[at].is_none() && nodes[at].parent_id.is_none() && has_children[at]
+            }
         })
         .collect();
 
@@ -127,7 +135,8 @@ pub fn index(loaded: &Loaded, in_view: &[bool]) -> EpicIndex {
             match link[current] {
                 Some(parent) => current = parent,
                 None => {
-                    let broken = mode == Mode::Levels && nodes[current].parent_id.is_some();
+                    // The chain ends at a parent that is not available or not saved: nothing is known above it.
+                    let broken = nodes[current].parent_id.is_some();
                     break (Vec::new(), !broken);
                 }
             }
@@ -137,6 +146,10 @@ pub fn index(loaded: &Loaded, in_view: &[bool]) -> EpicIndex {
         for &node in path.iter().rev() {
             if is_epic[node] {
                 answer.0.insert(0, node);
+            }
+            // A level that is not saved could be an epic: with none found, nothing is known.
+            if mode == Mode::Levels && nodes[node].type_level.is_none() {
+                answer.1 = false;
             }
             on_path[node] = false;
             done[node] = Some(answer.clone());

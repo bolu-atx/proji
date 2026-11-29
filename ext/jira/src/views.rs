@@ -7,10 +7,11 @@
 //!
 //! Files: `load` (SQL to plain nodes), `tree` and `status` (the two layouts), `text` (dates and
 //! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems), `sort`
-//! (the four sorts), `filter` (the pure filter rules) and `choices` (the values to choose from, and
+//! (the four sorts), `blocks` (the blocker markers, from the rules in `blockers.rs`), `filter` (the pure filter rules) and `choices` (the values to choose from, and
 //! the words about active filters).
 
 pub mod attention;
+pub mod blocks;
 pub mod choices;
 pub mod epic;
 pub mod filter;
@@ -28,6 +29,7 @@ use nsh_core::prelude::*;
 
 use crate::report::Problem;
 use crate::store::{Store, StoreError};
+use blocks::Marker;
 use choices::{ChoiceList, ChoicesQuery, FilterInfo};
 use filter::{Facts, Filters};
 use load::{Loaded, Node};
@@ -146,6 +148,17 @@ pub struct ViewRow {
     pub dimmed: bool,
     /// A warning for the row, such as `Parent not available`.
     pub warning: Option<String>,
+    /// The issue has at least one open blocker: the count of open blockers and the keys (story
+    /// 4.5). Never set for a done issue.
+    pub blocked: Option<Marker>,
+    /// The blocked state is not known: no open blocker, but one of unknown state. It is never
+    /// shown as unblocked. Never set for a done issue.
+    pub blocked_unknown: Option<Marker>,
+    /// The issue blocks unfinished work: the count and the keys.
+    pub blocking: Option<Marker>,
+    /// A CLOSED parent in the tree: how many issues below it are blocked or unknown. It says
+    /// nothing about the parent itself.
+    pub below_blocked: Option<Marker>,
     /// The name a screen reader says.
     pub name: String,
 }
@@ -293,8 +306,9 @@ fn view_members(loaded: &Loaded, view: &str) -> Vec<bool> {
 }
 
 /// What the filters need to know about one issue.
-pub(crate) fn facts(node: &Node) -> Facts<'_> {
+pub(crate) fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
     Facts {
+        blocks: block.flags(),
         status: status::group_id(
             node.status_category.as_deref(),
             Some(&text::status_name(node)),
@@ -316,13 +330,18 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
     let count = members.iter().filter(|&&yes| yes).count();
     // The issues that show: the view's, and among them the ones that pass every filter. The tree
     // keeps the parents of a match (dimmed), and counts only matches.
-    let filtered = query.filters.is_active();
+    // The list offers only the types of `KINDS`: a saved type that it does not offer (the timeline's epic) never filters here.
+    let list_filters = query.filters.only(&filter::KINDS);
+    let filtered = list_filters.is_active();
     let in_view: Vec<bool> = if filtered {
         loaded
             .nodes
             .iter()
             .zip(&members)
-            .map(|(node, &member)| member && filter::matches(&query.filters, &facts(node)))
+            .enumerate()
+            .map(|(at, (node, &member))| {
+                member && filter::matches(&list_filters, &facts(node, loaded.block(at)))
+            })
             .collect()
     } else {
         members.clone()
@@ -417,7 +436,7 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
         },
         filtered,
         sort: sort::info(query.sort, query.reverse),
-        filters: choices::info(loaded, &members, &query.filters),
+        filters: choices::info(loaded, &members, &list_filters),
         view,
         layout: query.layout,
         title,

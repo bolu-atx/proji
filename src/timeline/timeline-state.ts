@@ -13,16 +13,17 @@
 // that the last frame covers, with a margin of ten rows and a lane width on each side.
 
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { ChoiceList, FilterKind, Filters, MoveKind, SidebarItem, StepKind, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, WireRow } from "jira";
+import type { ViewRow, ChoiceList, FilterKind, Filters, MoveKind, SidebarItem, StepKind, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, WireRow } from "jira";
 
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDetails } from "../issues/details-state";
-import type { TimelineNotes } from "../issues/details-host";
+import type { TimelineDates } from "../issues/details-host";
+import { createShown } from "../issues/relations-state";
 import type { Issues } from "../issues/issues-state";
 import { createReader } from "../issues/read-loop";
 import { createScrollHooks } from "../issues/scroll-hooks";
 import { afterFrame, createScrollTrack } from "../issues/scroll-track";
-import type { Layer } from "../shortcuts/action";
+import type { Context, Layer } from "../shortcuts/action";
 import { DEFAULT_VIEW, loadSaved, NAME_MAX, NAME_MIN, NAME_STEP, parseZoom, saveClosed, saveFilters, saveProject, saveView, type ProjectChoices } from "./choices";
 import { EDGE_ROWS, LINE_POINTS, OVERLAY_BELOW, PAD_ROWS, ROW_H } from "./sizes";
 
@@ -58,7 +59,9 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
 
   /** The timeline's own scroll tracking and hooks: the Issues list has its own, so they never disturb each other. */
   const scroll = { track: createScrollTrack(), hooks: createScrollHooks(), top: () => {}, to: (_y: number) => {} };
-  const focus = { main: () => {}, details: () => {} };
+  const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "timeline" };
+  /** True while the keyboard focus is inside the details that open over the dates (they are inside the main pane). */
+  const overlayFocused = signal(false);
   const session = () => issues.session();
 
   const defaults = (): ProjectChoices => ({ ...DEFAULT_VIEW, closed: [], filters: NO_FILTERS });
@@ -253,10 +256,11 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     return found.stale ? null : (found.row ?? null);
   }
 
+  /** Rust's words about the issue that the pane SHOWS (not the selected row: the two can differ). */
   function refreshSummary() {
     const result = untracked(read);
     const open = session();
-    const id = untracked(selectedId);
+    const id = untracked(shown.id);
     summary.set(result === null || open === null || id === null ? null : open.timelineDetails({ prepared: result.prepared, id }));
   }
 
@@ -414,12 +418,58 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     if (width > 0) untracked(() => move(untracked(current).position === null ? "start" : "clamp", 0, true));
   });
 
+  /** The pane is in use only while this view shows AND its pane is open: nothing else reads relationships, fetches details or adds a step. */
+  const paneOn = () => options.active() && detailsOpen();
+  /** The issue the pane shows and its history: the timeline's OWN, like the list's. An entry opened in the pane selects its row if the
+   * timeline shows it. If not, only the pane changes (Rust's `outsideText` says so): no closed row is opened and no trial
+   * `prepareTimeline` is made, because that would replace the prepared data. */
+  const shown = createShown({
+    session: () => session(),
+    selected: () => selectedId(),
+    revision: () => read()?.revision ?? 0,
+    showInList: (id) => {
+      if (locate(id) === null) return Promise.resolve(false);
+      selectAndShow(id, null);
+      return Promise.resolve(true);
+    },
+    focusDetails: () => focus.details(),
+    enabled: paneOn,
+  });
   const details = createDetails({
     session: () => session(),
-    target: () => summary()?.row.id ?? null,
+    target: shown.id,
     revision: () => read()?.revision ?? 0,
-    enabled: options.active,
+    enabled: paneOn,
   });
+  // Rust's words follow the shown issue, and the prepared data.
+  effect(() => {
+    shown.id();
+    read();
+    untracked(refreshSummary);
+  });
+  /** True while the details or the relationships have the keyboard focus: "Open in Jira", "Copy issue key" and Cmd+R then act on the
+   * shown issue. This includes the details that open over the dates. */
+  const inDetails = () => focus.context() === "details" || focus.context() === "relations" || (untracked(overlay) && overlayFocused());
+  const targetId = (of?: "shown"): string | null => (of === "shown" || inDetails() ? shown.id() : selectedId());
+  /** The key of an issue: the row's, or what Rust said about it if it is not in the timeline. */
+  function keyOf(id: string | null): string | null {
+    if (id === null) return null;
+    read();
+    const result = untracked(read);
+    const open = session();
+    const found = result === null || open === null ? null : open.timelineDetails({ prepared: result.prepared, id });
+    if (found !== null && found !== undefined) return found.row.key;
+    return shown.id() === id ? (shown.relations()?.subject.openKey ?? shown.provisional()?.openKey ?? null) : null;
+  }
+  const targetKey = (of?: "shown") => keyOf(targetId(of));
+  /** Cmd+R's refresh part for the issue this view acts on. */
+  function refreshTarget() {
+    const open = session();
+    const id = untracked(targetId);
+    if (open === null || id === null) return;
+    if (id === untracked(shown.id)) details.refresh();
+    else void open.refreshDetails(id, true).catch(() => {});
+  }
 
   cleanup(() => {
     closed = true;
@@ -449,12 +499,17 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     return "timeline";
   });
 
-  const notes = computed<TimelineNotes | null>(() => {
+  /** The dates for the SHOWN issue only. If the words are for another issue, there are none: one issue's dates are never shown under another. */
+  const dates = computed<TimelineDates | null>(() => {
     const now = summary();
-    return now === null ? null : { dates: now.dates, warnings: now.warnings, conflicts: now.conflicts };
+    const id = shown.id();
+    return now === null || id === null || now.row.id !== id ? null : { dates: now.dates, warnings: now.warnings, conflicts: now.conflicts };
   });
 
   const controls = {
+    /** One shared function opens a key in Jira and one copies it (`issues.act`); this view gives its own target. */
+    openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
+    copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
     /** Next (1) or previous (-1) row. Rust decides, from the rows that show now. */
     move(by: 1 | -1) {
       step(by === 1 ? "next" : "previous");
@@ -494,15 +549,22 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     nameNarrower: () => update({ names: Math.max(NAME_MIN, untracked(current).names - NAME_STEP) }, "view"),
     /** Enter: the details open (beside the dates, or over them in a small window), and take the focus. */
     openDetails() {
-      if (untracked(selectedId) === null) return;
+      const id = untracked(selectedId);
+      if (id === null) return;
       detailsOpen.set(true);
+      shown.fromSelection(id);
+      shown.record(); // opened on purpose: a step of the history at once
       void afterFrame().then(() => focus.details());
     },
     /** Esc in the details: they close, and the focus goes back to the rows. */
     closeDetails() {
+      shown.leave();
+      overlayFocused.set(false);
       detailsOpen.set(false);
       focus.main();
     },
+    /** The keyboard focus came into or left the details that open over the dates. */
+    setOverlayFocus: (inside: boolean) => overlayFocused.set(inside),
     openFilter: filterControls.openFilter,
     clearFilters: filterControls.clear,
     reload() {
@@ -537,9 +599,23 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     mode,
     settings: current,
     selectedId: selectedId as () => string | null,
-    selectedRow: computed(() => summary()?.row ?? null),
-    notes,
+    selectedRow: () => null as ViewRow | null,
+    dates,
     details,
+    shown,
+    rowOf: (id: string): ViewRow | null => (summary()?.row.id === id ? summary()!.row : null),
+    /** Whether the timeline's rows show the issue. It follows the prepared data and the choices. */
+    inRows: (id: string) => {
+      read();
+      current();
+      return locate(id) !== null;
+    },
+    hasShownKey: () => targetKey("shown") !== null,
+    hasTarget: () => targetKey() !== null,
+    /** The pane is open over the dates and its relationships have the focus: the main context is `relations`. */
+    overlayRelations: () => overlay() && detailsOpen() && shown.focused(),
+    refreshTarget,
+    act: issues.act,
     focus,
     scroll,
     readError: readError as () => string | null,
@@ -592,7 +668,7 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     canToggle: () => selectedId() !== null,
     hasFilters: () => hasFilters(current().filters),
     hasNoDatesRows: () => (read()?.noDatesRows ?? 0) > 0,
-    canRefresh: () => details.canRefresh(),
+    canRefresh: () => targetId() !== null,
     ensureFrame,
     flushSave,
     zoomName: computed(() => current().zoom),
