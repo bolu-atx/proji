@@ -1,5 +1,5 @@
 {
- "note": "HOW TO READ: made-up data and a fake token for the whole local Jira. APP is a Scrum project, OPS is a Kanban project (APP-1.. and OPS-1001.. are written by hand, OPS-1.. OPS-300 come from `generate` and have no parents or links), WEB is NOT synced: it is only the far end of parents and links. Issue IDs: APP-n is 20000+n, OPS-10nn is 300nn (OPS-1001 is 30001), WEB-n is 40000+n. Link IDs run from 60001. Times such as @now-3d stay current. DATES (duedate, the start field) are fixed calendar days that were written on `anchor_date` (2026-11-29); scripts/local-jira.sh moves them to today, scripts/e2e/run.sh does not. Labels that start with lj- are handles for tests (a filter on one shows a few rows): lj-tree-a (10 issues), lj-tree-b (9), lj-rel (12), lj-status (6), lj-details (OPS-1011 to OPS-1014), lj-time (APP-22, 23, 26, 30, 31), lj-gone (APP-77), lj-ops (9), lj-labels (APP-70).\nHIERARCHY: initiative at level 2: APP-1. Epics at level 1: APP-2, APP-3, APP-4, APP-5 (done), APP-6 (no children), APP-10 (closed 200 days ago, so context only). Renamed epic type at level 1 ('Feature'): OPS-1001. A type named Epic that is level 0: OPS-1006 (child OPS-1007). Story with no epic: APP-42. No children: APP-6, APP-42. Deep tree (7 levels, more than Jira allows, for the indent rule): APP-1 > APP-2 > APP-16 > APP-18 > APP-19 > APP-20 > APP-21. Parent in a project that is not synced: APP-8 and OPS-1020 under WEB-1 (a context issue shared by both). Parent that Jira says is not available: APP-9 (parent ID 49999, listed in bulk_missing). Parent closed long ago: APP-11 under APP-10. Parent loop (artificial): APP-14 and APP-15. Subtasks: APP-17, 18, 60, OPS-1004, OPS-1027.\nSTATUSES: To Do, In Progress, In Review (APP-26), Backlog (OPS-1026), Done, Won't Do (APP-27, APP-72, OPS-1019, OPS-1027). Two statuses named Blocked in two categories: APP-41 (In Progress category) and OPS-1005 (To Do category). Waiting: APP-45 (APP board: on no column). Waiting for vendor: OPS-1008. Unknown category 'undefined': OPS-1009 (synced) and WEB-4 (link end). A status with no category at all: WEB-5 (link end). Closed recently: APP-13 (20 days ago), APP-17 (8), APP-25 (12), APP-44 (5), APP-73 (89 days: still synced), OPS-1018 (45). Closed long ago and NOT synced: APP-12 (150 days), APP-74 (91 days), OPS-1017 (100 days); APP-10 (200 days) is saved only as a parent.\nBLOCKS (type name, any case): open blocker APP-23 blocks APP-22. Done blocker only (not blocked): APP-25 blocks APP-24. Blocker in a project that is not synced: WEB-3 blocks APP-38. Blocker in another synced project: OPS-1005 blocks APP-39. Several blockers for one issue: APP-37 and OPS-1005 block APP-39; APP-66 (open) and APP-65 (done) block APP-64 (mixed); OPS-1003, OPS-1021 block OPS-1002. Chain: APP-46 > APP-47 > APP-48. Cycle: APP-49 and APP-50 block each other. Unknown blockers: WEB-4 (category undefined) and WEB-5 (no category) block APP-51, which has no open blocker, so its state is unknown. Unavailable blocker (a stub with only an ID and a key, so no status): HID-7 (ID 49998) blocks APP-77, whose state is unknown. Blocked issue below a closed parent: APP-40 below APP-5. Done issue with an open blocker: APP-44 (blocker APP-45). Type name BLOCKS in capitals: OPS-1021 blocks OPS-1002 (counts). Type name Blocker (not a blocker): APP-62 and APP-63. Done blocker from a project that is not synced: WEB-7 blocks OPS-1003. With the whole view: 16 issues are Blocked (the 14 of APP and OPS, and TEAM-5 and TEAM-12), 17 are Blocking (and TEAM-4 and TEAM-11), 2 are Unknown (APP-51, APP-77). Link IDs: see the table at the end of this note.\nOTHER LINKS (hub APP-52): relates to OPS-1010 and is related by APP-56; duplicates APP-57; is duplicated by APP-58; clones APP-59 (type Cloners); documents WEB-2 (custom type Documents, WEB-2 is not synced). APP-52 also has parent APP-2, child APP-60 and the blockers APP-54 (open), WEB-4 (unknown), APP-55 (done) and blocks APP-53.\nDATES: both: APP-2, APP-16, APP-22. Only due: APP-24 (diamond), APP-36, APP-26 (overdue). Only start: APP-35. None, set to null: APP-32. None, not sent: most others. Overdue and open: APP-26 (due 2026-11-20), APP-41 (11-18), OPS-1005 (11-25), OPS-1023. Done late: APP-25 (due 11-14, closed 12 days before the anchor), APP-17, OPS-1022. One day: APP-34. Start after due: APP-33. A child outside its parent's range: APP-30 ends after APP-2 (12-18), APP-31 starts before APP-2 (11-02). Parent with dates only from its children: APP-3 (children APP-24, 25, 28, 29, 32, 33, 34, 35, 36): the valid range is 2026-11-10 (APP-25 start) to 2026-12-20 (APP-24 due); APP-33 (start after due) is invalid and must be ignored. Blocker that ends after the issue it blocks starts: APP-23 (due 12-01) blocks APP-22 (start 11-16); OPS-1024 (due 12-20) blocks OPS-1025 (start 12-05).\nPEOPLE AND FIELDS: the signed-in user (acc-e2e-0001, Local Tester): APP-3, APP-28, APP-29, APP-52, APP-60, OPS-1003, OPS-1013. Two people named Alex Kim: acc-alex-0004 (APP-26, APP-49, APP-50, APP-61, OPS-1010) and acc-alex-0005 (APP-41, APP-71, OPS-1005). Unassigned: APP-6, APP-11, APP-42, OPS-1012, OPS-1026. Names with accents and right to left text: Zoë Müller (APP-4, 37, 39, OPS-1008) and رنا الحداد (APP-51, APP-70, OPS-1007, OPS-1016). Priorities (site order Highest, High, Medium, Low, Lowest, ids 1 to 5): Highest on APP-2, 22, 26, 61, OPS-1005; High on APP-1, 3; Lowest on APP-21, 42, 69. Priority null: APP-67. Priority not sent: APP-68, OPS-1026. Many labels (16): APP-70. Versions: 1.0 of APP (id 700) on APP-2, 13, 16, 22, 52; 1.0 of OPS (id 800, same name) on OPS-1001, 1002, 1003, 1010, 1020; 1.1 (701), 2.0 (702) on APP; 2026.12 (801) on OPS-1005. No version: most issues. Long title: OPS-1015. Emoji and right to left text: OPS-1016. Story points (customfield_10002): 5 (APP-16), 3, 2.5 (APP-23), 0 (APP-24), 0.5 (APP-70), null (APP-27, APP-42), not sent (most tasks and bugs).\nDETAILS: rich text with a heading, marks, lists, task list, table, code block, quote, rule, panel, mention, emoji, date, status lozenge, an image (media) and an unknown node: OPS-1002 and OPS-1011. Empty description (null) and no comments: OPS-1012. Empty document: OPS-1026. Many comments (17, served 5 to a page, so 4 pages): OPS-1013. Text that tries to be HTML or Markdown (must show as plain text): OPS-1014 (title and description), a comment on OPS-1011. Comments on OPS-1002 and OPS-1011.\nBOARDS: board 11 'APP Scrum' (Scrum, estimates in Story points, issue-count limits): sprints 21, 22, 27, 28 closed (4 closed), 23 'Sprint 26' and 24 'Hotfix week' active (two active), 25 'Sprint 27' future with dates, 26 'Sprint 28 (no dates)' future with none, and a backlog (APP-42, 45, 41, 9, 8, 67, 68, 69, 70, 71, 75, 31, 33, 34, 35, 36). Column 'In Progress' has max 3 and sprint 23 has seven cards in it (APP-16, 18, 22, 28, 37, 40, 52): the limit is broken. Column 'To Do' holds APP-23, 29, 60 and WEB-6, column 'Done' holds APP-17 and APP-25. Column 'In Review' has min 1 and max 2 and holds APP-26 and APP-38: met. Column 'Staging' has no statuses and no cards. Last column with statuses: Done (Done and Won't Do). Unmapped statuses (on no column): Blocked, Waiting, and every OPS-only status: APP-41, APP-45. Estimates: 5, 3, 2.5, 0, 0.5, null (APP-27, APP-42), not sent. An issue in two sprints' lists: APP-26 (sprints 22 and 23) and APP-17 (sprints 21 and 23). A board issue from another project: WEB-6 (in sprint 23). An issue on the board that is not synced (closed long ago): APP-12 (sprint 28). Board 12 'APP Bugs (counts issues)' (Scrum, estimation issueCount, one active sprint 29, constraint issueCountExclSubs). Board 13 'OPS Flow' (Kanban, no sprints, no estimates, about 280 issues, so board pages of 40).\nPAGING: search 25 to a page; boards 2, sprints 3, board issues 40, comments 5, priorities 2 to a page. OPS has 258 generated issues (300 made, 42 closed long ago and not synced) in addition to the hand-written ones.\nSYNC COUNTS (by hand, see the checks in the report): 115 hand-written issues are in the sync scope (71 in APP, 26 in OPS, 15 in TEAM, 3 in LAB) plus 258 generated in OPS = 373 issues; 2 context issues (WEB-1 and APP-10); so 375 rows, and 37 links. Four projects are synced: APP, OPS, TEAM, LAB.\nTEAM (team-managed, id 10004, 15 issues, IDs 70001 to 70015): Epics TEAM-1 and TEAM-2 (level 1), Stories TEAM-3, 7, 13 and Tasks TEAM-4, 5, 8, 10, 11, 12, 15 (level 0), Subtasks TEAM-6, 9, 14 (level -1). Epic > story: TEAM-3 under TEAM-1, TEAM-7 under TEAM-2. Epic > task: TEAM-4, 5, 15 under TEAM-1, TEAM-8 under TEAM-2. Story > subtask: TEAM-6 under TEAM-3, TEAM-9 under TEAM-7. No parent: tasks TEAM-10, 11, 12, story TEAM-13, one subtask TEAM-14. Every type uses the same four statuses (ids 10031 To Do, 10032 In Progress, 10033 In Review, 10034 Done). Done: TEAM-3 and TEAM-6 (12 days ago). Due dates: TEAM-1 (12-14), 4 (12-05), 8 (12-18), 12 (12-22); no start dates, no assignees, no versions. Links (type IDs 10300 to 10303): Blocks TEAM-11 > TEAM-12 and TEAM-4 > TEAM-5, Cloners TEAM-14 > TEAM-10, Duplicate TEAM-10 > TEAM-12, Relates TEAM-1 > TEAM-2 (link IDs 60033 to 60037). Comments: TEAM-4 (2), TEAM-7 (1). Board 31 'Team Garden board' (type simple, one column for each status, constraint none, no limits, estimates in customfield_10040 'Story point estimate' with null on TEAM-5, 9, 14, ranking field 10050): active sprint 41 holds TEAM-4 and TEAM-7, future sprint 42 is empty, the backlog holds TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15, and TEAM-3 and TEAM-6 (done) are on the board but in no list. No issue is in two open lists. LAB (team-managed, id 10005, IDs 80001 to 80003): board 32 'Lab Notes board' is a simple board whose sprint request answers 400 ('sprints_status': 400, handled by mock_boards.py). That 400 is a GUESS for a board without sprints: it has not been seen on a real site. The app should save the problem code no_sprints.\nWRITES (the local test server only): status changes: 11 Start progress (to In Progress), 41 Send to review (to In Review), 22 Won't do (to Won't Do), 51 Block (to Blocked), 21 Close issue (needs a resolution: a change that needs fields), 61 Needs a screen (has a screen), 31 Reopen (not available). Assignable people: Local Tester (acc-e2e-0001), Ada Lovelace (acc-ada-0002, active) and an inactive Ada Lovelace (acc-ada-0099), two active Alex Kim (acc-alex-0004, acc-alex-0005), Zoë Müller, a person with no accountId. Comments start at ID 9000. Moves between sprints, the backlog and board columns and ranking use the boards above.\nLINK IDS: 60001 Blocks APP-23 > APP-22, 60002 Blocks APP-25 > APP-24, 60003 Blocks WEB-3 > APP-38, 60004 Blocks OPS-1005 > APP-39, 60005 Blocks APP-37 > APP-39, 60006 Blocks APP-41 > APP-40, 60007 Blocks APP-45 > APP-44, 60008 Blocks APP-46 > APP-47, 60009 Blocks APP-47 > APP-48, 60010 Blocks APP-49 > APP-50, 60011 Blocks APP-50 > APP-49, 60012 Blocks WEB-4 > APP-51, 60013 Blocks WEB-5 > APP-51, 60014 Blocks APP-52 > APP-53, 60015 Blocks APP-54 > APP-52, 60016 Blocks APP-55 > APP-52, 60017 Blocks WEB-4 > APP-52, 60018 BLOCKS OPS-1021 > OPS-1002, 60019 Blocker APP-62 > APP-63, 60020 Blocks APP-65 > APP-64, 60021 Blocks APP-66 > APP-64, 60022 Relates APP-52 > OPS-1010, 60023 Relates APP-56 > APP-52, 60024 Duplicate APP-52 > APP-57, 60025 Duplicate APP-58 > APP-52, 60026 Cloners APP-52 > APP-59, 60027 Documents APP-52 > WEB-2, 60028 Blocks OPS-1024 > OPS-1025, 60029 Blocks WEB-7 > OPS-1003, 60030 Blocks OPS-1003 > OPS-1002, 60031 Blocks APP-61 > APP-26, 60032 Blocks HID-7 > APP-77, 60033 Blocks TEAM-11 > TEAM-12, 60034 Blocks TEAM-4 > TEAM-5, 60035 Cloners TEAM-14 > TEAM-10, 60036 Duplicate TEAM-10 > TEAM-12, 60037 Relates TEAM-1 > TEAM-2",
+ "note": "HOW TO READ: made-up data and a fake token for the whole local Jira. APP is a Scrum project, OPS is a Kanban project (APP-1.. and OPS-1001.. are written by hand, OPS-1.. OPS-300 come from `generate` and have no parents or links), WEB is NOT synced: it is only the far end of parents and links. Issue IDs: APP-n is 20000+n, OPS-10nn is 300nn (OPS-1001 is 30001), WEB-n is 40000+n. Link IDs run from 60001. Times such as @now-3d stay current. DATES (duedate, the start field) are `@date`, `@date+N` or `@date-N` calendar days counted from today on this Mac's local calendar; the days below are the anchor's (2026-11-29). scripts/local-jira.sh moves only plain days, so it moves none of them now. Labels that start with lj- are handles for tests (a filter on one shows a few rows): lj-tree-a (10 issues), lj-tree-b (9), lj-rel (12), lj-status (6), lj-details (OPS-1011 to OPS-1014), lj-time (APP-22, 23, 26, 30, 31), lj-gone (APP-77), lj-ops (9), lj-labels (APP-70).\nHIERARCHY: initiative at level 2: APP-1. Epics at level 1: APP-2, APP-3, APP-4, APP-5 (done), APP-6 (no children), APP-10 (closed 200 days ago, so context only). Renamed epic type at level 1 ('Feature'): OPS-1001. A type named Epic that is level 0: OPS-1006 (child OPS-1007). Story with no epic: APP-42. No children: APP-6, APP-42. Deep tree (7 levels, more than Jira allows, for the indent rule): APP-1 > APP-2 > APP-16 > APP-18 > APP-19 > APP-20 > APP-21. Parent in a project that is not synced: APP-8 and OPS-1020 under WEB-1 (a context issue shared by both). Parent that Jira says is not available: APP-9 (parent ID 49999, listed in bulk_missing). Parent closed long ago: APP-11 under APP-10. Parent loop (artificial): APP-14 and APP-15. Subtasks: APP-17, 18, 60, OPS-1004, OPS-1027.\nSTATUSES: To Do, In Progress, In Review (APP-26), Backlog (OPS-1026), Done, Won't Do (APP-27, APP-72, OPS-1019, OPS-1027). Two statuses named Blocked in two categories: APP-41 (In Progress category) and OPS-1005 (To Do category). Waiting: APP-45 (APP board: on no column). Waiting for vendor: OPS-1008. Unknown category 'undefined': OPS-1009 (synced) and WEB-4 (link end). A status with no category at all: WEB-5 (link end). Closed recently: APP-13 (20 days ago), APP-17 (8), APP-25 (12), APP-44 (5), APP-73 (89 days: still synced), OPS-1018 (45). Closed long ago and NOT synced: APP-12 (150 days), APP-74 (91 days), OPS-1017 (100 days); APP-10 (200 days) is saved only as a parent.\nBLOCKS (type name, any case): open blocker APP-23 blocks APP-22. Done blocker only (not blocked): APP-25 blocks APP-24. Blocker in a project that is not synced: WEB-3 blocks APP-38. Blocker in another synced project: OPS-1005 blocks APP-39. Several blockers for one issue: APP-37 and OPS-1005 block APP-39; APP-66 (open) and APP-65 (done) block APP-64 (mixed); OPS-1003, OPS-1021 block OPS-1002. Chain: APP-46 > APP-47 > APP-48. Cycle: APP-49 and APP-50 block each other. Unknown blockers: WEB-4 (category undefined) and WEB-5 (no category) block APP-51, which has no open blocker, so its state is unknown. Unavailable blocker (a stub with only an ID and a key, so no status): HID-7 (ID 49998) blocks APP-77, whose state is unknown. Blocked issue below a closed parent: APP-40 below APP-5. Done issue with an open blocker: APP-44 (blocker APP-45). Type name BLOCKS in capitals: OPS-1021 blocks OPS-1002 (counts). Type name Blocker (not a blocker): APP-62 and APP-63. Done blocker from a project that is not synced: WEB-7 blocks OPS-1003. With the whole view: 16 issues are Blocked (the 14 of APP and OPS, and TEAM-5 and TEAM-12), 17 are Blocking (and TEAM-4 and TEAM-11), 2 are Unknown (APP-51, APP-77). Link IDs: see the table at the end of this note.\nOTHER LINKS (hub APP-52): relates to OPS-1010 and is related by APP-56; duplicates APP-57; is duplicated by APP-58; clones APP-59 (type Cloners); documents WEB-2 (custom type Documents, WEB-2 is not synced). APP-52 also has parent APP-2, child APP-60 and the blockers APP-54 (open), WEB-4 (unknown), APP-55 (done) and blocks APP-53.\nDATES: both: APP-2, APP-16, APP-22. Only due: APP-24 (diamond), APP-36, APP-26 (overdue). Only start: APP-35. None, set to null: APP-32. None, not sent: most others. Overdue and open: APP-26 (due 2026-11-20), APP-41 (11-18), OPS-1005 (11-25), OPS-1023. Done late: APP-25 (due 11-14, closed 12 days before the anchor), APP-17, OPS-1022. One day: APP-34. Start after due: APP-33. A child outside its parent's range: APP-30 ends after APP-2 (12-18), APP-31 starts before APP-2 (11-02). Parent with dates only from its children: APP-3 (children APP-24, 25, 28, 29, 32, 33, 34, 35, 36): the valid range is 2026-11-10 (APP-25 start) to 2026-12-20 (APP-24 due); APP-33 (start after due) is invalid and must be ignored. Blocker that ends after the issue it blocks starts: APP-23 (due 12-01) blocks APP-22 (start 11-16); OPS-1024 (due 12-20) blocks OPS-1025 (start 12-05).\nPEOPLE AND FIELDS: the signed-in user (acc-e2e-0001, Local Tester): APP-3, APP-28, APP-29, APP-52, APP-60, OPS-1003, OPS-1013. Two people named Alex Kim: acc-alex-0004 (APP-26, APP-49, APP-50, APP-61, OPS-1010) and acc-alex-0005 (APP-41, APP-71, OPS-1005). Unassigned: APP-6, APP-11, APP-42, OPS-1012, OPS-1026. Names with accents and right to left text: Zoë Müller (APP-4, 37, 39, OPS-1008) and رنا الحداد (APP-51, APP-70, OPS-1007, OPS-1016). Priorities (site order Highest, High, Medium, Low, Lowest, ids 1 to 5): Highest on APP-2, 22, 26, 61, OPS-1005; High on APP-1, 3; Lowest on APP-21, 42, 69. Priority null: APP-67. Priority not sent: APP-68, OPS-1026. Many labels (16): APP-70. Versions: 1.0 of APP (id 700) on APP-2, 13, 16, 22, 52; 1.0 of OPS (id 800, same name) on OPS-1001, 1002, 1003, 1010, 1020; 1.1 (701), 2.0 (702) on APP; 2026.12 (801) on OPS-1005. No version: most issues. Long title: OPS-1015. Emoji and right to left text: OPS-1016. Story points (customfield_10002): 5 (APP-16), 3, 2.5 (APP-23), 0 (APP-24), 0.5 (APP-70), null (APP-27, APP-42), not sent (most tasks and bugs).\nDETAILS: rich text with a heading, marks, lists, task list, table, code block, quote, rule, panel, mention, emoji, date, status lozenge, an image (media) and an unknown node: OPS-1002 and OPS-1011. Empty description (null) and no comments: OPS-1012. Empty document: OPS-1026. Many comments (17, served 5 to a page, so 4 pages): OPS-1013. Text that tries to be HTML or Markdown (must show as plain text): OPS-1014 (title and description), a comment on OPS-1011. Comments on OPS-1002 and OPS-1011.\nBOARDS: board 11 'APP Scrum' (Scrum, estimates in Story points, issue-count limits): sprints 21, 22, 27, 28 closed (4 closed), 23 'Sprint 26' and 24 'Hotfix week' active (two active), 25 'Sprint 27' future with dates, 26 'Sprint 28 (no dates)' future with none, and a backlog (APP-42, 45, 41, 9, 8, 67, 68, 69, 70, 71, 75, 31, 33, 34, 35, 36). Column 'In Progress' has max 3 and sprint 23 has seven cards in it (APP-16, 18, 22, 28, 37, 40, 52): the limit is broken. Column 'To Do' holds APP-23, 29, 60 and WEB-6, column 'Done' holds APP-17 and APP-25. Column 'In Review' has min 1 and max 2 and holds APP-26 and APP-38: met. Column 'Staging' has no statuses and no cards. Last column with statuses: Done (Done and Won't Do). Unmapped statuses (on no column): Blocked, Waiting, and every OPS-only status: APP-41, APP-45. Estimates: 5, 3, 2.5, 0, 0.5, null (APP-27, APP-42), not sent. An issue in two sprints' lists: APP-26 (sprints 22 and 23) and APP-17 (sprints 21 and 23). A board issue from another project: WEB-6 (in sprint 23). An issue on the board that is not synced (closed long ago): APP-12 (sprint 28). Board 12 'APP Bugs (counts issues)' (Scrum, estimation issueCount, one active sprint 29, constraint issueCountExclSubs). Board 13 'OPS Flow' (Kanban, no sprints, no estimates, about 280 issues, so board pages of 40).\nPAGING: search 25 to a page; boards 2, sprints 3, board issues 40, comments 5, priorities 2 to a page. OPS has 258 generated issues (300 made, 42 closed long ago and not synced) in addition to the hand-written ones.\nSYNC COUNTS (by hand, see the checks in the report): 115 hand-written issues are in the sync scope (71 in APP, 26 in OPS, 15 in TEAM, 3 in LAB) plus 258 generated in OPS = 373 issues; 2 context issues (WEB-1 and APP-10); so 375 rows, and 37 links. Four projects are synced: APP, OPS, TEAM, LAB.\nTEAM (team-managed, id 10004, 15 issues, IDs 70001 to 70015): Epics TEAM-1 and TEAM-2 (level 1), Stories TEAM-3, 7, 13 and Tasks TEAM-4, 5, 8, 10, 11, 12, 15 (level 0), Subtasks TEAM-6, 9, 14 (level -1). Epic > story: TEAM-3 under TEAM-1, TEAM-7 under TEAM-2. Epic > task: TEAM-4, 5, 15 under TEAM-1, TEAM-8 under TEAM-2. Story > subtask: TEAM-6 under TEAM-3, TEAM-9 under TEAM-7. No parent: tasks TEAM-10, 11, 12, story TEAM-13, one subtask TEAM-14. Every type uses the same four statuses (ids 10031 To Do, 10032 In Progress, 10033 In Review, 10034 Done). Done: TEAM-3 and TEAM-6 (12 days ago). Due dates: TEAM-1 (12-14), 4 (12-05), 8 (12-18), 12 (12-22); no start dates, no assignees, no versions. Links (type IDs 10300 to 10303): Blocks TEAM-11 > TEAM-12 and TEAM-4 > TEAM-5, Cloners TEAM-14 > TEAM-10, Duplicate TEAM-10 > TEAM-12, Relates TEAM-1 > TEAM-2 (link IDs 60033 to 60037). Comments: TEAM-4 (2), TEAM-7 (1). Board 31 'Team Garden board' (type simple, one column for each status, constraint none, no limits, estimates in customfield_10040 'Story point estimate' with null on TEAM-5, 9, 14, ranking field 10050): active sprint 41 holds TEAM-4 and TEAM-7, future sprint 42 is empty, the backlog holds TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15, and TEAM-3 and TEAM-6 (done) are on the board but in no list. No issue is in two open lists. LAB (team-managed, id 10005, IDs 80001 to 80003): board 32 'Lab Notes board' is a simple board whose sprint request answers 400 ('sprints_status': 400, handled by mock_boards.py). That 400 is a GUESS for a board without sprints: it has not been seen on a real site. The app should save the problem code no_sprints.\nWRITES (the local test server only): status changes: 11 Start progress (to In Progress), 41 Send to review (to In Review), 22 Won't do (to Won't Do), 51 Block (to Blocked), 21 Close issue (needs a resolution: a change that needs fields), 61 Needs a screen (has a screen), 31 Reopen (not available). Assignable people: Local Tester (acc-e2e-0001), Ada Lovelace (acc-ada-0002, active) and an inactive Ada Lovelace (acc-ada-0099), two active Alex Kim (acc-alex-0004, acc-alex-0005), Zoë Müller, a person with no accountId. Comments start at ID 9000. Moves between sprints, the backlog and board columns and ranking use the boards above.\nLINK IDS: 60001 Blocks APP-23 > APP-22, 60002 Blocks APP-25 > APP-24, 60003 Blocks WEB-3 > APP-38, 60004 Blocks OPS-1005 > APP-39, 60005 Blocks APP-37 > APP-39, 60006 Blocks APP-41 > APP-40, 60007 Blocks APP-45 > APP-44, 60008 Blocks APP-46 > APP-47, 60009 Blocks APP-47 > APP-48, 60010 Blocks APP-49 > APP-50, 60011 Blocks APP-50 > APP-49, 60012 Blocks WEB-4 > APP-51, 60013 Blocks WEB-5 > APP-51, 60014 Blocks APP-52 > APP-53, 60015 Blocks APP-54 > APP-52, 60016 Blocks APP-55 > APP-52, 60017 Blocks WEB-4 > APP-52, 60018 BLOCKS OPS-1021 > OPS-1002, 60019 Blocker APP-62 > APP-63, 60020 Blocks APP-65 > APP-64, 60021 Blocks APP-66 > APP-64, 60022 Relates APP-52 > OPS-1010, 60023 Relates APP-56 > APP-52, 60024 Duplicate APP-52 > APP-57, 60025 Duplicate APP-58 > APP-52, 60026 Cloners APP-52 > APP-59, 60027 Documents APP-52 > WEB-2, 60028 Blocks OPS-1024 > OPS-1025, 60029 Blocks WEB-7 > OPS-1003, 60030 Blocks OPS-1003 > OPS-1002, 60031 Blocks APP-61 > APP-26, 60032 Blocks HID-7 > APP-77, 60033 Blocks TEAM-11 > TEAM-12, 60034 Blocks TEAM-4 > TEAM-5, 60035 Cloners TEAM-14 > TEAM-10, 60036 Duplicate TEAM-10 > TEAM-12, 60037 Relates TEAM-1 > TEAM-2",
  "anchor_date": "2026-11-29",
  "local_jira": {
   "projects": [
@@ -280,8 +280,8 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-12-18",
-    "customfield_10015": "2026-11-02",
+    "duedate": "@date+19",
+    "customfield_10015": "@date-27",
     "fixVersions": [
      {
       "id": "700",
@@ -370,8 +370,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-30",
-    "customfield_10015": "2026-11-15",
+    "duedate": "@date+31",
+    "customfield_10015": "@date-14",
     "fixVersions": []
    },
    "parent": "20001"
@@ -414,8 +414,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-11-10",
-    "customfield_10015": "2026-10-01",
+    "duedate": "@date-19",
+    "customfield_10015": "@date-59",
     "fixVersions": []
    },
    "parent": "20001",
@@ -699,8 +699,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-11-12",
-    "customfield_10015": "2026-11-03",
+    "duedate": "@date-17",
+    "customfield_10015": "@date-26",
     "fixVersions": [
      {
       "id": "700",
@@ -832,8 +832,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-04",
-    "customfield_10015": "2026-11-09",
+    "duedate": "@date+5",
+    "customfield_10015": "@date-20",
     "fixVersions": [
      {
       "id": "700",
@@ -885,8 +885,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-11-20",
-    "customfield_10015": "2026-11-12",
+    "duedate": "@date-9",
+    "customfield_10015": "@date-17",
     "fixVersions": [],
     "customfield_10002": 1
    },
@@ -931,8 +931,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-02",
-    "customfield_10015": "2026-11-23",
+    "duedate": "@date+3",
+    "customfield_10015": "@date-6",
     "fixVersions": [],
     "customfield_10002": 2
    },
@@ -1091,8 +1091,8 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-12-11",
-    "customfield_10015": "2026-11-16",
+    "duedate": "@date+12",
+    "customfield_10015": "@date-13",
     "fixVersions": [
      {
       "id": "700",
@@ -1142,8 +1142,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-01",
-    "customfield_10015": "2026-11-25",
+    "duedate": "@date+2",
+    "customfield_10015": "@date-4",
     "fixVersions": [],
     "customfield_10002": 2.5
    },
@@ -1183,7 +1183,7 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-20",
+    "duedate": "@date+21",
     "fixVersions": [],
     "customfield_10002": 0
    },
@@ -1226,8 +1226,8 @@
      "id": "4",
      "name": "Low"
     },
-    "duedate": "2026-11-14",
-    "customfield_10015": "2026-11-10",
+    "duedate": "@date-15",
+    "customfield_10015": "@date-19",
     "fixVersions": []
    },
    "parent": "20003",
@@ -1272,7 +1272,7 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-11-20",
+    "duedate": "@date-9",
     "fixVersions": [
      {
       "id": "701",
@@ -1364,8 +1364,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-09",
-    "customfield_10015": "2026-11-23",
+    "duedate": "@date+10",
+    "customfield_10015": "@date-6",
     "fixVersions": [],
     "customfield_10002": 5
    },
@@ -1409,8 +1409,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-15",
-    "customfield_10015": "2026-12-01",
+    "duedate": "@date+16",
+    "customfield_10015": "@date+2",
     "fixVersions": [],
     "customfield_10002": 2
    },
@@ -1455,8 +1455,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-31",
-    "customfield_10015": "2026-12-10",
+    "duedate": "@date+32",
+    "customfield_10015": "@date+11",
     "fixVersions": [],
     "customfield_10002": 3
    },
@@ -1500,8 +1500,8 @@
      "id": "4",
      "name": "Low"
     },
-    "duedate": "2026-11-05",
-    "customfield_10015": "2026-10-20",
+    "duedate": "@date-24",
+    "customfield_10015": "@date-40",
     "fixVersions": [],
     "customfield_10002": 1
    },
@@ -1577,8 +1577,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-02",
-    "customfield_10015": "2026-12-10",
+    "duedate": "@date+3",
+    "customfield_10015": "@date+11",
     "fixVersions": []
    },
    "parent": "20003"
@@ -1618,8 +1618,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-03",
-    "customfield_10015": "2026-12-03",
+    "duedate": "@date+4",
+    "customfield_10015": "@date+4",
     "fixVersions": []
    },
    "parent": "20003"
@@ -1656,7 +1656,7 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10015": "2026-12-05",
+    "customfield_10015": "@date+6",
     "fixVersions": []
    },
    "parent": "20003"
@@ -1693,7 +1693,7 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-12",
+    "duedate": "@date+13",
     "fixVersions": []
    },
    "parent": "20003"
@@ -1735,8 +1735,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-14",
-    "customfield_10015": "2026-11-18",
+    "duedate": "@date+15",
+    "customfield_10015": "@date-11",
     "fixVersions": [],
     "customfield_10002": 5
    },
@@ -1780,8 +1780,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-08",
-    "customfield_10015": "2026-11-26",
+    "duedate": "@date+9",
+    "customfield_10015": "@date-3",
     "fixVersions": [],
     "customfield_10002": 2
    },
@@ -1824,8 +1824,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-30",
-    "customfield_10015": "2026-12-15",
+    "duedate": "@date+31",
+    "customfield_10015": "@date+16",
     "fixVersions": [],
     "customfield_10002": 8
    },
@@ -1913,7 +1913,7 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-11-18",
+    "duedate": "@date-11",
     "fixVersions": [],
     "customfield_10002": 2
    }
@@ -2323,8 +2323,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-06",
-    "customfield_10015": "2026-11-27",
+    "duedate": "@date+7",
+    "customfield_10015": "@date-2",
     "fixVersions": [
      {
       "id": "700",
@@ -2707,8 +2707,8 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-11-30",
-    "customfield_10015": "2026-11-28",
+    "duedate": "@date+1",
+    "customfield_10015": "@date-1",
     "fixVersions": [
      {
       "id": "701",
@@ -3344,8 +3344,8 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-20",
-    "customfield_10015": "2026-11-20",
+    "duedate": "@date+21",
+    "customfield_10015": "@date-9",
     "fixVersions": [
      {
       "id": "800",
@@ -3392,8 +3392,8 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-12-05",
-    "customfield_10015": "2026-11-25",
+    "duedate": "@date+6",
+    "customfield_10015": "@date-4",
     "fixVersions": [
      {
       "id": "800",
@@ -3951,7 +3951,7 @@
      "id": "2",
      "name": "High"
     },
-    "duedate": "2026-12-08",
+    "duedate": "@date+9",
     "fixVersions": [
      {
       "id": "800",
@@ -4042,7 +4042,7 @@
      "id": "1",
      "name": "Highest"
     },
-    "duedate": "2026-11-25",
+    "duedate": "@date-4",
     "fixVersions": [
      {
       "id": "801",
@@ -4088,8 +4088,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-15",
-    "customfield_10015": "2026-12-01",
+    "duedate": "@date+16",
+    "customfield_10015": "@date+2",
     "fixVersions": []
    }
   },
@@ -5781,8 +5781,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-11-01",
-    "customfield_10015": "2026-10-20",
+    "duedate": "@date-28",
+    "customfield_10015": "@date-40",
     "fixVersions": []
    },
    "changed": "@now-14d"
@@ -5822,8 +5822,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-11-12",
-    "customfield_10015": "2026-11-03",
+    "duedate": "@date-17",
+    "customfield_10015": "@date-26",
     "fixVersions": []
    }
   },
@@ -5864,8 +5864,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-20",
-    "customfield_10015": "2026-11-28",
+    "duedate": "@date+21",
+    "customfield_10015": "@date-1",
     "fixVersions": []
    }
   },
@@ -5906,8 +5906,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-28",
-    "customfield_10015": "2026-12-05",
+    "duedate": "@date+29",
+    "customfield_10015": "@date+6",
     "fixVersions": []
    }
   },
@@ -6018,7 +6018,7 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-14"
+    "duedate": "@date+15"
    },
    "changed": "@now-9d"
   },
@@ -6093,7 +6093,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 3
+    "customfield_10002": 3,
+    "customfield_10040": 3
    },
    "parent": "70001",
    "changed": "@now-12d"
@@ -6132,8 +6133,9 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-05",
-    "customfield_10002": 2
+    "duedate": "@date+6",
+    "customfield_10002": 2,
+    "customfield_10040": 2
    },
    "parent": "70001",
    "changed": "@now-4d",
@@ -6222,7 +6224,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": null
+    "customfield_10002": null,
+    "customfield_10040": null
    },
    "parent": "70001",
    "changed": "@now-15d"
@@ -6259,7 +6262,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 1
+    "customfield_10002": 1,
+    "customfield_10040": 1
    },
    "parent": "70003",
    "changed": "@now-12d"
@@ -6298,7 +6302,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 5
+    "customfield_10002": 5,
+    "customfield_10040": 5
    },
    "parent": "70002",
    "changed": "@now-2d",
@@ -6361,8 +6366,9 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-18",
-    "customfield_10002": 0
+    "duedate": "@date+19",
+    "customfield_10002": 0,
+    "customfield_10040": 0
    },
    "parent": "70002",
    "changed": "@now-18d"
@@ -6399,7 +6405,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": null
+    "customfield_10002": null,
+    "customfield_10040": null
    },
    "parent": "70007",
    "changed": "@now-6d"
@@ -6438,7 +6445,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 1
+    "customfield_10002": 1,
+    "customfield_10040": 1
    },
    "changed": "@now-14d"
   },
@@ -6476,7 +6484,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 3
+    "customfield_10002": 3,
+    "customfield_10040": 3
    },
    "changed": "@now-5d"
   },
@@ -6514,8 +6523,9 @@
      "id": "3",
      "name": "Medium"
     },
-    "duedate": "2026-12-22",
-    "customfield_10002": 2
+    "duedate": "@date+23",
+    "customfield_10002": 2,
+    "customfield_10040": 2
    },
    "changed": "@now-13d"
   },
@@ -6553,7 +6563,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 8
+    "customfield_10002": 8,
+    "customfield_10040": 8
    },
    "changed": "@now-11d"
   },
@@ -6589,7 +6600,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": null
+    "customfield_10002": null,
+    "customfield_10040": null
    },
    "changed": "@now-7d"
   },
@@ -6627,7 +6639,8 @@
      "id": "3",
      "name": "Medium"
     },
-    "customfield_10002": 1
+    "customfield_10002": 1,
+    "customfield_10040": 1
    },
    "parent": "70001",
    "changed": "@now-16d"

@@ -2,7 +2,8 @@
 // Rust, no file, no token, no network). `App.tsx` never imports it. `host.params` pick what the stand-in does:
 // `view` ok | test | env | broken; `review` ok | fail | slow | same; `choices` ok | fail; `checkToken` ok |
 // fail | slow; `save` ok | fail | slow; `saveToken` ok | fail; `disconnect` ok | fail | slow; `ms` the delay of
-// a slow answer; `place` closed | projects | token (where Settings opens). The hidden texts say what the
+// a slow answer; `plan` ok | warn | changed (warnings in the Disconnect panel; `changed`: the warnings are other ones when it is
+// confirmed); `place` closed | projects | token (where Settings opens). The hidden texts say what the
 // app was told (`outcome`, `opened`) and what the stand-in was asked (`record`: a token is only its length).
 
 import { host, mount, signal, Text, View } from "nsh";
@@ -11,7 +12,7 @@ import { Window } from "nsh/desktop";
 import { MIN_WINDOW } from "../layout/sizes";
 import "../ui/fonts";
 import { bindShortcuts } from "../shortcuts/bind";
-import { createSettingsStandIn, failed, sampleReview, sampleSettings, type SettingsScript } from "./sample-settings";
+import { createSettingsStandIn, failed, samplePlan, sampleReview, sampleSettings, type SettingsScript } from "./sample-settings";
 import { settingsActions } from "./settings-actions";
 import { SettingsMain } from "./settings-screen";
 import { createSettings } from "./settings-state";
@@ -41,10 +42,24 @@ function script(): SettingsScript {
   if (param("save") === "fail") out.save = () => failed("config.toml changed after you agreed", "Check the settings again.", "config.toml");
   if (param("save") === "slow") out.save = () => later(() => ({ stale: false, ok: true, problem: null, text: "Saved. The next sync is a full one." })) as never;
   if (param("saveToken") === "fail") out.saveToken = () => failed("credentials.json changed after you agreed", "Check the token again.", "credentials.json");
-  if (param("disconnect") === "fail") out.disconnect = () => ({ done: false, problem: { code: "saveFailed", title: "Disconnect stopped part way", fix: "The saved issues could not be removed.", setting: null, project: null }, removed: [{ what: "The saved token (credentials.json)", path: "/made-up/credentials.json" }], left: [{ what: "The settings (config.toml)", path: "/made-up/config.toml" }], text: "Disconnect did not finish.", notes: [] });
-  if (param("disconnect") === "slow") out.disconnect = () => later(() => ({ done: true, problem: null, removed: [], left: [], text: "The connection is removed.", notes: [] })) as never;
+  if (param("disconnect") === "fail") out.disconnect = () => ({ done: false, problem: { code: "saveFailed", title: "Disconnect stopped part way", fix: "The saved issues could not be removed.", setting: null, project: null }, removed: [{ what: "The saved token (credentials.json)", path: "/made-up/credentials.json" }], left: [{ what: "The settings (config.toml)", path: "/made-up/config.toml" }], text: "Disconnect did not finish.", notes: [], plan: null });
+  if (param("disconnect") === "slow") out.disconnect = () => later(() => ({ done: true, problem: null, removed: [], left: [], text: "The connection is removed.", notes: [], plan: null })) as never;
+  const plan = param("plan");
+  if (plan === "warn" || plan === "changed") out.plan = () => samplePlan({ warnings: WARNINGS, fingerprint: "fp-warn" });
+  if (plan === "changed")
+    out.disconnect = () => ({
+      done: false,
+      problem: { code: "confirmNeeded", title: "The warnings changed", fix: "What stays on this Mac is not what the panel showed. Read the new warnings, then confirm again. Nothing was stopped or removed.", setting: null, project: null },
+      removed: [],
+      left: [],
+      text: "Nothing was removed.",
+      notes: [],
+      plan: samplePlan({ warnings: [...WARNINGS, "2 changes to Jira are still open."], fingerprint: "fp-new" }),
+    });
   return out;
 }
+
+const WARNINGS = ["This Mac holds 1 comment draft that you have not sent.", "This work stays on this Mac in /made-up/changes-acme.sqlite. proji does not show it while it is disconnected."];
 
 function Screen() {
   const stand = createSettingsStandIn(script());

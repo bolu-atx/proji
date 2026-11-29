@@ -26,6 +26,7 @@ pub mod save;
 pub mod session;
 pub mod text;
 pub mod token;
+pub mod unsent;
 pub mod view;
 
 #[cfg(test)]
@@ -37,6 +38,9 @@ mod tests;
 #[cfg(test)]
 #[path = "settings/token_tests.rs"]
 mod token_tests;
+#[cfg(test)]
+#[path = "settings/unsent_tests.rs"]
+mod unsent_tests;
 
 use std::path::PathBuf;
 

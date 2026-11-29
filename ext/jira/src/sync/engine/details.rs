@@ -161,7 +161,7 @@ impl Engine {
             old.cancel();
         }
         gate.serial += 1;
-        let mine = Arc::new(Cancel::new());
+        let mine = self.new_cancel();
         gate.current = Some((gate.serial, mine.clone()));
         (gate.serial, mine)
     }
@@ -359,7 +359,7 @@ impl Engine {
             Err(FetchError::Stopped | FetchError::Api(ApiError::Held)) => {
                 return Err(self.stopped_flow(mode, saved_at, mine));
             }
-            Err(FetchError::Api(error)) => return Err(self.api_flow(error, false, saved_at)),
+            Err(FetchError::Api(error)) => return Err(self.api_flow(error, false, saved_at, mine)),
         };
         // The save runs unguarded: its hook stops it at the next step, and it rolls back.
         let result = {
@@ -386,7 +386,7 @@ impl Engine {
             }
             Err(StoreError::Cancelled) => return Err(self.halt().into()),
             Err(StoreError::AccountMismatch) => {
-                return Err(self.account_flow(SyncError::AccountChanged));
+                return Err(self.account_flow(SyncError::AccountChanged, mine));
             }
             Err(_) => {
                 return Err(said(
@@ -439,7 +439,9 @@ impl Engine {
             })?;
         let current = match current {
             Ok(settings) => settings,
-            Err(problem) => return Err(self.account_flow(SyncError::Setup(Box::new(problem)))),
+            Err(problem) => {
+                return Err(self.account_flow(SyncError::Setup(Box::new(problem)), mine));
+            }
         };
         {
             let mut gate = self.gate();
@@ -467,7 +469,7 @@ impl Engine {
         let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(failure) => {
-                return Err(self.account_flow(SyncError::Setup(Box::new(failure.problem))));
+                return Err(self.account_flow(SyncError::Setup(Box::new(failure.problem)), mine));
             }
         };
         let endpoint = prepared.client.endpoint();
@@ -476,7 +478,7 @@ impl Engine {
             endpoint.local.then(|| endpoint.base()),
         );
         if wanted != self.db_name {
-            return Err(self.account_flow(SyncError::SettingsChanged));
+            return Err(self.account_flow(SyncError::SettingsChanged, mine));
         }
         let settings = Settings::of(&prepared.config);
         let client = prepared.client.clone().with_retry(self.retry.clone());
@@ -484,26 +486,39 @@ impl Engine {
         let who = self.guarded(mine, asking.myself()).await?;
         match who {
             Err(ApiError::Held) => return Err(self.stopped_flow(mode, saved_at, mine)),
-            Err(error) => return Err(self.api_flow(error, true, saved_at)),
+            Err(error) => return Err(self.api_flow(error, true, saved_at, mine)),
             Ok(who) if who.account_id != account => {
-                return Err(self.account_flow(SyncError::AccountChanged));
+                return Err(self.account_flow(SyncError::AccountChanged, mine));
             }
             Ok(_) => {}
         }
         let start_field = settings.start_field.clone();
-        self.gate().cached = Some(Cached {
-            client: client.clone(),
-            settings,
-            account_id: account.to_owned(),
-            checked: (self.mono)(),
-        });
+        {
+            // The client was made with the sign-in of the start of this request. If the settings or
+            // the token were saved since, it is not kept: `settings_saved` counts first and clears
+            // the kept client after, so under this lock a kept client is never an old one.
+            let mut gate = self.gate();
+            if self.generation() == mine.generation() {
+                gate.cached = Some(Cached {
+                    client: client.clone(),
+                    settings,
+                    account_id: account.to_owned(),
+                    checked: (self.mono)(),
+                });
+            }
+        }
         Ok((client, start_field))
     }
 
-    /// A settings or account problem: the same pause as a sync's, and the kept client goes.
-    pub(super) fn account_flow(&self, error: SyncError) -> Flow {
+    /// A settings or account problem: the same pause as a sync's, and the kept client goes. If the
+    /// settings or the token were saved since this request began, the problem may be the old
+    /// sign-in's: it pauses nothing, drops nothing, and the request is `Superseded`.
+    pub(super) fn account_flow(&self, error: SyncError, mine: &Cancel) -> Flow {
+        if self.generation() != mine.generation() {
+            return Flow::Halt(Halt::Superseded);
+        }
         self.drop_client();
-        self.fail(&error);
+        self.fail_at(&error, mine.generation());
         self.wake_status();
         let _ = self.poke.send(());
         let found = problem::sync(&error);
@@ -535,21 +550,30 @@ impl Engine {
 
     /// What a failed request does. `account` is true for the `/myself` check: there a 403 or 404 is
     /// a problem of the account, as in a sync. For the issue itself it only means "not available".
-    pub(super) fn api_flow(&self, error: ApiError, account: bool, saved_at: Option<&str>) -> Flow {
+    pub(super) fn api_flow(
+        &self,
+        error: ApiError,
+        account: bool,
+        saved_at: Option<&str>,
+        mine: &Cancel,
+    ) -> Flow {
         let shown = self.shown();
         match error {
-            ApiError::Unauthorized => self.account_flow(SyncError::Api(error, Where::Account)),
+            ApiError::Unauthorized => {
+                self.account_flow(SyncError::Api(error, Where::Account), mine)
+            }
             // Both callers handle `Held` themselves: it only means that a hold or a pause came.
             ApiError::Held => Flow::Halt(self.halt()),
             ApiError::RateLimited { .. } => {
-                self.fail(&SyncError::Api(error, Where::Account));
+                // A wait comes from the server, not from the token: it counts for every generation.
+                self.fail_at(&SyncError::Api(error, Where::Account), mine.generation());
                 self.wake_status();
                 let _ = self.poke.send(());
                 let until = self.hold().map_or(shown.now, |wait| wait.wall);
                 said(RefreshOutcome::Waiting, view::waiting_text(until, &shown))
             }
             ApiError::Forbidden | ApiError::NotFound if account => {
-                self.account_flow(SyncError::Api(error, Where::Account))
+                self.account_flow(SyncError::Api(error, Where::Account), mine)
             }
             ApiError::Forbidden | ApiError::NotFound => said(
                 RefreshOutcome::NotAvailable,

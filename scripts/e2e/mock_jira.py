@@ -17,7 +17,7 @@ with "unknown mock request:" and the runner fails the scenario):
                                       each exactly once. The fixture's "priorities" list gives the
                                       order. A fixture with none answers 404, as a site that refuses
                                       the read does: the sync still works and the order is unknown.
-  POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter
+  POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter; a text search is in mock_search.py
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
   GET  /rest/agile/1.0/board                       } the boards, sprints and board issues of
   GET  /rest/agile/1.0/board/<ID>/configuration    } story 7.1: six routes, in mock_boards.py,
@@ -106,7 +106,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 
 import mock_boards  # noqa: E402  (it needs the path above)
+import mock_search  # noqa: E402
 import mock_writes  # noqa: E402
+from mock_times import jira_stamp, moment, resolve_now  # noqa: E402
 
 PROJECT_PATH = re.compile(r"^/rest/api/3/project/([A-Za-z][A-Za-z0-9_]*)$")
 PROJECT_JQL = re.compile(r'project\s*=\s*"((?:[^"\\]|\\.)*)"')
@@ -129,7 +131,6 @@ DELTA_JQL = re.compile(
 )
 # One minute, the overlap of 3 and the margin of 5 minutes (ext/jira/src/sync/jql.rs).
 MIN_DELTA_MINUTES = 1 + 3 + 5
-NOW_FIELD = re.compile(r"^@now(?:([+-])(\d+)([mhd]))?$")
 
 
 def parse_jql(jql):
@@ -141,42 +142,6 @@ def parse_jql(jql):
     if delta:
         return delta.group(1), int(delta.group(2)), int(delta.group(3))
     return None
-
-
-def jira_stamp(at):
-    return at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000+0000")
-
-
-def resolve_now(value, now):
-    """Replace `@now`, `@now-3h` and `@now-20d` strings in `value`."""
-    if isinstance(value, dict):
-        return {key: resolve_now(item, now) for key, item in value.items()}
-    if isinstance(value, list):
-        return [resolve_now(item, now) for item in value]
-    if not isinstance(value, str):
-        return value
-    match = NOW_FIELD.match(value)
-    if not match:
-        return value
-    sign, amount, unit = match.groups()
-    if not sign:
-        return jira_stamp(now)
-    steps = {"m": timedelta(minutes=1), "h": timedelta(hours=1), "d": timedelta(days=1)}
-    delta = steps[unit] * int(amount)
-    return jira_stamp(now + delta if sign == "+" else now - delta)
-
-
-def moment(value, now):
-    """A fixture time as a datetime: `@now-3h` or a Jira stamp."""
-    match = NOW_FIELD.match(value)
-    if match:
-        sign, amount, unit = match.groups()
-        if not sign:
-            return now
-        steps = {"m": timedelta(minutes=1), "h": timedelta(hours=1), "d": timedelta(days=1)}
-        delta = steps[unit] * int(amount)
-        return now + delta if sign == "+" else now - delta
-    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.000+0000").replace(tzinfo=UTC)
 
 
 def generate(spec):
@@ -405,18 +370,23 @@ def search(fixture, body, log, rule=None):
             reply["isLast"] = False
         else:
             reply["isLast"] = True
-        after = (rule or {}).get("after_page")
-        if after and not after.get("done"):
-            after["done"] = True
-            if "insert" in after:
-                fixture.issues[after["insert"]["id"]] = after["insert"]
-            if "patch" in after:
-                target = fixture.issues.get(after["patch"]["id"])
-                if target is not None:
-                    deep_update(target, after["patch"]["patch"])
-            if "remove" in after:
-                fixture.issues.pop(after["remove"], None)
+        after_page(fixture, rule)
     return 200, reply
+
+
+def after_page(fixture, rule):
+    """Changes the fixture once after a search page (`after_page` of a rule). The caller holds the lock."""
+    after = (rule or {}).get("after_page")
+    if after and not after.get("done"):
+        after["done"] = True
+        if "insert" in after:
+            fixture.issues[after["insert"]["id"]] = after["insert"]
+        if "patch" in after:
+            target = fixture.issues.get(after["patch"]["id"])
+            if target is not None:
+                deep_update(target, after["patch"]["patch"])
+        if "remove" in after:
+            fixture.issues.pop(after["remove"], None)
 
 
 def stale_view(issue):
@@ -620,7 +590,7 @@ def route(fixture, method, path, body, log, rule=None, query=""):
             return 404, {"errorMessages": ["No project could be found with key"]}
         return 200, found["full"]
     if method == "POST" and path == "/rest/api/3/search/jql":
-        return search(fixture, body, log, rule)
+        return mock_search.answer(fixture, body, log, moment, after_page, rule) or search(fixture, body, log, rule)
     if method == "POST" and path == "/rest/api/3/issue/bulkfetch":
         return bulk(fixture, body)
     return 404, {"errorMessages": ["unsupported fixture request"]}
@@ -677,7 +647,7 @@ def main():
                 log("mock leak: " + leak_text(leak["form"], fixture.data["auth"]["token"], email))
             extra_headers = {}
             if path == "/rest/api/3/search/jql":
-                context = search_context(raw)
+                context = mock_search.context(raw) or search_context(raw)
             else:
                 # A board rule may name a board, a sprint and a page; a write rule an
                 # issue, a board or a sprint (`when`).

@@ -285,7 +285,7 @@ impl Outbox {
     }
 }
 
-fn restore(
+pub(super) fn restore(
     local_id: &str,
     site: &str,
     account: &str,

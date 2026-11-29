@@ -3,6 +3,7 @@ import { Text, View } from "nsh";
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { CheckboxRow } from "../ui/checkbox-row";
+import { Icon } from "../ui/icon";
 import { LinkButton } from "../ui/link-button";
 import { TextField } from "../ui/text-field";
 import { Live, Lines, Section } from "./settings-parts";
@@ -98,6 +99,20 @@ export function DisconnectSection(props: { settings: Settings; shortcuts: Shortc
             <Text class="text-xs font-medium text-muted-foreground">Stays</Text>
             <Lines testID="settings-plan-stays" items={plan().stays.map((line) => line.what)} />
             <If when={copy()}>{(texts) => <LinkButton testID="settings-link-revoke" label={texts().revokeLink.label} url={texts().revokeLink.url} onPress={() => void s.openLink(texts().revokeLink.url)} />}</If>
+            <If when={s.outcome()?.plan != null ? s.outcome()?.problem : null}>
+              {(changed) => (
+                <Text testID="settings-plan-changed" role="alert" class="text-[13px] font-medium leading-5 text-foreground">{`${changed().title}. ${changed().fix}`}</Text>
+              )}
+            </If>
+            <If when={plan().warnings.length > 0}>
+              <View testID="settings-disconnect-warnings" role="alert" accessibilityLabel={`Read this before you disconnect. ${plan().warnings.join(" ")}`} class="gap-2 rounded-md border border-border bg-accent p-3">
+                <View class="flex-row items-center gap-2">
+                  <Icon name="triangle-alert" tone="warning" />
+                  <Text role="header" class="text-[13px] font-medium leading-5 text-foreground">Read this before you disconnect</Text>
+                </View>
+                <Lines testID="settings-plan-warnings" items={plan().warnings} />
+              </View>
+            </If>
             <View class="flex-row items-center justify-end gap-2">
               <Button
                 testID="settings-disconnect-cancel"
@@ -118,7 +133,7 @@ export function DisconnectSection(props: { settings: Settings; shortcuts: Shortc
           </View>
         )}
       </If>
-      <If when={s.outcome() !== null && s.outcome()?.done === false}>
+      <If when={s.outcome() !== null && s.outcome()?.done === false && s.outcome()?.plan == null}>
         <View testID="settings-disconnect-result" class="gap-2">
           <Text class="text-[13px] leading-5 text-foreground">{s.outcome()?.text ?? ""}</Text>
           <Lines testID="settings-removed" items={(s.outcome()?.removed ?? []).map((line) => `Removed: ${line.path ?? line.what}`)} />

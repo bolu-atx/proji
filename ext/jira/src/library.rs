@@ -664,17 +664,18 @@ impl Session {
 
     /// What Disconnect would remove (real paths) and what stays. Changes nothing.
     pub async fn disconnect_plan(this: Instance<Self>) -> Result<DisconnectPlan, String> {
-        this.with(|_| ());
-        settings::session::plan().await
+        settings::session::plan(this.with(|s| s.engine.clone())).await
     }
 
     /// Disconnects: stops the schedule and every request, waits, then removes the token, the settings
-    /// and the saved issues of this site, in that order. The session is closed after it.
+    /// and the saved issues of this site, in that order. The session is closed after it. `shown` is
+    /// the person's yes: the `fingerprint` of the plan that the panel showed (empty is no yes).
     pub async fn disconnect(
         this: Instance<Self>,
-        confirmed: bool,
+        shown: String,
     ) -> Result<DisconnectOutcome, String> {
-        settings::session::disconnect(confirmed, move || {
+        let engine = this.with(|s| s.engine.clone());
+        settings::session::disconnect(shown, engine, move || {
             this.with_mut(|s| {
                 s.timeline.clear();
                 s.agile.clear();

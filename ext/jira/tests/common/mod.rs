@@ -14,6 +14,7 @@ pub mod fake_jira;
 pub mod fake_moves;
 pub mod fake_writes;
 pub mod search;
+pub mod swap;
 pub mod timeline;
 pub mod world;
 

@@ -1,0 +1,450 @@
+// Tests of the unsent work in Disconnect: what is counted (all accounts), what is never changed
+// (the changes file is read without any change), the warnings and the yes that belongs to them, the
+// write lock, and the lock files that are never removed. Every file is made by the test in its own
+// temporary folder, with made-up text. NONE OF THESE TESTS HAS BEEN RUN.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+
+use crate::pending::{
+    ChangeKind, Owner, PendingChange, StatusChange, mark_done, mark_sending, mark_unclear,
+};
+use crate::store::name;
+use crate::store::outbox::{self, Extra, Outbox};
+use crate::sync::lock;
+
+use super::disconnect::{Hook, UnsentCheck, fingerprint, plan, refusal, run};
+use super::tests::{Dirs, SITE, connect, ctx, dirs, names, write};
+use super::unsent::unsent_work;
+
+const DRAFT_TEXT: &str = "SECRET-DRAFT-TEXT-91c4";
+
+fn db() -> String {
+    name::file_name(SITE, None)
+}
+
+fn changes_path(d: &Dirs) -> PathBuf {
+    d.data.join(outbox::file_name(&db()))
+}
+
+fn nothing(_: &Path) -> Vec<String> {
+    Vec::new()
+}
+
+fn ok_hook(_: &str) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn status(id: &str, account: &str, issue: &str) -> PendingChange {
+    PendingChange::new(
+        Owner {
+            local_id: id,
+            site: &db(),
+            account,
+        },
+        ChangeKind::Status(StatusChange {
+            issue_id: issue.to_owned(),
+            transition_id: "21".to_owned(),
+            from_status: "10001".to_owned(),
+            to_status: "10002".to_owned(),
+        }),
+    )
+    .unwrap()
+}
+
+/// Opens the outbox of the test site, lets `fill` write to it, and closes it again, so that the file
+/// is whole on disk (no `-wal` file is left).
+fn make_outbox(d: &Dirs, fill: impl FnOnce(&Outbox)) {
+    let outbox = Outbox::open(&d.data, &db(), None).unwrap();
+    fill(&outbox);
+}
+
+fn insert(outbox: &Outbox, change: &PendingChange) {
+    outbox.insert(change, &Extra::default(), None, 100).unwrap();
+}
+
+/// The real check, as `Session` passes it.
+fn real() -> UnsentCheck<'static> {
+    &unsent_work
+}
+
+fn all(warnings: &[String]) -> String {
+    warnings.join(" ")
+}
+
+fn yes_for(d: &Dirs) -> String {
+    fingerprint(&unsent_work(&changes_path(d)))
+}
+
+// ---- what is counted ----------------------------------------------------------------------------
+
+#[test]
+fn with_no_file_there_is_no_warning_and_no_file_or_lock_file_is_made() {
+    let d = dirs();
+    connect(&d, "");
+    assert!(unsent_work(&changes_path(&d)).is_empty());
+    let shown = plan(&ctx(&d, &[]), false, real());
+    assert!(shown.blocked.is_none() && shown.warnings.is_empty());
+    assert!(run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook).done);
+    let found = names(&d.data);
+    assert!(
+        found.iter().all(|file| !file.starts_with("changes-")),
+        "no changes file or lock file was made: {found:?}"
+    );
+}
+
+#[test]
+fn drafts_are_counted_for_all_accounts_and_their_text_is_never_shown() {
+    let d = dirs();
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "10001", DRAFT_TEXT, 1, 100)
+            .unwrap();
+        outbox
+            .save_draft(&db(), "acc-2", "10002", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    let found = unsent_work(&changes_path(&d));
+    let text = all(&found);
+    assert!(text.contains("2 comment drafts"), "{text}");
+    assert!(!text.contains("changes to Jira"), "{text}");
+    assert!(
+        !text.contains(DRAFT_TEXT),
+        "the text of a draft is never shown"
+    );
+    assert!(
+        text.contains(&changes_path(&d).display().to_string()),
+        "the path of the file: {text}"
+    );
+    assert!(
+        text.contains("stays on this Mac")
+            && text.contains("does not show it while it is disconnected")
+            && text.contains("same site and the same account"),
+        "{text}"
+    );
+    assert!(!format!("{found:?}").contains(DRAFT_TEXT));
+}
+
+#[test]
+fn empty_drafts_are_not_unsent_work() {
+    let d = dirs();
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "10001", "", 1, 100)
+            .unwrap();
+        outbox
+            .save_draft(&db(), "acc-1", "10002", " \n\t ", 1, 100)
+            .unwrap();
+    });
+    assert!(unsent_work(&changes_path(&d)).is_empty());
+}
+
+#[test]
+fn open_and_unclear_changes_of_two_accounts_are_counted_and_final_ones_are_not() {
+    let d = dirs();
+    make_outbox(&d, |outbox| {
+        // Account 1: one saved, one unclear, one done.
+        insert(outbox, &status("c1", "acc-1", "1"));
+        let unclear = mark_sending(&status("c2", "acc-1", "2"), 0..1).unwrap();
+        insert(
+            outbox,
+            &mark_unclear(&unclear, unclear.all_parts(), 90).unwrap(),
+        );
+        let done = mark_sending(&status("c3", "acc-1", "3"), 0..1).unwrap();
+        insert(outbox, &mark_done(&done, done.all_parts(), 90).unwrap());
+        // Account 2: one unclear.
+        let other = mark_sending(&status("c4", "acc-2", "4"), 0..1).unwrap();
+        insert(
+            outbox,
+            &mark_unclear(&other, other.all_parts(), 90).unwrap(),
+        );
+        outbox
+            .save_draft(&db(), "acc-2", "5", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    let text = all(&unsent_work(&changes_path(&d)));
+    assert!(
+        text.contains("1 comment draft that you have not sent"),
+        "{text}"
+    );
+    assert!(text.contains("3 changes to Jira are still open"), "{text}");
+    assert!(
+        text.contains("2 of them are unclear: proji does not know whether Jira got them"),
+        "{text}"
+    );
+}
+
+// ---- the file is never changed ------------------------------------------------------------------
+
+fn cannot_tell(found: &[String]) {
+    let text = all(found);
+    assert_eq!(found.len(), 1, "{text}");
+    assert!(
+        text.contains("cannot tell whether there is unsent work")
+            && text.contains("The file stays on this Mac"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_damaged_file_gives_a_warning_that_blocks_nothing_and_is_not_changed() {
+    let d = dirs();
+    connect(&d, "");
+    write(&changes_path(&d), b"this is not a database at all", 0o600);
+    let before = std::fs::read(changes_path(&d)).unwrap();
+    cannot_tell(&unsent_work(&changes_path(&d)));
+    let shown = plan(&ctx(&d, &[]), false, real());
+    assert!(shown.blocked.is_none());
+    cannot_tell(&shown.warnings);
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook);
+    assert!(outcome.done, "{outcome:?}");
+    assert_eq!(std::fs::read(changes_path(&d)).unwrap(), before);
+}
+
+#[test]
+fn a_newer_file_gives_a_warning_that_blocks_nothing_and_is_not_changed() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+        outbox
+            .store()
+            .write(|tx| {
+                tx.pragma_update(None, "user_version", outbox::schema::LATEST + 5)?;
+                Ok(())
+            })
+            .unwrap();
+    });
+    let before = std::fs::read(changes_path(&d)).unwrap();
+    cannot_tell(&unsent_work(&changes_path(&d)));
+    let shown = plan(&ctx(&d, &[]), false, real());
+    assert!(shown.blocked.is_none());
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook);
+    assert!(outcome.done, "{outcome:?}");
+    assert_eq!(
+        std::fs::read(changes_path(&d)).unwrap(),
+        before,
+        "byte for byte the same: no migration, no recovery, no pruning"
+    );
+}
+
+#[test]
+fn a_valid_file_is_read_without_a_change_to_it() {
+    let d = dirs();
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+        insert(outbox, &status("c1", "acc-1", "1"));
+    });
+    let before = std::fs::read(changes_path(&d)).unwrap();
+    assert!(!unsent_work(&changes_path(&d)).is_empty());
+    assert_eq!(std::fs::read(changes_path(&d)).unwrap(), before);
+}
+
+#[test]
+fn a_link_in_place_of_the_changes_file_is_never_followed() {
+    let d = dirs();
+    connect(&d, "");
+    let target = d.root.path().join("elsewhere.sqlite");
+    {
+        let outbox = Outbox::open(&d.data, &db(), None).unwrap();
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    }
+    std::fs::rename(changes_path(&d), &target).unwrap();
+    std::os::unix::fs::symlink(&target, changes_path(&d)).unwrap();
+    let before = std::fs::read(&target).unwrap();
+    cannot_tell(&unsent_work(&changes_path(&d)));
+    let shown = plan(&ctx(&d, &[]), false, real());
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook);
+    assert!(outcome.done, "{outcome:?}");
+    assert_eq!(std::fs::read(&target).unwrap(), before);
+    assert!(
+        std::fs::symlink_metadata(changes_path(&d))
+            .unwrap()
+            .file_type()
+            .is_symlink(),
+        "the link stays"
+    );
+}
+
+// ---- the yes belongs to the warnings --------------------------------------------------------------
+
+#[test]
+fn warnings_that_change_between_the_plan_and_the_yes_remove_nothing_and_show_the_new_ones() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    let shown = plan(&ctx(&d, &[]), false, real());
+    assert_eq!(shown.warnings.len(), 2, "{:?}", shown.warnings);
+    assert!(!shown.fingerprint.is_empty());
+    // Another draft is saved after the panel was drawn.
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "2", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    let before = (names(&d.config), names(&d.data));
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook);
+    assert!(!outcome.done && outcome.removed.is_empty(), "{outcome:?}");
+    let problem = outcome.problem.clone().unwrap();
+    assert!(problem.title.contains("warnings changed"), "{problem:?}");
+    assert_eq!(before, (names(&d.config), names(&d.data)));
+    let new = outcome.plan.clone().expect("the new plan comes back");
+    assert!(all(&new.warnings).contains("2 comment drafts"));
+    assert_ne!(new.fingerprint, shown.fingerprint);
+    // The same refusal comes before the stop.
+    let early = refusal(&ctx(&d, &[]), &shown.fingerprint, false, real()).unwrap();
+    assert!(early.plan.is_some() && !early.done);
+    assert!(
+        early
+            .problem
+            .unwrap()
+            .fix
+            .contains("Nothing was stopped or removed"),
+        "before the stop the words say that nothing was stopped"
+    );
+    // The yes for the new warnings works.
+    let again = run(&ctx(&d, &[]), &new.fingerprint, real(), &ok_hook);
+    assert!(again.done, "{again:?}");
+}
+
+#[test]
+fn no_yes_and_a_yes_for_nothing_are_both_refused() {
+    let d = dirs();
+    connect(&d, "");
+    let outcome = run(&ctx(&d, &[]), "", real(), &ok_hook);
+    assert!(!outcome.done && outcome.removed.is_empty());
+    assert!(outcome.problem.unwrap().title.contains("needs your yes"));
+    let outcome = run(&ctx(&d, &[]), "0000000000000000", real(), &ok_hook);
+    assert!(!outcome.done && outcome.removed.is_empty());
+    assert_eq!(names(&d.config).len(), 2);
+}
+
+#[test]
+fn a_check_that_warns_never_blocks_the_plan() {
+    let d = dirs();
+    connect(&d, "");
+    let warn = |_: &Path| vec!["A draft is not sent.".to_owned()];
+    let shown = plan(&ctx(&d, &[]), false, &warn);
+    assert!(shown.blocked.is_none());
+    assert_eq!(shown.warnings, ["A draft is not sent."]);
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, &warn, &ok_hook);
+    assert!(outcome.done, "{outcome:?}");
+    // With no warning at all, the yes is still a fixed text that belongs to "nothing to warn about".
+    assert_eq!(fingerprint(&[]), fingerprint(&nothing(Path::new("x"))));
+    assert_ne!(fingerprint(&[]), shown.fingerprint);
+}
+
+// ---- the locks ----------------------------------------------------------------------------------
+
+#[test]
+fn a_held_write_lock_refuses_before_anything_is_changed() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    let yes = yes_for(&d);
+    let held = lock::try_lock(&changes_path(&d)).unwrap().unwrap();
+    let before = (names(&d.config), names(&d.data));
+    // `refusal` runs before the caller stops anything.
+    let early = refusal(&ctx(&d, &[]), &yes, false, real()).unwrap();
+    let fix = early.problem.unwrap().fix;
+    assert!(
+        fix.contains("being sent") && fix.contains("Nothing was stopped or removed"),
+        "{fix}"
+    );
+    let shown = plan(&ctx(&d, &[]), false, real());
+    assert!(shown.blocked.unwrap().contains("being sent"));
+    let outcome = run(&ctx(&d, &[]), &yes, real(), &ok_hook);
+    assert!(!outcome.done && outcome.removed.is_empty(), "{outcome:?}");
+    assert!(
+        outcome.problem.unwrap().fix.contains("restart proji"),
+        "after the stop the words say that a restart brings the sync back"
+    );
+    assert_eq!(before, (names(&d.config), names(&d.data)));
+    drop(held);
+    assert!(run(&ctx(&d, &[]), &yes, real(), &ok_hook).done);
+}
+
+#[test]
+fn our_own_sync_is_not_another_copy_but_a_copy_that_is_not_ours_is() {
+    let d = dirs();
+    connect(&d, "");
+    let held = lock::try_lock(&d.data.join(db())).unwrap().unwrap();
+    let yes = fingerprint(&[]);
+    // `own_sync`: this app's engine holds the lock, and the caller is about to stop it.
+    assert!(refusal(&ctx(&d, &[]), &yes, true, real()).is_none());
+    assert!(plan(&ctx(&d, &[]), true, real()).blocked.is_none());
+    // Not ours: another copy.
+    let other = refusal(&ctx(&d, &[]), &yes, false, real()).unwrap();
+    assert!(other.problem.unwrap().fix.contains("Another copy"));
+    assert!(plan(&ctx(&d, &[]), false, real()).blocked.is_some());
+    // After the stop nothing of ours holds it: a held lock is another copy, and `run` says what to do.
+    let outcome = run(&ctx(&d, &[]), &yes, real(), &ok_hook);
+    assert!(!outcome.done && outcome.removed.is_empty());
+    let fix = outcome.problem.unwrap().fix;
+    assert!(
+        fix.contains("Another copy") && fix.contains("restart proji"),
+        "{fix}"
+    );
+    drop(held);
+}
+
+#[test]
+fn both_lock_files_and_the_changes_file_stay_and_both_locks_are_held_during_the_run() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| {
+        outbox
+            .save_draft(&db(), "acc-1", "1", DRAFT_TEXT, 1, 100)
+            .unwrap();
+    });
+    // The write lock file exists because the engine made it. Disconnect keeps it.
+    drop(lock::try_lock(&changes_path(&d)).unwrap());
+    let sync_lock = d.data.join(format!("{}.lock", db()));
+    let write_lock = d.data.join(format!("{}.lock", outbox::file_name(&db())));
+    assert!(sync_lock.exists() && write_lock.exists());
+    let shown = plan(&ctx(&d, &[]), false, real());
+    let seen = Cell::new(0);
+    let hook: Hook<'_> = &|_name: &str| {
+        // A second taker never gets either lock while the run holds them.
+        assert!(lock::try_lock(&d.data.join(db())).unwrap().is_none());
+        assert!(lock::try_lock(&changes_path(&d)).unwrap().is_none());
+        seen.set(seen.get() + 1);
+        Ok(())
+    };
+    let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), hook);
+    assert!(outcome.done, "{outcome:?}");
+    assert_eq!(seen.get(), 5, "checked before each of the five removals");
+    assert!(sync_lock.exists(), "the sync lock file is never removed");
+    assert!(write_lock.exists(), "the write lock file is never removed");
+    assert!(changes_path(&d).exists(), "the unsent work stays");
+    assert!(
+        !outcome.removed.iter().any(|line| line
+            .path
+            .as_deref()
+            .is_some_and(|p| p.contains("changes-") || p.ends_with(".lock"))),
+        "{:?}",
+        outcome.removed
+    );
+    // The locks are free again once the run has ended.
+    assert!(lock::try_lock(&d.data.join(db())).unwrap().is_some());
+    assert!(lock::try_lock(&changes_path(&d)).unwrap().is_some());
+    let notes = outcome.notes.join(" ");
+    assert!(
+        notes.contains("changes-") && notes.contains(".lock"),
+        "{notes}"
+    );
+}
