@@ -253,7 +253,7 @@ Rust.
 **Choice:** use the TSX `List` for both layouts. It can change its sticky headers
 without being rebuilt, and TSX keeps drawing the UI. NSH's Rust API cannot do
 that (see [nsh.md](nsh.md#what-we-learned-in-story-11)). This is not a speed
-result. The user's scrolling check can still change the choice.
+result. The user tested the UI on 2026-11-29 and is happy with it.
 
 For a repeatable headless comparison (run alone), use:
 
