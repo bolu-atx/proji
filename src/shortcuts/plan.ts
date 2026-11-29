@@ -1,0 +1,93 @@
+// Decides which bindings exist for a focus and a layer. No NSH calls: `bind.ts` makes the
+// bindings from this plan, and tests read the plan.
+
+import type { KeyBindingOptions } from "nsh";
+
+import type { Action, Context, Layer } from "./action";
+import { parseKey, typesText } from "./keystroke";
+
+/** What one keystroke does when it is pressed. A key is either one action, or the start of
+ * sequences: `sequence` maps the second keystroke to its action. */
+export interface Entry {
+  readonly single: Action | null;
+  readonly sequence: ReadonlyMap<string, Action>;
+}
+
+/** One `keymap.bind` call. */
+export interface Binding {
+  readonly keystroke: string;
+  readonly entry: Entry;
+  readonly options: KeyBindingOptions;
+}
+
+/** The actions that can run now, in two ranks: `high` replaces `low`. With no layer, `low` is the
+ * global actions and `high` the focused pane's. With a layer, `low` is the actions that it allows
+ * and `high` its own (`dialog`) actions. */
+export function candidates(actions: readonly Action[], context: Context, layer: Layer | null): { low: Action[]; high: Action[] } {
+  const low = (a: Action) => (layer === null ? a.contexts.includes("global") : !a.contexts.includes("dialog") && layer.allow?.includes(a.id) === true);
+  const high = (a: Action) => (layer === null ? !a.contexts.includes("global") && a.contexts.includes(context) : a.contexts.includes("dialog"));
+  return { low: actions.filter(low), high: actions.filter((a) => !low(a) && high(a)) };
+}
+
+/** Which keystroke starts what. A higher-ranked action replaces the whole entry of a lower one,
+ * except that two sequences with the same first keystroke are merged. */
+function entries(list: readonly Action[]): Map<string, Entry> {
+  const map = new Map<string, Entry>();
+  for (const action of list) {
+    for (const key of action.keys) {
+      const parsed = parseKey(key);
+      if ("error" in parsed) continue; // `checkActions` reports it
+      const [first, second] = parsed.strokes;
+      if (second === undefined) {
+        map.set(first, { single: action, sequence: new Map() });
+        continue;
+      }
+      const old = map.get(first);
+      const sequence = new Map(old?.single === null ? old.sequence : []);
+      map.set(first, { single: null, sequence: sequence.set(second, action) });
+    }
+  }
+  return map;
+}
+
+/** An action and the key to show for it. */
+export interface Hint {
+  readonly action: Action;
+  /** The first of its keys that runs it now. */
+  readonly key: string;
+}
+
+/** The actions that can run now and are enabled, with the first key that runs each: what the hint
+ * bar offers. The pane's come first. A global action whose keys a pane replaced is left out. */
+export function hints(actions: readonly Action[], context: Context, layer: Layer | null): Hint[] {
+  const { low, high } = candidates(actions, context, layer);
+  const map = entries([...low, ...high]);
+  const runs = (action: Action, key: string) => {
+    const parsed = parseKey(key);
+    if ("error" in parsed) return false;
+    const [first, second] = parsed.strokes;
+    const entry = map.get(first);
+    return (second === undefined ? entry?.single : entry?.sequence.get(second)) === action;
+  };
+  return [...high, ...low].flatMap((action) => {
+    const key = action.keys.find((k) => runs(action, k));
+    return key !== undefined && (action.enabled?.() ?? true) ? [{ action, key }] : [];
+  });
+}
+
+/** The permanent bindings for the actions that can run now. */
+export function planBindings(actions: readonly Action[], context: Context, layer: Layer | null): Binding[] {
+  const { low, high } = candidates(actions, context, layer);
+  return [...entries([...low, ...high])].map(([keystroke, entry]) => {
+    const options: KeyBindingOptions = {
+      // A sequence starts with a plain key. A key that a focused `Tree` takes for typeahead must
+      // still start it.
+      overFocused: entry.single?.overFocused === true || entry.single === null,
+      repeat: entry.single?.repeat === true,
+      ...(typesText(keystroke) ? { when: "notEditing" as const } : {}),
+      // A focused control keeps its Space and Return unless the action asks for them.
+      ...(entry.single?.forFocus === true ? { forFocus: true } : {}),
+    };
+    return { keystroke, entry, options };
+  });
+}

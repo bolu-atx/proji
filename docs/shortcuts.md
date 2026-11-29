@@ -3,13 +3,13 @@
 Shortcuts are a core part of proji. Every user action can be run from the
 keyboard, and the app shows people which keys to use.
 
-**Status:** the action list is not built yet. On 2026-11-28, a temporary app
-tested single keys, `Cmd` keys, `g` sequences and key hints. Its tests passed
-headless and in a macOS window. Its code is not in this repo. Story 1.3 adds
-`probes/packaged/shortcuts.ts`, which tests sequences again with `keymap.bind`:
-wrong letters and non-letters, timeout, `Esc`, `Cmd` keys, focus, dialogs and
-leaving the app. The headless tests pass. The real-window checks are manual. The user
-reported on 2026-11-29 that story 1.3 is okay.
+**Status:** the action list works (story 2.1). It is in `src/shortcuts/`, with the
+hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has one action today:
+"Show or hide the hint bar", `Cmd+/`. Headless tests cover the cases below that
+apply now. The palette, help, menus, tooltips and the other hint places do not
+exist yet. Scripted keys worked in a real
+window. No one has tried them by hand yet. The story 1.3 probe is separate: the
+user reported on 2026-11-29 that 1.3 is okay.
 
 ## One action list
 
@@ -29,11 +29,23 @@ Each action has:
 | `label` | Short text that starts with a verb, such as "Copy issue key" |
 | `group` | Section in the palette and help |
 | `keys` | One or more shortcuts. Each is a single keystroke or a sequence. Can be empty |
-| `context` | Where it works: global, list, planning, sprint, timeline, details or dialog |
+| `contexts` | Where it works: one or more of global, list, planning, sprint, timeline, details or dialog. An action in several panes (such as "Copy issue key" in the list and details) lists them all. Global and dialog cannot be mixed with a pane |
 | `enabled` | Whether it can run now |
 | `run` | The code that the keyboard, mouse and palette all call |
 
-- Only the shortcut code calls `keymap.bind`. Feature code does not.
+- Only the shortcut code (`src/shortcuts/`) uses NSH's `keymap`. Feature code
+  does not. Components get key labels from `src/shortcuts/labels.ts`.
+  `scripts/verify.sh` fails if the word `keymap` appears in any other TS or TSX
+  file, comments too: a test file cannot read source files, because `nsh.json`
+  grants no `fs.read`.
+- An action can set `repeat` (only movement does), `overFocused` (its key beats a
+  focused `Tree`), `forFocus` (a plain Space or Enter takes the key before a
+  focused control; off by default, so focused buttons keep these keys) and
+  `replacesGlobal`. `src/shortcuts/check.ts` checks the list, once for each context
+  of an action.
+- `run(id)`, which the mouse and the palette use, runs an action only if it could
+  run now: it is global or in the focused pane, or in the open layer or its allow
+  list, and it is enabled. Its keys do not matter.
 - Components find a shortcut by action ID. Do not type shortcut text by hand.
 - An action that depends on the selected issue uses its issue ID, not its row
   number.
@@ -51,6 +63,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | --- | --- | --- |
 | Go to Issues, Planning, Sprint or Gantt | `Cmd+1` to `Cmd+4` | Global |
 | Show or hide sidebar | `Cmd+\` | Global |
+| Show or hide the hint bar | `Cmd+/` | Global |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Search issues | `/` | Global |
@@ -114,10 +127,20 @@ NSH has no key sequences, so we build them:
 
 - `g` starts a sequence and shows the possible next keys right away.
 - The next key must come within 1.5 seconds. Then the sequence ends.
-- `Esc` cancels. A wrong plain key also cancels, and does not run its normal
+- `Esc` cancels. The list check rejects `Esc` inside a sequence. A wrong plain key also cancels, and does not run its normal
   action. For example, `g` then `j` does not move the selection.
-- A shortcut with `Cmd` cancels the sequence and runs normally.
+- A shortcut with `Cmd` cancels the sequence and runs normally. This covers every
+  set of modifiers that includes `Cmd`, with any mix of `Ctrl`, `Option` and
+  `Shift`.
+- If every target of a sequence is disabled when its first key is pressed, the key
+  does nothing and no sequence opens. If only some are disabled, the sequence
+  opens, shows only the enabled ones, and a disabled target's key ends it and runs
+  nothing.
 - Moving focus, opening a dialog or leaving the window cancels the sequence.
+- NSH has no event for every focus change. The shortcut code sees pane, layer,
+  window and app changes. A control that can take focus within a pane, such as a
+  text field, must call `cancelSequence` from its `onFocus`. The shared controls
+  in `src/ui/` must do this, so that feature code does not have to.
 
 In the temporary app, `g` added temporary bindings for the next key. This works
 because NSH uses the newest matching binding that can run. The app removed
@@ -132,6 +155,12 @@ adds 297 bindings for each `g` and removes them all when the sequence ends:
   `passThrough: true` (175). NSH rejects `Cmd+H`, `Cmd+M`, `Cmd+Q` and
   `Cmd+Option+H`, and the probe binds `Cmd+K` itself, so those are left out.
 - `Esc` and the second key `i`.
+
+Our code (`src/shortcuts/sequence.ts`) adds 854 bindings for each sequence, plus one
+for each next key: 170 wrong plain keys (85 key names, with and without `Shift`),
+683 keys with `Cmd` (86 key names in 8 modifier sets, minus the 5 that NSH rejects),
+and `Esc`. It adds them in a few `bind` calls and removes them all when the
+sequence ends.
 
 **`passThrough` hands the key to the platform, not to an older app binding.** So
 the real action list must end the sequence inside each of its own `Cmd`
@@ -178,7 +207,8 @@ every layer that blocks actions.
 
 ## Tests
 
-These tests do not exist yet. Add them when the shortcut code is built:
+These tests exist for what is built. Palette, help, menu and tooltip cases wait
+for those parts:
 
 | Area | Cases |
 | --- | --- |
@@ -190,7 +220,9 @@ These tests do not exist yet. Add them when the shortcut code is built:
 | After a sequence | Single keys work again |
 | Context | Pane, dialog, disabled action, `Esc` order, key repeat |
 
-Use `app.keyboard.press(...)` and a test clock for timeouts. Also test changed
+Use `app.keyboard.press(...)` and a test clock for timeouts. The test driver
+cannot hold a key, so the repeat setting is tested on the options that are
+passed to the binding (`src/shortcuts/plan.test.ts`). Also test changed
 shortcuts in a macOS window, using the interaction check in
 [verification.md](verification.md). `nsh test --target macos` runs these tests
 without taking keyboard focus. Use real delays there: we tested it without the

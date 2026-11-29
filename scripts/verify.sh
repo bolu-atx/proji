@@ -3,6 +3,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Only the shortcut code (src/shortcuts/) uses NSH's `keymap`. Components get key labels from
+# src/shortcuts/labels.ts. A test file cannot read source files (`nsh.json` grants no `fs.read`),
+# so the gate greps for the word, which also catches aliases, `keymap?.bind`, destructuring and
+# calls split over two lines. It runs first: it is fast. A grep error (exit above 1) fails too.
+grep_status=0
+matches="$(grep -rlw keymap --include='*.ts' --include='*.tsx' . \
+  --exclude-dir=probes --exclude-dir=.nsh --exclude-dir=node_modules --exclude-dir=target --exclude-dir=.worktrees)" || grep_status=$?
+if [ "$grep_status" -gt 1 ]; then
+  echo "error: the keymap check could not run (grep exit $grep_status)" >&2
+  exit 1
+fi
+grep_status=0
+stray="$(printf '%s\n' "$matches" | grep -Ev '^(\./)?src/shortcuts/')" || grep_status=$?
+if [ "$grep_status" -gt 1 ]; then
+  echo "error: the keymap check could not run (grep exit $grep_status)" >&2
+  exit 1
+fi
+if [ -n "$stray" ]; then
+  echo "error: only src/shortcuts/ may use keymap. Found it in:" >&2
+  echo "$stray" >&2
+  exit 1
+fi
+
 manifest=ext/jira/Cargo.toml
 # probes/ holds technical tests. Each probe is its own NSH app with its own Rust crates and
 # Cargo.lock files, so the gate checks each one by itself.
