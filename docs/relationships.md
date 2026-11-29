@@ -174,7 +174,13 @@ The marks above are only for this sketch. The app uses SVG icons.
   match. Non-matching parents are dimmed. Counts include only matches. My
   Issues works the same way.
 - While a filter is on, show all matches. When it is cleared, restore the
-  previous open and closed rows.
+  previous open and closed rows. Story 4.3: Rust ignores the saved closed rows while a filter is on. A row closed
+  during a filter lasts only until the filter changes and is never saved
+  ([architecture.md](architecture.md#sort-and-filter-story-43)).
+- **Sort (story 4.3):** updated, created, priority or key, each reversible. The default is created, oldest first. Keys
+  sort by project and number. Unknown values go last in both directions. Priority follows the site's order, never the
+  name or ID. **Filter:** status (name and category), assignee, label, version (by ID), with "Unassigned", "No label"
+  and "No version". `f` opens the filter menu. The sort and filters are saved for each view and shared by both layouts.
 - Remember open and closed rows by issue ID for each view. New parents start
   open. Keep the selection and open rows after a sync. If the selected row is
   hidden by closing its parent, select that parent.

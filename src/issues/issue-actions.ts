@@ -1,6 +1,8 @@
 // The actions of the issue list for the one action list. No NSH calls: the state gives the
 // functions, so a test can check the list with stand-ins. See docs/shortcuts.md.
 
+import type { SortKey } from "jira";
+
 import type { Action } from "../shortcuts/action";
 
 /** What the actions do. `issues-state.ts` makes the real ones. */
@@ -17,6 +19,16 @@ export interface IssueControls {
   /** Moves the keyboard focus to the list. */
   showList(): void;
   reload(): void;
+  /** Sorts by a key. The direction stays. */
+  sortBy(key: SortKey): void;
+  /** Reverses the direction of the sort. */
+  reverseSort(): void;
+  /** Opens the filter menu. */
+  openFilter(): void;
+  /** Removes every filter of the view. */
+  clearFilters(): void;
+  /** Whether a filter is on. */
+  hasFilters(): boolean;
   syncNow(): void;
   openInJira(): void;
   copyKey(): void;
@@ -60,6 +72,14 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.layout.status", label: "Show the status layout", group: "Issues", keys: [], contexts: ["list"], run: () => issues.setLayout("status") },
     { id: "list.openAll", label: "Open all rows", group: "Issues", keys: [], contexts: ["list"], run: () => issues.openAll() },
     { id: "list.closeAll", label: "Close all rows", group: "Issues", keys: [], contexts: ["list"], run: () => issues.closeAll() },
+    // Sort and filter (story 4.3). `f` is free: `s`, `a` and `c` stay for the write features.
+    { id: "list.filter", label: "Filter issues", group: "Issues", keys: ["f"], contexts: ["list"], run: () => issues.openFilter() },
+    { id: "list.filter.clear", label: "Clear filters", group: "Issues", keys: [], contexts: ["list"], enabled: () => issues.hasFilters(), run: () => issues.clearFilters() },
+    { id: "list.sort.updated", label: "Sort by updated", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("updated") },
+    { id: "list.sort.created", label: "Sort by created", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("created") },
+    { id: "list.sort.priority", label: "Sort by priority", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("priority") },
+    { id: "list.sort.key", label: "Sort by key", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("key") },
+    { id: "list.sort.reverse", label: "Reverse the sort order", group: "Issues", keys: [], contexts: ["list"], run: () => issues.reverseSort() },
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
     { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.openInJira() },
     { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["mod+shift+c"], contexts: ["list", "details"], enabled: () => issues.hasIssue(), run: () => issues.copyKey() },

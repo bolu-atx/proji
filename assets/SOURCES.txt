@@ -25,3 +25,7 @@ edc561e007cfab9b6b45301a8cb02711fd7c901e53e30ee29c5491b74dbe6bcc).
 Added with onboarding, from the same Lucide 1.84.0 archive (zip and file SHA-256 checked): check.svg, external-link.svg (SHA-256 in the order:
 7f33acc9a77a61659531044525fc008edebe215bf4dcf1c789c8674ad3277db0, 3891241b8c3bfc3a8a930078f26ffc5a7e9763da6d0162ace2050b28d4c1d1fe).
 The status icons (src/ui/status-icons/) are our own drawings, not Lucide.
+
+Added with sort and filter (story 4.3), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above):
+arrow-up-down.svg, list-filter.svg, x.svg (SHA-256 in the order: d15411438095bac7cab0cf91f18cadfbde2ca752284c06b4b3642c4695b1774e,
+36b94082bd7f161244c06a27cdeea647cb99ee5b805183cbeaf7ac3155a7103b, 4a9cdab38fbb96162e7dace28e33f4ca0e49d8963a6162abc3d4691b7d675117).

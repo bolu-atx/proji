@@ -3,7 +3,10 @@
 // end-to-end tests). This stand-in follows them only as far as the TSX tests need. All names are
 // made up.
 
-import type { Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { ChoiceList, ChoicesQuery, Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+
+import { NO_FILTERS } from "./choices";
+import { choiceList, comparator, filterInfo, isFiltering, passes, sortInfo } from "./sample-filter";
 
 /** One made-up issue. `day` is the creation day in November 2026 (an older day sorts first). */
 export interface Sample {
@@ -20,6 +23,17 @@ export interface Sample {
   /** The parent is not available. */
   orphan?: boolean;
   labels?: string[];
+  /** The priority, one of Highest, High, Medium, Low. Left out: none. */
+  priority?: "Highest" | "High" | "Medium" | "Low";
+  /** The fix versions. Left out: unknown. `[]`: none. */
+  versions?: { id: string; name: string }[];
+  /** The assignee. Left out: nobody. */
+  assignee?: { id: string; name: string };
+}
+
+/** A query for tests: the view and layout, no sort change, no filter. */
+export function listQuery(view: string, layout: Layout, extra: Partial<ViewQuery> = {}): ViewQuery {
+  return { view, layout, closed: [], sort: "created", reverse: false, filters: NO_FILTERS, filterClosed: [], ...extra };
 }
 
 const long = "Make the nightly export of archived project reports retry after a rate limit, keep the partial file and tell the person which rows were skipped";
@@ -29,15 +43,15 @@ const long = "Make the nightly export of archived project reports retry after a 
 export const SAMPLES: readonly Sample[] = [
   { id: "100", key: "APP-100", title: "Faster sync", status: "In Progress", category: "indeterminate", project: "1", day: 2, mine: true },
   { id: "120", key: "APP-120", title: "Store issues by ID", status: "Done", category: "done", project: "1", day: 3, parent: "100", mine: true, labels: ["data"] },
-  { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"] },
-  { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true },
-  { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true },
+  { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
+  { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true, priority: "Highest", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
+  { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true, priority: "Low", versions: [] },
   { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"] },
   { id: "110", key: "APP-110", title: "New navigation", status: "In Review", category: "indeterminate", project: "1", day: 8 },
   { id: "112", key: "APP-112", title: "Switch views from the rail", status: "In Review", category: "indeterminate", project: "1", day: 9, parent: "110", mine: true, labels: ["ui"] },
   { id: "115", key: "APP-115", title: "Show hints for each view", status: "To Do", category: "new", project: "1", day: 10, parent: "110", labels: ["ui"] },
   { id: "133", key: "APP-133", title: "Show sync errors", status: "To Do", category: "new", project: "1", day: 11, mine: true, labels: ["ui", "sync"] },
-  { id: "160", key: "APP-160", title: "Fix a typo in settings", status: "To Do", category: "new", project: "1", day: 12, labels: ["ui"] },
+  { id: "160", key: "APP-160", title: "Fix a typo in settings", status: "To Do", category: "new", project: "1", day: 12, labels: ["ui"], priority: "Medium", versions: [{ id: "8", name: "1.1" }], assignee: { id: "u2", name: "Bo Chen" } },
   { id: "170", key: "APP-170", title: long, status: "In Progress", category: "indeterminate", project: "1", day: 13, mine: true, labels: ["export", "reports"] },
   { id: "171", key: "APP-171", title: "Write the retry loop", status: "To Do", category: "new", project: "1", day: 14, parent: "170" },
   { id: "172", key: "APP-172", title: "Keep the partial file", status: "To Do", category: "new", project: "1", day: 15, parent: "171" },
@@ -48,7 +62,7 @@ export const SAMPLES: readonly Sample[] = [
   { id: "30", key: "OPS-30", title: "Renew certificates", status: "In Progress", category: "indeterminate", project: "2", day: 3, labels: ["ops"] },
   { id: "31", key: "OPS-31", title: "Rotate the staging keys", status: "To Do", category: "new", project: "2", day: 4, parent: "30", mine: true },
   { id: "32", key: "OPS-32", title: "Update the runbook", status: "Done", category: "done", project: "2", day: 5, parent: "30" },
-  { id: "40", key: "OPS-40", title: "Review the backup plan", status: "In Review", category: "new", project: "2", day: 6, labels: ["ops"] },
+  { id: "40", key: "OPS-40", title: "Review the backup plan", status: "In Review", category: "new", project: "2", day: 6, labels: ["ops"], priority: "High", versions: [{ id: "70", name: "1.0" }] },
   { id: "41", key: "OPS-41", title: "Archive last year's tickets", status: "Done", category: "done", project: "2", day: 7, mine: true },
   { id: "50", key: "OPS-50", title: "Move the report job to the new queue", status: "To Do", category: "new", project: "2", day: 8, parent: "900", orphan: true },
   { id: "900", key: "OPS-900", title: "Platform migration", status: "In Progress", category: "indeterminate", project: "2", day: 30, context: true },
@@ -60,7 +74,10 @@ const dateText = (day: number) => `${MONTH} ${day}`;
 const kindOf = (category: string) => (category === "new" ? "todo" : category === "indeterminate" ? "progress" : category === "done" ? "done" : "unknown");
 const inView = (sample: Sample, view: string) =>
   !sample.context && (view === "mine" ? sample.mine === true : view === "all" ? true : view === `project:${sample.project}`);
-const byAge = (a: Sample, b: Sample) => a.day - b.day || Number(a.id) - Number(b.id);
+/** The issues that show: the view's, and among them the ones that pass the filters. */
+const shown = (sample: Sample, query: ViewQuery) => inView(sample, query.view) && passes(sample, query.filters);
+/** The closed rows that count: while a filter is on, only the ones closed during it. */
+const closedOf = (query: ViewQuery) => new Set(isFiltering(query.filters) ? query.filterClosed : query.closed);
 
 function base(sample: Sample, row: Partial<ViewRow>): ViewRow {
   return {
@@ -87,14 +104,15 @@ function base(sample: Sample, row: Partial<ViewRow>): ViewRow {
 }
 
 function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow[]; closeable: string[] } {
-  const closed = new Set(query.closed);
+  const closed = closedOf(query);
+  const byAge = comparator(query.sort, query.reverse);
   const byId = new Map(samples.map((s) => [s.id, s]));
   const parentOf = (s: Sample) => (s.orphan || s.parent === undefined ? undefined : byId.get(s.parent));
-  const shown = new Set(samples.filter((s) => inView(s, query.view)).map((s) => s.id));
-  for (const id of [...shown]) for (let p = parentOf(byId.get(id)!); p !== undefined && !shown.has(p.id); p = parentOf(p)) shown.add(p.id);
+  const visible = new Set(samples.filter((s) => shown(s, query)).map((s) => s.id));
+  for (const id of [...visible]) for (let p = parentOf(byId.get(id)!); p !== undefined && !visible.has(p.id); p = parentOf(p)) visible.add(p.id);
   const kids = new Map<string, Sample[]>();
   const roots: Sample[] = [];
-  for (const s of samples.filter((x) => shown.has(x.id))) {
+  for (const s of samples.filter((x) => visible.has(x.id))) {
     const parent = parentOf(s);
     if (parent === undefined) roots.push(s);
     else kids.set(parent.id, [...(kids.get(parent.id) ?? []), s]);
@@ -102,7 +120,7 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
   const rows: ViewRow[] = [];
   const walk = (s: Sample, level: number, parentRow: string | null) => {
     const children = (kids.get(s.id) ?? []).sort(byAge);
-    const mine = children.filter((c) => inView(c, query.view));
+    const mine = children.filter((c) => shown(c, query));
     const done = mine.filter((c) => c.category === "done").length;
     const open = !closed.has(s.id);
     rows.push(
@@ -117,7 +135,7 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
         parentKey: parentOf(s)?.key ?? "",
         countText: mine.length > 0 ? `${done}/${mine.length}` : null,
         countTip: mine.length > 0 ? "Counts only the child issues that are saved." : null,
-        dimmed: !inView(s, query.view),
+        dimmed: !shown(s, query),
         warning: s.orphan ? "Parent not available" : null,
       }),
     );
@@ -129,10 +147,11 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
 }
 
 function statusRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow[]; closeable: string[] } {
-  const closed = new Set(query.closed);
+  const closed = closedOf(query);
+  const byAge = comparator(query.sort, query.reverse);
   const rank = { new: 0, indeterminate: 1, done: 2 } as const;
   const groups = new Map<string, Sample[]>();
-  for (const s of samples.filter((x) => inView(x, query.view)).sort(byAge)) {
+  for (const s of samples.filter((x) => shown(x, query)).sort(byAge)) {
     const id = `status:${s.category}:${s.status}`;
     groups.set(id, [...(groups.get(id) ?? []), s]);
   }
@@ -163,6 +182,8 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
   const known = query.view === "mine" || query.view === "all" || query.view === "project:1" || query.view === "project:2";
   const view = known ? query.view : "mine";
   const asked = { ...query, view };
+  const filtered = isFiltering(query.filters);
+  const members = samples.filter((s) => inView(s, view));
   const { rows, closeable } = (query.layout === "tree" ? treeRows : statusRows)(samples, asked);
   const count = (v: string) => samples.filter((s) => inView(s, v)).length;
   const item = (v: string, title: string): SidebarItem => ({ view: v, title, countText: String(count(v)), name: `${title}, ${count(v)} issues` });
@@ -173,7 +194,10 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
     view,
     layout: query.layout,
     title: view === "mine" ? "My Issues" : view === "all" ? "All Issues" : view === "project:1" ? "Mobile App" : "Operations",
-    countText: `${count(view)} issues`,
+    countText: filtered ? `${samples.filter((s) => shown(s, asked)).length} of ${count(view)} issues` : `${count(view)} issues`,
+    filtered,
+    sort: sortInfo(query.sort, query.reverse),
+    filters: filterInfo(members, query.filters),
     rows,
     selectedId: !gone
       ? selected
@@ -189,10 +213,18 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
         ? null
         : samples.length === 0
           ? { text: "No issues are saved yet. Run a sync to load them from Jira.", action: "sync" }
+          : filtered && count(view) > 0
+          ? { text: "No issues match these filters", action: "clearFilters" }
           : { text: "No issues in this view.", action: "allIssues" },
     attention: null,
     staleText: null,
   };
+}
+
+/** What `Session.readChoices` answers, made from the samples of the view. */
+export function sampleChoices(query: ChoicesQuery, samples: readonly Sample[] = SAMPLES, revision = 1): ChoiceList {
+  const known = query.view === "mine" || query.view === "all" || query.view === "project:1" || query.view === "project:2";
+  return choiceList(samples.filter((s) => inView(s, known ? query.view : "mine")), query, revision);
 }
 
 /** A sync status for the stand-in. */

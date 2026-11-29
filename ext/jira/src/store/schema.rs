@@ -13,7 +13,7 @@ use crate::store::StoreError;
 pub const APPLICATION_ID: i64 = 0x7072_6F6A;
 
 /// The migrations. Migration `n` (counting from 1) takes the database from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_DETAILS];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
 
 /// The newest version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -123,6 +123,24 @@ ALTER TABLE sync_state ADD COLUMN last_full_finished_at TEXT;
 ALTER TABLE sync_state ADD COLUMN full_projects TEXT;
 ";
 
+// Story 4.3. `priority_id` and `priority_name` are the issue's priority. `fix_versions` is a JSON
+// array of `{"id","name"}`: NULL means unknown (the issue was saved before this version), `[]` means
+// the issue has none. `priorities` is the site's priority order from the last full sync that could
+// read it: `position` 0 is the first. Rows from version 2 have no values yet, so the migration
+// clears the scope of the last full sync (`full_projects`): the next sync is a FULL one and fills
+// them. It removes no row.
+const MIGRATION_3: &str = "
+ALTER TABLE issues ADD COLUMN priority_id TEXT;
+ALTER TABLE issues ADD COLUMN priority_name TEXT;
+ALTER TABLE issues ADD COLUMN fix_versions TEXT;
+CREATE TABLE priorities (
+    id TEXT PRIMARY KEY,
+    name TEXT,
+    position INTEGER NOT NULL
+) STRICT;
+UPDATE sync_state SET full_projects = NULL;
+";
+
 // Story 4.1: the details of an issue and its comments. They are a cache that the details pane fills,
 // separate from `issues`: saving them never changes an issue row or the sync revision. The
 // description and each comment are the RAW ADF JSON, converted when they are read. A document past
@@ -130,7 +148,7 @@ ALTER TABLE sync_state ADD COLUMN full_projects TEXT;
 // properties that Jira sent (a missing key is unknown, `null` is known to be empty). `fetched_at` is
 // when the fetch started and `issue_updated` the `updated` value of the issue that was fetched.
 // Comments are deleted with their details. No email is saved here.
-const MIGRATION_DETAILS: &str = "
+const MIGRATION_4: &str = "
 CREATE TABLE details (
     issue_id TEXT PRIMARY KEY,
     key TEXT NOT NULL,

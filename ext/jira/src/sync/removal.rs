@@ -158,6 +158,8 @@ mod tests {
             updated: None,
             due: DateField::Absent,
             start: DateField::Absent,
+            priority: Field::Absent,
+            versions: Field::Absent,
         }
     }
 

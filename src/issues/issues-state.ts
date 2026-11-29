@@ -9,10 +9,11 @@
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
 import { Application } from "nsh/desktop";
 import { Views } from "jira";
-import type { ChangeEvent, Layout, StartResult, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { ChangeEvent, ChoiceList, ChoicesQuery, Layout, StartResult, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
+import { createListFilter } from "./list-filter-state";
 import { createReader } from "./read-loop";
 import { preserveAnchor, reveal } from "./scroll-hooks";
 import { LABELS_MIN_WIDTH } from "./sizes";
@@ -23,6 +24,8 @@ export interface SessionLike extends DetailsSession {
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
   readView(query: ViewQuery): Promise<ViewRead>;
+  /** The values of one filter type, from the saved issues of the view (story 4.3). */
+  readChoices(query: ChoicesQuery): Promise<ChoiceList>;
   startSyncing(): Promise<StartResult>;
   startSync(): Promise<StartResult>;
   close(): Promise<void>;
@@ -102,6 +105,10 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
         view: view(),
         layout: wantedLayout(),
         closed: closedByView()[view()] ?? [],
+        sort: listFilter.sort().key,
+        reverse: listFilter.sort().reverse,
+        filters: listFilter.filters(),
+        filterClosed: listFilter.filterClosed(),
         selected: id,
         selectedIndex: id === null ? null : (index().get(id) ?? null),
       };
@@ -141,6 +148,17 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       readError.set(text);
       loading.set(false);
     },
+  });
+
+  // The sort and the filters of each view, and the menus that change them.
+  const listFilter = createListFilter({
+    view,
+    session: () => session,
+    reload: () => reader.request(),
+    wantScroll: () => {
+      scrollToSelection = true;
+    },
+    focusList: () => focus.main(),
   });
 
   function say(text: string | null) {
@@ -196,6 +214,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       view.set(choices.view);
       layouts.set(choices.layouts);
       closedByView.set(choices.closed);
+      listFilter.load({ sorts: choices.sorts, filters: choices.filters });
     });
     // Listen before the first read, so that no change is missed.
     stops.push(opened.onChange(() => reader.request()));
@@ -229,8 +248,15 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
   cleanup(Application.on("quit", () => session?.close().catch(() => {})));
   void start();
 
-  const ids = (): string[] => closedByView()[view()] ?? [];
+  // While a filter is on, Rust ignores the saved closed rows and shows every match. A row that a
+  // person closes then goes to `filterClosed`, which is never saved: clearing the filter brings back
+  // the saved closed rows as they were.
+  const ids = (): string[] => (listFilter.active() ? listFilter.filterClosed() : (closedByView()[view()] ?? []));
   function setClosed(next: string[]) {
+    if (untracked(listFilter.active)) {
+      listFilter.controls.setFilterClosed(next);
+      return;
+    }
     const name = untracked(view);
     closedByView.update((now) => ({ ...now, [name]: next }));
     saveClosed(name, next);
@@ -303,6 +329,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     goTo(next: string) {
       focus.main();
       if (next === untracked(view)) return;
+      listFilter.controls.leaveView(untracked(view));
       view.set(next);
       saveView(next);
       scrollToSelection = true;
@@ -311,6 +338,10 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     showList() {
       focus.main();
     },
+    sortBy: listFilter.controls.sortBy,
+    reverseSort: listFilter.controls.reverseSort,
+    openFilter: listFilter.controls.openFilter,
+    clearFilters: listFilter.controls.clear,
     /** Reads the saved issues again. */
     reload() {
       reader.request();
@@ -376,6 +407,8 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
 
   return {
     controls,
+    /** The sort and the filters, and the menus that change them. */
+    filter: listFilter,
     rows,
     layout,
     mode,
@@ -402,6 +435,8 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     focus,
     /** Whether the keys of a row can run: there is a selected row of that kind. */
     hasIssue: () => selectedRow()?.kind === "issue",
+    /** Whether "Clear filters" can run: a filter is on. */
+    hasFilters: () => listFilter.active(),
     canToggle: () => selectedRow()?.canOpen === true,
     /** What the sidebar's live region says: Rust's sentence, set when the kind of state changes. */
     announcement: announcement as () => string,

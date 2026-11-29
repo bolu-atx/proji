@@ -53,6 +53,7 @@ export function IssuesApp(props: {
     canToggle: issues.canToggle,
     canSync: issues.canSync,
     canRefresh: issues.canRefresh,
+    hasFilters: issues.hasFilters,
   });
   return (
     <AppLayout
@@ -60,6 +61,7 @@ export function IssuesApp(props: {
       currentView={() => "issues"}
       mainContext={() => "list"}
       actions={actions}
+      layer={issues.filter.layer}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       sidebarOf={(shortcuts) => <IssuesSidebar issues={issues} shortcuts={shortcuts} />}
       main={(shortcuts, focusMain) => {

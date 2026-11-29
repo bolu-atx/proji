@@ -2,10 +2,10 @@
 // (`sample-data.ts`), records what was asked, and lets a test send change and status events and
 // hold or fail reads. It never touches the network, a file, a token or a database.
 
-import type { Attention, DetailsRead, DetailsRefresh, DetailsView, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
+import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import type { SessionLike } from "./issues-state";
-import { sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
+import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
 
 export const CONFIG_MISSING: Problem = {
   code: "configMissing",
@@ -32,6 +32,8 @@ export interface StandInOptions {
   staleText?: string | null;
   /** Answers a read instead of the samples. It may return a promise that a test holds or rejects. */
   read?: (query: ViewQuery) => ViewRead | Promise<ViewRead>;
+  /** Answers a choices read instead of the samples. */
+  readChoices?: (query: ChoicesQuery) => ChoiceList | Promise<ChoiceList>;
   /** What `startSync` and `startSyncing` answer. */
   started?: StartResult;
   /** The saved details by issue ID. An issue that is not here has none saved. */
@@ -48,6 +50,7 @@ export function createStandIn(options: StandInOptions = {}) {
   let status = options.status ?? sampleStatus();
   let revision = status.revision;
   const queries: ViewQuery[] = [];
+  const choiceQueries: ChoicesQuery[] = [];
   const calls = { startSyncing: 0, startSync: 0, close: 0, cancelDetails: 0 };
   /** Every call of `refreshDetails`, in order. */
   const refreshes: { issueId: string; explicit: boolean }[] = [];
@@ -75,6 +78,10 @@ export function createStandIn(options: StandInOptions = {}) {
     },
     status: () => Promise.resolve(status),
     readView: (query) => Promise.resolve(answer(query)),
+    readChoices: (query) => {
+      choiceQueries.push(query);
+      return Promise.resolve(options.readChoices === undefined ? sampleChoices(query, samples, revision) : options.readChoices(query));
+    },
     startSyncing() {
       calls.startSyncing++;
       return Promise.resolve(started());
@@ -107,6 +114,8 @@ export function createStandIn(options: StandInOptions = {}) {
   return {
     session,
     queries,
+    /** Every `readChoices` request, in order. */
+    choiceQueries,
     calls,
     refreshes,
     reads,

@@ -94,7 +94,7 @@ pub fn rate_limited(again: Option<&str>) -> Problem {
 pub fn sync(error: &SyncError) -> Problem {
     match error {
         SyncError::Setup(found) => (**found).clone(),
-        SyncError::Api(error, Where::Account) | SyncError::Api(error, Where::Lookup) => {
+        SyncError::Api(error, Where::Account | Where::Lookup | Where::Priorities) => {
             problem::api(*error, Scope::Account)
         }
         SyncError::Api(error, Where::Project(key) | Where::Search(key)) => {

@@ -6,11 +6,16 @@
 //! revision and the rows always match. It needs no network and no token.
 //!
 //! Files: `load` (SQL to plain nodes), `tree` and `status` (the two layouts), `text` (dates and
-//! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems).
+//! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems), `sort`
+//! (the four sorts), `filter` (the pure filter rules) and `choices` (the values to choose from, and
+//! the words about active filters).
 
 pub mod attention;
+pub mod choices;
+pub mod filter;
 pub mod load;
 pub mod select;
+pub mod sort;
 pub mod status;
 pub mod text;
 pub mod tree;
@@ -22,7 +27,10 @@ use nsh_core::prelude::*;
 
 use crate::report::Problem;
 use crate::store::{Store, StoreError};
+use choices::{ChoiceList, ChoicesQuery, FilterInfo};
+use filter::{Facts, Filters};
 use load::{Loaded, Node};
+use sort::{SortInfo, SortKey};
 
 /// Points of indent for each level of the tree.
 pub const INDENT: u32 = 20;
@@ -45,8 +53,19 @@ pub struct ViewQuery {
     pub view: String,
     /// The layout.
     pub layout: Layout,
-    /// The IDs of the parents and groups that are closed. Others are open.
+    /// The IDs of the parents and groups that are closed. Others are open. Rust uses this list
+    /// only while no filter is on.
     pub closed: Vec<String>,
+    /// What to sort by.
+    pub sort: SortKey,
+    /// True to reverse the direction of the sort.
+    pub reverse: bool,
+    /// The chosen filters. See `filter.rs`.
+    pub filters: Filters,
+    /// The IDs closed while a filter is on. Rust uses this list, and NOT `closed`, while a filter is
+    /// on: every match shows under a closed parent, and a row closed during a filter lasts only until
+    /// TSX clears this list. TSX never saves it. Clearing the filter brings back `closed`, as it was.
+    pub filter_closed: Vec<String>,
     /// The selected row's ID, if any.
     pub selected: Option<String>,
     /// The selected row's place in the rows that show now. Used only if the selected row is gone.
@@ -150,6 +169,8 @@ pub enum EmptyAction {
     Sync,
     /// Open All Issues.
     AllIssues,
+    /// Clear the filters.
+    ClearFilters,
 }
 
 /// The one sentence of an empty list and its one action.
@@ -181,8 +202,15 @@ pub struct ViewRead {
     pub layout: Layout,
     /// The view's title.
     pub title: String,
-    /// The number of issues in the view, ready to show.
+    /// The number of issues in the view, ready to show. With a filter on: `3 of 12 issues` (the
+    /// matches out of the issues of the view).
     pub count_text: String,
+    /// True if a filter is on.
+    pub filtered: bool,
+    /// The sort of these rows, and the sorts to offer.
+    pub sort: SortInfo,
+    /// The filters that are on, and the types to offer.
+    pub filters: FilterInfo,
     /// The rows that show, in order.
     pub rows: Vec<ViewRow>,
     /// The row to select: the selected one if it shows, else a nearby one.
@@ -214,7 +242,7 @@ pub struct Layouted {
 }
 
 /// The issues of a view are the ones that match it. Context issues never match.
-fn matches(loaded: &Loaded, node: &Node, view: &str) -> bool {
+pub(crate) fn matches(loaded: &Loaded, node: &Node, view: &str) -> bool {
     if node.is_context {
         return false;
     }
@@ -240,33 +268,90 @@ fn sidebar(view: String, title: String, count: usize) -> SidebarItem {
     }
 }
 
-/// Builds the answer from loaded data. Pure: `year` is the current year, for dates.
-pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
-    let known = |view: &str| {
-        view == "mine"
-            || view == "all"
-            || view
-                .strip_prefix("project:")
-                .is_some_and(|id| loaded.projects.iter().any(|p| p.id == id))
-    };
-    let view = if known(&query.view) {
-        query.view.clone()
+/// The view that a request reads: an unknown one reads as `mine`.
+fn resolve_view(loaded: &Loaded, requested: &str) -> String {
+    let known = requested == "mine"
+        || requested == "all"
+        || requested
+            .strip_prefix("project:")
+            .is_some_and(|id| loaded.projects.iter().any(|p| p.id == id));
+    if known {
+        requested.to_owned()
     } else {
         "mine".to_owned()
-    };
-    let in_view: Vec<bool> = loaded
+    }
+}
+
+/// Which issues the view holds, before any filter.
+fn view_members(loaded: &Loaded, view: &str) -> Vec<bool> {
+    loaded
         .nodes
         .iter()
-        .map(|n| matches(loaded, n, &view))
-        .collect();
-    let count = in_view.iter().filter(|&&yes| yes).count();
-    let closed: HashSet<&str> = query.closed.iter().map(String::as_str).collect();
+        .map(|n| matches(loaded, n, view))
+        .collect()
+}
+
+/// What the filters need to know about one issue.
+fn facts(node: &Node) -> Facts<'_> {
+    Facts {
+        status: status::group_id(
+            node.status_category.as_deref(),
+            Some(&text::status_name(node)),
+        ),
+        assignee: node.assignee_id.as_deref(),
+        labels: &node.labels,
+        versions: node
+            .versions
+            .as_ref()
+            .map(|list| list.iter().map(|v| v.id.as_str()).collect()),
+    }
+}
+
+/// Builds the answer from loaded data. Pure: `year` is the current year, for dates.
+pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
+    let view = resolve_view(loaded, &query.view);
+    let members = view_members(loaded, &view);
+    let count = members.iter().filter(|&&yes| yes).count();
+    // The issues that show: the view's, and among them the ones that pass every filter. The tree
+    // keeps the parents of a match (dimmed), and counts only matches.
+    let filtered = query.filters.is_active();
+    let in_view: Vec<bool> = if filtered {
+        loaded
+            .nodes
+            .iter()
+            .zip(&members)
+            .map(|(node, &member)| member && filter::matches(&query.filters, &facts(node)))
+            .collect()
+    } else {
+        members.clone()
+    };
+    let matched = in_view.iter().filter(|&&yes| yes).count();
+    // While a filter is on, the saved closed rows are ignored (every match shows) and only the
+    // rows closed during the filter count. See `ViewQuery::filter_closed`.
+    let closed: HashSet<&str> = if filtered {
+        query.filter_closed.iter().map(String::as_str).collect()
+    } else {
+        query.closed.iter().map(String::as_str).collect()
+    };
     let ctx = text::Ctx { year };
+    let order = sort::ranks(&loaded.nodes, query.sort, query.reverse);
     let layouted = match query.layout {
-        Layout::Tree => tree::layout(loaded, &in_view, &closed, query.selected.as_deref(), &ctx),
-        Layout::Status => {
-            status::layout(loaded, &in_view, &closed, query.selected.as_deref(), &ctx)
-        }
+        Layout::Tree => tree::layout(
+            loaded,
+            &in_view,
+            &closed,
+            query.selected.as_deref(),
+            &ctx,
+            &order,
+        ),
+        Layout::Status => status::layout(
+            loaded,
+            &in_view,
+            &closed,
+            query.selected.as_deref(),
+            &ctx,
+            &order,
+        ),
     };
     let selected_id = select::pick(
         &layouted.rows,
@@ -297,7 +382,12 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
             .unwrap_or_default(),
     };
     let empty = if layouted.rows.is_empty() {
-        Some(if view == "mine" && loaded.account_id.is_none() {
+        Some(if filtered && count > 0 {
+            EmptyState {
+                text: "No issues match these filters".to_owned(),
+                action: EmptyAction::ClearFilters,
+            }
+        } else if view == "mine" && loaded.account_id.is_none() {
             EmptyState {
                 text: "No account is saved yet. Run a sync to find your issues.".to_owned(),
                 action: EmptyAction::Sync,
@@ -318,7 +408,14 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
     };
     ViewRead {
         revision: u32::try_from(loaded.revision).unwrap_or(u32::MAX),
-        count_text: text::issues(count),
+        count_text: if filtered {
+            format!("{matched} of {}", text::issues(count))
+        } else {
+            text::issues(count)
+        },
+        filtered,
+        sort: sort::info(query.sort, query.reverse),
+        filters: choices::info(loaded, &members, &query.filters),
         view,
         layout: query.layout,
         title,
@@ -346,6 +443,18 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
         attention: None,
         stale_text: None,
     }
+}
+
+/// The choices of one filter type, from the saved issues of the view (no filter applied).
+pub fn build_choices(loaded: &Loaded, query: &ChoicesQuery) -> ChoiceList {
+    let view = resolve_view(loaded, &query.view);
+    choices::list(loaded, &view_members(loaded, &view), query)
+}
+
+/// Reads the saved issues and builds the choices, in one read transaction.
+pub fn read_choices(store: &Store, query: &ChoicesQuery) -> Result<ChoiceList, StoreError> {
+    let loaded = load::load(store)?;
+    Ok(build_choices(&loaded, query))
 }
 
 /// Reads the saved issues and builds the view, in one read transaction.

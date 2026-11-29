@@ -271,7 +271,15 @@ fn a_date_with_a_time_or_the_wrong_type_is_invalid_and_never_a_day() {
 #[test]
 fn the_request_lists_the_relationship_and_date_fields() {
     let plain = request_fields(None);
-    for name in ["parent", "issuelinks", "issuetype", "duedate", "project"] {
+    for name in [
+        "parent",
+        "issuelinks",
+        "issuetype",
+        "duedate",
+        "project",
+        "priority",
+        "fixVersions",
+    ] {
         assert!(plain.iter().any(|field| field == name), "{name}");
     }
     assert!(!plain.iter().any(|field| field.starts_with("customfield_")));
@@ -359,4 +367,61 @@ fn a_relationship_field_of_the_wrong_type_is_invalid_never_none() {
     assert_eq!(parse_issue(&raw, None).unwrap().parent, Field::Absent);
     raw["fields"]["parent"] = Value::Null;
     assert_eq!(parse_issue(&raw, None).unwrap().parent, Field::Null);
+}
+
+#[test]
+fn the_priority_has_four_states() {
+    let mut raw = issue("PROJ-1", "To Do", "new");
+    // `issue()` above has a priority with a name and no ID.
+    let parsed = parse_issue(&raw, None)
+        .unwrap()
+        .priority
+        .into_value()
+        .unwrap();
+    assert_eq!((parsed.id, parsed.name.as_deref()), (None, Some("High")));
+    raw["fields"]["priority"] = json!({"id": 3, "name": "Medium"});
+    let parsed = parse_issue(&raw, None)
+        .unwrap()
+        .priority
+        .into_value()
+        .unwrap();
+    assert_eq!(parsed.id.as_deref(), Some("3"), "a number ID reads as text");
+    raw["fields"]["priority"] = Value::Null;
+    assert_eq!(parse_issue(&raw, None).unwrap().priority, Field::Null);
+    for bad in [json!("High"), json!(3), json!({}), json!([])] {
+        raw["fields"]["priority"] = bad;
+        assert_eq!(parse_issue(&raw, None).unwrap().priority, Field::Invalid);
+    }
+    raw["fields"].as_object_mut().unwrap().remove("priority");
+    assert_eq!(parse_issue(&raw, None).unwrap().priority, Field::Absent);
+}
+
+#[test]
+fn the_fix_versions_have_four_states_and_a_bad_entry_makes_the_whole_field_invalid() {
+    let mut raw = issue("PROJ-1", "To Do", "new");
+    assert_eq!(parse_issue(&raw, None).unwrap().versions, Field::Absent);
+    raw["fields"]["fixVersions"] = json!([{"id": "7", "name": "1.0"}, {"id": 8}]);
+    let list = parse_issue(&raw, None)
+        .unwrap()
+        .versions
+        .into_value()
+        .unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!((list[1].id.as_str(), list[1].name.clone()), ("8", None));
+    raw["fields"]["fixVersions"] = json!([]);
+    assert_eq!(
+        parse_issue(&raw, None).unwrap().versions,
+        Field::Value(vec![])
+    );
+    raw["fields"]["fixVersions"] = Value::Null;
+    assert_eq!(parse_issue(&raw, None).unwrap().versions, Field::Null);
+    for bad in [
+        json!("1.0"),
+        json!({}),
+        json!([{"name": "no id"}]),
+        json!([{"id": "7"}, 5]),
+    ] {
+        raw["fields"]["fixVersions"] = bad;
+        assert_eq!(parse_issue(&raw, None).unwrap().versions, Field::Invalid);
+    }
 }

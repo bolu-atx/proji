@@ -144,7 +144,9 @@ My project   Labels: backend   Epic: APP-100        Week [Month] Quarter
   with "and". For example: (`backend` or `api`) and (`APP-100` or `APP-200`).
 - Keep the parents of matching issues, but dim them if they do not match.
   Counts include only matches.
-- Use the filter code from story 4.3. Search within long lists of labels and
+- Use the filter code from story 4.3 (`ext/jira/src/views/filter.rs`: a pure module over plain data, with
+  `FilterKind`, `Filters`, `Facts` and `matches`; choices and the chips are in `views/choices.rs`). Epics and blocked
+  state are new kinds: add a kind and its arms, the matching code stays. Not built yet. Search within long lists of labels and
   epics. Remember the filters for each project. Show active filters above the
   timeline, with a button to clear them.
 - If nothing matches, say so and offer to clear the filters. If a chosen label
