@@ -1,5 +1,5 @@
 {
- "note": "Made-up data and a fake token. Timestamps like @now-3h are resolved when a request arrives. A field that is left out of an issue is ABSENT in the reply; a field set to null is NULL. This fixture (story 4.3) has priorities and fix versions.",
+ "note": "Made-up data and a fake token. Times like @now-3h and days like @date+2 are resolved when a request arrives (this Mac's local day). A field that is left out of an issue is ABSENT in the reply; a field set to null is NULL. This fixture (story 4.3) has priorities and fix versions.",
  "auth": {
   "email": "e2e@example.test",
   "token": "FAKE-proji-e2e-token-4c1d9b=?>"
@@ -118,8 +118,8 @@
     },
     "created": "@now-20d",
     "updated": "@now-3h",
-    "duedate": "2026-12-31",
-    "customfield_10015": "2026-11-01",
+    "duedate": "@date+32",
+    "customfield_10015": "@date-28",
     "priority": {
      "id": "30",
      "name": "Urgent"
@@ -158,8 +158,8 @@
     },
     "created": "@now-20d",
     "updated": "@now-3h",
-    "duedate": "2026-12-01",
-    "customfield_10015": "2026-11-20",
+    "duedate": "@date+2",
+    "customfield_10015": "@date-9",
     "priority": {
      "id": "10",
      "name": "Normal"
@@ -200,7 +200,7 @@
     "assignee": null,
     "created": "@now-20d",
     "updated": "@now-3h",
-    "duedate": "2026-11-25",
+    "duedate": "@date-4",
     "customfield_10015": null,
     "priority": {
      "id": "20",
@@ -297,7 +297,7 @@
     "assignee": null,
     "created": "@now-20d",
     "updated": "@now-3h",
-    "duedate": "2027-01-15",
+    "duedate": "@date+47",
     "priority": {
      "id": "20",
      "name": "Later"
@@ -333,8 +333,8 @@
     "assignee": null,
     "created": "@now-20d",
     "updated": "@now-3h",
-    "duedate": "2026-12-10",
-    "customfield_10015": "2026-12-02",
+    "duedate": "@date+11",
+    "customfield_10015": "@date+3",
     "priority": {
      "id": "30",
      "name": "Urgent"

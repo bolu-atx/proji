@@ -4,21 +4,13 @@
 // a blocker line with a date conflict. The numbers are worked out by hand ("note" in the fixture). NONE OF THIS
 // HAS BEEN RUN.
 //
-// The fixture's calendar days are fixed (2026-11-02 to 2026-12-31) and the timeline first shows today. A bar that is
-// not near the window is not built ("only create what is on screen"). So these tests need today to be within
-// 20 days of 2026-11-29, and say so if it is not. (Both timeline scenarios have this limit: the mock cannot move
-// days. A fix is a `@date+N` form in mock_jira.py's `resolve_now`.)
+// The fixture's calendar days are `@date+N` days from today (mock_times.py, this Mac's local day), so the bars stay
+// near the window the timeline first shows: these tests do not depend on the date.
 import { expect, test } from "nsh/test";
 import { expectNoToken, openReal, showsText } from "./common";
 import { expectRows, ids } from "./full-common";
 
-function requireNearAnchor() {
-  const days = Math.abs(Date.now() - Date.parse("2026-11-29T12:00:00Z")) / 86_400_000;
-  if (days > 20) throw new Error("jira-full.json has calendar days around 2026-11-29: today is more than 20 days away, so the timeline would not draw its bars");
-}
-
 async function openApp() {
-  requireNearAnchor();
   const app = await openReal();
   await app.waitFor("id:view-title", { timeout: 60000 });
   await app.keyboard.press("mod+4"); // the timeline
@@ -47,7 +39,7 @@ test("the epic APP-3 has no dates: a bracket from its children, and one row for 
   for (const row of ids(children)) expect(app.shows(`id:row:${row}`)).toBe(true);
   expectRows(app, ids(["APP-3", ...children, "APP-2", "APP-4", "APP-22"]), ids(["APP-3", ...children]));
   // APP-3 has no dates of its own: a bracket from the earliest start to the latest due day of its saved descendants
-  // (2026-11-10 of APP-25 to 2026-12-20 of APP-24). APP-33 (start after due) is ignored.
+  // (@date-19, the start of APP-25, to @date+21, the due of APP-24). APP-33 (start after due) is ignored.
   expect(app.shows("id:bracket:20003")).toBe(true);
   expect(app.shows("id:bar:20003")).toBe(false);
   expect(app.shows("id:bar:20025") && app.shows("id:bar:20028") && app.shows("id:bar:20029")).toBe(true); // start and due
@@ -76,13 +68,13 @@ test("a child outside its parent's dates, an overdue issue and a blocker line wi
   // The five matches (APP-22, 23, 26, 30, 31) and their parents APP-2 and APP-1. The filter does not change ranges.
   const shown = ["APP-1", "APP-2", "APP-22", "APP-23", "APP-26", "APP-30", "APP-31"];
   expectRows(app, [...ids(shown), ...ids(["APP-3", "APP-16"])], ids(shown));
-  expect(app.shows("id:bar:20002")).toBe(true); // 2026-11-02 to 2026-12-18
-  // APP-30 ends on 2026-12-31 and APP-31 starts on 2026-10-20: both are outside APP-2's own dates.
+  expect(app.shows("id:bar:20002")).toBe(true); // @date-27 to @date+19
+  // APP-30 ends on @date+32 and APP-31 starts on @date-40: both are outside APP-2's own dates.
   expect(app.shows("id:outside:20002")).toBe(true);
-  // APP-26 is open and was due on 2026-11-20: it is overdue (for any day from the anchor on).
+  // APP-26 is open and was due on @date-9: it is overdue.
   expect(app.shows("id:overdue:20026")).toBe(true);
   expect(app.shows("id:overdue:20022")).toBe(false);
-  // APP-23 (due 2026-12-01) blocks APP-22 (start 2026-11-16): the blocker ends after the blocked issue starts.
+  // APP-23 (due @date+2) blocks APP-22 (start @date-13): the blocker ends after the blocked issue starts.
   await app.press("id:row:20022");
   await app.keyboard.press("b");
   await app.waitFor("id:line:APP-23:APP-22", { timeout: 30000 });
