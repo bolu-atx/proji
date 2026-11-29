@@ -119,5 +119,6 @@ probes/packaged/verify.sh
 bash -n scripts/e2e/run.sh
 bash -n scripts/safe-env.sh
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_jira.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_boards.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-app-opens.py
 scripts/e2e/run.sh
