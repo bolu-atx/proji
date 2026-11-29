@@ -31,10 +31,34 @@ pub enum ProblemCode {
     StartFieldMissing,
     /// The field in `start_date_field` does not hold a date.
     StartFieldWrongType,
+    /// The data folder cannot be used.
+    StoreFolder,
+    /// The database file is not a proji database. It is left as it is.
+    StoreNotOurs,
+    /// The database file cannot be read. It is left as it is.
+    StoreDamaged,
+    /// The database file is from a newer proji. It is left as it is.
+    StoreNewer,
+    /// Another database problem.
+    StoreFailed,
+    /// The token belongs to another Jira account than the saved data.
+    AccountChanged,
+    /// The site or test server changed since proji opened its database.
+    SettingsChanged,
+    /// Jira sent data that proji refuses to save, such as a parent with no ID.
+    SyncBadData,
+    /// A lookup of parents or dates failed, so nothing was saved.
+    SyncLookupFailed,
+    /// The parent chain is longer than proji follows.
+    SyncChainTooDeep,
+    /// The sync was stopped before it saved anything.
+    SyncStopped,
+    /// A sync is already running.
+    SyncRunning,
 }
 
 /// One problem. It says what is wrong and how to fix it.
-#[derive(Debug, Clone, PartialEq, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct Problem {
     /// The stable code.
     pub code: ProblemCode,

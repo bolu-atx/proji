@@ -146,9 +146,9 @@ app, say so and ask the user to check it.
 
 ## Data checks
 
-**Partly built (story 2.3, written but not yet run).** The client, token, settings and setup
-checks have Rust tests and end-to-end scenarios. Store and sync tests wait for stories 2.4 and
-later. Follow ghit's two test layers. Neither layer calls live Jira.
+**Partly built (stories 2.3 and 2.4, written but not yet run).** The client, token, settings and
+setup checks (2.3) and the store and first full sync (2.4) have Rust tests and end-to-end
+scenarios. Delta sync and removal tests wait for stories 3.1 and 3.3. Follow ghit's two test layers. Neither layer calls live Jira.
 
 1. **Rust unit tests** use inline JSON. They cover JQL, parsing, mapping, auth
    and rich text. Copy ghit's tests with the code. Use temporary databases, and
@@ -214,12 +214,30 @@ code, and its output must hold the text in the last column. They are in `scripts
 | `leak-b64-std-pad`, `leak-b64-std-nopad`, `leak-b64-url-pad`, `leak-b64-url-nopad` | The mock logs that Base64 form of `email:token`. The output names that form, and may also name the padded or unpadded twin, which contains it. For the fixture's email the standard and URL-safe forms are equal, because that text has no `+` or `/` |
 | `leak-config-email-b64-std-pad`, `leak-config-email-b64-url-pad` | The config uses another email, and the mock logs the Base64 for it: "holds the b64-std-pad (config-email) form" and "b64-url-pad (config-email)". Here the standard and URL-safe forms differ |
 
+| `unknown-jql` | A client searches with a JQL that a full sync never sends: "the mock server got an unknown request" (the log says "unexpected JQL") |
+| `sync-partial` | The test expects the 100 issues of page 1 after a first sync that failed on page 2. The real code saves nothing: "the test or client failed with exit code". If the code ever saved partial data, the real scenario `sync-first-failure` would fail |
+
 Two more commands must fail:
 
 ```bash
 d="$(mktemp -d)"; E2E_SCENARIOS="$d" scripts/e2e/run.sh; rmdir "$d"   # "found no end-to-end scenarios"
 scripts/e2e/run.sh /nonexistent                                      # "the folder has no scenario.conf or config.toml"
 ```
+
+**Sync scenarios (story 2.4, written, not run).** Fixture `fixtures/jira-sync.json` makes 750
+issues from a seed in the mock (`generate`), plus parents, a link, a move and 90-day edge cases. The
+test-only app is `tests/e2e/Sync.tsx` (helpers in `tests/e2e/syncCommon.ts`). The mock's search
+checks the whole JQL (project, filter, order) and treats any other JQL as unknown. A rule may have
+`when: {project, page}`. The mock has test control routes (`POST /__e2e/rules`, `/__e2e/mutate`,
+`/__e2e/shutdown`, no sign-in). A scenario with several phases uses `client=client.py`, which runs
+`scripts/e2e/sync_driver.py` over its `steps.json`: run a test file (an app restart), change the
+mock's rules or data, stop the mock server. Scenarios: `sync-first` (several projects, 656 rows,
+context chain, unavailable parent, link, dates, 90-day rule, token check), `sync-restart` (the mock
+server is stopped and the app starts again: the same issues are read, no sync starts),
+`sync-fail-page` (page 2 of OPS fails after a good sync), `sync-fail-project` (the OPS lookup fails),
+`sync-fail-lookup` (the parent lookup fails), `sync-move` (a moved issue is one row),
+`sync-first-failure` (a first sync that fails saves nothing). A phase can take minutes the first
+time: use `E2E_TIMEOUT=900 scripts/e2e/run.sh scripts/e2e/scenarios/sync-restart`.
 
 **Interrupt check.** `scripts/e2e/check-interrupt.sh [TERM|INT|HUP]` runs the slow scenario
 `must-fail/slow`, sends the signal to the runner only, and checks by process ID that the runner

@@ -24,6 +24,11 @@ serde_json = "1"
 # on a timeout, with a safe `kill(-pgid)`. Its output is read without a thread
 # (non-blocking). Already in Cargo.lock through tempfile. No unsafe code needed.
 rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+# The issue store. `bundled` builds SQLite into the app, as in probes/packaged.
+rusqlite = { version = "0.43", features = ["bundled"] }
+# The sync worker is a plain thread with its own small runtime. `sync` gives it a
+# cancel signal and the event channel to the engine thread.
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 # The config file is read into a plain table and checked by hand, so that no
 # error repeats a value from the file.
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }

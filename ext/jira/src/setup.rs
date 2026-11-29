@@ -45,3 +45,18 @@ impl Setup {
         }
     }
 }
+
+/// Opens the issue store with the real environment. The token source is chosen in
+/// `sync::open::prepare_with` (this is the only place that passes the real keychain to it).
+/// Blocking: call it inside `blocking(...)`.
+pub(crate) fn open_system() -> Result<crate::sync::open::Opened, crate::report::Problem> {
+    use crate::sync::open::{SharedEnv, open_with, prepare_with};
+    let env: SharedEnv = std::sync::Arc::new(|name| std::env::var_os(name));
+    let home = std::env::home_dir();
+    let prepare = prepare_with(
+        env.clone(),
+        home.clone(),
+        std::sync::Arc::new(SystemKeychain),
+    );
+    open_with(env, home, prepare, Default::default())
+}

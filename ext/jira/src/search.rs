@@ -35,8 +35,9 @@ pub fn quote(value: &str) -> String {
 /// Jira reads in the account's zone). Otherwise it lists every open issue plus
 /// the closed ones updated within `closed_hours` (0 = all).
 ///
-/// Story 2.4 must check the order: `docs/architecture.md` wants full syncs
-/// sorted by creation date, oldest first. ghit sorts by `updated DESC`.
+/// This is ghit's form (newest change first, `updated` for closed issues). The full sync of
+/// story 2.4 does not use it: see `sync/jql.rs` (oldest first, `statusCategoryChangedDate`).
+/// Story 3.1 may reuse the delta part.
 pub fn jql(project: &str, delta_minutes: Option<i64>, closed_hours: u64) -> String {
     let key = quote(project);
     let filter = match (delta_minutes, closed_hours) {

@@ -1,0 +1,5 @@
+[
+  {"test": "sync-first.test.tsx"},
+  {"shutdown": true},
+  {"test": "sync-restart.test.tsx"}
+]

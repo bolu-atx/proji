@@ -1,0 +1,294 @@
+//! The `Library` module that TSX calls: the saved issues and the sync.
+//!
+//! All logic and all text are in Rust. TSX opens the library, listens for events, starts a sync
+//! and reads issues. Reading needs no network, no token and no keychain. The sync worker belongs
+//! to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
+//! removes the listener.
+//!
+//! Events: `onChange` fires once after a commit, with a revision and no issue data (read the
+//! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
+//! for the engine thread are combined into one. A failed sync fires no change event.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use nsh_core::prelude::*;
+
+use crate::report::Problem;
+use crate::store::read::{self, IssueRow, LinkRow};
+use crate::sync::engine::{Engine, Start, Wake};
+use crate::sync::problem as sync_problem;
+use crate::sync::status::{self, SyncStatus};
+
+/// A saved change. Read the issues again.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct ChangeEvent {
+    /// The revision of the saved data.
+    pub revision: u32,
+}
+
+/// What a request to start a sync did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum StartOutcome {
+    /// A sync runs now.
+    Started,
+    /// A sync already runs, here or in another process. Nothing started.
+    AlreadyRunning,
+    /// No sync is due: the last one finished and the start field has not changed.
+    NotNeeded,
+    /// The sync could not start. See `problem`.
+    Failed,
+}
+
+/// The answer to a request to start a sync.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct StartResult {
+    /// What happened.
+    pub outcome: StartOutcome,
+    /// Why it did not start, if it did not.
+    pub problem: Option<Problem>,
+    /// The status after the request.
+    pub status: SyncStatus,
+}
+
+/// The saved issues, ready to draw.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct IssuesRead {
+    /// The revision these rows belong to.
+    pub revision: u32,
+    /// Every saved issue, oldest first. Context issues have `isContext` set.
+    pub issues: Vec<IssueRow>,
+    /// Every saved link, once.
+    pub links: Vec<LinkRow>,
+    /// Why nothing could be read, if so.
+    pub problem: Option<Problem>,
+}
+
+/// The saved issues of one site, and the sync that fills them.
+#[class]
+pub struct Session {
+    engine: Option<Arc<Engine>>,
+    problem: Option<Problem>,
+    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
+    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
+}
+
+fn stopped<E>(_: E) -> String {
+    "the task stopped before it finished".to_owned()
+}
+
+#[class]
+impl Session {
+    /// Calls `listener` once after each committed sync. The event holds a revision and no issue
+    /// data: read the issues again. A failed sync sends none.
+    pub fn on_change(&mut self, listener: Callback<ChangeEvent>) -> Stop {
+        *self.on_change.borrow_mut() = Some(listener);
+        let slot = self.on_change.clone();
+        Stop::new(move || {
+            slot.borrow_mut().take();
+        })
+    }
+
+    /// Calls `listener` when the status changes: progress, a failure, the end of a sync.
+    pub fn on_status(&mut self, listener: Callback<SyncStatus>) -> Stop {
+        *self.on_status.borrow_mut() = Some(listener);
+        let slot = self.on_status.clone();
+        Stop::new(move || {
+            slot.borrow_mut().take();
+        })
+    }
+
+    /// The status of the store and the sync. It reads no file and makes no request.
+    pub async fn status(this: Instance<Self>) -> SyncStatus {
+        this.with(|session| session.current_status())
+    }
+
+    /// Reads the saved issues and links in one snapshot, off the engine thread. It needs no
+    /// network and no token.
+    pub async fn read_issues(this: Instance<Self>) -> Result<IssuesRead, String> {
+        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
+        let Some(engine) = engine else {
+            return Ok(IssuesRead {
+                revision: 0,
+                issues: Vec::new(),
+                links: Vec::new(),
+                problem,
+            });
+        };
+        let store = engine.store().clone();
+        let snapshot = blocking(move || read::snapshot(&store))
+            .await
+            .map_err(stopped)?;
+        Ok(match snapshot {
+            Ok(snapshot) => IssuesRead {
+                revision: u32::try_from(snapshot.revision).unwrap_or(u32::MAX),
+                issues: snapshot.issues,
+                links: snapshot.links,
+                problem: None,
+            },
+            Err(error) => IssuesRead {
+                revision: 0,
+                issues: Vec::new(),
+                links: Vec::new(),
+                problem: Some(sync_problem::store(&error)),
+            },
+        })
+    }
+
+    /// Starts a full sync if none has finished yet, or if the start date field changed since.
+    pub async fn start_sync_if_needed(this: Instance<Self>) -> Result<StartResult, String> {
+        let needed = this.with(|s| s.engine.as_ref().is_none_or(|e| e.needs_full_sync()));
+        if needed {
+            return Self::start_sync(this).await;
+        }
+        Ok(this.with(|s| StartResult {
+            outcome: StartOutcome::NotNeeded,
+            problem: None,
+            status: s.current_status(),
+        }))
+    }
+
+    /// Starts a full sync, unless one runs.
+    pub async fn start_sync(this: Instance<Self>) -> Result<StartResult, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(this.with(|s| StartResult {
+                outcome: StartOutcome::Failed,
+                problem: s.problem.clone(),
+                status: s.current_status(),
+            }));
+        };
+        let started = {
+            let engine = engine.clone();
+            blocking(move || engine.start_full_sync())
+                .await
+                .map_err(stopped)?
+        };
+        let (outcome, problem) = match started {
+            Ok(Start::Started) => (StartOutcome::Started, None),
+            Ok(Start::AlreadyRunning) => (
+                StartOutcome::AlreadyRunning,
+                Some(sync_problem::already_running()),
+            ),
+            Ok(Start::Stopped) => (
+                StartOutcome::Failed,
+                Some(sync_problem::sync(&crate::sync::SyncError::Stopped)),
+            ),
+            Err(error) => (StartOutcome::Failed, Some(sync_problem::store(&error))),
+        };
+        Ok(this.with(|s| StartResult {
+            outcome,
+            problem,
+            status: s.current_status(),
+        }))
+    }
+
+    /// Stops a running sync (it saves nothing) and waits for the worker, without blocking the
+    /// UI. Call it when the app quits.
+    pub async fn close(this: Instance<Self>) -> Result<(), String> {
+        let engine = this.with(|s| s.engine.clone());
+        if let Some(engine) = engine {
+            engine.stop();
+            blocking(move || engine.join()).await.map_err(stopped)?;
+        }
+        Ok(())
+    }
+}
+
+impl Session {
+    fn current_status(&self) -> SyncStatus {
+        match (&self.engine, &self.problem) {
+            (Some(engine), _) => engine.status(),
+            (None, Some(problem)) => status::closed(problem.clone()),
+            (None, None) => status::closed(sync_problem::store(&crate::store::StoreError::Io {
+                what: "closed".to_owned(),
+            })),
+        }
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(engine) = self.engine.take() {
+            engine.stop();
+            // Never join on the engine thread.
+            std::thread::spawn(move || engine.join());
+        }
+    }
+}
+
+/// Opens the saved issues.
+#[module]
+pub struct Library;
+
+#[module]
+impl Library {
+    /// Opens the database for the site in the settings. It does not reject for a store problem:
+    /// the session's status then has state `closed` and the problem, ready to draw. It makes no
+    /// request and reads no token.
+    pub async fn open() -> Result<Session, String> {
+        let opened = blocking(crate::setup::open_system).await.map_err(stopped)?;
+        let session = match opened {
+            Err(problem) => Session {
+                engine: None,
+                problem: Some(problem),
+                on_change: Rc::new(RefCell::new(None)),
+                on_status: Rc::new(RefCell::new(None)),
+            },
+            Ok(opened) => {
+                let session = Session {
+                    engine: Some(opened.engine.clone()),
+                    problem: None,
+                    on_change: Rc::new(RefCell::new(None)),
+                    on_status: Rc::new(RefCell::new(None)),
+                };
+                deliver(
+                    Arc::downgrade(&opened.engine),
+                    opened.wakes,
+                    session.on_change.clone(),
+                    session.on_status.clone(),
+                );
+                session
+            }
+        };
+        Ok(session)
+    }
+}
+
+/// The task on the engine thread. It turns what the worker sent into callbacks, one delivery for
+/// everything that waits. Only plain data comes through the channel.
+fn deliver(
+    engine: std::sync::Weak<Engine>,
+    mut wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
+    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
+    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
+) {
+    spawn(async move {
+        while let Some(first) = wakes.recv().await {
+            let mut committed = None;
+            let mut note = |wake: Wake| {
+                if let Wake::Committed(revision) = wake {
+                    committed = Some(revision);
+                }
+            };
+            note(first);
+            while let Ok(next) = wakes.try_recv() {
+                note(next);
+            }
+            let Some(engine) = engine.upgrade() else {
+                break;
+            };
+            if let Some(revision) = committed
+                && let Some(listener) = on_change.borrow().as_ref()
+            {
+                listener.post(ChangeEvent {
+                    revision: u32::try_from(revision).unwrap_or(u32::MAX),
+                });
+            }
+            if let Some(listener) = on_status.borrow().as_ref() {
+                listener.post(engine.status());
+            }
+        }
+    });
+}
