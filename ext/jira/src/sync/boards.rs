@@ -76,6 +76,9 @@ pub enum ReadFail {
     TooBig,
     /// More open sprints than [`MAX_OPEN_SPRINTS`].
     TooManySprints,
+    /// Jira refused the sprint request with a 400: this board has no sprints (a `simple` board can
+    /// be like this).
+    NoSprints,
     /// The engine was stopped.
     Stopped,
 }
@@ -207,7 +210,12 @@ pub async fn read_board(
     let estimate = (config.estimation.kind == EstimationType::Field)
         .then(|| config.estimation.field_id.clone())
         .flatten();
-    let open = reread(cancel, || client.open_sprints(board), |list| list.moved).await?;
+    let open = reread(cancel, || client.open_sprints(board), |list| list.moved)
+        .await
+        .map_err(|fail| match fail {
+            ReadFail::Api(ApiError::Status(400)) => ReadFail::NoSprints,
+            other => other,
+        })?;
     if open.sprints.len() > MAX_OPEN_SPRINTS {
         return Err(ReadFail::TooManySprints);
     }

@@ -90,8 +90,10 @@ sent (paging follows `isLast`, then `total`).
   saved for each board and list. There is no single order or estimate for an issue.
 - One board's data is saved in one transaction, after every page of every list worked. A failure keeps the old data
   and shows its age and its reason (words from Rust). A project's list of boards says if it is not available.
-- **Only wanted scrum boards are read** (at most 5 at once, saved in the database). Kanban and simple boards are listed
-  and marked "not supported yet". Each board keeps the newest 5 closed sprints, and says that older ones are not synced.
+- **Only wanted boards that can have sprints are read** (at most 5 at once, saved in the database): scrum boards, and
+  `simple` boards (team-managed projects). A real team-managed project had a `simple` board with sprints (2026-11-29).
+  If Jira answers 400 to the sprint request, the board may not use sprints, and it says so. Kanban boards are listed and
+  marked "not supported yet". Each board keeps the newest 5 closed sprints, and says that older ones are not synced.
   The other limits (open sprints, issues) are in architecture.md.
 
 ### Rules for both views

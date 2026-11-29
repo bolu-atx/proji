@@ -4,6 +4,7 @@ import type { JSX } from "nsh/types";
 import { appActions } from "../app-actions";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
+import type { FindHost } from "../find/find-host";
 import { PaletteHost } from "../palette/host";
 import { createLayers } from "../palette/layers";
 import { HELP_ACTION_ID, paletteActions } from "../palette/palette-actions";
@@ -36,6 +37,8 @@ export function AppLayout(props: {
   /** Called once with the function that gives the context that has the focus now. */
   onContext?: (context: () => Context) => void;
   actions?: readonly Action[];
+  /** The find window (stories 6.1 and 6.2): its actions and the window. It opens as a layer, like the palette. */
+  find?: FindHost;
   /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
@@ -63,7 +66,7 @@ export function AppLayout(props: {
   });
   props.onContext?.(layout.context);
   const layers = createLayers(layout.context);
-  const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.actions ?? [])];
+  const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.find?.actions(layers) ?? []), ...(props.actions ?? [])];
   const shortcuts = bindShortcuts({
     actions,
     context: layout.context,
@@ -131,6 +134,7 @@ export function AppLayout(props: {
         />
       </View>
       <PaletteHost actions={actions} layers={layers} shortcuts={shortcuts} />
+      {props.find?.overlay(layers, shortcuts)}
     </View>
   );
 }

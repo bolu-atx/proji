@@ -14,9 +14,11 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { computed, effect, signal, untracked } from "nsh";
+import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { Report } from "jira";
 
+import { findHost } from "../find/find-host";
+import { createFind } from "../find/find-state";
 import { AppLayout } from "../layout/app-layout";
 import type { RailView } from "../layout/rail";
 import { loadLastView, saveLastView } from "../layout/view-choice";
@@ -143,6 +145,31 @@ export function IssuesApp(props: {
     return now === "gantt" ? onGantt() : now === "planning" ? onPlanning_() : now === "sprint" ? onSprint_() : onIssues();
   };
   const none = () => {};
+  /** The find window (stories 6.1 and 6.2). Opening a saved result shows it in the view that shows, if its row or card is
+   * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
+  let opening = 0;
+  async function openFound(id: string, key: string) {
+    const mine = ++opening;
+    const from = untracked(view);
+    const here = from === "gantt" ? timeline : from === "planning" ? planning : from === "sprint" ? sprint : null;
+    if (here !== null && here.selectIfShown(id)) {
+      here.controls.openDetails(); // one step of that view's history
+      return;
+    }
+    await issues.showFound(id, key, {
+      wanted: () => mine === opening && view() === from,
+      enter: () => {
+        if (view() !== "issues") showIssues();
+      },
+    });
+  }
+  const find = createFind({
+    session: issues.session,
+    openSaved: (id, key) => void openFound(id, key),
+    openInJira: (key) => void issues.act.openKey(key),
+    copyKey: (key) => void issues.act.copyText(key),
+  });
+  cleanup(issues.onChange(() => find.changed()));
   const controls: IssueControls = {
     move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step), () => planning.controls.move(step), () => sprint.controls.move(step)),
     toggle: () => pick(issues.controls.toggle, timeline.controls.toggle, planning.controls.toggle, none),
@@ -234,6 +261,7 @@ export function IssuesApp(props: {
       }}
       actions={actions}
       layer={() => pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       detailsShown={() => !gantt() || timeline.detailsPane()}
       sidebarHiddenAtStart={(name, width) => name === "gantt" && width < SIDEBAR_HIDDEN_BELOW}

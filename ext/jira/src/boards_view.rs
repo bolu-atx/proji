@@ -98,6 +98,9 @@ fn reason(code: &str) -> String {
         "reply" => "Jira sent a reply that proji does not understand".to_owned(),
         "moved" => "the board kept changing while proji read it".to_owned(),
         "contradiction" => "the lists of the board contradicted each other".to_owned(),
+        "no_sprints" => {
+            "Jira did not accept the request for sprints, so this board may not use them".to_owned()
+        }
         "too_big" => {
             format!("the board is bigger than proji reads ({MAX_BOARD_ISSUES} issues on its lists)")
         }
@@ -126,7 +129,7 @@ pub fn board_text(summary: &BoardSummary, shown: &Shown) -> Option<String> {
     match summary.state {
         BoardState::Unsupported => {
             return Some(format!(
-                "This is a {} board. proji supports scrum boards only for now.",
+                "This is a {} board. proji supports only boards with sprints for now.",
                 summary.kind
             ));
         }

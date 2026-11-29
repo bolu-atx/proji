@@ -112,20 +112,19 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
         const result = await open.setBoardWanted(id, true);
         if (closed) return;
         if (result.outcome === "set") {
-          batch(() => {
-            boards.update((all) => ({ ...all, [key]: id }));
-          });
+          boards.update((all) => ({ ...all, [key]: id }));
           saveBoard(key, id);
           say(NOW_SYNCED);
+          focus.main();
         } else {
           say(result.text ?? null);
-          boardMenu.set(true); // the refusal says why, and the menu offers "stop syncing" for another board
+          boardMenu.set(true); // the refusal says why, and the menu (which keeps the focus) offers "stop syncing" for another board
         }
       } catch (error) {
         say(message(error));
+        focus.main();
       }
       request();
-      focus.main();
     },
     /** Stops syncing one board. Its saved data is kept. */
     async stopSyncing(id: number) {

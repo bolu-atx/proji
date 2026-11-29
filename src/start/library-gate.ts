@@ -52,6 +52,11 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       sprintStep: (request) => session.sprintStep(request),
       sprintFacts: (issue) => session.sprintFacts(issue),
       sprintChoices: (query) => session.sprintChoices(query),
+      find: (query) => session.find(query),
+      startJiraSearch: (text) => session.startJiraSearch(text),
+      moreJiraSearch: (number) => session.moreJiraSearch(number),
+      recheckJiraSearch: (number) => session.recheckJiraSearch(number),
+      cancelJiraSearch: () => session.cancelJiraSearch(),
       close: () => track((async () => session.close())()),
     };
   };

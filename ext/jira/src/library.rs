@@ -9,6 +9,11 @@
 //! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
 //! for the engine thread are combined into one. A failed sync fires no change event.
 
+mod deliver;
+mod types;
+
+pub use types::{ChangeEvent, IssuesRead, StartOutcome, StartResult};
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -24,13 +29,15 @@ use crate::boards_view::{
     BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
 };
 use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
+use crate::finder::{self, FindQuery, FindRead};
 use crate::relations::{self, RelationsRead};
+use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
 use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
-use crate::store::read::{self, IssueRow, LinkRow};
+use crate::store::read;
 use crate::sync::clock::{self, Shown};
 use crate::sync::engine::details::Mode;
-use crate::sync::engine::{Engine, Start, Wake};
+use crate::sync::engine::{Engine, Start};
 use crate::sync::problem as sync_problem;
 use crate::sync::status::{self, SyncStatus};
 use crate::timeline_view::{
@@ -39,54 +46,6 @@ use crate::timeline_view::{
 };
 use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{self, ViewQuery, ViewRead};
-
-/// A saved change. Read the issues again.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct ChangeEvent {
-    /// The revision of the saved data.
-    pub revision: u32,
-}
-
-/// What a request to start a sync did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum StartOutcome {
-    /// A sync runs now.
-    Started,
-    /// A sync already runs, here or in another process. Nothing started.
-    AlreadyRunning,
-    /// No sync is due: the last one finished and the start field has not changed.
-    NotNeeded,
-    /// The sync could not start. See `problem`.
-    Failed,
-    /// A delta runs, or Jira asked proji to wait: one full sync is queued and starts by itself.
-    Queued,
-    /// `startSyncing` was called before: the schedule is on, and nothing changed.
-    Scheduled,
-}
-
-/// The answer to a request to start a sync.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct StartResult {
-    /// What happened.
-    pub outcome: StartOutcome,
-    /// Why it did not start, if it did not.
-    pub problem: Option<Problem>,
-    /// The status after the request.
-    pub status: SyncStatus,
-}
-
-/// The saved issues, ready to draw.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct IssuesRead {
-    /// The revision these rows belong to.
-    pub revision: u32,
-    /// Every saved issue, oldest first. Context issues have `isContext` set.
-    pub issues: Vec<IssueRow>,
-    /// Every saved link, once.
-    pub links: Vec<LinkRow>,
-    /// Why nothing could be read, if so.
-    pub problem: Option<Problem>,
-}
 
 /// The saved issues of one site, and the sync that fills them.
 #[class]
@@ -302,6 +261,75 @@ impl Session {
     pub async fn cancel_details(this: Instance<Self>) {
         if let Some(engine) = this.with(|s| s.engine.clone()) {
             engine.cancel_details();
+        }
+    }
+
+    /// Quick find (story 6.1): the saved issues by key or title, ready to draw (see `finder.rs`). It
+    /// needs no network and no token. The index of the revision is built once, off the engine thread,
+    /// and shared. A failed read rejects with a sentence, so the window can offer to try again.
+    pub async fn find(this: Instance<Self>, query: FindQuery) -> Result<FindRead, String> {
+        let (engine, problem) = this.with(|s| (s.engine.clone(), s.problem.clone()));
+        let Some(engine) = engine else {
+            let problem = problem.unwrap_or_else(|| {
+                sync_problem::store(&crate::store::StoreError::Io {
+                    what: "closed".to_owned(),
+                })
+            });
+            return Err(format!("{}. {}", problem.title, problem.fix));
+        };
+        let store = engine.store().clone();
+        let result = blocking(move || finder::read(engine.find_service(), &store, &query.text))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Searches Jira for `text`, only because a person asked (story 6.2). It saves nothing. Every end is
+    /// an outcome with a ready sentence. See `sync/engine/search.rs` for the rules.
+    pub async fn start_jira_search(this: Instance<Self>, text: String) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(
+                0,
+                JiraOutcome::Stopped,
+                Some("The saved issues are not open.".to_owned()),
+            );
+        };
+        background(async move { engine.search_start(text).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(0, JiraOutcome::Stopped, None))
+    }
+
+    /// Loads the next page of search `number`, only because a person asked.
+    pub async fn more_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_more(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// The saved flags of the loaded Jira results again, by ID, for the current revision. It asks
+    /// Jira for nothing.
+    pub async fn recheck_jira_search(this: Instance<Self>, number: u32) -> JiraRead {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return remote_view::bare(number, JiraOutcome::Stopped, None);
+        };
+        background(async move { engine.search_recheck(number).await })
+            .await
+            .unwrap_or_else(|_| remote_view::bare(number, JiraOutcome::Stopped, None))
+    }
+
+    /// Cancels the running Jira search and forgets it: the window closed or the text changed.
+    pub async fn cancel_jira_search(this: Instance<Self>) {
+        if let Some(engine) = this.with(|s| s.engine.clone()) {
+            engine.cancel_search();
         }
     }
 
@@ -743,7 +771,7 @@ impl Library {
                     timeline: timeline_view::Service::system(),
                     agile: agile_view::Service::system(),
                 };
-                deliver(
+                deliver::deliver(
                     Arc::downgrade(&opened.engine),
                     opened.wakes,
                     session.on_change.clone(),
@@ -754,41 +782,4 @@ impl Library {
         };
         Ok(session)
     }
-}
-
-/// The task on the engine thread. It turns what the worker sent into callbacks, one delivery for
-/// everything that waits. Only plain data comes through the channel.
-fn deliver(
-    engine: std::sync::Weak<Engine>,
-    mut wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
-    on_change: Rc<RefCell<Option<Callback<ChangeEvent>>>>,
-    on_status: Rc<RefCell<Option<Callback<SyncStatus>>>>,
-) {
-    spawn(async move {
-        while let Some(first) = wakes.recv().await {
-            let mut committed = None;
-            let mut note = |wake: Wake| {
-                if let Wake::Committed(revision) = wake {
-                    committed = Some(revision);
-                }
-            };
-            note(first);
-            while let Ok(next) = wakes.try_recv() {
-                note(next);
-            }
-            let Some(engine) = engine.upgrade() else {
-                break;
-            };
-            if let Some(revision) = committed
-                && let Some(listener) = on_change.borrow().as_ref()
-            {
-                listener.post(ChangeEvent {
-                    revision: u32::try_from(revision).unwrap_or(u32::MAX),
-                });
-            }
-            if let Some(listener) = on_status.borrow().as_ref() {
-                listener.post(engine.status());
-            }
-        }
-    });
 }

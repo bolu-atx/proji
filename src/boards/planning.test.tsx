@@ -5,6 +5,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { openFind, rowNames, typeFind } from "../find/test-driver";
 import { createStandIn, openBoardState, openPlanning, selectedItem, viaPalette } from "./boards-driver";
 
 test("the groups show in Rust's order, an issue in two groups is two rows, and selecting one never selects the other", async () => {
@@ -226,4 +227,14 @@ test("g p and Cmd+2 go to Planning, and the last view is remembered", async () =
   await app.keyboard.press("p");
   await app.waitFor("id:row:sprint:1");
   expect(app.storage()["app.view"]).toBe("planning");
+});
+
+test("a found issue that the board does not have opens in the Issues list", async () => {
+  const { app } = await openPlanning();
+  await openFind(app);
+  await typeFind(app, "APP-142");
+  await app.waitUntil(() => rowNames(app).some((name) => name.startsWith("APP-142")));
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => !app.shows("id:row:sprint:1"));
+  expect(app.storage()["app.view"]).toContain("issues");
 });

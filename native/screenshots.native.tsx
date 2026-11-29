@@ -272,6 +272,39 @@ for (const [name, width, height] of SIZES) {
       }
     });
 
+    // The find window (stories 6.1 and 6.2): Cmd+F with no text, with text, and each state of src/issues/scenarios.ts that starts
+    // with "find". The Jira states press Cmd+Enter, as a person would. Look for: the rows (status icon, key, title, the words
+    // after it), the highlighted row, the "From Jira" section and its header, a row that is not saved with its sentence, the
+    // footer (the cut, the loaded count, the sentences, the three buttons), the error with its button, and both themes.
+    test(`screenshot: find window, every state, ${name}, ${colorScheme}`, async () => {
+      const cases: [string, string, string][] = [
+        ["empty-text", "find", ""],
+        ["typed", "find", "APP-14"],
+        ["no-match", "find", "zzzzzz"],
+        ["loading", "find-loading", ""],
+        ["failed", "find-failed", ""],
+        ["no-saved", "find-empty", ""],
+        ["cut", "find-cut", "app"],
+        ["jira-row", "find", "retry"],
+        ["jira", "find-jira", "retry"],
+        ["jira-more", "find-jira-more", "retry"],
+        ["jira-offline", "find-jira-offline", "retry"],
+        ["jira-waiting", "find-jira-waiting", "retry"],
+      ];
+      for (const [label, scenario, text] of cases) {
+        const window = await open("../src/issues/test-app.tsx", { host: { params: { scenario } }, storage: { "issues.view": "all", "issues.layout.all": "tree" } });
+        await window.setViewport(width, height);
+        await window.setColorScheme(colorScheme);
+        await window.waitFor("id:list");
+        await window.keyboard.press("mod+f");
+        await window.waitFor("id:find-command");
+        if (text !== "") await window.type("label:Find an issue", text);
+        if (label.startsWith("jira") && label !== "jira-row") await window.keyboard.press("mod+enter");
+        await window.waitUntil(() => ["find-loading", "find-error", "find-empty", "find-footer"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
+        await window.screenshot(`.nsh/shots/find-${label}-${name}-${colorScheme}.png`);
+      }
+    });
+
     test(`screenshot: setup screen, every state, ${name}, ${colorScheme}`, async () => {
       const window = await open("../src/setup/test-app.tsx");
       await window.setViewport(width, height);

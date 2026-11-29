@@ -135,7 +135,7 @@ fn a_board_that_two_projects_list_is_saved_once() {
 }
 
 #[test]
-fn only_scrum_boards_are_synced_and_only_five_can_be_wanted() {
+fn only_boards_that_can_have_sprints_are_synced_and_only_five_can_be_wanted() {
     let (_dir, store) = store();
     let mut boards: Vec<_> = (1..=7).map(scrum).collect();
     boards.push(board(20, BoardType::Kanban));
@@ -150,7 +150,16 @@ fn only_scrum_boards_are_synced_and_only_five_can_be_wanted() {
         .clone()
     };
     assert_eq!(state_of(1), "unknown");
-    for id in [20, 21, 22] {
+    // The board of a team-managed project is `simple`, and it can have sprints.
+    assert_eq!(state_of(21), "unknown");
+    assert!(matches!(
+        set_wanted(&store, 21, true, 5).unwrap(),
+        Wanted::Set(_)
+    ));
+    assert_eq!(read::askable(&store, &[21]).unwrap(), [21]);
+    assert_eq!(read::due_boards(&store, "", &[]).unwrap().1, [21]);
+    set_wanted(&store, 21, false, 5).unwrap();
+    for id in [20, 22] {
         assert_eq!(state_of(id), "unsupported", "board {id}");
         assert_eq!(
             set_wanted(&store, id, true, 5).unwrap(),

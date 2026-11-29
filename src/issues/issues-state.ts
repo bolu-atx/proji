@@ -8,12 +8,13 @@
 
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
 import { Application } from "nsh/desktop";
-import { Views } from "jira";
+import { Find, Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import type { BoardsSession } from "../boards/session";
 import type { Context } from "../shortcuts/action";
-import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
+import type { FindSession } from "../find/find-state";
+import { DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, loadChoices, NO_FILTERS, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
 import { createListFilter } from "./list-filter-state";
 import { createShown, type RelationsSession } from "./relations-state";
@@ -23,7 +24,7 @@ import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession {
+export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
@@ -341,10 +342,12 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     const now = untracked(ids);
     if (open === null || !now.some((one) => ancestors.includes(one))) return false;
     const next = now.filter((one) => !ancestors.includes(one));
+    const start = snapshot();
     const trial: ViewQuery = { ...query(), selected: id, selectedIndex: null, ...(untracked(listFilter.active) ? { filterClosed: next } : { closed: next }) };
     try {
       const result = await open.readView(trial);
-      if (closed || !result.rows.some((row) => row.id === id)) return false;
+      // The person changed the view, its filters or the selection meanwhile: this answer is for the old one.
+      if (closed || snapshot() !== start || !result.rows.some((row) => row.id === id)) return false;
     } catch {
       return false;
     }
@@ -352,6 +355,105 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     select(id);
     setClosed(next);
     return true;
+  }
+
+  /** What shows the list now, as one text: a late answer of `reveal` is dropped if it changed. */
+  const snapshot = () =>
+    untracked(() => `${view()}|${layouts()[view()] ?? DEFAULT_LAYOUT}|${filtersText(listFilter.filters())}|${listFilter.filterClosed().join(",")}|${selectedId()}`);
+  let reveals = 0; // counts the calls of `showFound`
+  /** Shows a found issue IN THE TREE (story 6.1): opens its closed parents (saved ones, or the filter's temporary ones while a
+   * filter is on, as `showInList` does). If this view cannot show it, All Issues does, in the tree. If that view's filters hide it,
+   * only that view's filters are cleared. Nothing changes until a read of Rust's proves that the row shows (`trial`). It says
+   * exactly what changed (Rust's `Find.revealText`). If no list can show it, only the details pane opens it, and the pane says so.
+   * `hooks.wanted` is false once the person did something else: the answer then changes nothing. `hooks.enter` goes to this
+   * view (from the timeline) right before the change. */
+  async function showFound(id: string, key: string, hooks: { wanted: () => boolean; enter: () => void }): Promise<void> {
+    const open = session;
+    if (open === null) return;
+    const mine = ++reveals;
+    const start = snapshot();
+    let ancestors: readonly string[] = [];
+    try {
+      ancestors = (await open.readRelations(id)).relations?.ancestorIds ?? [];
+    } catch {
+      // The parents are not known: it is tried without opening any.
+    }
+    const live = () => !closed && mine === reveals && hooks.wanted() && snapshot() === start;
+    const here = { view: untracked(view), layout: untracked(wantedLayout) };
+    const plans = [
+      { view: here.view, layout: here.layout, clear: false },
+      { view: "all", layout: "tree" as Layout, clear: false },
+      { view: "all", layout: "tree" as Layout, clear: true },
+    ].filter((plan, at, all) => all.findIndex((one) => one.view === plan.view && one.layout === plan.layout && one.clear === plan.clear) === at);
+    for (const plan of plans) {
+      if (!live()) return;
+      const own = listFilter.of(plan.view);
+      const filters = plan.clear ? NO_FILTERS : own.filters;
+      const filtered = hasFilters(filters);
+      const saved = untracked(closedByView)[plan.view] ?? [];
+      // The temporary rows of a filter exist only for the view that shows.
+      const list = filtered ? (plan.view === here.view ? untracked(listFilter.filterClosed) : []) : saved;
+      const next = list.filter((one) => !ancestors.includes(one));
+      const trial: ViewQuery = {
+        view: plan.view,
+        layout: plan.layout,
+        closed: filtered ? saved : next,
+        sort: own.sort.key,
+        reverse: own.sort.reverse,
+        filters,
+        filterClosed: filtered ? next : [],
+        selected: id,
+        selectedIndex: null,
+      };
+      let shows = false;
+      try {
+        const result = await open.readView(trial);
+        shows = result.view === plan.view && result.rows.some((row) => row.id === id);
+      } catch {
+        shows = false;
+      }
+      if (!live()) return;
+      if (!shows) continue;
+      const before = untracked(layouts)[plan.view] ?? DEFAULT_LAYOUT;
+      hooks.enter();
+      batch(() => {
+        if (plan.view !== here.view) {
+          listFilter.controls.leaveView(here.view);
+          view.set(plan.view);
+          saveView(plan.view);
+        }
+        if (plan.layout !== before) {
+          layouts.update((now) => ({ ...now, [plan.view]: plan.layout }));
+          saveLayout(plan.view, plan.layout);
+        }
+      });
+      if (plan.clear && hasFilters(own.filters)) listFilter.controls.clear();
+      if (next.length < list.length) {
+        if (filtered) listFilter.controls.setFilterClosed(next);
+        else {
+          closedByView.update((now) => ({ ...now, [plan.view]: next }));
+          saveClosed(plan.view, next);
+        }
+      }
+      scrollToSelection = true;
+      selectedId.set(id);
+      shown.fromSelection(id);
+      shown.record(); // one step of the history
+      reader.request();
+      const text = Find.revealText({
+        key,
+        wentTo: plan.view === here.view ? null : "All Issues",
+        treeLayout: plan.layout === "tree" && before !== "tree",
+        parentsOpened: list.length - next.length,
+        filtersCleared: plan.clear && hasFilters(own.filters),
+      });
+      if (text !== null && text !== undefined) say(text);
+      return;
+    }
+    if (!live()) return;
+    hooks.enter();
+    void shown.open(id);
+    say(Find.paneOnlyText(key));
   }
 
   /** Whether a sync can start now: see `canSync` in the result. */
@@ -578,6 +680,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     rowOf,
     /** Whether the rows on screen have this issue. */
     inRows: (id: string) => index().has(id),
+    /** Shows a found issue in the tree (story 6.1). */
+    showFound,
   };
 }
 
