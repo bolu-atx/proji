@@ -66,6 +66,7 @@ impl Session {
         let words = say::outbox_unavailable();
         WriteAnswer {
             kind: AnswerKind::NotSent,
+            question: None,
             local_id: None,
             issue_id,
             title: words.title.to_owned(),

@@ -46,17 +46,24 @@ export const answer = (issueId: string, kind: WriteAnswer["kind"], title = "Done
   screenName: title,
   unavailable: false,
   localId: null,
+  question: null,
   ...more,
 });
 
 export const person = (accountId: string, label: string, more: Partial<PersonRow> = {}): PersonRow => ({ accountId, label, screenName: label, selectable: true, sameName: false, ...more });
+
+const stateText = (state: ChangeInfo["state"]): string => {
+  if (state === "unclear") return "Unclear: not known whether Jira made this change";
+  if (state === "saved" || state === "sending") return "Pending: waiting for Jira";
+  return "Done";
+};
 
 export const change = (localId: string, issueId: string, field: ChangeInfo["field"], state: ChangeInfo["state"], more: Partial<ChangeInfo> = {}): ChangeInfo => ({
   localId,
   issueId,
   field,
   state,
-  stateText: state === "unclear" ? "Unclear: not known whether Jira made this change" : state === "saved" || state === "sending" ? "Pending: waiting for Jira" : "Done",
+  stateText: stateText(state),
   screenName: `${field} change, ${state}`,
   shownText: field === "comment" ? null : "Done",
   message: null,
@@ -174,7 +181,7 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     /** The changes were updated: listeners hear a new number. */
     fire() {
       revision++;
-      listeners.forEach((listener) => listener({ revision }));
+      for (const listener of listeners) listener({ revision });
     },
     /** How many listeners are on. Rust keeps one: the app must add exactly one. */
     listeners: () => listeners.size,

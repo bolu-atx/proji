@@ -40,9 +40,9 @@ export function CommentEditor(props: { changes: Changes; shortcuts: Shortcuts })
     <>
       <ChangeDialog testID="comment-editor" name={title()} title={title()} open={props.changes.menu() === "comment"} onCancel={() => void composer.requestClose()} width={560}>
         <If when={composer.notAvailable()}>{(text) => <NoteLine testID="comment-unavailable" text={text()} />}</If>
-        <If when={composer.phase() === "loading"}>
-          <View testID="comment-loading" role="group" accessibilityLabel="Loading the draft" class="px-3 py-3">
-            <Text class="text-[13px] text-muted-foreground">Loading the draft…</Text>
+        <If when={composer.phase() === "loading" || composer.phase() === "posting"}>
+          <View testID={composer.phase() === "posting" ? "comment-posting" : "comment-loading"} role="group" accessibilityLabel={composer.phase() === "posting" ? "Posting the comment" : "Loading the draft"} class="px-3 py-3">
+            <Text class="text-[13px] text-muted-foreground">{composer.phase() === "posting" ? "Posting the comment…" : "Loading the draft…"}</Text>
           </View>
         </If>
         <If when={composer.phase() === "failed"}>
@@ -61,11 +61,19 @@ export function CommentEditor(props: { changes: Changes; shortcuts: Shortcuts })
               autoCapitalize="sentences"
               accessibilityLabel="Comment"
               placeholder="Write a comment"
+              readonly={composer.locked()}
               value={composer.text()}
               onChange={(event) => composer.setText(event.value)}
               class="h-36 rounded-md border border-input bg-background px-2.5 py-2 text-[13px] leading-5 text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
             />
           </View>
+          <If when={composer.stale()}>
+            <View testID="comment-stale" role="group" accessibilityLabel="A newer draft is saved" class="flex-row items-center gap-2 px-3 pb-1">
+              <Text class="flex-1 text-xs leading-4 text-muted-foreground">This text is not saved. Another window saved a newer draft.</Text>
+              <Button testID="comment-use-saved" label="Use the saved draft" onPress={composer.useSavedDraft} />
+              <Button testID="comment-keep-text" label="Keep this text" onPress={() => void composer.keepThisText()} />
+            </View>
+          </If>
           <View testID="comment-state" role="group" accessibilityLiveRegion="polite" class="flex-row items-center gap-2 px-3 pb-1">
             <Icon name={composer.saveProblem() !== null ? "triangle-alert" : composer.saving() || composer.unsaved() ? "loader-circle" : "circle-check"} tone="muted" small />
             <Text class="flex-1 text-xs leading-4 text-muted-foreground">
@@ -90,6 +98,9 @@ export function CommentEditor(props: { changes: Changes; shortcuts: Shortcuts })
               onPress={() => props.shortcuts.run("changes.post")}
             />
           </View>
+        </If>
+        <If when={composer.postBusy()}>
+          <NoteLine testID="comment-post-busy" text={composer.postBusy() ?? ""} />
         </If>
       </ChangeDialog>
       <PostQuestion changes={props.changes} />

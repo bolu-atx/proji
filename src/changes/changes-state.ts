@@ -97,18 +97,7 @@ export function createChanges(options: ChangesOptions) {
   };
   const status = createStatusMenu(ctx);
   const assignee = createAssigneeMenu(ctx);
-  const comment = createComposer(ctx, {
-    async unclearComment(id) {
-      const session = options.session();
-      if (session === null) return false;
-      try {
-        const read = await session.readChanges(id);
-        return read.changes.some((one) => one.field === "comment" && one.state === "unclear");
-      } catch {
-        return false;
-      }
-    },
-  });
+  const comment = createComposer(ctx);
 
   // ---- the changes of the shown issue, and of every issue ------------------------------------------------
 
@@ -200,7 +189,7 @@ export function createChanges(options: ChangesOptions) {
         closing.set({ localId, title: answer.title, whatToDo: answer.whatToDo });
       }
     } catch (error) {
-      remember(localId, { kind: "notSent", issueId: "", title: "The request did not finish", whatToDo: failure(error), screenName: "The request did not finish", unavailable: false });
+      remember(localId, { kind: "notSent", issueId: "", title: "The request did not finish", whatToDo: failure(error), screenName: "The request did not finish", unavailable: false, question: null });
     } finally {
       mark(localId, false);
       void readPane();

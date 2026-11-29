@@ -173,7 +173,10 @@ pub fn close_unclear(
     warning_accepted: bool,
 ) -> Result<PendingChange, PendingError> {
     if !warning_accepted {
-        return Err(PendingError::new(words::close_needs_warning()));
+        return Err(PendingError::with_reason(
+            words::close_needs_warning(),
+            super::RefuseReason::CloseWarning,
+        ));
     }
     edit(change, parts, |_, part| {
         (part.state == PendingState::Unclear).then_some(Part {

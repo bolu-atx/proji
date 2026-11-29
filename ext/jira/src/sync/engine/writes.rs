@@ -38,8 +38,8 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::{
-    ChangeKind, CommentChange, Owner, PendingChange, PendingError, Words, mark_done, mark_not_sent,
-    mark_rejected, mark_sending, mark_unclear, refuse_if_open,
+    ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
+    mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
@@ -47,7 +47,7 @@ use crate::store::{StoreError, name, read};
 use crate::sync::cancel::Cancel;
 use crate::sync::{SyncError, Where, lock};
 use crate::writes::{WriteClient, WriteOutcome, WriteResult};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 use super::Engine;
 use super::details::{Flow, Mode, on_blocking};
@@ -97,6 +97,7 @@ pub fn answer(
 ) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: local_id.map(str::to_owned),
         issue_id: issue_id.to_owned(),
         title: words.title.to_owned(),
@@ -110,6 +111,7 @@ pub fn answer(
 pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &str) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: title.to_owned(),
@@ -120,8 +122,14 @@ pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &s
 }
 
 fn refused(issue_id: &str, error: &PendingError) -> WriteAnswer {
+    // Only the one exact confirmation becomes a question. Everything else is a plain refusal.
+    let (kind, question) = match error.reason {
+        RefuseReason::Repost { .. } => (AnswerKind::NeedsConfirmation, Some(QuestionKind::Repost)),
+        _ => (AnswerKind::NotSent, None),
+    };
     WriteAnswer {
-        kind: AnswerKind::NotSent,
+        kind,
+        question,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: error.title.to_owned(),
@@ -523,6 +531,7 @@ impl Engine {
         }
         WriteAnswer {
             kind,
+            question: None,
             local_id: Some(local),
             issue_id,
             title: result.title.to_owned(),

@@ -29,12 +29,12 @@ use super::writes::{answer, on_outbox, text_answer};
 use crate::detail::Doc;
 use crate::pending::{
     ChangeField, ChangeKind, CommentCheck, CommentCheckInput, CommentFact, FieldCheck,
-    PendingState, apply_comment_check, apply_field_check, check_comment, check_field,
+    PendingState, RefuseReason, apply_comment_check, apply_field_check, check_comment, check_field,
     close_unclear,
     words::{self},
 };
 use crate::store::outbox::{CommentDone, Message, Row, WriteStep};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 /// Seconds after the end of a request before a check may run by itself.
 pub const AUTO_CHECK_AFTER: i64 = 60;
@@ -341,8 +341,16 @@ impl Engine {
             Ok(next) => next,
             Err(error) => {
                 drop(held);
-                let kind = AnswerKind::NeedsConfirmation;
-                return text_answer(kind, &issue_id, error.title, error.what_to_do);
+                // Only the missing warning asks a question. Every other error is a plain refusal.
+                let (kind, question) = match error.reason {
+                    RefuseReason::CloseWarning => {
+                        (AnswerKind::NeedsConfirmation, Some(QuestionKind::Close))
+                    }
+                    _ => (AnswerKind::NotSent, None),
+                };
+                let mut no = text_answer(kind, &issue_id, error.title, error.what_to_do);
+                no.question = question;
+                return no;
             }
         };
         let message = Message::of(words::closed_unknown());

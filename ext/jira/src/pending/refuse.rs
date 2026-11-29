@@ -19,7 +19,7 @@
 use super::change::{ChangeKind, PendingChange};
 use super::parts::Part;
 use super::words;
-use super::{PendingError, PendingState, is_open};
+use super::{PendingError, PendingState, RefuseReason, is_open};
 
 /// What stands in the way of the candidate, from the open changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,26 +30,45 @@ enum Block {
     Unclear,
 }
 
-fn worst(first: Option<Block>, state: PendingState) -> Option<Block> {
-    match (first, state) {
-        (Some(Block::Unclear), _) | (_, PendingState::Unclear) => Some(Block::Unclear),
-        (_, PendingState::Saved | PendingState::Sending) => Some(Block::Waiting),
-        (rest, _) => rest,
+/// A block, with the local ID of the change that makes it.
+#[derive(Debug, Clone, Copy)]
+struct Hit<'a> {
+    block: Block,
+    local_id: &'a str,
+}
+
+fn worst<'a>(first: Option<Hit<'a>>, hit: Hit<'a>) -> Option<Hit<'a>> {
+    match first {
+        Some(found) if found.block == Block::Unclear => Some(found),
+        Some(found) if hit.block == Block::Waiting => Some(found),
+        _ => Some(hit),
     }
 }
 
 /// The strongest block from the open parts of `other`, where `hit` says
 /// whether a part (by position) is in the way.
-fn block_of(other: &PendingChange, hit: impl Fn(usize, &Part) -> bool) -> Option<Block> {
+fn block_of(other: &PendingChange, hit: impl Fn(usize, &Part) -> bool) -> Option<Hit<'_>> {
     other
         .parts()
         .iter()
         .enumerate()
         .filter(|(index, part)| is_open(part.state) && hit(*index, part))
-        .fold(None, |found, (_, part)| worst(found, part.state))
+        .fold(None, |found, (_, part)| {
+            worst(
+                found,
+                Hit {
+                    block: if part.state == PendingState::Unclear {
+                        Block::Unclear
+                    } else {
+                        Block::Waiting
+                    },
+                    local_id: other.local_id(),
+                },
+            )
+        })
 }
 
-fn conflict(other: &PendingChange, candidate: &PendingChange) -> Option<Block> {
+fn conflict<'a>(other: &'a PendingChange, candidate: &PendingChange) -> Option<Hit<'a>> {
     match (other.kind(), candidate.kind()) {
         (ChangeKind::Status(_), ChangeKind::Status(_))
         | (ChangeKind::Assignee(_), ChangeKind::Assignee(_)) => {
@@ -83,26 +102,36 @@ pub fn refuse_if_open(
     candidate: &PendingChange,
     warning_accepted: bool,
 ) -> Result<(), PendingError> {
-    let mut found: Option<Block> = None;
+    let mut found: Option<Hit<'_>> = None;
     for other in open {
         if other.site() != candidate.site() || other.account() != candidate.account() {
             continue;
         }
         let blocked = conflict(other, candidate);
         found = match (found, blocked) {
-            (Some(Block::Unclear), _) | (_, Some(Block::Unclear)) => Some(Block::Unclear),
-            (first, second) => first.or(second),
+            (Some(found), Some(hit)) => worst(Some(found), hit),
+            (some, None) => some,
+            (None, Some(hit)) => Some(hit),
         };
     }
     let is_comment = matches!(candidate.kind(), ChangeKind::Comment(_));
-    match found {
+    match found.map(|hit| hit.block) {
         None => Ok(()),
-        Some(Block::Waiting) => Err(PendingError::new(words::duplicate_change())),
+        Some(Block::Waiting) => Err(PendingError::with_reason(
+            words::duplicate_change(),
+            RefuseReason::Duplicate,
+        )),
         Some(Block::Unclear) if is_comment && warning_accepted => Ok(()),
-        Some(Block::Unclear) if is_comment => {
-            Err(PendingError::new(words::post_again_needs_warning()))
-        }
-        Some(Block::Unclear) => Err(PendingError::new(words::unclear_blocks())),
+        Some(Block::Unclear) if is_comment => Err(PendingError::with_reason(
+            words::post_again_needs_warning(),
+            RefuseReason::Repost {
+                unclear: found.map(|hit| hit.local_id.to_owned()).unwrap_or_default(),
+            },
+        )),
+        Some(Block::Unclear) => Err(PendingError::with_reason(
+            words::unclear_blocks(),
+            RefuseReason::Unclear,
+        )),
     }
 }
 
