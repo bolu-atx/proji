@@ -11,6 +11,7 @@ import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
 import { TextTooltip } from "../ui/text-tooltip";
 import type { Issues } from "./issues-state";
+import { Markers } from "./markers";
 import { HEADER_H, ROW_H } from "./sizes";
 
 type RowProps = { row: () => ViewRow; issues: Issues };
@@ -106,6 +107,7 @@ function IssueRow(props: RowProps) {
           </View>
         )}
       </If>
+      <Markers row={props.row} />
       <If when={props.issues.labelsShown()}>
         <View class="shrink-0 flex-row items-center gap-1">
           <Each of={props.row().labels} key={(label) => label}>

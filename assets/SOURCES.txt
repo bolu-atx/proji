@@ -29,3 +29,9 @@ The status icons (src/ui/status-icons/) are our own drawings, not Lucide.
 Added with sort and filter (story 4.3), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above):
 arrow-up-down.svg, list-filter.svg, x.svg (SHA-256 in the order: d15411438095bac7cab0cf91f18cadfbde2ca752284c06b4b3642c4695b1774e,
 36b94082bd7f161244c06a27cdeea647cb99ee5b805183cbeaf7ac3155a7103b, 4a9cdab38fbb96162e7dace28e33f4ca0e49d8963a6162abc3d4691b7d675117).
+
+Added with blocked markers (story 4.5), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above; it was downloaded
+only into a scratchpad folder): octagon-x.svg (blocked), arrow-right-to-line.svg (blocking), circle-question-mark.svg (blocked state unknown),
+corner-down-right.svg (a closed parent with blocked issues below). SHA-256 in the order: 6ca17c136a1a8ae4c62449cfaf36b432f49f43c57d3f25b8ac61cfc60673c116,
+afcf1bab89107f5c96bd4deb2261e108b2638693b9fcb90bd9ecde2676077ede, 8cfdf0cbb7a743e2fa0efe5d7f90c31729dc071057d7f95f2363bfb773997f7e,
+f98c133c2b934e75566c00f9c012cb84c5ce57d83bf3a595fd7abe653d0d1fde.

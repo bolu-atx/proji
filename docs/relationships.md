@@ -5,7 +5,7 @@ issue, work offline and can be used from the keyboard.
 
 **Status (stories 2.5 and 2.6, written and compiled, not yet run):** the tree and status layouts, counts, context
 parents, "Parent not available" and loop warnings are built in `ext/jira/src/views/` and drawn by `src/issues/`.
-Blockers, filters and sorting are not. Story 2.3 reads parents, links, issue type levels and IDs from search results
+Blockers (story 4.5, written and compiled, not run: see [architecture.md](architecture.md#blocked-markers-and-the-blocked-filter-story-45)), filters and sorting (story 4.3) are. Story 2.3 reads parents, links, issue type levels and IDs from search results
 into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
 issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`; written, not yet run). The tree and blockers
 are not built yet. The rules below that story 2.4 does not build are the target design.
@@ -213,7 +213,11 @@ state. Check what NSH supports in story 1.1.
 - Blocked rows show an icon and the number of open blockers. Issues that block
   unfinished work have a different icon and count. Tooltips and screen readers
   list the issue keys. Do not use color alone.
-- People can filter for blocked, blocking, or unknown blocked state.
+- People can filter for blocked, blocking, or unknown blocked state: the Blocked type of the filter menu (story 4.5). It reads
+  the same markers as the rows, so a done issue with open blockers is not "Blocked". It has no "none" choice.
+- A blocker in another project, or known only from a link, still counts. Blocking means "blocks unfinished work". A
+  blocked parent row in the tree is not marked because of its children. A closed parent shows "N below" (the issues
+  below it that are blocked or unknown and not done).
 - A parent is not blocked just because its child is. A closed parent row can
   show that issues below it are blocked, but must say so clearly.
 

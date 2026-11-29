@@ -6,6 +6,7 @@
 import type { ChoiceList, ChoicesQuery, Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { NO_FILTERS } from "./choices";
+import { belowMarker, marksFor, marksOf, type Marks } from "./sample-blocks";
 import { choiceList, comparator, filterInfo, isFiltering, passes, sortInfo } from "./sample-filter";
 
 /** One made-up issue. `day` is the creation day in November 2026 (an older day sorts first). */
@@ -29,6 +30,8 @@ export interface Sample {
   versions?: { id: string; name: string }[];
   /** The assignee. Left out: nobody. */
   assignee?: { id: string; name: string };
+  /** The IDs of the issues that block this one. An ID that is not a sample is a blocker that is not saved: its state is not known. */
+  blockedBy?: string[];
 }
 
 /** A query for tests: the view and layout, no sort change, no filter. */
@@ -42,16 +45,16 @@ const long = "Make the nightly export of archived project reports retry after a 
  * unavailable parent, statuses with the same name in two categories. */
 export const SAMPLES: readonly Sample[] = [
   { id: "100", key: "APP-100", title: "Faster sync", status: "In Progress", category: "indeterminate", project: "1", day: 2, mine: true },
-  { id: "120", key: "APP-120", title: "Store issues by ID", status: "Done", category: "done", project: "1", day: 3, parent: "100", mine: true, labels: ["data"] },
+  { id: "120", key: "APP-120", title: "Store issues by ID", status: "Done", category: "done", project: "1", day: 3, parent: "100", mine: true, labels: ["data"], blockedBy: ["31"] },
   { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true, priority: "Highest", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true, priority: "Low", versions: [] },
-  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"] },
+  { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"] },
   { id: "110", key: "APP-110", title: "New navigation", status: "In Review", category: "indeterminate", project: "1", day: 8 },
   { id: "112", key: "APP-112", title: "Switch views from the rail", status: "In Review", category: "indeterminate", project: "1", day: 9, parent: "110", mine: true, labels: ["ui"] },
-  { id: "115", key: "APP-115", title: "Show hints for each view", status: "To Do", category: "new", project: "1", day: 10, parent: "110", labels: ["ui"] },
-  { id: "133", key: "APP-133", title: "Show sync errors", status: "To Do", category: "new", project: "1", day: 11, mine: true, labels: ["ui", "sync"] },
-  { id: "160", key: "APP-160", title: "Fix a typo in settings", status: "To Do", category: "new", project: "1", day: 12, labels: ["ui"], priority: "Medium", versions: [{ id: "8", name: "1.1" }], assignee: { id: "u2", name: "Bo Chen" } },
+  { id: "115", key: "APP-115", title: "Show hints for each view", status: "To Do", category: "new", project: "1", day: 10, parent: "110", labels: ["ui"], blockedBy: ["999"] },
+  { id: "133", key: "APP-133", title: "Show sync errors", status: "To Do", category: "new", project: "1", day: 11, mine: true, labels: ["ui", "sync"], blockedBy: ["120"] },
+  { id: "160", key: "APP-160", title: "Fix a typo in settings", status: "To Do", category: "new", project: "1", day: 12, labels: ["ui"], priority: "Medium", versions: [{ id: "8", name: "1.1" }], assignee: { id: "u2", name: "Bo Chen" }, blockedBy: ["31", "151"] },
   { id: "170", key: "APP-170", title: long, status: "In Progress", category: "indeterminate", project: "1", day: 13, mine: true, labels: ["export", "reports"] },
   { id: "171", key: "APP-171", title: "Write the retry loop", status: "To Do", category: "new", project: "1", day: 14, parent: "170" },
   { id: "172", key: "APP-172", title: "Keep the partial file", status: "To Do", category: "new", project: "1", day: 15, parent: "171" },
@@ -75,11 +78,13 @@ const kindOf = (category: string) => (category === "new" ? "todo" : category ===
 const inView = (sample: Sample, view: string) =>
   !sample.context && (view === "mine" ? sample.mine === true : view === "all" ? true : view === `project:${sample.project}`);
 /** The issues that show: the view's, and among them the ones that pass the filters. */
-const shown = (sample: Sample, query: ViewQuery) => inView(sample, query.view) && passes(sample, query.filters);
+const shown = (sample: Sample, query: ViewQuery, marks: Map<string, Marks>) => inView(sample, query.view) && passes(sample, query.filters, marksOf(marks, sample));
 /** The closed rows that count: while a filter is on, only the ones closed during it. */
 const closedOf = (query: ViewQuery) => new Set(isFiltering(query.filters) ? query.filterClosed : query.closed);
 
-function base(sample: Sample, row: Partial<ViewRow>): ViewRow {
+function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>): ViewRow {
+  const mark = marksOf(marks, sample);
+  const spoken = [mark.blocked, mark.unknown, mark.blocking].map((m) => (m === null ? "" : ` ${m.tip}.`)).join("");
   return {
     id: sample.id,
     kind: "issue",
@@ -98,17 +103,20 @@ function base(sample: Sample, row: Partial<ViewRow>): ViewRow {
     dueText: "",
     parentKey: "",
     dimmed: false,
-    name: `${sample.key}, ${sample.title}. Status: ${sample.status}.`,
+    blocked: mark.blocked,
+    blockedUnknown: mark.unknown,
+    blocking: mark.blocking,
+    name: `${sample.key}, ${sample.title}. Status: ${sample.status}.${spoken}`,
     ...row,
   };
 }
 
-function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow[]; closeable: string[] } {
+function treeRows(samples: readonly Sample[], query: ViewQuery, marks: Map<string, Marks>): { rows: ViewRow[]; closeable: string[] } {
   const closed = closedOf(query);
   const byAge = comparator(query.sort, query.reverse);
   const byId = new Map(samples.map((s) => [s.id, s]));
   const parentOf = (s: Sample) => (s.orphan || s.parent === undefined ? undefined : byId.get(s.parent));
-  const visible = new Set(samples.filter((s) => shown(s, query)).map((s) => s.id));
+  const visible = new Set(samples.filter((s) => shown(s, query, marks)).map((s) => s.id));
   for (const id of [...visible]) for (let p = parentOf(byId.get(id)!); p !== undefined && !visible.has(p.id); p = parentOf(p)) visible.add(p.id);
   const kids = new Map<string, Sample[]>();
   const roots: Sample[] = [];
@@ -120,9 +128,20 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
   const rows: ViewRow[] = [];
   const walk = (s: Sample, level: number, parentRow: string | null) => {
     const children = (kids.get(s.id) ?? []).sort(byAge);
-    const mine = children.filter((c) => shown(c, query));
+    const mine = children.filter((c) => shown(c, query, marks));
     const done = mine.filter((c) => c.category === "done").length;
     const open = !closed.has(s.id);
+    // Below a closed parent: the issues in the view that are blocked or unknown (a done issue has no marker).
+    const below = (p: Sample): [number, number] =>
+      (kids.get(p.id) ?? []).reduce<[number, number]>(
+        ([b, u], c) => {
+          const m = shown(c, query, marks) ? marksOf(marks, c) : null;
+          const [cb, cu] = below(c);
+          return [b + cb + (m?.blocked != null ? 1 : 0), u + cu + (m?.unknown != null ? 1 : 0)];
+        },
+        [0, 0],
+      );
+    const [belowBlocked, belowUnknown] = children.length > 0 && !open ? below(s) : [0, 0];
     rows.push(
       base(s, {
         level,
@@ -135,9 +154,10 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
         parentKey: parentOf(s)?.key ?? "",
         countText: mine.length > 0 ? `${done}/${mine.length}` : null,
         countTip: mine.length > 0 ? "Counts only the child issues that are saved." : null,
-        dimmed: !shown(s, query),
+        dimmed: !shown(s, query, marks),
         warning: s.orphan ? "Parent not available" : null,
-      }),
+        belowBlocked: belowMarker(belowBlocked, belowUnknown),
+      }, marks),
     );
     if (open) children.forEach((c) => walk(c, level + 1, s.id));
   };
@@ -146,12 +166,12 @@ function treeRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow
   return { rows, closeable };
 }
 
-function statusRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewRow[]; closeable: string[] } {
+function statusRows(samples: readonly Sample[], query: ViewQuery, marks: Map<string, Marks>): { rows: ViewRow[]; closeable: string[] } {
   const closed = closedOf(query);
   const byAge = comparator(query.sort, query.reverse);
   const rank = { new: 0, indeterminate: 1, done: 2 } as const;
   const groups = new Map<string, Sample[]>();
-  for (const s of samples.filter((x) => shown(x, query)).sort(byAge)) {
+  for (const s of samples.filter((x) => shown(x, query, marks)).sort(byAge)) {
     const id = `status:${s.category}:${s.status}`;
     groups.set(id, [...(groups.get(id) ?? []), s]);
   }
@@ -162,7 +182,7 @@ function statusRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewR
     const first = members[0]!;
     const open = !closed.has(id);
     rows.push({
-      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "" }),
+      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
       firstChild: open ? first.id : null,
       countText: String(members.length),
       name: `${first.status}, ${members.length} issues, ${open ? "expanded" : "collapsed"}`,
@@ -170,7 +190,7 @@ function statusRows(samples: readonly Sample[], query: ViewQuery): { rows: ViewR
     if (open) {
       for (const s of members) {
         const parent = s.parent === undefined ? undefined : byId.get(s.parent);
-        rows.push(base(s, { parentRow: id, listParent: parent?.key ?? null, parentKey: parent?.key ?? "" }));
+        rows.push(base(s, { parentRow: id, listParent: parent?.key ?? null, parentKey: parent?.key ?? "" }, marks));
       }
     }
   }
@@ -184,7 +204,8 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
   const asked = { ...query, view };
   const filtered = isFiltering(query.filters);
   const members = samples.filter((s) => inView(s, view));
-  const { rows, closeable } = (query.layout === "tree" ? treeRows : statusRows)(samples, asked);
+  const marks = marksFor(samples);
+  const { rows, closeable } = (query.layout === "tree" ? treeRows : statusRows)(samples, asked, marks);
   const count = (v: string) => samples.filter((s) => inView(s, v)).length;
   const item = (v: string, title: string): SidebarItem => ({ view: v, title, countText: String(count(v)), name: `${title}, ${count(v)} issues` });
   const selected = query.selected ?? null;
@@ -194,10 +215,10 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
     view,
     layout: query.layout,
     title: view === "mine" ? "My Issues" : view === "all" ? "All Issues" : view === "project:1" ? "Mobile App" : "Operations",
-    countText: filtered ? `${samples.filter((s) => shown(s, asked)).length} of ${count(view)} issues` : `${count(view)} issues`,
+    countText: filtered ? `${samples.filter((s) => shown(s, asked, marks)).length} of ${count(view)} issues` : `${count(view)} issues`,
     filtered,
     sort: sortInfo(query.sort, query.reverse),
-    filters: filterInfo(members, query.filters),
+    filters: filterInfo(members, query.filters, marks),
     rows,
     selectedId: !gone
       ? selected
@@ -224,7 +245,7 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
 /** What `Session.readChoices` answers, made from the samples of the view. */
 export function sampleChoices(query: ChoicesQuery, samples: readonly Sample[] = SAMPLES, revision = 1): ChoiceList {
   const known = query.view === "mine" || query.view === "all" || query.view === "project:1" || query.view === "project:2";
-  return choiceList(samples.filter((s) => inView(s, known ? query.view : "mine")), query, revision);
+  return choiceList(samples.filter((s) => inView(s, known ? query.view : "mine")), query, revision, marksFor(samples));
 }
 
 /** A sync status for the stand-in. */

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use nsh_core::prelude::*;
 
-use crate::views::filter::{FilterKind, Filters, KINDS, NONE};
+use crate::views::filter::{BLOCKED, BLOCKING, FilterKind, Filters, KINDS, NONE, UNKNOWN};
 use crate::views::load::{Loaded, Node};
 use crate::views::{status, text};
 
@@ -123,6 +123,7 @@ pub fn title(kind: FilterKind) -> &'static str {
         FilterKind::Assignee => "Assignee",
         FilterKind::Label => "Label",
         FilterKind::Version => "Version",
+        FilterKind::Blocked => "Blocked",
     }
 }
 
@@ -132,6 +133,7 @@ fn placeholder(kind: FilterKind) -> &'static str {
         FilterKind::Assignee => "Search people",
         FilterKind::Label => "Search labels",
         FilterKind::Version => "Search versions",
+        FilterKind::Blocked => "Search blocked states",
     }
 }
 
@@ -174,6 +176,32 @@ fn bump(
     }
 }
 
+/// The three choices of the Blocked type: ID, text, detail. Their order is the menu's order.
+const BLOCKED_CHOICES: [(&str, &str, &str); 3] = [
+    (BLOCKED, "Blocked", "Has an open blocker"),
+    (BLOCKING, "Blocking", "Blocks unfinished work"),
+    (UNKNOWN, "Unknown", "Blocked state is not known"),
+];
+
+/// One choice of the Blocked type, with a count of 0. They always show, also with no issue.
+fn blocked_entry(place: usize) -> Entry {
+    let (id, text, detail) = BLOCKED_CHOICES[place];
+    Entry {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        detail: Some(detail.to_owned()),
+        count: 0,
+        none: false,
+        order: (
+            1,
+            u8::try_from(place).unwrap_or(u8::MAX),
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+    }
+}
+
 fn none_entry(text: &str) -> Entry {
     Entry {
         id: NONE.to_owned(),
@@ -188,9 +216,30 @@ fn none_entry(text: &str) -> Entry {
 /// The values of one type among the issues of the view (the filters are not applied).
 fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
     let mut table: HashMap<String, Entry> = HashMap::new();
-    let nodes = loaded.nodes.iter().zip(in_view).filter(|(_, yes)| **yes);
-    for (node, _) in nodes {
+    let nodes = loaded
+        .nodes
+        .iter()
+        .zip(in_view)
+        .enumerate()
+        .filter(|(_, (_, yes))| **yes);
+    for (at, (node, _)) in nodes {
         match kind {
+            FilterKind::Blocked => {
+                let flags = loaded.block(at).flags();
+                for (place, has) in [flags.blocked, flags.blocking, flags.unknown]
+                    .into_iter()
+                    .enumerate()
+                {
+                    if has {
+                        bump(
+                            &mut table,
+                            BLOCKED_CHOICES[place].0.to_owned(),
+                            || blocked_entry(place),
+                            None,
+                        );
+                    }
+                }
+            }
             FilterKind::Status => status_entry(&mut table, node),
             FilterKind::Assignee => match node.assignee_id.as_deref() {
                 Some(id) => {
@@ -295,8 +344,15 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
         FilterKind::Assignee => Some("Unassigned"),
         FilterKind::Label => Some("No label"),
         FilterKind::Version => Some("No version"),
-        FilterKind::Status => None,
+        FilterKind::Status | FilterKind::Blocked => None,
     };
+    if kind == FilterKind::Blocked {
+        for (place, (id, _, _)) in BLOCKED_CHOICES.iter().enumerate() {
+            table
+                .entry((*id).to_owned())
+                .or_insert_with(|| blocked_entry(place));
+        }
+    }
     if let Some(none_text) = none_text {
         table
             .entry(NONE.to_owned())
@@ -340,6 +396,7 @@ fn missing_text(kind: FilterKind, id: &str) -> String {
         FilterKind::Assignee => "Unknown person".to_owned(),
         FilterKind::Label => id.strip_prefix("label:").unwrap_or(id).to_owned(),
         FilterKind::Version => "Unknown version".to_owned(),
+        FilterKind::Blocked => "Unknown choice".to_owned(),
     }
 }
 
