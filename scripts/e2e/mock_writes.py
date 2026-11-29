@@ -397,17 +397,12 @@ def place(order, ids, anchor, before):
     return insert_at(rest, moving, anchor, before)
 
 
-def detach_board(board, ids):
-    """Remove the IDs from one board's sprints and backlog (not its issue list)."""
-    for sprint in board.get("sprints", []) or []:
-        sprint["issues"] = [item for item in sprint.get("issues", []) if item not in ids]
-    board["backlog"] = [item for item in board.get("backlog", []) if item not in ids]
-
-
 def detach(section, ids):
-    """Remove the IDs from every board's sprints and backlog: one sprint at a time."""
+    """Remove the IDs from every board's sprints and backlog (not its issue list)."""
     for board in section.get("items", []):
-        detach_board(board, ids)
+        for sprint in board.get("sprints", []) or []:
+            sprint["issues"] = [item for item in sprint.get("issues", []) if item not in ids]
+        board["backlog"] = [item for item in board.get("backlog", []) if item not in ids]
 
 
 def board_items(section):
