@@ -38,6 +38,9 @@ pub struct Settings {
     pub projects: Vec<String>,
     /// The seconds between delta syncs (`sync_interval_seconds`, 30 if not set).
     pub interval_seconds: u32,
+    /// A hash of the site and the email: a client made for other ones is not this one's. It holds
+    /// neither (a `Debug` print shows only the number), and no token.
+    pub identity: u64,
 }
 
 impl Default for Settings {
@@ -46,6 +49,7 @@ impl Default for Settings {
             start_field: None,
             projects: Vec::new(),
             interval_seconds: crate::config::DEFAULT_SYNC_INTERVAL,
+            identity: 0,
         }
     }
 }
@@ -57,6 +61,12 @@ impl Settings {
             start_field: config.start_date_field.clone(),
             projects: config.projects.clone(),
             interval_seconds: config.sync_interval(),
+            identity: {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (&config.site, &config.email).hash(&mut hasher);
+                hasher.finish()
+            },
         }
     }
 }

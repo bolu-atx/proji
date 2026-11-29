@@ -6,6 +6,7 @@ import type { Report } from "jira";
 import { badProjectReport, goodReport, noConfigReport } from "../setup/sample-reports";
 import type { SessionLike } from "./issues-state";
 import { SAMPLES, sampleStatus } from "./sample-data";
+import { manyComments, note, sampleComment, sampleDetails, sampleProperties, text } from "./sample-details";
 import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
 
 /** The names of the scenarios. */
@@ -25,6 +26,18 @@ export const SCENARIOS = [
   "sync-paused",
   "sync-waiting",
   "sync-failed",
+  // The details pane (story 4.1). The selected issue is APP-100 (ID 100) in the views "mine" and "all".
+  "details",
+  "details-long",
+  "details-loading",
+  "details-refreshing",
+  "details-offline",
+  "details-failed",
+  "details-not-available",
+  "details-empty",
+  "details-unsupported",
+  "details-large",
+  "details-unknown",
 ] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
@@ -67,6 +80,49 @@ function syncStatus(name: string) {
   }
 }
 
+const NOT_ANSWERED = () => new Promise<never>(() => {});
+
+/** The details scenarios: made-up details for issue 100, and what a refresh says. The words of the
+ * notices are made up here; in the app they are Rust's (`ext/jira/src/detail_view.rs`). */
+function detailsStandIn(name: string) {
+  const saved = (extra = {}) => ({ "100": sampleDetails("100", extra) });
+  const answer = (outcome: "offline" | "notAvailable" | "failed", sentence: string) => (issueId: string) => ({ issueId, outcome, text: sentence, details: null });
+  switch (name) {
+    case "details-long":
+      return createStandIn({ details: saved({ comments: manyComments(60), description: text(["A long description.", "", "1. First step", "2. Second step", "3. Third step", "", "```", "const retry = true;", "```", "", "| Name | Value |", "| --- | --- |", "| One | 1 |"].join("\n")) }) });
+    case "details-loading":
+      return createStandIn({ refreshDetails: NOT_ANSWERED });
+    case "details-refreshing":
+      return createStandIn({ details: saved(), refreshDetails: NOT_ANSWERED });
+    case "details-offline":
+      return createStandIn({ details: saved(), refreshDetails: answer("offline", "Jira cannot be reached. Showing the details saved at 09:30.") });
+    case "details-failed":
+      return createStandIn({ refreshDetails: answer("failed", "Jira answered with the error 500. Nothing was saved. The details are not saved yet.") });
+    case "details-not-available":
+      return createStandIn({ details: saved(), refreshDetails: answer("notAvailable", "Jira does not show this issue to this account, or it no longer exists. Showing the details saved at 09:30.") });
+    case "details-empty":
+      return createStandIn({ details: saved({ description: note("empty", "No description."), comments: [] }) });
+    case "details-unsupported":
+      return createStandIn({
+        details: saved({
+          description: { state: "text", markdown: "The report has a table and an attachment.\n\n[Attachment: not shown in proji]", note: "Some content cannot be shown in proji. Open the issue in Jira to see all of it." },
+          comments: [{ ...sampleComment("1", "Ada Example", ""), body: note("large", "The comment is too large to show here. Open the issue in Jira to read it.") }],
+        }),
+      });
+    case "details-large":
+      return createStandIn({ details: saved({ description: note("large", "The description is too large to show here. Open the issue in Jira to read it.") }) });
+    case "details-unknown":
+      return createStandIn({
+        details: saved({
+          properties: sampleProperties().map((p) => (["priority", "reporter", "due"].includes(p.id) ? { ...p, value: "Unknown", known: false } : p)),
+          description: note("unknown", "The description is not known."),
+        }),
+      });
+    default:
+      return createStandIn({ details: saved() });
+  }
+}
+
 /** What opens the window's session in a scenario. */
 export function scenarioOpen(name: string): () => Promise<SessionLike> {
   switch (name) {
@@ -105,6 +161,7 @@ export function scenarioOpen(name: string): () => Promise<SessionLike> {
     case "sync-failed":
       return () => Promise.resolve(createStandIn({ status: syncStatus(name) }).session);
     default:
+      if (name.startsWith("details")) return () => Promise.resolve(detailsStandIn(name).session);
       return () => Promise.resolve(createStandIn().session);
   }
 }

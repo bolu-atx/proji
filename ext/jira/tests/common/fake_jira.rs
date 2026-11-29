@@ -219,6 +219,28 @@ pub struct State {
     pub omit_category_date: bool,
     /// IDs of issues whose reply has no `project`.
     pub omit_project: HashSet<String>,
+    // ---- story 4.1: `GET /issue/{id}` and `GET /issue/{id}/comment` ----
+    /// Extra raw fields for the issue reply by issue ID (`description`, `priority`, `reporter`,
+    /// `fixVersions`, ...). They are added after the normal fields and only if asked for.
+    pub detail_fields: HashMap<String, serde_json::Map<String, Value>>,
+    /// The raw comments of an issue by issue ID, oldest first.
+    pub comments: HashMap<String, Vec<Value>>,
+    /// The most comments a page holds (Jira may send fewer than `maxResults`).
+    pub comment_page: usize,
+    /// Fail the comment request that starts here (`startAt`) with this status.
+    pub fail_comment_at: Option<(usize, u16)>,
+    /// Makes the issue reply wait.
+    pub slow_detail: Option<Duration>,
+    /// Makes every comment reply wait.
+    pub slow_comments: Option<Duration>,
+    /// Answers the issue request for another ID than the one asked for.
+    pub detail_wrong_id: Option<String>,
+    /// The path and query of every issue request, in order.
+    pub detail_requests: Vec<String>,
+    /// The path and query of every comment request, in order.
+    pub comment_requests: Vec<String>,
+    /// Query names of a details request that the fake does not know. A test asserts this is empty.
+    pub unknown_queries: Vec<String>,
     /// The site's priorities, in the order that `priority/search` lists them. `None`: the route
     /// answers 404 (a site where the read is not possible).
     pub priorities: Option<Vec<(String, String)>>,
@@ -271,6 +293,16 @@ impl FakeJira {
                 bulk_fields: Vec::new(),
                 omit_category_date: false,
                 omit_project: HashSet::new(),
+                detail_fields: HashMap::new(),
+                comments: HashMap::new(),
+                comment_page: 100,
+                fail_comment_at: None,
+                slow_detail: None,
+                slow_comments: None,
+                detail_wrong_id: None,
+                detail_requests: Vec::new(),
+                comment_requests: Vec::new(),
+                unknown_queries: Vec::new(),
                 priorities: None,
                 priorities_status: None,
                 priority_page_size: 100,
@@ -296,6 +328,12 @@ impl FakeJira {
                 ("POST", "/rest/api/3/search/jql") => "search",
                 ("POST", "/rest/api/3/issue/bulkfetch") => "bulk",
                 ("GET", _) if path.starts_with("/rest/api/3/project/") => "project",
+                ("GET", _)
+                    if path.starts_with("/rest/api/3/issue/") && path.ends_with("/comment") =>
+                {
+                    "comments"
+                }
+                ("GET", _) if path.starts_with("/rest/api/3/issue/") => "detail",
                 ("GET", "/rest/api/3/priority/search") => "priorities",
                 _ => "",
             };
@@ -333,10 +371,106 @@ impl FakeJira {
                         None => Reply::json(404, r#"{"errorMessages":["No project"]}"#),
                     }
                 }
+                ("GET", _) if kind == "comments" => comments_reply(&mut state, &request.path),
+                ("GET", _) if kind == "detail" => detail_reply(&mut state, &request.path),
                 _ => Reply::json(404, "{}"),
             }
         }
     }
+}
+
+/// The query of a path as `(name, value)` pairs. Values are not decoded: the client sends plain ones.
+fn query_of(path: &str) -> Vec<(String, String)> {
+    path.split_once('?')
+        .map(|(_, query)| query)
+        .unwrap_or("")
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (name.to_owned(), value.to_owned())
+        })
+        .collect()
+}
+
+/// `GET /rest/api/3/issue/{id}?fields=a,b,c`. The only query name is `fields`.
+fn detail_reply(state: &mut State, full_path: &str) -> Reply {
+    state.detail_requests.push(full_path.to_owned());
+    let path = full_path.split('?').next().unwrap_or("");
+    let id = &path["/rest/api/3/issue/".len()..];
+    let query = query_of(full_path);
+    for (name, _) in &query {
+        if name != "fields" {
+            state.unknown_queries.push(name.clone());
+            return Reply::json(400, r#"{"errorMessages":["unknown query"]}"#);
+        }
+    }
+    let wanted: HashSet<String> = query
+        .iter()
+        .find(|(name, _)| name == "fields")
+        .map(|(_, value)| value.split(',').map(str::to_owned).collect())
+        .unwrap_or_default();
+    let Some(issue) = state.issues.iter().find(|i| i.id == id) else {
+        return Reply::json(404, r#"{"errorMessages":["Issue does not exist"]}"#);
+    };
+    let mut reply = render(state, issue, &wanted);
+    if let Some(extra) = state.detail_fields.get(id) {
+        for (name, value) in extra {
+            if wanted.contains(name) {
+                reply["fields"][name] = value.clone();
+            }
+        }
+    }
+    if let Some(other) = &state.detail_wrong_id {
+        reply["id"] = json!(other);
+    }
+    let mut out = Reply::ok(&reply.to_string());
+    if let Some(delay) = state.slow_detail {
+        out = out.slow(delay);
+    }
+    out
+}
+
+/// `GET /rest/api/3/issue/{id}/comment?startAt=N&maxResults=M&orderBy=created`.
+fn comments_reply(state: &mut State, full_path: &str) -> Reply {
+    state.comment_requests.push(full_path.to_owned());
+    let path = full_path.split('?').next().unwrap_or("");
+    let id = path["/rest/api/3/issue/".len()..].trim_end_matches("/comment");
+    let (mut start, mut max, mut order) = (None, None, None);
+    for (name, value) in query_of(full_path) {
+        match name.as_str() {
+            "startAt" => start = value.parse::<usize>().ok(),
+            "maxResults" => max = value.parse::<usize>().ok(),
+            "orderBy" => order = Some(value),
+            _ => {
+                state.unknown_queries.push(name);
+                return Reply::json(400, r#"{"errorMessages":["unknown query"]}"#);
+            }
+        }
+    }
+    let (Some(start), Some(max)) = (start, max) else {
+        return Reply::json(400, "{}");
+    };
+    if order.as_deref() != Some("created") {
+        return Reply::json(400, "{}");
+    }
+    if !state.issues.iter().any(|i| i.id == id) {
+        return Reply::json(404, r#"{"errorMessages":["Issue does not exist"]}"#);
+    }
+    if let Some((at, status)) = state.fail_comment_at
+        && at == start
+    {
+        return Reply::json(status, "{}");
+    }
+    let all = state.comments.get(id).cloned().unwrap_or_default();
+    let size = max.min(state.comment_page);
+    let page: Vec<Value> = all.iter().skip(start).take(size).cloned().collect();
+    let reply = json!({"startAt": start, "maxResults": size, "total": all.len(), "comments": page});
+    let mut out = Reply::ok(&reply.to_string());
+    if let Some(delay) = state.slow_comments {
+        out = out.slow(delay);
+    }
+    out
 }
 
 fn status_name(category: &str) -> &'static str {

@@ -219,6 +219,19 @@ bulk fetch confirms, and an out-of-date search that removes nothing). The Rust t
 `ext/jira/tests/common/fake_jira.rs` cover the rest (`api_retry.rs`, `sync_delta.rs`, `sync_remove.rs`,
 `sync_schedule.rs`, `store_remove.rs`).
 
+**The mock server for the details (story 4.1, written, not run).** Two more GET routes, by the issue's numeric ID
+only: `/rest/api/3/issue/<ID>` (one query name: `fields`) and `/rest/api/3/issue/<ID>/comment` (the names `startAt`,
+`maxResults` and `orderBy`, which must be `created`). Each name may appear once. A key (`/issue/APP-1`), another query
+name and a repeated one are unknown requests and fail the scenario. A fixture issue may hold a `comments` list (raw
+Jira comments) and extra `fields` (`description`, `priority`, `reporter`); `comment_page` (fixture level, default 100)
+caps a page. Existing scenarios with a selected issue (`app-good`, `list-tree`) now send these requests when the pane
+opens: the mock answers them, so they still pass. The scenario `details` (steps `details-first`, shutdown,
+`details-restart`) reads one issue and two pages of comments through the real app, then restarts with no server and
+shows the saved details, with Rust's offline sentence above them. The Rust tests are `ext/jira/tests/details_fetch.rs`,
+`details_auto.rs` and `details_store.rs` (with the fake server in `tests/common/{fake_jira,details}.rs`) and the unit
+tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.tsx` and `src/ui/safe-link.test.ts`.
+`native/screenshots.native.tsx` takes the states of the pane. **None of these has been run.**
+
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
 
@@ -231,6 +244,9 @@ code, and its output must hold the text in the last column. They are in `scripts
 | `query-string` | A client adds `?expand=groups` to a route: "the mock server got an unknown request" (the log says "with a query string", not the value) |
 | `unexpected-method` | A client sends `DELETE`: "the mock server got an unknown request" |
 | `wrong-method-on-a-route` | A client sends `GET` to a `POST` route: "the mock server got an unknown request" |
+| `issue-by-key` | A client reads an issue by its key (`/issue/APP-1`): "the mock server got an unknown request" |
+| `issue-unknown-query` | A client adds `expand=` to the issue route: "the mock server got an unknown request" |
+| `comment-unknown-query` | A client repeats `startAt` and adds `expand=` to the comment route: "the mock server got an unknown request" |
 | `broken-scenario` | The test expects text that is never drawn: "the test or client failed with exit code" |
 | `config-changed` | The run rewrites `config.toml`: "config.toml was changed during the run" |
 | `leak-plain` | The mock logs the plain token: "LEAK: mock.log holds the plain form" |
