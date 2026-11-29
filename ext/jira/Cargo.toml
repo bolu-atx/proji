@@ -8,6 +8,27 @@ publish = false
 
 [dependencies]
 nsh-core = "=0.7.2"
+# Jira sends `created` and `updated` with a time zone. Only the parsing is used.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+# The real keychain. `v1` selects Apple's store on macOS, as in probes/packaged.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+# Jira Cloud over HTTPS. rustls checks certificates through the macOS system
+# verifier. No `json` or `http2` feature: the code builds its own JSON bodies.
+# Every client calls `no_proxy()`: proji has no proxy support, whatever the
+# environment says (docs/architecture.md).
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+# Replies are read as `serde_json::Value` and then checked by hand, so that no
+# error repeats a value from a reply.
+serde_json = "1"
+# `token_command` runs in its own process group, and the whole group is stopped
+# on a timeout, with a safe `kill(-pgid)`. Its output is read without a thread
+# (non-blocking). Already in Cargo.lock through tempfile. No unsafe code needed.
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+# The config file is read into a plain table and checked by hand, so that no
+# error repeats a value from the file.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 
 [dev-dependencies]
 tempfile = "3"
+# Tests run reqwest on their own runtime and serve it from a local socket.
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "net", "io-util", "time", "sync"] }

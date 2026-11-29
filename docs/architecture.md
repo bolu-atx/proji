@@ -1,5 +1,10 @@
 # Architecture
 
+**Written, not yet run:** story 2.3 added the settings file, the token sources, the Jira client
+(`reqwest`, with timeouts), search and lookup by ID, and `Setup.check()`. Its Rust tests and
+end-to-end scenarios exist, but the coordinator has not run them yet. Nothing here has been
+tried against a real Jira site or the real keychain.
+
 **Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
 1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
 the target design. The last section lists what is still not tested.
@@ -119,6 +124,46 @@ macOS keychain through Rust's `keyring` crate. Run `token_command` without a
 shell. NSH `Storage` is plaintext, so never use it for tokens. Redact tokens in
 errors and debug output.
 
+Story 2.3 built this (`ext/jira/src/{config,token,keychain,endpoint,api}.rs`):
+
+- **Settings:** `config.toml` in the config folder (`PROJI_CONFIG_DIR` or the normal folder).
+  Keys: `site` (https), `email`, `projects` (a list of keys), and the optional `token_command` (a
+  list: program first, no shell) and `start_date_field` (`customfield_<number>`). The code checks
+  every key by hand and refuses unknown keys, duplicate or empty project keys, and any key that
+  looks like a token (`token`, `api_token`, `password`, `secret`). No error repeats a value from the
+  file.
+- **Token:** a source that is set but fails gives its own error. The code does not try the next
+  source. The only exception: the keychain is last, and "no entry" means "no token". An empty
+  token is an error, also from a variable that is set but empty. `token_command` has a 15-second
+  limit and a 16 KiB output limit, and its output never appears in an error. It runs in its own
+  process group, and the whole group is stopped when the command ends, fails, times out or prints
+  too much, so no helper process stays behind. A helper that keeps the output pipe open does not
+  delay the token: after 200 ms the code uses what the command had written when it exited. The
+  output is read without a thread. The keychain account
+  is `email@host` and the service is `com.boluatx.proji`.
+- **This story's `SystemKeychain` has never been run.** The user reported on 2026-11-29 that story
+  1.3 (the packaged-app probe, which has its own keychain code) is okay, with no notes for each
+  step. That does not cover this type. It is behind a trait and is built only in `setup.rs`. Every test uses a fake. A test fails if another file names it. Saving a token comes
+  in story 6.3.
+- **`JIRA_API_BASE` (tests only):** must be a loopback IP address (`127.0.0.1`, `::1`). It is an
+  error if it is set but empty, not an address, or not loopback. While it is set, only
+  `JIRA_API_TOKEN` is read: `token_command` does not run and the keychain is not read. The client
+  `PROJI_HTTP_TIMEOUT_MS` shortens the request time limit, and only
+  while `JIRA_API_BASE` is set.
+- **No proxy (decision, 2026-11-29):** proji has no proxy support for now. Every client calls
+  `no_proxy()`, so `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` are ignored, for a real site and for
+  a test server alike. Data goes only between this Mac and the Jira site. Someone who needs a
+  proxy needs a new story. `ext/jira/tests/proxy.rs` checks it.
+- **Requests:** one `reqwest` client with a 10-second connect limit and a 30-second total limit
+  on every request. The token goes only in the `Authorization` header. A redirect is followed
+  only inside the same origin. Errors name the kind of problem and nothing from the reply.
+  Retries and `Retry-After` come in story 3.2.
+- **`Setup.check()`** is the TSX call. It returns a `Report` that is ready to draw: a summary
+  sentence, the account (with its ID), one result for each project, the start field result, and
+  a list of problems. A problem has a stable code, a title, one sentence that says how to fix
+  it, and the setting or project it is about. One bad project does not hide the others. See
+  `ext/jira/src/report.rs`.
+
 ## Reference code in ghit
 
 Paths are relative to `../ghit/crates/ghit-core/src`. The reviewed commit is
@@ -154,6 +199,7 @@ Do not copy these behaviors:
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
 | Packaged app | SQLite and the keychain work in the packaged app, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step, such as whether macOS showed keychain prompts |
+| `reqwest` in `background` | **Read in the source, not run yet** (story 2.3). `Setup.check()` runs its requests in `background(...)` and the end-to-end scenarios call it. See [nsh.md](nsh.md#what-we-learned-in-story-23) |
 
 If background updates or list performance fail, review this design before
 building features on it.

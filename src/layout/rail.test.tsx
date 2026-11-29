@@ -3,7 +3,9 @@
 // HAVE BEEN RUN. Tooltip tests rely on the keyboard focus showing a tooltip at once (NSH docs for
 // `tooltip`); they are the first to check when the tests run.
 
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
+
+import { openRealApp } from "../setup/open-app";
 
 import { frame, lastRun, LARGE, near, ready, viewName, where, type TestApp } from "./test-driver";
 
@@ -113,7 +115,7 @@ test("the rail's width is the same at 1000x640 and in both themes", async () => 
 });
 
 test("the real app has an empty rail: no views, and Cmd+1 to Cmd+4 do nothing", async () => {
-  const app = await open("../../App.tsx", { platform: "macos", width: 1280, height: 800 });
+  const app = await openRealApp("../../App.tsx");
   await app.waitFor("id:rail");
   expect(app.layout("id:rail")?.width).toBe(64);
   for (const key of ["mod+1", "mod+2", "mod+3", "mod+4"]) await app.keyboard.press(key);

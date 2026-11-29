@@ -1,0 +1,1 @@
+{"rules": [{"match": "GET /rest/api/3/myself", "delay": 6.0}]}

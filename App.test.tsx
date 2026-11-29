@@ -1,16 +1,28 @@
-import { expect, open, test } from "nsh/test";
+import { expect, test } from "nsh/test";
 
-// Story 2.2 replaced the "Core 0.1.0" text of the foundation app with the layout and an empty state.
-// `Core::version` has a Rust unit test, and the probes cover calls from TSX to Rust. The app does not
-// show the version now.
-test("shows the layout and one empty-state sentence, and no data", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 800 });
-  await app.waitFor("id:empty-state");
-  expect(app.texts()).toContain("Nothing to show yet.");
-  // No fake issues, no sync status, no view names, no text about later stories.
+import { openRealApp } from "./src/setup/open-app";
+import { ACCOUNT_ID, goodReport } from "./src/setup/sample-reports";
+
+/** Opens the real app with `Setup.check` replaced, and waits until the layout is ready: the sidebar
+ * shows once its saved choice is read, and the setup screen shows the stand-in's result. */
+async function ready(options: Parameters<typeof openRealApp>[1] = {}) {
+  const app = await openRealApp("./App.tsx", options);
+  await app.waitFor("id:setup-summary");
+  await app.waitUntil(() => (app.layout("id:pane:sidebar")?.width ?? 0) > 0);
+  return app;
+}
+
+// Story 2.2 replaced the "Core 0.1.0" text of the foundation app with the layout. Story 2.3 shows the
+// Jira setup check in the main area. `Core::version` has a Rust unit test, and the probes cover calls
+// from TSX to Rust. The app does not show the version.
+test("shows the layout and the setup result, and no made-up data", async () => {
+  const app = await ready();
+  expect(app.texts()).toContain(goodReport().summary); // Rust's text, here from the stand-in
+  // No issues, no sync status, no view names, no text about later stories, no account ID.
   for (const text of app.texts()) {
     expect(text).not.toMatch(/[A-Z]+-\d+/);
-    expect(text).not.toMatch(/sync|issues|planning|sprint|gantt|jira|soon|later|story|todo/i);
+    expect(text).not.toMatch(/sync|issues|planning|sprint|gantt|soon|later|story|todo|nothing to show/i);
+    expect(text).not.toContain(ACCOUNT_ID);
   }
   // The rail has no views, and the real app shows the three panes at their default sizes.
   expect(app.layout("id:rail")?.width).toBe(64);
@@ -20,8 +32,7 @@ test("shows the layout and one empty-state sentence, and no data", async () => {
 });
 
 test("the real app fits the smallest window", async () => {
-  const app = await open("./App.tsx", { platform: "macos", width: 1000, height: 640 });
-  await app.waitFor("id:empty-state");
+  const app = await ready({ width: 1000, height: 640 });
   expect(app.layout("id:pane:main")?.width).toBe(1000 - 64 - 224 - 320);
   const bar = app.layout("id:hint-bar");
   expect((bar?.y ?? 0) + (bar?.height ?? 0)).toBe(640);
@@ -30,14 +41,14 @@ test("the real app fits the smallest window", async () => {
 // NSH only warns when it ignores a theme file with the wrong structure.
 test("applies theme.json in light and dark", async () => {
   for (const [colorScheme, background] of [["light", "#ffffffff"], ["dark", "#101113ff"]] as const) {
-    const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 800, colorScheme });
+    const app = await openRealApp("./App.tsx", { colorScheme });
     expect(app.viewStyle("id:root")?.backgroundColor).toBe(background);
   }
 });
 
 async function openApp(options: { storage?: Record<string, string> } = {}) {
-  const app = await open("./App.tsx", { platform: "macos", width: 1280, height: 800, ...options });
-  await app.waitFor("id:empty-state");
+  const app = await openRealApp("./App.tsx", options);
+  await app.waitFor("id:setup-summary");
   return app;
 }
 

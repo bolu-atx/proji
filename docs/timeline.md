@@ -4,7 +4,9 @@ The timeline is a Gantt view of one project. It shows when epics, stories and
 subtasks are planned, and what blocks them. People can filter it by label or
 epic. It is read-only, uses saved data and works offline.
 
-**Status:** not built yet. These rules are the target design.
+**Status:** story 2.3 reads `duedate` and the start date field and checks the field list
+(`ext/jira/src/{issue,fields,check}.rs`). The timeline itself is not built yet. These rules are
+the target design.
 
 ## Dates
 
@@ -24,11 +26,34 @@ epic. It is read-only, uses saved data and works offline.
   dates and say that they are old. Do not mix dates from two fields.
 - Get both dates in every full and delta sync. Save them with the issue. If a
   date becomes empty in Jira, clear the saved date. A field that is missing from
-  the response is unknown, not empty. Story 2.3 decides how to handle it.
+  the response is unknown, not empty. See "What story 2.3 decided" below.
 - Accept only date fields without a time. Save dates as calendar days, such as
   `2026-12-01`. Never convert them between time zones. "Today" is the current
   day on this Mac. A bar includes its due date.
 - Never use created, updated, sprint or version dates to fill in missing dates.
+
+## What story 2.3 decided
+
+- **A date has four states** (`DateField` in `ext/jira/src/issue.rs`):
+  - `Absent`: the field is not in the reply. The date is unknown. A sync keeps the saved date.
+  - `Empty`: the field is `null`. A sync clears the saved date.
+  - `Day`: a plain `YYYY-MM-DD` calendar day (`ext/jira/src/day.rs`). No time zone is involved.
+  - `Invalid`: the field is there, but it is not a plain day (it has a time, or is not text).
+    It is treated like `Absent`: never saved as a date.
+- **When `Absent` happens.** A search returns only the fields it asks for. The client always asks
+  for `duedate` and the configured start field, so an absent field means that Jira left it out.
+  Story 2.4 must not clear a saved date for `Absent`. It has no start field when none is set:
+  `start` is then always `Absent`, and the timeline uses due dates only.
+- **The start field check** runs at setup: `GET /rest/api/3/field`, then a lookup **by ID**.
+  The field must have schema type `date`. A `datetime`, a text field or a field with no schema
+  fails with `startFieldWrongType`. An ID that is not listed fails with `startFieldMissing`. The
+  code never picks another field. Fields with the same name are fine: only the ID counts.
+- **Setting.** `start_date_field` in `config.toml`, as `customfield_<number>`. See
+  [architecture.md](architecture.md#credentials).
+- **Not checked against a real site:** that Jira sends date-picker fields as `YYYY-MM-DD`, and that
+  `GET /rest/api/3/field` lists a field that the account can use but that is not on any screen.
+  The spec only says the list holds fields "used in at least one project that the user has Browse
+  Projects permission for".
 
 ## What each row shows
 

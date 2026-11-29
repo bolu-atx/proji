@@ -1,0 +1,1 @@
+{"rules": [{"match": "GET /rest/api/3/myself", "status": 403, "body": {"errorMessages": ["Forbidden"]}}]}

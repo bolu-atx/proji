@@ -1,0 +1,3 @@
+site = "https://mock.example.test"
+email = "other@example.test"
+projects = ["APP"]

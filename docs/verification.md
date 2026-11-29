@@ -104,7 +104,7 @@ and takes one in each theme. It does not take keyboard focus.
 out="$(mktemp -d)"
 for scheme in light dark; do
   echo "await app.setViewport(1280, 800); await app.setColorScheme('$scheme'); await app.screenshot('$out/$scheme.png')" \
-    | nsh test App.tsx --target macos
+    | scripts/safe-env.sh nsh test App.tsx --target macos
 done
 echo "$out"
 ```
@@ -146,15 +146,18 @@ app, say so and ask the user to check it.
 
 ## Data checks
 
-**Not available yet.** Build these with the first client, store and sync work.
-Follow ghit's two test layers. Neither layer calls live Jira.
+**Partly built (story 2.3, written but not yet run).** The client, token, settings and setup
+checks have Rust tests and end-to-end scenarios. Store and sync tests wait for stories 2.4 and
+later. Follow ghit's two test layers. Neither layer calls live Jira.
 
 1. **Rust unit tests** use inline JSON. They cover JQL, parsing, mapping, auth
    and rich text. Copy ghit's tests with the code. Use temporary databases, and
    control time instead of waiting.
 2. **End-to-end tests** run the app with its real Rust core against a local
    mock Jira server. ghit drives its terminal UI. We use `nsh test` instead. Do
-   not replace the `jira` module with a fake in these tests.
+   not replace the `jira` module with a fake in these tests. Some of these tests (`tests/e2e/app-*.test.tsx`)
+   open the real `App.tsx` and check what the setup screen draws from Rust's real result. They refuse to
+   start outside `scripts/e2e/run.sh`: it sets `PROJI_E2E=1`, a variable that a test file can read.
 
 Adapt `../ghit/scripts/e2e/mock_jira.py` and `fixtures/jira-default.json`. Keep
 these parts of ghit's setup:
@@ -170,8 +173,63 @@ these parts of ghit's setup:
   GitHub mock. Our runner must check it for the Jira mock too.
 - Each scenario has its own log. The runner stops the server when it exits.
 
-Add the end-to-end runner to `verify.sh` when the first scenario exists. Check
-that a broken scenario makes the gate fail.
+`scripts/e2e/run.sh` is the runner, and `verify.sh` runs it last. It gives each scenario its own
+temporary config and data folders, mock server (`scripts/e2e/mock_jira.py`, standard library only),
+port and log. It sets `PROJI_CONFIG_DIR`, `PROJI_DATA_DIR`, `JIRA_API_BASE` and `JIRA_API_TOKEN`,
+and removes every other `JIRA_*`, `ATLASSIAN_*` and `PROJI_*` variable. A scenario is a folder in
+`scripts/e2e/scenarios/` with `scenario.conf`, `config.toml` and optional rules for the mock. Its
+test is a file in `tests/e2e/`, a test-only NSH app that calls the real `jira` module and draws
+what Rust returns. (A scenario may name a `client=` Python script instead. It sends requests that
+the app cannot send, such as a wrong method.) The runner fails a scenario if:
+
+- the test or client fails;
+- the mock logs an unknown request. An unknown request is logged before the sign-in check. These
+  are unknown: a path that is not a route, any query string, and a method that a route does not
+  accept. The log never holds a query value;
+- the fake token is in the nsh log, the mock log, the data folder or the config folder, in **any
+  form** (`scripts/e2e/leaks.py`): plain, percent-encoded, and the Base64 of `email:token` for the
+  fixture's email and the email in `config.toml`, standard and URL-safe, with and without padding.
+  The failure names the form and the file, never a value. Each test also checks the UI text and
+  NSH `Storage` for the same forms (`expectNoToken`);
+- `config.toml` in the config folder differs from the scenario's input (the file is compared, not
+  skipped). A scenario with `config=none` in `scenario.conf` has no config file at all, and the
+  runner fails it if one appears;
+- it finds no scenario at all.
+
+The runner starts the mock server, `nsh test` and a watchdog each in its own process group. On
+EXIT, INT, TERM and HUP it stops only those, by ID, and removes its temporary folder. The exit code
+after a signal is 130 (INT), 143 (TERM) or 129 (HUP). It works with macOS Bash 3.2.
+
+**Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
+code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
+
+| Command (`scripts/e2e/run.sh scripts/e2e/must-fail/<name>`) | Why it fails |
+| --- | --- |
+| `unknown-request` | The app asks for the field list and the mock treats it as unknown: "the mock server got an unknown request" |
+| `unknown-path-bad-token` | A client asks for a path that is not a route, with a wrong token. It must still be caught: "the mock server got an unknown request" |
+| `query-string` | A client adds `?expand=groups` to a route: "the mock server got an unknown request" (the log says "with a query string", not the value) |
+| `unexpected-method` | A client sends `DELETE`: "the mock server got an unknown request" |
+| `wrong-method-on-a-route` | A client sends `GET` to a `POST` route: "the mock server got an unknown request" |
+| `broken-scenario` | The test expects text that is never drawn: "the test or client failed with exit code" |
+| `config-changed` | The run rewrites `config.toml`: "config.toml was changed during the run" |
+| `leak-plain` | The mock logs the plain token: "LEAK: mock.log holds the plain form" |
+| `leak-percent` | The mock logs the percent-encoded token: "holds the percent form" |
+| `leak-b64-std-pad`, `leak-b64-std-nopad`, `leak-b64-url-pad`, `leak-b64-url-nopad` | The mock logs that Base64 form of `email:token`. The output names that form, and may also name the padded or unpadded twin, which contains it. For the fixture's email the standard and URL-safe forms are equal, because that text has no `+` or `/` |
+| `leak-config-email-b64-std-pad`, `leak-config-email-b64-url-pad` | The config uses another email, and the mock logs the Base64 for it: "holds the b64-std-pad (config-email) form" and "b64-url-pad (config-email)". Here the standard and URL-safe forms differ |
+
+Two more commands must fail:
+
+```bash
+d="$(mktemp -d)"; E2E_SCENARIOS="$d" scripts/e2e/run.sh; rmdir "$d"   # "found no end-to-end scenarios"
+scripts/e2e/run.sh /nonexistent                                      # "the folder has no scenario.conf or config.toml"
+```
+
+**Interrupt check.** `scripts/e2e/check-interrupt.sh [TERM|INT|HUP]` runs the slow scenario
+`must-fail/slow`, sends the signal to the runner only, and checks by process ID that the runner
+exited with 143, 130 or 129, that the mock server, `nsh test`, its whole process group and the
+watchdog are gone, that a bystander `sleep` that the check started is still running, and that the
+runner's temporary folder is gone. It exits 0 only if all of that holds. It takes minutes, because
+`nsh test` starts first.
 
 ghit's mock cannot test all of our sync rules. Add these parts when a story
 needs them:
@@ -214,12 +272,72 @@ that the app works with live Jira based on these tests. If the user asks for a
 live check, follow the rules in [AGENTS.md](../AGENTS.md). Use a separate
 database. Report only counts and results.
 
+## Safe settings for anything that runs the app
+
+The app runs `Setup.check()` when it starts. That can read the real config file, run the user's
+`token_command`, read their keychain and contact their live Jira site. So **every command of ours that can
+run app code uses `scripts/safe-env.sh`**: `nsh run`, `nsh test`, the visual check, and the app that
+`nsh package` builds. It removes every `JIRA*`, `ATLASSIAN*` and `PROJI*` variable, sets new empty
+`PROJI_CONFIG_DIR` and `PROJI_DATA_DIR` folders, and sets `JIRA_API_BASE=http://127.0.0.1:9` (a loopback
+address with nothing on it). It stops with exit 97, running nothing, if it cannot clear the old ones. It
+removes its folders when the command ends, passes on TERM, INT and HUP, and returns the command's exit code.
+It does not use `exec`, because it must clean up.
+
+```bash
+scripts/safe-env.sh nsh run --background
+scripts/safe-env.sh nsh test --filter "<name>"
+```
+
+A normal launch by the user (double-click, `open proji.app`) uses their real settings, as it should. Do not
+launch a packaged app from a script or an agent unless it goes through `scripts/safe-env.sh`.
+
+`scripts/verify.sh` does the same for the whole gate: if the shell does not already have exactly these
+settings (`scripts/safe-env.sh --check`), it starts itself again under `scripts/safe-env.sh`. Two more
+parts protect the tests:
+
+- Tests open the real `App.tsx` only through `openRealApp` in `src/setup/open-app.ts`. It replaces
+  `Setup.check` (`open`'s `modules`), and `open` rejects if it cannot. `scripts/check-app-opens.py`, run first
+  by the gate, fails for any other file that opens `App.tsx`, renames `open`, or names a path to `App.tsx`
+  outside `openRealApp(`. The files in `tests/e2e/` and `probes/` are not checked: `run.sh` starts the
+  first, and each probe is its own app. The check reads text, so a path built from pieces of a string
+  can get past it. Review any new test that opens an app.
+- A macOS test window cannot replace a module, so `native/` scripts never open the real `App.tsx`. They use
+  `src/setup/test-app.tsx` with scripted results.
+
+**Prove each safety check.** Each of these is safe to run with real settings: nothing runs app code before
+it stops. Each must exit non-zero with the message shown, and `git status` must show no change from you.
+
+```bash
+# 1. The helper is required. Make a test open App.tsx directly. Expect: "a path to App.tsx may appear only as the first
+#    argument of openRealApp()" and exit 1. This is the first step of the gate; run it alone, not the gate.
+printf 'import { open } from "nsh/test";\nopen("../App.tsx");\n' > src/zz-direct.test.tsx
+python3 -I scripts/check-app-opens.py; echo "exit $?"; rm src/zz-direct.test.tsx
+# (Also try: remove the openRealApp import from App.test.tsx and use open("./App.tsx") there. Restore it after.)
+
+# 2. Clearing must succeed. SAFE_ENV_SELFTEST=clear-fails skips the clearing, as if it had failed.
+#    Expect "could not clear the Jira and proji settings, so nothing was run" and exit 97, with
+#    nothing started. The token below is a dummy.
+JIRA_API_TOKEN=dummy SAFE_ENV_SELFTEST=clear-fails scripts/verify.sh; echo "exit $?"
+
+# 3. The settings that reach a command are the safe ones. Expect JIRA_API_BASE=http://127.0.0.1:9, two
+#    temporary folders, and none of the dummy values.
+JIRA_API_TOKEN=dummy PROJI_CONFIG_DIR=/nonexistent scripts/safe-env.sh /usr/bin/env | grep -E '^(JIRA|ATLASSIAN|PROJI)'
+```
+
+Step 2 and 3 also hold for the visual check and the docs commands, because they use the same script. The
+end-to-end tests that open the real app refuse to start by hand: `cd tests/e2e && env -u PROJI_E2E nsh test
+must-run-under-runner.test.tsx` must pass, because it expects the refusal. (That command runs only a test
+that stops before it opens anything.)
+
 ## Package check
 
 ```bash
 nsh package --target macos
 codesign -dv .nsh/out/proji.app
 ```
+
+Building the app runs no app code, so it needs no safe settings. Launching the built app does: use
+`scripts/safe-env.sh` for any launch from a script.
 
 This builds an ad hoc signed app. We have tested the build and read its
 signature. Story 1.3 launched the packaged probe, not a packaged build of the

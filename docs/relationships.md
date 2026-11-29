@@ -3,7 +3,9 @@
 Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
-**Status:** not built yet. These rules are the target design.
+**Status:** story 2.3 reads parents, links, issue type levels and IDs from search results
+into typed Rust values (`ext/jira/src/issue.rs`). Saving them, the tree, context
+issues and blockers are not built yet. These rules are the target design.
 
 ## Two kinds
 
@@ -30,7 +32,7 @@ and one issue can have many.
   "Epic", because sites can rename them. ghit does not read this level. Jira's
   API spec calls it `hierarchyLevel`, but does not explain its values. Story 2.3
   must find out what they mean and whether search results include them. If the
-  level is missing, use parent IDs.
+  level is missing, use parent IDs. See "What story 2.3 found" below.
 - Support any depth. Do not assume three levels.
 - Save issues, parents and links in one transaction. An issue's new data
   replaces its old parent and links, so removed ones disappear. When only one
@@ -38,6 +40,49 @@ and one issue can have many.
   from the other side.
 - We do not know whether a relationship change always updates the `updated`
   time of both issues. The full sync must correct anything a delta sync misses.
+
+## What story 2.3 found
+
+Only Atlassian's public docs and the OpenAPI spec were read
+(`https://dac-static.atlassian.com/cloud/jira/platform/swagger-v3.v3.json`). No Jira site was
+called, so each "unknown" below is still unknown.
+
+- **Search.** `POST /rest/api/3/search/jql` takes `jql`, `fields` (an array), `maxResults`,
+  `nextPageToken` and `reconcileIssues`. The default `fields` is `id` only, so every search names
+  its fields. The reply has `issues`, `nextPageToken` and `isLast`. `maxResults` is at most 5000,
+  and Jira may send fewer when many fields are requested. A token expires in 7 days. The JQL must
+  be bounded (`order by key desc` alone is refused). Search results may lag behind recent
+  changes. `reconcileIssues` takes at most 50 IDs.
+- **Lookup by ID.** `POST /rest/api/3/issue/bulkfetch` takes `issueIdsOrKeys` (IDs or keys), `fields`
+  and `expand`. It takes up to 100 issues per call (up to 1000 if `fields` names only single-valued
+  fields and `expand` has no `changelog`, `editmeta`, `operations`, `renderedFields`, `transitions`
+  or `versionedRepresentations`). It returns issues in ascending ID order. An issue that does not
+  exist or may not be seen is **left out, with no error**. `issueErrors` lists IDs that could not
+  be fetched for an error that may go away: keep what is saved for those. Our client sends 100
+  IDs per call. It never asks for 1000.
+- **Links.** An `issuelinks` entry has `id`, `type` (`id`, `name`, `inward`, `outward`) and one of
+  `outwardIssue` or `inwardIssue`, each with `id`, `key` and some `fields` (`summary`, `status`,
+  `issuetype`, `priority`). The same link has the same `id` on both issues. On the source issue the
+  other issue is `outwardIssue` and the type's `outward` text describes the link ("blocks"). On the
+  target the other issue is `inwardIssue` and the `inward` text applies ("is blocked by").
+  `Link` in `issue.rs` keeps all of this, and the direction as seen from the issue that holds it.
+- **`hierarchyLevel`.** The spec describes it as "Hierarchy level of the issue type" (an `int32`,
+  read-only) on `IssueTypeDetails`. It gives these values: `-1` for a subtask and `0` for a base
+  type (`IssueTypeCreateBean`); "0, 1, 2, 3 .. n; negative values for subtasks"
+  (`IssueTypePayload`); and, for `GET /rest/api/3/project/{id}/hierarchy`, Epic at level 1
+  (optional) and Story, Task and Bug at level 0. So: **-1 subtask, 0 base, 1 epic, and a higher
+  number for each level above epics.** Levels above 1 exist only on plans that add them: this
+  comes from Atlassian's product documentation, which was not checked.
+- **Unknown: are levels in search results?** The spec types `issuetype` inside a linked issue's
+  `fields` as `IssueTypeDetails`, which has `hierarchyLevel`. It does not type `fields` of an issue
+  in search results (it is an open object). Whether a real search returns `hierarchyLevel` in
+  `fields.issuetype` is not proven. `IssueType.hierarchy_level` is an `Option`: `None` when the
+  reply has none, and a value that is not a number counts as missing. The mock server sends the
+  level, so the tests cover both cases. **The first run against a real site must check this.** If
+  the level is missing, use parent IDs, as above. If it is missing in search results but `GET
+  /rest/api/3/issuetype` has it, story 2.4 can read it from there. That is not built.
+- **Unknown: is the epic link in `parent`?** The spec does not say whether the children of an
+  epic in a company-managed project show the epic in `parent`. The client reads only `parent`.
 
 ## Context issues
 

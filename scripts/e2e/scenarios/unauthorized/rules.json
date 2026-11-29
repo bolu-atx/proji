@@ -1,0 +1,1 @@
+{"rules": [{"match": "GET /rest/api/3/myself", "status": 401, "body": {"errorMessages": ["You are not authenticated"]}}]}
