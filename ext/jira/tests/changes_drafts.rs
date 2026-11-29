@@ -142,6 +142,22 @@ fn the_same_draft_can_be_posted_again_only_after_the_warning() {
 }
 
 #[test]
+fn two_posts_of_one_draft_at_the_same_time_send_it_once() {
+    // The second one finds the lock busy, or finds under the lock that the draft is gone.
+    let (_w, opened, wire) = write_world(options());
+    let engine = opened.engine.clone();
+    save(&engine, "10", "only once", 1);
+    let posts: Vec<_> = (0..2)
+        .map(|_| {
+            let poster = engine.clone();
+            std::thread::spawn(move || block_on(poster.post_comment("10".to_owned(), false, false)))
+        })
+        .collect();
+    let kinds: Vec<_> = posts.into_iter().map(|p| p.join().unwrap().kind).collect();
+    assert_eq!(wire.write_count(), 1, "{kinds:?}");
+}
+
+#[test]
 fn an_empty_draft_is_not_posted() {
     let (_w, opened, wire) = write_world(options());
     let engine = &opened.engine;

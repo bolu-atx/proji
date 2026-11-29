@@ -309,7 +309,7 @@ fn the_file_name_is_stable_safe_and_different_for_each_site_and_test_server() {
         "https://example.atlassian.net",
         Some("http://127.0.0.1:8080"),
     );
-    assert_eq!(test, "jira-test-127.0.0.1-8080-d8ed3d94b6afcc78.sqlite");
+    assert_eq!(test, "jira-_test-127.0.0.1-8080-d8ed3d94b6afcc78.sqlite");
     let names = [
         real.clone(),
         name::file_name("https://other.atlassian.net", None),

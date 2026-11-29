@@ -100,12 +100,13 @@ pub fn read_started(store: &Store, issue_id: &str) -> Option<i64> {
     secs(&text?)
 }
 
-/// True while a `Done` change must keep showing: no read newer than it is saved yet.
+/// True while a `Done` change must keep showing: the issue is saved, and no read newer than the
+/// change is saved yet. An issue that is not saved shows nothing, so its old change may go.
 pub fn needed_for_display(store: &Store, row: &Row) -> bool {
     row.change.parts().iter().any(|part| {
         part.state == PendingState::Done
             && part.fresh_from.is_some_and(|fresh| {
-                read_started(store, row.change.issue_id()).is_none_or(|started| started < fresh)
+                read_started(store, row.change.issue_id()).is_some_and(|started| started < fresh)
             })
     })
 }
@@ -151,6 +152,8 @@ fn add_note(notes: &mut HashMap<String, String>, issue: &str, note: String) {
 /// when the read that made its synced values started. Pure: it reads nothing itself.
 pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Overlay {
     let mut table = Overlay::default();
+    // Oldest first: the newest change that shows its own value wins. A newer change that shows the
+    // synced value (such as a rejected one) never hides an older `Done` that Jira did not confirm yet.
     for row in &loaded.rows {
         let change = &row.change;
         let issue = change.issue_id().to_owned();
@@ -166,8 +169,6 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                         label: label_for(row, shown.flag),
                     },
                 );
-            } else {
-                table.status.remove(&issue);
             }
             if let Some(note) = note_for(row, shown.flag) {
                 add_note(&mut table.notes, &issue, note);
@@ -184,8 +185,6 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                         label: label_for(row, shown.flag),
                     },
                 );
-            } else {
-                table.assignee.remove(&issue);
             }
             if let Some(note) = note_for(row, shown.flag) {
                 add_note(&mut table.notes, &issue, note);

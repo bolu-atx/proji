@@ -15,6 +15,11 @@ export interface TimelineDates {
   conflicts: readonly string[];
 }
 
+/** What the pane needs about a row to show an issue before its details are here. Planning and Sprint (stories 7.2 and 7.3)
+ * give it from Rust's `IssueFacts`; the other views give their `ViewRow`. `note` is Rust's sentence about where the data comes from
+ * (an issue that only a board holds). */
+export type DetailsRow = Pick<ViewRow, "key" | "title" | "statusKind" | "statusName" | "parentKey" | "dateText" | "updatedText" | "dueText" | "labelsText"> & { note?: string | null };
+
 /** The view that shows the details pane. */
 export interface DetailsHost {
   details: Details;
@@ -22,7 +27,7 @@ export interface DetailsHost {
   shown: Shown;
   focus: { details: () => void };
   /** The row of an issue that this view shows, or `null`. */
-  rowOf: (id: string) => ViewRow | null;
+  rowOf: (id: string) => DetailsRow | null;
   /** Whether this view's rows show the issue. */
   inRows: (id: string) => boolean;
   /** The selected row, for a group (the Issues status layout). */

@@ -213,7 +213,7 @@ pub struct PeoplePage {
 }
 
 /// A saved draft.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+#[derive(Clone, PartialEq, Eq, JsObject)]
 pub struct DraftRead {
     /// The issue.
     pub issue_id: String,
@@ -223,6 +223,17 @@ pub struct DraftRead {
     pub edit_no: u32,
     /// Why the draft could not be read, in words.
     pub problem: Option<String>,
+}
+
+/// Never prints the draft's text.
+impl std::fmt::Debug for DraftRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DraftRead")
+            .field("issue_id", &self.issue_id)
+            .field("edit_no", &self.edit_no)
+            .field("problem", &self.problem)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a save of a draft did.
@@ -398,6 +409,15 @@ pub mod say {
             title: "The comment cannot be posted",
             what_to_do: "Write some text, and keep it under 30,000 characters. Nothing was sent.",
             screen_name: "Comment cannot be posted",
+        }
+    }
+
+    /// The draft was posted, deleted or edited after the post began.
+    pub fn draft_changed() -> Words {
+        Words {
+            title: "The draft changed",
+            what_to_do: "The draft was posted or edited in the meantime. Look at the comments and the draft before you post again. Nothing was sent.",
+            screen_name: "Draft changed, not posted",
         }
     }
 

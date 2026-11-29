@@ -142,8 +142,8 @@ Written, not yet run. Files: `store.rs` and `store/` (open, schema, save, read),
 `sync/` (jql, fetch, plan, engine, lock, status, problem, open), `library.rs` (the TSX module).
 
 **Store.** One SQLite file for each site in the data folder (`folders.rs`; no fallback). The name
-is `jira-<host>-<hash>.sqlite`, and while `JIRA_API_BASE` is set it is `jira-test-<base>-<hash>.sqlite`,
-so test data never mixes with real data (`store/name.rs`). One writer connection and read
+is `jira-<host>-<hash>.sqlite`, and while `JIRA_API_BASE` is set it is `jira-_test-<base>-<hash>.sqlite`,
+so test data never mixes with real data (`store/name.rs`; a real site's name never has a `_`). One writer connection and read
 connections that can only read, WAL, foreign keys on, a 5-second busy timeout. The schema version is
 `user_version`, each migration runs in its own transaction, and `application_id` marks the file as
 proji's. A file that is not ours, is damaged, is newer than this code, is a link, is not a regular
@@ -453,6 +453,43 @@ Jira site.
   hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
   gives oldest first on every site; the look of the pane (screenshots are written, not taken).
 
+## Quick find and Jira search (stories 6.1 and 6.2)
+
+**Status:** written and compiled. **Not run:** no test of either story has been run.
+
+`Cmd+F` ("Find an issue", global, in the palette) opens one window, a layer like the palette (`src/palette/layers.ts`, `src/find/`).
+Rust owns everything else.
+
+- **Quick find (`ext/jira/src/finder.rs`, ranking in `find.rs`).** `finder::Service` keeps ONE `FindIndex` for the newest
+  revision. `index()` reads the saved issues in one read transaction with `views::load::read_in`, keeps the normal issues (no
+  context issue), builds the index, and shares it (`Arc`). It runs inside `blocking(...)`. A caller that comes while a build runs
+  waits for that build, so a key typed at once never builds twice. The index also keeps the IDs of the normal issues and the
+  project key of each. `Session.find({text})` gives rows with every text (the name for a screen reader, `meta`, the cut text
+  `Showing 50 of 312. 262 not shown.`, the empty text, the label `Search Jira for "..."`). TSX drops all but the newest text's
+  answer (`seq`) and any answer from an older revision (`find-state.ts`). A new revision asks again for the same text and keeps the
+  highlighted row by ID.
+- **Showing a result in the tree (`issues-state.ts`, `showFound`).** It reads the parents (`readRelations`), then makes trial
+  reads (`readView`) in this order: the view as it is, with its closed parents opened (saved rows, or the filter's temporary rows while
+  a filter is on, as `showInList` does); All Issues in the tree with its own filters; All Issues in the tree with its filters cleared
+  (only that view's). Nothing changes until a trial shows the row. Then one change is made and `Find.revealText` (Rust) says what
+  changed. If no trial shows it, only the details pane opens it (`Find.paneOnlyText`). A late answer changes nothing if the person did
+  something else since (`snapshot()`, `hooks.wanted`). In the timeline, a row that shows there is selected and its pane opens.
+- **Jira search (`sync/engine/search.rs`, client in `remote_search.rs`).** It runs only when the person asks (the row "Search Jira for
+  ...", `Cmd+Enter`, or the button). It follows the rules of the details of one issue and shares their code (`details_client`, `gated`,
+  `guarded`, `account_flow`, `api_flow`): the saved projects only, the account of the saved data (`/myself`), the kept or a newly
+  checked client, the gate before every send and retry, no request during a hold. It is "explicit", so a pause does not stop it. A
+  `Retry-After` sets the engine's hold (the later end wins, the sidebar shows it). A 401 pauses the automatic syncs and drops the kept
+  client, and that cancels a running search (`drop_client`). One search at a time: new text, a new search, `cancelJiraSearch` (the
+  window closed), `Engine::stop` and a changed account cancel the old one. The engine keeps the JQL and the page token in memory. TSX
+  gets a local search number (`JiraRead.number`). `searchMore(number)` checks that the account and the saved projects are the same, and
+  that the token is for the same search. Each next page loads only on request, and the count is "N loaded", never a total.
+- **Nothing is saved.** A search writes no issue, link, target, details, project, sync time, revision or removal, starts no sync, and does not
+  delay one. Whether a result is saved comes from the index of the current revision (an ID lookup, no SQL, `recheckJiraSearch` repeats it
+  when the revision changes). A context issue is not saved. The text lives only in memory, in the running search. It is in no log, error
+  or message, and not in Storage or SQLite. Results from Jira show as plain text.
+- **What TSX does.** Orders the calls, drops late answers, keeps the highlight, draws what Rust returned, and runs the window's keys
+  (`src/find/find-actions.ts`: `Cmd+F`; the `dialog` actions Ctrl+N, Ctrl+P, Cmd+Enter, Cmd+O, Cmd+Shift+C, enabled only while the window is open).
+
 ## The issue list (stories 2.5 and 2.6)
 
 Written and compiled, **not yet run**. Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
@@ -753,9 +790,9 @@ the story 7.1 report, and none reads it). Rules, each tested (`ext/jira/tests/bo
 
 **Which boards.** For each configured project, the boards that Jira lists for it (one request for each project and
 page; a board that several projects list is saved once). Name, type and location are saved for all of them. Settings,
-sprints and issues are read only for **wanted scrum boards**. The user's choice is saved in the database
+sprints and issues are read only for **wanted scrum and `simple` boards** (a team-managed project has a `simple` one). The user's choice is saved in the database
 (`boards.wanted`, `Session.setBoardWanted`): it survives a restart, and Rust owns it. At most 5 boards are wanted at
-once (more is refused with a sentence), so a site with many boards never has them all read. Kanban, simple and other
+once (more is refused with a sentence), so a site with many boards never has them all read. Kanban and other
 types are saved as `unsupported` and cannot be wanted. A board that Jira no longer lists (from a COMPLETE list: every
 project, every page, no cut) is marked not listed and keeps its data; it is deleted only if no complete list named
 it for 7 days (the injected clock) AND it is not wanted. A project that left the settings is the same case. A list
@@ -973,6 +1010,10 @@ Do not copy these behaviors:
 - No removal of deleted or moved issues
 - Requests without timeouts or retries
 - A 500-row cap with no way to get the remaining rows
+
+## Planning and Sprint (stories 7.2 and 7.3, written and compiled, not run)
+
+`agile/assemble.rs` turns one board read (`store/boards/view.rs`, one SQLite read transaction) into the plain input of the rules in `agile/*.rs`: a saved normal issue wins over a context issue, which wins over a board-only issue; an issue that Jira says is not available is no issue (its places stay as "not available" rows); the blocked markers use `blockers.rs` with every copy and both link tables; the read writes nothing. `agile/filters.rs` is the filter (epic, label, assignee) and its choices, over the same matching code as the list. `agile_view/` prepares Planning or Sprint in `blocking` (`prepare`), keeps one answer per view in memory, and answers `planningItem`, `sprintCard`, the steps, the facts and the choices from it with sync calls. The read to TSX holds IDs, not rows. TSX state is in `src/boards/` (one board choice, one state for each view); the window has one session and one sync schedule. A `simple` (team-managed) board works like a Scrum board: no code checks the board type, only the saved board state. The text for a board with no sprints is Rust's (problem code `no_sprints`).
 
 ## NSH risks to test first
 

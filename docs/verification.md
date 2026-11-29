@@ -220,6 +220,16 @@ bulk fetch confirms, and an out-of-date search that removes nothing). The Rust t
 `ext/jira/tests/common/fake_jira.rs` cover the rest (`api_retry.rs`, `sync_delta.rs`, `sync_remove.rs`,
 `sync_schedule.rs`, `store_remove.rs`).
 
+**Quick find and Jira search (stories 6.1 and 6.2, written, not run).** Rust tests: `ext/jira/src/finder/tests.rs` (rows, texts, context
+issues left out, 5,000 issues counted by rows), `ext/jira/tests/finder.rs` (one index for each revision and shared, a new revision, two searches
+at once, nothing written) and `ext/jira/tests/engine_search.rs` (on request only, saved projects, pages, the 400 rule, special characters, every
+error, 401, pause, account, site, hold and its sidebar text, the gate between two pages, one search at a time, cancel by new text, by closing the
+window and by `stop`, nothing saved, saved and unsaved results). Headless: `src/find/find.test.tsx`, `jira-search.test.tsx` and
+`find-actions.test.ts`. End to end: the scenario `find` (`find-first`, shutdown, `find-restart`): quick find offline after a first sync. There
+is NO end-to-end scenario for Jira search: `scripts/e2e/mock_jira.py` answers a text JQL with "unknown mock request". It needs a rule for
+`project IN (...) AND text ~ "..." ORDER BY updated DESC, key DESC` (and the `key = "..." OR text ~ ...` form) that answers a page and
+accepts `nextPageToken`; then a scenario can press the "Search Jira" row. Screenshots: `native/screenshots.native.tsx` ("find window").
+
 **The relationships (story 4.2, written, not run).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
 paths, loops, context and unavailable parents, counts, blockers, both directions, saved data winning, old link data,
 the query plans, 500 children, a delta, no token or email) and `relations_load.rs` (loading an issue that a saved link names,

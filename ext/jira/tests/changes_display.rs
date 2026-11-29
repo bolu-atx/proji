@@ -23,7 +23,7 @@ use common::blocker_data::*;
 
 const SITE: &str = "site-1";
 const ME: &str = "acc-1";
-const DB: &str = "jira-test-x.sqlite";
+const DB: &str = "jira-_test-x.sqlite";
 
 /// Seconds since 1970 of a stamp like `T1`.
 fn secs(stamp: &str) -> i64 {
@@ -258,4 +258,21 @@ fn the_snapshot_and_the_relationships_use_the_same_table() {
     );
     let relations = jira::relations::view(&store, "2", &shown()).unwrap();
     assert_eq!(relations.subject.status_name, "Done");
+}
+
+#[test]
+fn a_later_rejected_change_never_hides_a_done_one_that_waits_for_a_sync() {
+    let (_dir, store, outbox) = setup(&[mk("1", "APP-1", 1).cat("indeterminate")]);
+    let first = sending(&outbox, &saved(&outbox, "c1", ME, "1"));
+    let done = mark_done(&first, 0..1, i64::MAX - 10).unwrap();
+    outbox
+        .save(WriteStep::Result, &done, None, 12, None)
+        .unwrap();
+    let second = sending(&outbox, &saved(&outbox, "c2", ME, "1"));
+    let rejected = mark_rejected(&second, 0..1).unwrap();
+    outbox
+        .save(WriteStep::Result, &rejected, None, 13, None)
+        .unwrap();
+    let after = read(&store, &query(Layout::Tree));
+    assert_eq!(row(&after, "1").status_name, "Done");
 }

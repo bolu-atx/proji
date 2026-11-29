@@ -123,7 +123,7 @@ impl From<Halt> for Flow {
     }
 }
 
-fn said(outcome: RefreshOutcome, text: String) -> Flow {
+pub(super) fn said(outcome: RefreshOutcome, text: String) -> Flow {
     Flow::Done(Box::new(Parts {
         outcome,
         text: Some(text),
@@ -182,6 +182,8 @@ impl Engine {
 
     pub(super) fn drop_client(&self) {
         self.gate().cached = None;
+        // A search was made with the old sign-in: it ends too.
+        self.cancel_search();
     }
 
     /// A sync loaded its sign-in again: a kept client with another email or token goes.
@@ -499,7 +501,7 @@ impl Engine {
     }
 
     /// A settings or account problem: the same pause as a sync's, and the kept client goes.
-    fn account_flow(&self, error: SyncError) -> Flow {
+    pub(super) fn account_flow(&self, error: SyncError) -> Flow {
         self.drop_client();
         self.fail(&error);
         self.wake_status();
@@ -533,7 +535,7 @@ impl Engine {
 
     /// What a failed request does. `account` is true for the `/myself` check: there a 403 or 404 is
     /// a problem of the account, as in a sync. For the issue itself it only means "not available".
-    fn api_flow(&self, error: ApiError, account: bool, saved_at: Option<&str>) -> Flow {
+    pub(super) fn api_flow(&self, error: ApiError, account: bool, saved_at: Option<&str>) -> Flow {
         let shown = self.shown();
         match error {
             ApiError::Unauthorized => self.account_flow(SyncError::Api(error, Where::Account)),

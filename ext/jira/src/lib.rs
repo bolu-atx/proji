@@ -5,6 +5,7 @@ use nsh_core::prelude::*;
 pub mod account;
 pub mod adf;
 pub mod agile;
+pub mod agile_view;
 pub mod api;
 pub mod blockers;
 pub mod boards;
@@ -18,6 +19,7 @@ pub mod detail_view;
 pub mod endpoint;
 pub mod fields;
 pub mod find;
+pub mod finder;
 pub mod folders;
 pub mod issue;
 pub mod library;
@@ -28,6 +30,7 @@ pub mod priorities;
 pub mod problem;
 pub mod relations;
 pub mod remote_search;
+pub mod remote_view;
 pub mod report;
 pub mod search;
 pub mod secret;
@@ -51,6 +54,7 @@ fn native(registry: &mut Registry) {
     registry.module::<Onboarding>();
     registry.class::<OnboardingSession>();
     registry.module::<views::url::Views>();
+    registry.module::<finder::reveal::Find>();
     registry
         .module::<library::Library>()
         .class::<library::Session>();

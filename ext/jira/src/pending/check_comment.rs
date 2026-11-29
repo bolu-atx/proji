@@ -18,7 +18,7 @@
 use serde_json::{Map, Value};
 
 /// One comment from the later list: plain data, no times used.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct CommentFact {
     /// The comment ID.
     pub id: String,
@@ -26,6 +26,16 @@ pub struct CommentFact {
     pub author: Option<String>,
     /// The body as ADF.
     pub body: Value,
+}
+
+/// Never prints the comment's text.
+impl std::fmt::Debug for CommentFact {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CommentFact")
+            .field("id", &self.id)
+            .field("author", &self.author)
+            .finish_non_exhaustive()
+    }
 }
 
 /// What a later comment list says about an unclear comment.

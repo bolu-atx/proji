@@ -47,6 +47,7 @@ use crate::sync::{Progress, SyncError, delta, lock, problem};
 
 pub mod boards;
 pub mod details;
+pub mod search;
 pub mod writes;
 pub mod writes_actions;
 pub mod writes_check;
@@ -153,6 +154,8 @@ pub struct Engine {
     /// The state of the details of one issue (story 4.1).
     details: Mutex<details::Gate>,
     details_hook: Option<details::DetailsHook>,
+    /// The search of Jira on request (story 6.2) and the index of quick find.
+    search: search::Parts,
     /// The boards that a person asked to read now, until each was tried (story 7.1).
     board_asks: Mutex<boards::Asks>,
     board_hook: Option<boards::BoardHook>,
@@ -241,6 +244,7 @@ impl Engine {
             save_hook: options.save_hook,
             details: details::new_gate(),
             details_hook: options.details_hook,
+            search: search::Parts::default(),
             board_asks: Mutex::new(boards::Asks::default()),
             board_hook: options.board_hook,
             writes: Mutex::new(writes_state::State::default()),

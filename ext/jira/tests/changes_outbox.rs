@@ -13,7 +13,7 @@ use jira::store::StoreError;
 use jira::store::outbox::{DraftSave, Extra, Outbox, WriteStep, file_name, schema};
 use jira::sync::lock;
 
-const SITE: &str = "jira-test-site.sqlite";
+const SITE: &str = "jira-_test-site.sqlite";
 const ME: &str = "acc-1";
 
 fn status(id: &str, account: &str, issue: &str) -> PendingChange {
@@ -345,4 +345,17 @@ fn old_final_rows_are_removed_but_not_open_ones_or_the_ones_that_are_kept() {
         .map(|r| r.change.local_id().to_owned())
         .collect();
     assert_eq!(left, vec!["b".to_owned(), "c".to_owned()]);
+}
+
+#[test]
+fn the_file_opens_again_with_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let outbox = open(dir.path());
+        outbox
+            .insert(&status("c1", ME, "10"), &Extra::default(), None, 100)
+            .unwrap();
+    }
+    let again = open(dir.path());
+    assert_eq!(again.load(SITE, ME).unwrap().rows.len(), 1);
 }

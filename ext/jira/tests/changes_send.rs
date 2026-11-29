@@ -194,7 +194,7 @@ fn a_real_endpoint_behind_a_test_file_name_stops_at_the_endpoint_check() {
     let (prepared, probe) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let engine = real_engine(
         dir.path(),
-        "jira-test-fake.sqlite",
+        "jira-_test-fake.sqlite",
         prepared.clone(),
         probe.clone(),
     );

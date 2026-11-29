@@ -413,6 +413,11 @@ impl Engine {
         else {
             return 0;
         };
+        // The sync may have confirmed a `Done` change without a new revision (someone changed the value
+        // back, so the saved values are the same). The screens must still read again.
+        if !loaded.rows.is_empty() {
+            self.changes_updated();
+        }
         let (boot, now) = (self.writes().boot.clone(), self.now_secs());
         let mut checked = 0;
         for row in loaded.rows {

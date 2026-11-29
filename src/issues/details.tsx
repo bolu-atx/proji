@@ -57,6 +57,8 @@ export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts 
     if (found.subject.notSavedText !== undefined && found.subject.notSavedText !== null) out.push(found.subject.notSavedText);
     if (found.subject.linkDataText !== undefined && found.subject.linkDataText !== null) out.push(found.subject.linkDataText);
     if (!props.issues.inRows(id)) out.push(found.outsideText);
+    const note = row()?.note;
+    if (note !== undefined && note !== null) out.push(note);
     return out;
   });
 

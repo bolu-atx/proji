@@ -14,7 +14,7 @@
 //! | --- | --- | --- |
 //! | 1 | check: local, account, site, no hold, input, no other open change for it | nothing |
 //! | 2 | take the write lock (a lock file; one write at a time for all windows and processes) | nothing |
-//! | 3 | recover orphans, check again under the lock | rows made final, see below |
+//! | 3 | recover orphans, check again under the lock (also that a comment's draft is still the same) | rows made final, see below |
 //! | 4 | save `Saved` | `Saved`: at the next start `NotSent` |
 //! | 5 | `mark_sending`, save `Sending` | `Sending`: at the next start `Unclear` |
 //! | 6 | gate again (hold, stop). Closed: save `NotSent`, send nothing | `Sending`: `Unclear` |
@@ -38,8 +38,8 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::{
-    ChangeKind, Owner, PendingChange, PendingError, Words, mark_done, mark_not_sent, mark_rejected,
-    mark_sending, mark_unclear, refuse_if_open,
+    ChangeKind, CommentChange, Owner, PendingChange, PendingError, Words, mark_done, mark_not_sent,
+    mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
@@ -414,6 +414,25 @@ impl Engine {
         }
         if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, plan.warning) {
             return refused(&issue_id, &error);
+        }
+        // A comment is posted only if its draft is still the one that was read: an earlier press may
+        // have posted and deleted it while this one read the comments. Nothing is posted twice.
+        if let (ChangeKind::Comment(comment), Some(edit)) = (candidate.kind(), plan.draft_edit) {
+            let (site, account, issue) =
+                (scope.site.clone(), scope.account.clone(), issue_id.clone());
+            let draft = on_outbox(outbox, move |outbox| {
+                outbox.read_draft(&site, &account, &issue)
+            })
+            .await;
+            match draft {
+                // The text too: edit numbers start again after a draft is deleted.
+                Ok(Some(draft))
+                    if draft.edit_no == edit
+                        && CommentChange::from_text(&issue_id, &issue_id, &draft.text, None)
+                            .is_ok_and(|now| now.body == comment.body) => {}
+                Ok(_) => return not_sent(say::draft_changed()),
+                Err(_) => return not_sent(say::read_failed()),
+            }
         }
         if self.hold().is_some() || self.cancel.is_set() {
             return not_sent(say::gate_closed());

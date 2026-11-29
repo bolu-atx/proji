@@ -11,9 +11,9 @@ test("a wanted board is saved with its order, estimates and board issues", async
   expect(app.texts()).toContain("Start #1: started");
   await app.waitUntil(() => app.texts().includes("Rows: 7 Links: 0"), { timeout: 240000 });
   expect(line(app, "Last success:")).toMatch(/issues=7 context=0 projects=1$/);
-  // The list: three boards of APP. Kanban boards and simple boards are not synced.
+  // The list: three boards of APP. Kanban boards are not synced. A simple board (team-managed) can be.
   await app.waitUntil(
-    () => line(app, "Board list:") === "Board list: listed 11:scrum:unknown,12:scrum:unknown,14:simple:unsupported",
+    () => line(app, "Board list:") === "Board list: listed 11:scrum:unknown,12:scrum:unknown,14:simple:unknown",
     { timeout: 60000 },
   );
   expect(line(app, "Board 11:")).toMatch(/^Board 11: unknown wanted=false synced=- problem=-$/);

@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::fake_jira::{FakeJira, NOW_SECS, State, jira_stamp};
 use super::world::*;
-use super::{Recorded, Reply, Server, assert_clean};
+use super::{Recorded, Reply, Server};
 
 /// What the fake does with the next write request.
 #[derive(Clone, Debug)]
@@ -288,5 +288,4 @@ pub fn write_world(
 /// Fails if any file in the data folder holds the fake token or the account email.
 pub fn assert_no_secrets(world: &World) {
     assert_files_clean(&world.data_dir());
-    let _ = assert_clean;
 }

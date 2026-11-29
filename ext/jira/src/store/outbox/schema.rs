@@ -9,6 +9,10 @@ pub const MIGRATIONS: &[&str] = &[MIGRATION_1];
 /// The newest outbox version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
 
+// `application_id` is the same as the issue cache's (`store/schema.rs`): `Store` checks it on every open and
+// before each migration. The file NAME tells the two apart. A file of one kind under the other's name fails to
+// migrate or is "newer", and is not changed.
+//
 // Rows are in scope for ONE site and ONE account (`site` is the name of the issue-cache file, a
 // hash of the site; `account` is the Jira account ID). A reader never shows or sends a row of
 // another account.
@@ -22,6 +26,8 @@ pub const LATEST: i64 = MIGRATIONS.len() as i64;
 // - `used_comments` says which comment IDs already proved a posted comment: one comment proves one
 //   change.
 const MIGRATION_1: &str = "
+PRAGMA application_id = 1886547818;
+
 CREATE TABLE changes (
     local_id TEXT PRIMARY KEY,
     site TEXT NOT NULL,
