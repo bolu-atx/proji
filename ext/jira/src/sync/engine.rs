@@ -15,6 +15,10 @@
 //!   (more presses queue nothing more), which starts when the running sync ends, also if that one
 //!   failed. During a hold (a `Retry-After` longer than a request waits for) no request goes out, a
 //!   manual one included: the manual sync is queued and starts when the hold ends.
+//! - After a sync that committed, the same worker runs the board step (`engine/boards.rs`, story 7.1): the list
+//!   of boards after a full sync, then the wanted boards that are due. It uses the same lock, flag, hold and
+//!   pause, and never changes the issue sync's state. A board that a person asked for is read by a worker that
+//!   only runs boards, through the same lock.
 //! - After a failure of a sync: 401, 403 and any settings or token problem PAUSE the automatic syncs
 //!   until a manual sync succeeds. Other failures delay the next automatic try by 1, 2, then 5
 //!   minutes. A manual sync may always be tried, except during a hold.
@@ -41,6 +45,7 @@ use crate::sync::schedule::{self, Decision, Inputs, Origin};
 use crate::sync::status::{Live, SyncStatus, Wait, build};
 use crate::sync::{Progress, SyncError, delta, lock, problem};
 
+pub mod boards;
 pub mod details;
 pub mod search;
 
@@ -82,6 +87,8 @@ pub struct Options {
     pub retry: Option<Retry>,
     /// A hook that runs after each step of a details save.
     pub details_hook: Option<details::DetailsHook>,
+    /// A hook that runs after each step of a board save (the list, or one board's data).
+    pub board_hook: Option<boards::BoardHook>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -140,6 +147,9 @@ pub struct Engine {
     details_hook: Option<details::DetailsHook>,
     /// The search of Jira on request (story 6.2) and the index of quick find.
     search: search::Parts,
+    /// The boards that a person asked to read now, until each was tried (story 7.1).
+    board_asks: Mutex<boards::Asks>,
+    board_hook: Option<boards::BoardHook>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -223,6 +233,8 @@ impl Engine {
             details: details::new_gate(),
             details_hook: options.details_hook,
             search: search::Parts::default(),
+            board_asks: Mutex::new(boards::Asks::default()),
+            board_hook: options.board_hook,
         });
         Ok((engine, receiver))
     }
@@ -374,10 +386,17 @@ impl Engine {
             if self.cancel.is_set() {
                 return;
             }
-            let outcome = match self.tick() {
-                Decision::Run(_) => Ok(()),
-                Decision::Wait(wait) => receiver.recv_timeout(wait),
-                Decision::Idle => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            let decision = self.tick();
+            // A board that a person asked for waits for a hold to end: wake then.
+            let boards = self.boards_tick();
+            let outcome = match (decision, boards) {
+                (Decision::Run(_), _) => Ok(()),
+                (Decision::Wait(wait), Some(soon)) => receiver.recv_timeout(wait.min(soon)),
+                (Decision::Wait(wait), None) => receiver.recv_timeout(wait),
+                (Decision::Idle, Some(soon)) => receiver.recv_timeout(soon),
+                (Decision::Idle, None) => {
+                    receiver.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                }
             };
             if matches!(outcome, Err(RecvTimeoutError::Disconnected)) {
                 return;
@@ -531,7 +550,7 @@ impl Engine {
                     engine: engine.clone(),
                 };
                 let _held = lock;
-                engine.work(kind, manual);
+                engine.work(Some((kind, manual)));
             });
         match spawned {
             Ok(handle) => {
@@ -552,36 +571,46 @@ impl Engine {
         }
     }
 
-    /// The worker: one sync, then the queued full sync if there is one and no hold is on.
-    fn work(self: &Arc<Self>, first: Kind, first_manual: bool) {
-        let (mut kind, mut manual) = (first, first_manual);
+    /// The worker: one sync (if `first` is set), then the board step, then the queued full sync if
+    /// there is one and no hold is on, or the boards that a person asked for meanwhile.
+    fn work(self: &Arc<Self>, first: Option<(Kind, bool)>) {
+        let mut next = first;
         loop {
-            self.run(kind, manual);
-            let again = {
+            match next.take() {
+                Some((kind, manual)) => {
+                    if let Some((ran, context)) = self.run(kind, manual) {
+                        self.boards_after_sync(ran, manual, context);
+                    }
+                }
+                None => self.boards_asked(),
+            }
+            let (again, asked) = {
                 let mut live = lock_live(&self.live);
                 let held = live.hold.is_some_and(|wait| wait.mono > (self.mono)());
-                if live.queued && !held && !self.cancel.is_set() {
+                let go = !held && !self.cancel.is_set();
+                if live.queued && go {
                     live.queued = false;
                     live.kind = Some(Kind::Full);
                     live.manual = true;
                     live.progress = Some(Progress::new(0));
-                    true
+                    (true, false)
                 } else {
-                    false
+                    (false, go && self.new_board_asks())
                 }
             };
-            if !again {
+            if again {
+                next = Some((Kind::Full, true));
+                self.wake_status();
+            } else if !asked {
                 return;
             }
-            (kind, manual) = (Kind::Full, true);
-            self.wake_status();
         }
     }
 
     /// One sync, start to end. Records the result and sends the wakes.
-    fn run(self: &Arc<Self>, kind: Kind, manual: bool) {
+    fn run(self: &Arc<Self>, kind: Kind, manual: bool) -> Option<(Kind, boards::Context)> {
         match self.run_once(kind) {
-            Ok(saved) => {
+            Ok((saved, ran, context)) => {
                 {
                     // The state as it was written: nothing is read back after the commit, so
                     // the status cannot be out of date because a read failed.
@@ -602,10 +631,14 @@ impl Engine {
                 if saved.changed {
                     let _ = self.wake.send(Wake::Committed(saved.revision));
                 }
+                Some((ran, context))
             }
             // Quitting is not a failure to show.
-            Err(SyncError::Stopped) => {}
-            Err(error) => self.fail(&error),
+            Err(SyncError::Stopped) => None,
+            Err(error) => {
+                self.fail(&error);
+                None
+            }
         }
     }
 
@@ -650,7 +683,10 @@ impl Engine {
         live.failure = Some((stamp(now), found));
     }
 
-    fn run_once(self: &Arc<Self>, requested: Kind) -> Result<save::Saved, SyncError> {
+    fn run_once(
+        self: &Arc<Self>,
+        requested: Kind,
+    ) -> Result<(save::Saved, Kind, boards::Context), SyncError> {
         let prepared =
             (self.prepare)().map_err(|failure| SyncError::Setup(Box::new(failure.problem)))?;
         let endpoint = prepared.client.endpoint();
@@ -737,6 +773,11 @@ impl Engine {
             }
             Ok(())
         };
-        Ok(save::save(&self.store, &batch, &mut hook)?)
+        let context = boards::Context {
+            client: client.clone(),
+            projects: prepared.config.projects.clone(),
+            account_id: batch.account.account_id.clone(),
+        };
+        Ok((save::save(&self.store, &batch, &mut hook)?, kind, context))
     }
 }

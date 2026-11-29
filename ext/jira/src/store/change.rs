@@ -20,7 +20,7 @@ const TABLES: [(&str, &str); 5] = [
         "SELECT id, key, project_id, project_key, summary, status_name, status_category, type_id,
                 type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
                 assignee_name, created, updated, due_date, start_date, start_field, is_context,
-                priority_id, priority_name, fix_versions
+                priority_id, priority_name, fix_versions, status_id
          FROM issues ORDER BY id",
     ),
     (
@@ -52,8 +52,14 @@ fn feed(value: ValueRef<'_>, hasher: &mut DefaultHasher) {
 /// The fingerprint of the saved data. Equal values mean equal data (up to a hash collision, which
 /// would only skip one UI refresh until the next change).
 pub fn fingerprint(tx: &Transaction<'_>) -> Result<u64, StoreError> {
+    hash_tables(tx, &TABLES)
+}
+
+/// The fingerprint of the rows that `tables` (`(name, query)`) select. The queries leave out times
+/// of the last fetch and put the rows in a fixed order. Story 7.1 uses it for the board tables.
+pub fn hash_tables(tx: &Transaction<'_>, tables: &[(&str, &str)]) -> Result<u64, StoreError> {
     let mut hasher = DefaultHasher::new();
-    for (name, sql) in TABLES {
+    for (name, sql) in tables {
         name.hash(&mut hasher);
         let mut statement = tx.prepare(sql)?;
         let columns = statement.column_count();

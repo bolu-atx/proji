@@ -132,6 +132,9 @@ impl Links {
 /// A status and its category.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
+    /// The status ID. Boards map statuses to columns by ID. `None` if the reply has none: a sync
+    /// then keeps the saved ID (unknown is not cleared).
+    pub id: Option<String>,
     /// The status name.
     pub name: Option<String>,
     /// The category key: `new`, `indeterminate` or `done`.
@@ -316,6 +319,7 @@ fn text(value: &Value, key: &str) -> Option<String> {
 fn parse_status(value: Option<&Value>) -> Option<Status> {
     let value = value.filter(|value| value.is_object())?;
     Some(Status {
+        id: id_of(value.get("id")),
         name: text(value, "name"),
         category: value
             .get("statusCategory")

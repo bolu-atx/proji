@@ -6,9 +6,13 @@
 //! - `engine.rs` runs one sync at a time on its own thread, keeps the status and sends the events.
 //!   `schedule.rs` decides when the next automatic sync starts, `kind.rs` which kind it is.
 //!
+//! After an issue sync commits, `engine/boards.rs` runs the board step (story 7.1) on the same worker: it
+//! never fails or changes the issue sync (`boards.rs` holds the network half and the limits).
+//!
 //! A sync that fails, is stopped or reads partial data saves nothing, not even the sync time.
 //! Only a full sync that read every page removes issues, after a lookup by ID (see `removal.rs`).
 
+pub mod boards;
 pub mod cancel;
 pub mod clock;
 pub mod delta;

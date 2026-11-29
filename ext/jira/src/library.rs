@@ -15,11 +15,15 @@ use std::sync::Arc;
 
 use nsh_core::prelude::*;
 
+use crate::boards_view::{
+    BoardRefresh, BoardRefreshOutcome, WantedOutcome, WantedResult, refresh_text, wanted_text,
+};
 use crate::detail_view::{self, DetailsRead, DetailsRefresh, RefreshOutcome};
 use crate::finder::{self, FindQuery, FindRead};
 use crate::relations::{self, RelationsRead};
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
+use crate::store::boards::read::{BoardRaw, BoardsRead, ListState};
 use crate::store::read::{self, IssueRow, LinkRow};
 use crate::sync::clock::{self, Shown};
 use crate::sync::engine::details::Mode;
@@ -382,6 +386,94 @@ impl Session {
         };
         let store = engine.store().clone();
         let result = blocking(move || views::read_choices(&store, &query))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// The boards that Jira listed for one project, as saved, with the availability of the list and
+    /// of each board and a ready sentence for each. It needs no network and no token. A store that
+    /// could not open gives an empty list. A failed read rejects with a sentence.
+    pub async fn list_boards(this: Instance<Self>, project: String) -> Result<BoardsRead, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(BoardsRead {
+                revision: 0,
+                project,
+                list_state: ListState::Unknown,
+                listed_at: None,
+                list_text: None,
+                boards: Vec::new(),
+                wanted_limit: 0,
+            });
+        };
+        let result = blocking(move || engine.list_boards(&project))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Says that a person wants a board synced (or no longer does). Only wanted, scrum boards are
+    /// ever read, at most five at once. It needs no network. The answer says why a request was
+    /// refused.
+    pub async fn set_board_wanted(
+        this: Instance<Self>,
+        board: u32,
+        wanted: bool,
+    ) -> Result<WantedResult, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(WantedResult {
+                board,
+                outcome: WantedOutcome::NoSuchBoard,
+                text: wanted_text(WantedOutcome::NoSuchBoard),
+            });
+        };
+        let result = blocking(move || engine.set_board_wanted(board, wanted))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Reads one wanted board from Jira now, without the five minute wait. The answer comes at once
+    /// (`started`, or `queued` behind a running sync or a wait that Jira asked for). The result is
+    /// saved, and a change event follows if something changed. Read the board again then.
+    pub async fn refresh_board(this: Instance<Self>, board: u32) -> Result<BoardRefresh, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(BoardRefresh {
+                board,
+                outcome: BoardRefreshOutcome::NotWanted,
+                text: refresh_text(BoardRefreshOutcome::NotWanted),
+            });
+        };
+        let result = blocking(move || engine.refresh_board(board))
+            .await
+            .map_err(stopped)?;
+        result.map_err(|error| {
+            let problem = sync_problem::store(&error);
+            format!("{}. {}", problem.title, problem.fix)
+        })
+    }
+
+    /// Reads the raw saved structure of one board in one transaction: settings, columns, sprints,
+    /// the ordered lists with estimates, the issues, their ages and ready sentences. It needs no
+    /// network and no token. Rows that are ready to draw come with Planning and Sprint.
+    pub async fn read_board(this: Instance<Self>, board: u32) -> Result<BoardRaw, String> {
+        let engine = this.with(|s| s.engine.clone());
+        let Some(engine) = engine else {
+            return Ok(crate::store::boards::read::BoardRaw::not_found(0));
+        };
+        let result = blocking(move || engine.read_board(board))
             .await
             .map_err(stopped)?;
         result.map_err(|error| {
