@@ -22,7 +22,7 @@ import type { SessionLike } from "./issues-state";
  * the keyboard run them through the one action list. */
 const MENU_ACTIONS = ["list.sort.created", "list.sort.updated", "list.sort.priority", "list.sort.key", "list.sort.reverse", "list.filter.clear"] as const;
 
-const FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions" };
+const FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked" };
 
 /** What the filter state needs from the list state. */
 export interface FilterDeps {

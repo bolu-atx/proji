@@ -6,6 +6,10 @@
 //! - A loop of parents is cut at the issue that is oldest in the sort order (the same one every
 //!   time). It becomes a top-level row with a warning. No issue is hidden.
 //! - Counts are the saved children that are in the view.
+//! - A closed parent says how many issues below it are blocked or unknown (`blockers::below_counts`
+//!   over the tree as drawn, after loops are cut). It counts only issues in the view that match the
+//!   filters and are not done: a dimmed parent, a done issue and an issue that is not shown add
+//!   nothing. An open parent says nothing.
 //! - Siblings and top-level rows follow the list's sort (oldest first by default). The sort never
 //!   moves an issue to another parent.
 //!
@@ -14,6 +18,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::blockers::{BlockedState, below_counts};
+use crate::views::blocks::below_marker;
 use crate::views::load::{self, Loaded};
 use crate::views::text::{self, Ctx, Parts};
 use crate::views::{INDENT, Layouted, MAX_LEVELS, ViewRow};
@@ -130,6 +136,23 @@ pub fn layout(
         (done, total)
     };
 
+    // The issues that count below a closed parent: in the view, with a blocked or unknown marker
+    // (a done issue has none). Everything else is clear.
+    let below = if loaded.blocks.is_empty() {
+        Vec::new()
+    } else {
+        let states: Vec<BlockedState> = (0..nodes.len())
+            .map(|i| {
+                if in_view[i] {
+                    loaded.block(i).state()
+                } else {
+                    BlockedState::Clear
+                }
+            })
+            .collect();
+        below_counts(&states, &children)
+    };
+
     let mut rows = Vec::new();
     // Where the selected issue went if its row is hidden: its nearest parent that shows.
     let mut hidden_by: Vec<Option<usize>> = vec![None; nodes.len()];
@@ -154,6 +177,7 @@ pub fn layout(
             warning,
             count_tip: count_text.as_ref().map(|_| text::COUNT_TIP),
             parent_key,
+            block: loaded.block(i),
         };
         let mut row: ViewRow = text::issue_row(node, ctx, &parts, count_text);
         row.level = level;
@@ -167,6 +191,12 @@ pub fn layout(
         } else {
             None
         };
+        if row.can_open && !row.open {
+            row.below_blocked = below.get(i).copied().and_then(below_marker);
+            if let Some(marker) = &row.below_blocked {
+                row.name.push_str(&format!(" {}.", marker.tip));
+            }
+        }
         if row.can_open {
             let name = &mut row.name;
             name.push_str(if row.open {

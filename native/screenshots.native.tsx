@@ -111,6 +111,15 @@ for (const [name, width, height] of SIZES) {
         ["filtered-two-types", "tree", { "issues.filters.all": JSON.stringify({ statuses: ["status:done:Done"], assignees: ["user:u1", "none"] }) }],
         ["filtered-missing", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:gone", "label:ops"] }) }],
         ["no-match", "tree", { "issues.filters.all": JSON.stringify({ labels: ["label:nothing"] }) }],
+        // Story 4.5. Made-up blockers (sample-data.ts): APP-151 and APP-160 are blocked (octagon, count), APP-144, APP-151 and
+        // OPS-31 block open work (arrow into a wall, count), APP-115 is unknown (question mark, no count), APP-120 is done with an
+        // open blocker (no marker). Look for: three different shapes, markers right-aligned in one column next to the date,
+        // labels hidden before markers at 1000x640, and in the closed rows the "1 below" mark (fill and arrow) of a closed parent.
+        ["blocked-markers", "tree", { "issues.closed.all": JSON.stringify(["110"]) }],
+        ["blocked-markers", "status", {}],
+        ["blocked-closed-parent", "tree", { "issues.closed.all": JSON.stringify(["100", "110", "170"]) }],
+        ["filtered-blocked", "tree", { "issues.filters.all": JSON.stringify({ blocked: ["blocked:blocked", "blocked:unknown"] }) }],
+        ["filtered-blocked", "status", { "issues.filters.all": JSON.stringify({ blocked: ["blocked:blocking"] }) }],
       ] as const;
       for (const [label, layout, extra] of cases) {
         const window = await open("../src/issues/test-app.tsx", {
@@ -136,6 +145,14 @@ for (const [name, width, height] of SIZES) {
       await menu.press("label:Label, 1 chosen");
       await menu.waitFor("id:filter-choices");
       await menu.screenshot(`.nsh/shots/filter-values-${name}-${colorScheme}.png`);
+      // Story 4.5: the Blocked type has three choices that always show, with counts and a second line.
+      await menu.press("id:filter-back");
+      await menu.press("label:Blocked");
+      await menu.waitFor("id:filter-choices");
+      await menu.screenshot(`.nsh/shots/filter-blocked-${name}-${colorScheme}.png`);
+      await menu.press("id:filter-back");
+      await menu.press("label:Label, 1 chosen");
+      await menu.waitFor("id:filter-choices");
       await menu.type("id:filter-choices", "o");
       await menu.screenshot(`.nsh/shots/filter-search-${name}-${colorScheme}.png`);
       await menu.keyboard.press("escape");

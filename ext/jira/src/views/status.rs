@@ -99,6 +99,10 @@ pub fn layout(
             count_tip: None,
             dimmed: false,
             warning: None,
+            blocked: None,
+            blocked_unknown: None,
+            blocking: None,
+            below_blocked: None,
             name: format!(
                 "{name}, {}, {}",
                 text::issues(count),
@@ -124,6 +128,7 @@ pub fn layout(
                 warning: None,
                 count_tip: None,
                 parent_key,
+                block: loaded.block(i),
             };
             let mut row = text::issue_row(node, ctx, &parts, None);
             row.parent_row = Some(id.clone());

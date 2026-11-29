@@ -9,10 +9,10 @@ import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { PopupMenu } from "../ui/popup-menu";
 import type { Issues } from "./issues-state";
 
-const FIELD = { status: "statuses", assignee: "assignees", label: "labels", version: "versions" } as const;
+const FIELD = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked" } as const;
 
 /** The filter menu in the view header, in two steps: first the type (status, assignee, label,
- * version), then its values, with a search, several choices, a count for each and a check box that
+ * version, blocked), then its values, with a search, several choices, a count for each and a check box that
  * has a check mark when it is on. `f` opens it.
  *
  * Every word and every list is Rust's: `ViewRead.filters` for the types and `Session.readChoices`
