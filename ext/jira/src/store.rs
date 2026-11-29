@@ -8,6 +8,7 @@
 //! - The folder has mode 0700 and the database, WAL and shared-memory files 0600.
 //! - This module makes no network requests. Blocking: call it inside `blocking(...)`.
 
+pub mod boards;
 pub mod change;
 pub mod details;
 pub mod name;

@@ -64,7 +64,10 @@ missing or stale (see "Issue details" below).
 - Save start and due dates as calendar days. The start date field is chosen for
   each site. See [timeline.md](timeline.md).
 - Tables: `projects`, `issues` (with `is_context`), `parent_unavailable`, `links`, `link_targets`
-  and `sync_state` exist (story 2.4), and `details` and `comments` (story 4.1). Planned: `versions`.
+  and `sync_state` exist (story 2.4), `details` and `comments` (story 4.1), `priorities` (4.3), and
+  the board tables (story 7.1, see "Boards and sprints" below). Planned: `versions`.
+- An issue that only a board needs is a **board issue**. It is in `board_issues`, never in `issues`,
+  so no list, count, filter, quick find, timeline or sync number can see it.
 - SQLite is a cache of Jira. It can be rebuilt. Do not store anything there
   that exists nowhere else.
 
@@ -102,6 +105,9 @@ These rules must always hold. Each one needs a test:
 6. Every request has a timeout. Retries have a limit. All requests, including
    `Cmd+R`, obey `Retry-After`. (Written in 3.2: see "Requests".)
 7. The cache stays readable during a sync and after an error.
+8. Boards (story 7.1) are a separate step after the issue sync has committed. They never fail,
+   undo or delay it, and a removal never deletes an issue that a saved board needs (see "Boards and
+   sprints").
 
 ## Backend speed
 
@@ -646,6 +652,125 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
      once. The typed token goes only to the `OnboardingSession`.
   9. The root `nsh.json` has no `capabilities`, so `openUrl` works. If capabilities are added, grant
      `openUrl` for `https`.
+
+## Boards and sprints (story 7.1)
+
+Written, compiled, **not run**. Rust only: no screen reads this yet (Planning is 7.2, Sprint is 7.3).
+Files: `boards.rs` and `boards/issues.rs` (the client), `store/boards.rs` and `store/boards/{list,data,read}.rs`
+(the store), `sync/boards.rs` (the network read of one board, the limits), `sync/engine/boards.rs` (the
+step, the locks, the API of the engine), `boards_view.rs` (the words), `library.rs` (the Session).
+
+**Tables** (migration 5, which also adds `issues.status_id` and clears `sync_state.full_projects`, so the next
+sync is a FULL one and fills the status IDs; it removes no row). `boards` (name, type, location, wanted, `listed_at`,
+`not_listed_since`, availability and its time, last problem and its time, `attempt_at`, `synced_at`, settings, the
+estimation field, the ranking field), `board_lists` (the state of each project's list), `board_projects`,
+`board_columns` and `board_column_statuses` (in order, with limits; a column with no statuses is kept),
+`board_sprints`, `board_members` (one row for each place of an issue in a sprint list or the backlog, FOR EACH BOARD,
+in Jira's order), `board_estimates` (an estimate belongs to a board and an issue, with the four states `unknown`,
+`none`, `value`, `invalid`; zero is a value), `board_issues` (same columns as `issues`, plus `partial`) and
+`board_links`. **Order belongs to a list, never to an issue.**
+
+**Board issues.** An issue on a board that the normal sync does not own is saved in `board_issues`. `is_context`
+is not used: it means "only a parent" in the whole code, and a new flag would have needed a change in every query
+that reads `issues`. A separate table makes the rule true by construction (the readers are listed in the table of
+the story 7.1 report, and none reads it). Rules, each tested (`ext/jira/tests/boards_*.rs`):
+
+- A board save never writes `issues`. An issue that is in `issues` (normal or context) is only a place in a list:
+  the issue sync owns its fields. A board list has no start field and may be older, so it never overwrites it.
+- A board issue's copy is replaced only by data that is not older (the `updated` time decides; an unknown time does
+  not block). Dates that the list did not send stay unknown (the four-state rule).
+- A normal issue NEVER becomes a board issue because of a board sync. Only the cleanup of a FULL sync does it: an
+  issue that left the scope, and that no normal issue needs as a parent, is moved to `board_issues` if a saved board
+  needs it (the issue is on a list of a board, or is a parent of one: one recursive SQL query, run in the save
+  after every other change). Jira's answer "not available" still removes it: its place in each list stays,
+  marked `unavailable`, until that board's next sync, and no data is made up for it.
+- An issue that is saved in `issues` is not also a board issue: every save drops the copy. So a board issue that
+  enters the sync scope becomes a normal issue, and one that becomes a parent becomes a context issue, at once.
+- Board issues that no board needs go in a full sync and in a board save, never in a delta (a delta only drops the
+  duplicates).
+- A parent that a board issue names and nobody saved is saved as a **partial** board issue (key, title, status and
+  type from the child's reply), so that the epic on a card (the nearest parent at the epic level) can be found.
+- The links of a board issue are in `board_links`, not in `links`, which other views read. A complete list replaces
+  the saved one; an entry that cannot be read only adds.
+- Blocker markers of OTHER issues use `link_targets` (what the issue's own link said), as for a context issue. A board
+  issue's saved copy is not read for them.
+
+**Which boards.** For each configured project, the boards that Jira lists for it (one request for each project and
+page; a board that several projects list is saved once). Name, type and location are saved for all of them. Settings,
+sprints and issues are read only for **wanted scrum boards**. The user's choice is saved in the database
+(`boards.wanted`, `Session.setBoardWanted`): it survives a restart, and Rust owns it. At most 5 boards are wanted at
+once (more is refused with a sentence), so a site with many boards never has them all read. Kanban, simple and other
+types are saved as `unsupported` and cannot be wanted. A board that Jira no longer lists (from a COMPLETE list: every
+project, every page, no cut) is marked not listed and keeps its data; it is deleted only if no complete list named
+it for 7 days (the injected clock) AND it is not wanted. A project that left the settings is the same case. A list
+that failed marks and deletes nothing.
+
+**When.** After a successful FULL sync: the list of boards, then the wanted boards that are due. After a delta: only
+the wanted boards that are due (a delta with none due sends no board request). A wanted board is due if it was never
+tried, or the last try, good or bad, was 5 minutes ago or more. `Session.refreshBoard` asks for one board at once
+(no five minute wait, all other rules stay), and `startSync` ("Sync now") is a full sync that also makes every wanted
+board due at once. The list is read once for each full sync.
+
+**The step and its locks.** The step runs on the sync worker, after the issue sync committed, holding the same OS
+file lock and the same one-runner flag, with the same gate (hold, and a pause for automatic steps), retry policy,
+stop signal and clock. A step that follows no sync (`refreshBoard`) starts its own worker through the same lock and
+checks the account first (`/myself`); after a sync it uses the sync's client (the account was just checked). The
+database checks are the store's own. A request goes out only if the hold is off. A 401, a `Retry-After` and a
+settings or account problem set the SAME pause and hold as a sync's (every request obeys them) and end the step.
+They touch nothing else of the issue sync: `last_failure`, the failure count and the schedule's times stay. A 403 or
+404 for a board only makes that board unavailable (`boards.availability`), with the data kept. Any other error
+keeps the old data and records a code (`boards.problem`) and the time. A timeout or lost connection ends the step.
+Nothing retries in a tight loop: a try, good or bad, starts the five minutes.
+**A delta never waits long.** The step gives way before every request if a person's full sync is queued, or if a sync
+has been due for 30 seconds (`YIELD_AFTER`): the board that was being read keeps its old data and is read again later,
+and giving way is no failure. So a delta waits for the step at most 30 s plus one request (a request takes at most its
+30 s time limit and one retry wait of 30 s). A board step is usually a few requests.
+
+**One board, one transaction.** The configuration, the sprints and every issue list are read first, every page. Only
+then are settings, columns, sprints, lists, estimates and issues saved in ONE transaction (`store/boards/data.rs`),
+with a hook after each step. A failure at any page or step keeps the old data and its age. A list whose items moved
+while it was read (the client's `moved` flag) is read again at most 2 more times, then the board keeps its old data
+(`moved`). Lists are read one after another, so an issue can move between two of them: if an issue is in the backlog
+and in an open sprint, or in two open sprints, all issue lists are read once more, and if they still contradict the
+board keeps its old data (`contradiction`). **Not detected:** an issue that leaves a list that was read and joins one
+that was read before it (it is then on no list), a rank change inside a list that was already read, a sprint that is
+deleted between the sprint list and its issue list (its 404 makes the board unavailable until the next good read),
+and any lag of Jira's index. `reconcileIssues` is not used: it makes a search include the latest copies of named
+issues. It does not say which issues a board list holds or in which order, and it needs the IDs of the issues that
+are NOT yet in the list.
+
+**Limits.** Wanted boards: 5. Boards saved from one project's list: 500 (more: the rest is not saved and the list
+is not complete). Open sprints of one board: 30 (more: the board is not read). Closed sprints: the newest 5 by
+completion time; the board says that more exist (`closedMore`) and Rust writes the sentence. Issues on all lists of
+one board: 5,000, counted after each list. Re-reads of a moved list: 2; of contradicting lists: 1. A wanted board is read at most every
+5 minutes. All are constants in `sync/boards.rs`.
+
+**Requests for one board** (one page for each list): configuration 1, open sprints 1, closed sprints 1, each open
+sprint's issues (A + F), each kept closed sprint's issues (C, at most 5) and the backlog 1: `4 + A + F + C`. Each
+extra page of a list adds one. The board-wide issue list (`/board/{id}/issue`) is not read: the issues of a scrum
+board are in its sprints and its backlog. The list of boards costs one request for each configured project (and page),
+after every successful full sync. A step that follows no sync costs one more (`/myself`).
+
+**API for TSX** (`library.rs`, none of it used by TSX yet, so `library-gate.ts` and `SessionLike` are unchanged):
+`listBoards(project)` (the boards of one project with the state of the list and of each board, and a sentence for each),
+`setBoardWanted(board, wanted)`, `refreshBoard(board)` (answers at once: `started` or `queued`; the result is saved and
+the status and change events follow) and `readBoard(board)` (the raw saved structure in one read transaction: settings,
+columns with statuses, sprints with local dates, the ordered lists with each issue's estimate on this board and its
+state, the issues and their parents with their source, the links, the age and the sentences). Reads need no network
+and no token and run off the engine thread. Every word is written in Rust, with local times. Rows ready to draw are 7.2
+and 7.3.
+
+**Revision.** A board save moves the revision only if something that a screen shows changed (a fingerprint of the
+board tables before and after, without the times that grow with every try), and the engine sends one change event
+after the commit. A project list's own state (403, 404, failed) does not move it: the status event at the end of the
+step tells the screen, so a site with no boards never moves the revision.
+
+**A real site must confirm** (only the public spec was read): that the board list returns `location.projectKey`
+for team-managed boards; that `GET /board/{id}/sprint` with `state=closed` can be read in full for old boards; that the
+two software issue endpoints accept `fields` with a custom field and return `status.id`; what the backlog holds (the
+fixture and the contradiction check assume that it holds no issue of an active or future sprint); that
+`nextPageToken` lists are stable; which project types and permissions give a 403 or a 404; and whether a board that
+nobody can see answers 404.
 
 ## Reference code in ghit
 

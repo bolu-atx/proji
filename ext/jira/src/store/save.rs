@@ -15,7 +15,7 @@ use crate::day::Day;
 use crate::issue::{DateField, Direction, Field, Issue, IssueRef, Link};
 use crate::priorities::PriorityInfo;
 use crate::store::read::StoredState;
-use crate::store::{Store, StoreError, change, remove};
+use crate::store::{Store, StoreError, boards, change, remove};
 use crate::sync::kind::Kind;
 
 /// What one sync saves. Every list is plain data.
@@ -122,12 +122,12 @@ const UPSERT: &str = "
 INSERT INTO issues (id, key, project_id, project_key, summary, status_name, status_category,
     type_id, type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
     assignee_name, created, updated, due_date, start_date, start_field, is_context, fetched_at,
-    priority_id, priority_name, fix_versions)
+    priority_id, priority_name, fix_versions, status_id)
 VALUES (:id, :key, :project_id, :project_key, :summary, :status_name, :status_category,
     :type_id, :type_name, :type_level, :type_subtask, :parent_id, :labels, :assignee_account_id,
     :assignee_name, :created, :updated, :due_value, :start_value,
     CASE WHEN :start_mode = 1 THEN :start_field END, :context, :fetched_at,
-    :priority_id, :priority_name, :fix_versions)
+    :priority_id, :priority_name, :fix_versions, :status_id)
 ON CONFLICT (id) DO UPDATE SET
     key = excluded.key,
     project_id = CASE WHEN :has_project THEN excluded.project_id ELSE issues.project_id END,
@@ -136,6 +136,7 @@ ON CONFLICT (id) DO UPDATE SET
     status_name = CASE WHEN :has_status THEN excluded.status_name ELSE issues.status_name END,
     status_category = CASE WHEN :has_status THEN excluded.status_category
         ELSE issues.status_category END,
+    status_id = CASE WHEN :has_status_id THEN excluded.status_id ELSE issues.status_id END,
     type_id = CASE WHEN :has_type THEN excluded.type_id ELSE issues.type_id END,
     type_name = CASE WHEN :has_type THEN excluded.type_name ELSE issues.type_name END,
     type_level = CASE WHEN :has_type THEN excluded.type_level ELSE issues.type_level END,
@@ -204,6 +205,18 @@ fn parent_id_of(issue: &Issue) -> Result<Option<String>, StoreError> {
     }
 }
 
+/// The same statement for `board_issues` (story 7.1), which has the same columns. A row is replaced
+/// only by data that is not older: a board list never overwrites a newer copy.
+pub(crate) static POOL_UPSERT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "{} WHERE excluded.updated IS NULL OR board_issues.updated IS NULL
+            OR excluded.updated >= board_issues.updated",
+        UPSERT
+            .replace("INSERT INTO issues", "INSERT INTO board_issues")
+            .replace("issues.", "board_issues.")
+    )
+});
+
 fn upsert_issue(
     tx: &Transaction<'_>,
     issue: &Issue,
@@ -211,6 +224,20 @@ fn upsert_issue(
     start_field: Option<&str>,
     fetched_at: &str,
 ) -> Result<(), StoreError> {
+    upsert_with(tx, UPSERT, issue, context, start_field, fetched_at)?;
+    Ok(())
+}
+
+/// Runs `sql` (`UPSERT` or `POOL_UPSERT`) for one issue. Returns the rows changed: 0 if the guard
+/// of `POOL_UPSERT` kept the older copy.
+pub(crate) fn upsert_with(
+    tx: &Transaction<'_>,
+    sql: &str,
+    issue: &Issue,
+    context: bool,
+    start_field: Option<&str>,
+    fetched_at: &str,
+) -> Result<usize, StoreError> {
     let (due_mode, due_value) = date_args(&issue.due);
     let (start_mode, start_value) = date_args(&issue.start);
     let (priority_mode, priority_id, priority_name) = priority_args(&issue.priority);
@@ -219,8 +246,8 @@ fn upsert_issue(
     let parent_id = parent_id_of(issue)?;
     let status = issue.status.as_ref();
     let kind = issue.issue_type.as_ref();
-    let mut statement = tx.prepare_cached(UPSERT)?;
-    statement.execute(named_params! {
+    let mut statement = tx.prepare_cached(sql)?;
+    let changed = statement.execute(named_params! {
         ":id": issue.id,
         ":key": issue.key,
         ":project_id": issue.project_id,
@@ -228,6 +255,8 @@ fn upsert_issue(
         ":has_project": issue.project_id.is_some() || issue.project_key.is_some(),
         ":summary": issue.summary,
         ":has_status": status.is_some(),
+        ":has_status_id": status.is_some_and(|s| s.id.is_some()),
+        ":status_id": status.and_then(|s| s.id.clone()),
         ":status_name": status.and_then(|s| s.name.clone()),
         ":status_category": status.and_then(|s| s.category.clone()),
         ":has_type": kind.is_some(),
@@ -254,7 +283,7 @@ fn upsert_issue(
         ":versions_mode": versions_mode,
         ":fix_versions": fix_versions,
     })?;
-    Ok(())
+    Ok(changed)
 }
 
 /// One link as one issue reports it, with the issue at its other end.
@@ -564,6 +593,17 @@ pub fn save(
                 .cloned()
                 .collect();
             remove::release_links(tx, &released)?;
+            // Jira says a removed issue is not available: it goes, also from the board data. Its
+            // place in each board's list stays, marked, until that board's next sync. A parent that
+            // is unavailable but still needed by a board keeps its data as a board issue.
+            boards::forget_gone(tx, &released)?;
+            let others: Vec<String> = batch
+                .unavailable
+                .iter()
+                .filter(|id| !gone.contains(id.as_str()))
+                .cloned()
+                .collect();
+            boards::move_to_pool(tx, &boards::needed_among(tx, &others)?)?;
             for id in &batch.unavailable {
                 tx.execute("DELETE FROM issues WHERE id = ?1 AND is_context = 1", [id])?;
             }
@@ -577,11 +617,17 @@ pub fn save(
             // Also for context issues that never were normal issues: a link to a saved issue stays,
             // so it needs their last key and title.
             let unneeded = remove::unneeded_context(tx)?;
+            // A saved board still needs some of them: they become board issues, in no other view.
+            let kept = boards::needed_among(tx, &unneeded)?;
             remove::release_links(tx, &unneeded)?;
+            boards::move_to_pool(tx, &kept)?;
             remove::delete_issues(tx, &unneeded)?;
             // The details of an issue that left the store go in the same save (story 4.1).
             super::details::remove_orphans(tx)?;
         }
+        // An issue that is saved as an issue is not also a board issue. Board issues that no board
+        // needs go in a full sync only, never in a delta.
+        boards::tidy_pool(tx, !delta)?;
         tx.execute_batch(
             "DELETE FROM parent_unavailable
                  WHERE parent_id NOT IN (SELECT parent_id FROM issues WHERE parent_id IS NOT NULL);

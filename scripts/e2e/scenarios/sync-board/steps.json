@@ -1,0 +1,8 @@
+[
+  {"test": "board-sync.test.tsx"},
+  {"mutate": [{"op": "sprint_membership", "board": 11, "sprint": 42, "issues": ["8002"]}]},
+  {"rules": [{"match": "GET /rest/software/1.0/board/11/backlog", "when": {"page": 2}, "status": 500, "body": {"errorMessages": ["page 2 of the backlog fails"]}}]},
+  {"test": "board-fail.test.tsx"},
+  {"shutdown": true},
+  {"test": "board-restart.test.tsx"}
+]
