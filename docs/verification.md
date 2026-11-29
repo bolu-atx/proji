@@ -396,6 +396,15 @@ in the normal app. The root commands do not cover a probe, so it has its own
 - A probe uses `ext/jira` code through a Cargo path dependency. That does not
   register the `jira` module in the probe. Only crates listed in `nsh.json`
   register.
+- `probes/timeline` is story 1.4's probe: 5,000 fake issues with 5 years of
+  dates and 2,000 blocker links, drawn as a Gantt timeline in two ways that can
+  be compared later. Both share one fixed name column and one list; the
+  `views` approach draws each visible row's bars as views, and the `canvas`
+  approach draws them on one canvas behind the list. Rust owns the dates, the
+  tree, the zoom anchor and everything a frame contains; TSX draws and takes
+  input. Its Rust and headless TSX tests are written but **have not been run**,
+  and no speed measurement of it has been run either. It has no `verify.sh` of
+  its own: the root gate checks, builds and tests it like `probes/list`.
 - `probes/packaged` has headless tests for the Rust folder rules, SQLite,
   the keychain seam and shortcut sequences. It fakes the keychain in every test. It is
   story 1.3's probe and keeps its own keychain code: the main app does not use it.
