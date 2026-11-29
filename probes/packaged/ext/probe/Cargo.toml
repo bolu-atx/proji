@@ -1,0 +1,19 @@
+[package]
+name = "probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+nsh-core = "=0.7.2"
+# Only the folder rules come from the core. Depending on the crate does not
+# register its "jira" module: only crates listed in nsh.json do.
+jira = { path = "../../../../ext/jira" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+# `v1` selects Apple's keychain store on macOS (the real keychain).
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
+
+[dev-dependencies]
+tempfile = "3"

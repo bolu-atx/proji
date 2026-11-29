@@ -3,9 +3,13 @@
 Shortcuts are a core part of proji. Every user action can be run from the
 keyboard, and the app shows people which keys to use.
 
-**Status:** not built yet. On 2026-11-28, a temporary app tested single keys,
-`Cmd` keys, `g` sequences and key hints. Its tests passed headless and in a
-macOS window. The code is not in this repo.
+**Status:** the action list is not built yet. On 2026-11-28, a temporary app
+tested single keys, `Cmd` keys, `g` sequences and key hints. Its tests passed
+headless and in a macOS window. Its code is not in this repo. Story 1.3 adds
+`probes/packaged/shortcuts.ts`, which tests sequences again with `keymap.bind`:
+wrong letters and non-letters, timeout, `Esc`, `Cmd` keys, focus, dialogs and
+leaving the app. The headless tests pass. The real-window checks are manual. The user
+reported on 2026-11-29 that story 1.3 is okay.
 
 ## One action list
 
@@ -118,8 +122,32 @@ NSH has no key sequences, so we build them:
 In the temporary app, `g` added temporary bindings for the next key. This works
 because NSH uses the newest matching binding that can run. The app removed
 these bindings when the sequence ended. It blocked only wrong letters. Our
-version must also block other plain keys. We have not tested `Cmd` shortcuts
-during a sequence, or cancelling when focus or the window changes.
+version must also block other plain keys. The probe (`probes/packaged/shortcuts.ts`)
+adds 297 bindings for each `g` and removes them all when the sequence ends:
+
+- Every plain key and `Shift` + key (120). `Space` and `Return` use
+  `forFocus: true`. Without it, a focused button takes them first: it is pressed
+  and the sequence stays open.
+- `Cmd`, `Cmd+Shift` and `Cmd+Option` with every one of those keys, with
+  `passThrough: true` (175). NSH rejects `Cmd+H`, `Cmd+M`, `Cmd+Q` and
+  `Cmd+Option+H`, and the probe binds `Cmd+K` itself, so those are left out.
+- `Esc` and the second key `i`.
+
+**`passThrough` hands the key to the platform, not to an older app binding.** So
+the real action list must end the sequence inside each of its own `Cmd`
+handlers, as the probe's `Cmd+K` does. `Cmd+H`, `Cmd+M`, `Cmd+Q` and
+`Cmd+Option+H` cannot cancel through a binding. A focus or lifecycle change
+should end the sequence in those cases. That needs a real-window check. Not
+covered: `Alt` and `Ctrl` keys without `Cmd`. In headless tests, a focused
+`Scroll` did not take arrow, page, `End` or `Space` keys during a sequence.
+
+**NSH's `Dialog` does not block `keymap.bind` bindings.** With a dialog open,
+single keys, `g` and `Cmd+K` still ran in a headless test. Ignoring the key in a
+handler is not enough: a binding that fires also consumes the key from the
+dialog's own controls. What worked: the probe removes all its bindings while the
+dialog is open and adds them again when it closes (an `effect` on the open
+state). `Esc` then reaches the dialog. The real action list must do the same for
+every layer that blocks actions.
 
 ## Hints
 

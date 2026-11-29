@@ -31,8 +31,9 @@ It stops at the first failure:
 | `cargo clippy -D warnings` | Rust errors and lints |
 | `nsh check` | TypeScript errors, including wrong calls to Rust |
 | `nsh build`, with no warnings | Plain text in a `View`, missing assets, unknown classes, destructured props, undocumented Rust exports and an ignored theme. `nsh build` succeeds even with warnings, so the script makes them fail |
-| `nsh test` | Headless UI test failures and `ext/jira` Rust test failures |
-| The same steps for `probes/` | Format, Clippy, type check, build warnings, Rust tests and headless UI tests of each probe. See below |
+| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures |
+| The same steps for `probes/list` and `probes/fixture` | Format, Clippy, type check, build warnings, Rust tests and headless UI tests of each probe. See below |
+| `probes/packaged/verify.sh` | The same checks for the packaged-app probe: format, Clippy, `nsh check`, `nsh build` with no warnings, Rust tests and each headless test file. See [Probes](#probes) |
 
 A probe in `probes/` is its own NSH app with its own Rust crates. The root commands do not cover it, so
 `scripts/verify.sh` runs each step again for it. It also runs the root's `nsh test` file by file: a bare
@@ -221,15 +222,37 @@ codesign -dv .nsh/out/proji.app
 ```
 
 This builds an ad hoc signed app. We have tested the build and read its
-signature, but we have not launched the packaged app. Building it does not
-prove that it works, so launch it and check the changed behavior. Keychain
+signature. Story 1.3 launched the packaged probe, not a packaged build of the
+main app. Building it does not prove that it works, so launch it and check the changed behavior. Keychain
 access can depend on app identity and signing, so test it in the packaged app,
 not only with `nsh run`.
 
-Before the app saves any data, add `PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` so
-that tests can use separate folders. Setting only `XDG_*` is not enough: the
-Rust `dirs` crate ignores it on macOS. Until that exists, do not launch a data-saving build with the user's
-real data.
+`PROJI_DATA_DIR` and `PROJI_CONFIG_DIR` choose the data and config folders
+(`ext/jira/src/folders.rs`). Setting only `XDG_*` is not enough: the Rust `dirs`
+crate ignores it on macOS. A variable that is set but unusable is an error. It
+never falls back to the normal folder. Launch every data-saving test build with
+both variables set to temporary folders. Never launch one with the user's real
+data. The normal app does not save any data yet.
+
+## Probes
+
+A probe is test code in its own NSH app under `probes/`, so that it never ships
+in the normal app. The root commands do not cover a probe, so it has its own
+`verify.sh`, and `scripts/verify.sh` calls it.
+
+- A nested app works. Its `nsh.json` may use `"theme": "../../theme.json"`, and
+  `.nsh/` and `.nsh/types/` appear inside the probe's folder. Run `nsh check`,
+  `nsh build`, `nsh test` and `nsh package --target macos` from that folder.
+- Root `nsh check` and `nsh test` do not skip a nested app. Root `tsconfig.json`
+  excludes `probes`. The root gate names its own test files.
+- A probe uses `ext/jira` code through a Cargo path dependency. That does not
+  register the `jira` module in the probe. Only crates listed in `nsh.json`
+  register.
+- `probes/packaged` has headless tests for the Rust folder rules, SQLite,
+  the keychain seam and shortcut sequences. It fakes the keychain in every test.
+  Only a person can check the real keychain, the packaged app and a real
+  window. Its manual steps are on GitHub issue #3. The user reported on
+  2026-11-29 that the story is okay.
 
 ## Performance check
 

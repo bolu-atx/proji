@@ -114,7 +114,10 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   markers after the title. The key and date have fixed widths. The title uses the remaining space. Hide
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
-  window buttons. This is not tested yet.
+  window buttons. The probe in `probes/packaged` does this with
+  `titleBar={{ style: "hidden", height: 36 }}`. Headless tests check its
+  layout. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step
+  (dragging, window buttons and full screen are on its checklist).
 - Keep surfaces solid. Do not use blurred or see-through sidebars.
 
 ## Components

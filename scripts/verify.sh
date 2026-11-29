@@ -51,3 +51,6 @@ done <<<"$root_tests"
 for file in probes/list/tests/*.test.tsx; do
   nsh test "$file"
 done
+
+# This probe needs its own folders and environment, so it has its own gate.
+probes/packaged/verify.sh

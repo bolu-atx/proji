@@ -58,7 +58,8 @@ seconds.
 | --- | --- |
 | `App.tsx` | App entry and main window |
 | `App.test.tsx` | Headless UI test |
-| `ext/jira/` | Rust core, imported in TSX as `jira` |
+| `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
+| `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |
 | `scripts/verify.sh` | Required gate |
 | `.claude/skills/` | NSH's guides for v0.7.2, also linked from `.agents/skills`. Do not edit |
 | `docs/mockups/` | Approved look, with made-up data |

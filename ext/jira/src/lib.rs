@@ -2,6 +2,8 @@
 
 use nsh_core::prelude::*;
 
+pub mod folders;
+
 #[native_module("jira")]
 fn native(registry: &mut Registry) {
     registry.module::<Core>();
