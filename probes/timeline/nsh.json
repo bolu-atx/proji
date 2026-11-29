@@ -1,0 +1,14 @@
+{
+  "name": "proji timeline probe",
+  "id": "com.boluatx.proji.probe.timeline",
+  "version": "0.1.0",
+  "build": 1,
+  "nsh": "=0.7.2",
+  "appearance": "system",
+  "theme": "../../theme.json",
+  "dependencies": {
+    "timeline-native": {
+      "path": "ext/timeline-native"
+    }
+  }
+}
