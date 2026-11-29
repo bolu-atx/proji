@@ -18,7 +18,7 @@ use reqwest::redirect::{Attempt, Policy};
 use reqwest::{Method, Url, header};
 use serde_json::Value;
 
-use crate::endpoint::Endpoint;
+use crate::endpoint::{self, Endpoint};
 use crate::secret::Secret;
 
 pub use retry::{HOLD_LIMIT, Retry, Sleeper};
@@ -132,6 +132,10 @@ impl std::error::Error for ApiError {}
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
+    /// A second client that never follows redirects. Only [`Client::send_once`]
+    /// (the local-test-server write path) uses it, so a write is never sent
+    /// twice after a 301, 302, 303, 307 or 308.
+    direct: reqwest::Client,
     endpoint: Endpoint,
     email: String,
     token: Secret,
@@ -187,8 +191,25 @@ impl Client {
             .redirect(Policy::custom(redirect_rule))
             .no_proxy();
         let http = builder.build().map_err(|_| ApiError::ClientBuild)?;
+        // The write path never follows a redirect, so a write is sent at most
+        // once even after a 307 or 308 (reqwest would re-send the method and
+        // body). Same timeouts, agent and proxy rules; only the policy differs.
+        let direct = reqwest::Client::builder()
+            .user_agent("proji")
+            .connect_timeout(timeouts.connect)
+            .timeout(timeouts.total)
+            .redirect(Policy::none())
+            .no_proxy()
+            // reqwest re-sends after some protocol errors by default, and hyper re-sends when a reused
+            // connection turns out to be closed. Both are off for writes: one call, one send.
+            .retry(reqwest::retry::never())
+            .pool_max_idle_per_host(0)
+            .http1_only()
+            .build()
+            .map_err(|_| ApiError::ClientBuild)?;
         Ok(Self {
             http,
+            direct,
             endpoint,
             email,
             token,
@@ -230,6 +251,77 @@ impl Client {
     /// `POST path` with a JSON body.
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, ApiError> {
         self.send(Method::POST, path, Some(body)).await
+    }
+
+    /// Sends one write request, exactly once. Only the local-test-server write
+    /// path (`writes`) may call this: it refuses a non-local endpoint itself,
+    /// checks the gate, never retries, and never follows a redirect (it uses
+    /// the [`Policy::none`] client, so a 301, 302, 303, 307 or 308 comes back
+    /// as a status instead of a second send). Any received status, including
+    /// 204 (empty), 201, 207 and 3xx, is returned as [`RawReply`] so the caller
+    /// can tell them apart. Only a transport failure, a closed gate, a
+    /// non-local endpoint or an over-large body is an error. `Retry-After` on
+    /// 429 or 503 is parsed (seconds or an HTTP date, through
+    /// [`retry::retry_after`]) and carried on the reply.
+    pub(crate) async fn send_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<RawReply, OnceFailure> {
+        // The flag AND the address that the request really goes to.
+        let url = self.endpoint.url(path);
+        if !self.endpoint.local || !endpoint::is_loopback(&url) {
+            return Err(OnceFailure::of(ApiError::Held));
+        }
+        if self.gate.as_ref().is_some_and(|open| !open()) {
+            return Err(OnceFailure::of(ApiError::Held));
+        }
+        let mut request = self
+            .direct
+            .request(method, url)
+            .basic_auth(&self.email, Some(self.token.expose()))
+            .header(header::ACCEPT, "application/json");
+        if let Some(body) = body {
+            request = request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.to_string());
+        }
+        let mut response = request.send().await.map_err(|error| {
+            let is_connect = error.is_connect();
+            OnceFailure {
+                error: map_transport(error),
+                is_connect,
+                after: None,
+            }
+        })?;
+        let status = response.status().as_u16();
+        let after = if matches!(status, 429 | 503) {
+            response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .and_then(|text| retry::retry_after(text, std::time::SystemTime::now()))
+        } else {
+            None
+        };
+        let mut bytes: Vec<u8> = Vec::new();
+        // The server has answered, so no failure from here on can mean "not sent".
+        while let Some(chunk) = response.chunk().await.map_err(|error| OnceFailure {
+            error: map_transport(error),
+            is_connect: false,
+            after,
+        })? {
+            if bytes.len() + chunk.len() > MAX_BODY_BYTES {
+                return Err(OnceFailure::of(ApiError::BadReply));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(RawReply {
+            status,
+            body: bytes,
+            retry_after: after,
+        })
     }
 
     async fn send(
@@ -332,6 +424,58 @@ impl Client {
     }
 }
 
+/// One answered write request: the status, the raw body (empty for 204) and
+/// the `Retry-After` wait Jira asked for on 429 or 503, if it could be read.
+#[derive(Clone)]
+pub(crate) struct RawReply {
+    /// The HTTP status.
+    pub status: u16,
+    /// The raw body. Empty for 204. Parsed by the caller, so 204, 201 and
+    /// 207 can be told apart.
+    pub body: Vec<u8>,
+    /// The wait Jira asked for, if any.
+    pub retry_after: Option<Duration>,
+}
+
+/// Never shows the body: it can hold comment text.
+impl std::fmt::Debug for RawReply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RawReply")
+            .field("status", &self.status)
+            .field("body_len", &self.body.len())
+            .field("retry_after", &self.retry_after)
+            .finish()
+    }
+}
+
+/// Why a [`Client::send_once`] call sent nothing, or read no answer. `error`
+/// is the same kind the read path reports. `is_connect` is reqwest's
+/// `is_connect()` at the time of the failure: true means the connection was
+/// refused before anything was sent (hyper reported a connect error), so the
+/// caller may report "not sent". Any other transport failure may have reached
+/// the server, so the caller must report "unclear". `after` carries a
+/// `Retry-After` wait read before the body broke.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OnceFailure {
+    /// The kind of failure.
+    pub error: ApiError,
+    /// True only if reqwest proved the connection failed before sending.
+    pub is_connect: bool,
+    /// The wait Jira asked for, if one was read.
+    pub after: Option<Duration>,
+}
+
+impl OnceFailure {
+    /// A failure with no connect proof and no wait.
+    pub(crate) fn of(error: ApiError) -> Self {
+        Self {
+            error,
+            is_connect: false,
+            after: None,
+        }
+    }
+}
+
 /// A failed try, and the wait that Jira asked for, if it asked.
 struct Failed {
     error: ApiError,
@@ -351,5 +495,65 @@ fn map_transport(error: reqwest::Error) -> ApiError {
         ApiError::BadReply
     } else {
         ApiError::Network
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn local_client(gate_open: bool) -> Client {
+        let endpoint =
+            crate::endpoint::resolve("https://example.atlassian.net", Some("http://127.0.0.1:1"))
+                .unwrap();
+        assert!(endpoint.local);
+        let gate: Gate = std::sync::Arc::new(move || gate_open);
+        Client::new(
+            endpoint,
+            "tester@example.com".to_owned(),
+            crate::secret::Secret::new("test-token".to_owned()),
+            Timeouts::default(),
+        )
+        .unwrap()
+        .with_gate(gate)
+    }
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    #[test]
+    fn send_once_refuses_a_real_endpoint_without_any_network() {
+        // No server exists: a refusal must come before any send (Held).
+        let endpoint = crate::endpoint::resolve("https://example.atlassian.net", None).unwrap();
+        assert!(!endpoint.local);
+        let client = Client::new(
+            endpoint,
+            "tester@example.com".to_owned(),
+            crate::secret::Secret::new("test-token".to_owned()),
+            Timeouts::default(),
+        )
+        .unwrap();
+        let failed = block_on(client.send_once(
+            Method::POST,
+            "/rest/api/3/issue/1/transitions",
+            Some(&serde_json::json!({})),
+        ))
+        .unwrap_err();
+        assert_eq!(failed.error, ApiError::Held);
+        assert!(!failed.is_connect, "no network proved anything");
+    }
+
+    #[test]
+    fn send_once_checks_the_gate_before_sending() {
+        let client = local_client(false);
+        let failed =
+            block_on(client.send_once(Method::GET, "/rest/api/3/myself", None)).unwrap_err();
+        assert_eq!(failed.error, ApiError::Held);
+        assert!(!failed.is_connect);
     }
 }

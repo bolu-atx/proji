@@ -56,14 +56,10 @@ pub fn resolve(site: &str, api_base: Option<&str>) -> Result<Endpoint, EndpointE
     if !matches!(url.scheme(), "http" | "https") {
         return Err(EndpointError::Invalid);
     }
-    let host = url.host_str().ok_or(EndpointError::Invalid)?;
+    url.host_str().ok_or(EndpointError::Invalid)?;
     // The URL parser already turns `127.1` and `0x7f.1` into dotted form. A
     // name such as `localhost` is not accepted: a hosts file can point it away.
-    let loopback = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<std::net::IpAddr>()
-        .is_ok_and(|ip| ip.is_loopback());
+    let loopback = loopback_host(&url);
     if !loopback {
         return Err(EndpointError::NotLoopback);
     }
@@ -79,4 +75,18 @@ pub fn resolve(site: &str, api_base: Option<&str>) -> Result<Endpoint, EndpointE
         base: url.origin().ascii_serialization(),
         local: true,
     })
+}
+fn loopback_host(url: &Url) -> bool {
+    url.host_str().is_some_and(|host| {
+        host.trim_start_matches('[')
+            .trim_end_matches(']')
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
+    })
+}
+
+/// Whether this full address goes to a loopback IP address. The write path checks the address it
+/// is about to use with this, and does not only trust [`Endpoint::local`].
+pub(crate) fn is_loopback(address: &str) -> bool {
+    Url::parse(address).is_ok_and(|url| loopback_host(&url))
 }
