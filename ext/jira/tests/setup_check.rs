@@ -113,6 +113,31 @@ fn a_good_setup_with_several_projects_passes() {
     );
     assert!(report.summary.contains("3 projects"), "{}", report.summary);
     assert_no_token(&report);
+    // The texts to draw: titles, status words and the labelled lines, with no account ID.
+    let titles: Vec<(&str, &str)> = report
+        .projects
+        .iter()
+        .map(|p| (p.title.as_str(), p.status.as_str()))
+        .collect();
+    assert!(
+        titles.iter().all(|(_, status)| *status == "Passed"),
+        "{titles:?}"
+    );
+    assert!(titles[0].0.ends_with("(APP)"), "{titles:?}");
+    let lines: Vec<(&str, &str)> = report
+        .details
+        .iter()
+        .map(|d| (d.label.as_str(), d.value.as_str()))
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("Site", "example.atlassian.net"),
+            ("Email", common::EMAIL),
+            ("Token from", "the JIRA_API_TOKEN setting")
+        ]
+    );
+    assert!(!format!("{:?}", report.details).contains("acc-1"));
     // Account first, then one request for each project. No field request.
     let paths: Vec<String> = server.requests().into_iter().map(|r| r.path).collect();
     assert_eq!(paths.len(), 4);
@@ -139,6 +164,9 @@ fn one_bad_project_does_not_hide_the_good_ones() {
     assert_eq!(codes(&report), [ProblemCode::ProjectNotFound]);
     assert!(report.projects[0].name.is_some() && report.projects[2].name.is_some());
     assert!(report.summary.contains("1 problem"), "{}", report.summary);
+    assert_eq!(bad.title, "NOPE");
+    assert_eq!(bad.status, "Problem");
+    assert_eq!(report.projects[0].status, "Passed");
 }
 
 #[test]
@@ -416,6 +444,10 @@ fn no_token_is_reported_with_the_projects_not_checked() {
             .all(|p| p.state == CheckState::NotChecked)
     );
     assert_eq!(report.site.as_deref(), Some("example.atlassian.net"));
+    assert!(report.projects.iter().all(|p| p.status == "Not checked"));
+    // The details name the site and the email, and no token source: none was found.
+    let labels: Vec<&str> = report.details.iter().map(|d| d.label.as_str()).collect();
+    assert_eq!(labels, ["Site", "Email"]);
     assert!(server.requests().is_empty());
 }
 

@@ -121,7 +121,9 @@ for dir in "${dirs[@]}"; do
     failed=$((failed + 1))
     failed_names="$failed_names $name"
   }
-  if [ ! -f "$conf_file" ] || [ ! -f "$dir/config.toml" ]; then
+  config_mode=""
+  [ ! -f "$conf_file" ] || config_mode="$(conf "$conf_file" config)"
+  if [ ! -f "$conf_file" ] || { [ "$config_mode" != none ] && [ ! -f "$dir/config.toml" ]; }; then
     fail "the folder has no scenario.conf or config.toml"
     continue
   fi
@@ -150,7 +152,7 @@ for dir in "${dirs[@]}"; do
   echo "=== $name"
   work="$(mktemp -d)"
   mkdir -p "$work/config" "$work/data"
-  cp "$dir/config.toml" "$work/config/config.toml"
+  [ "$config_mode" = none ] || cp "$dir/config.toml" "$work/config/config.toml"
   fixture_path="$here/fixtures/$fixture"
 
   # Job control gives each background job its own process group.
@@ -197,6 +199,8 @@ for dir in "${dirs[@]}"; do
       exit 97
     fi
     export PROJI_CONFIG_DIR="$work/config" PROJI_DATA_DIR="$work/data"
+    # The tests that open the real App.tsx refuse to start without this: they must run only here.
+    export PROJI_E2E=1
     export JIRA_API_BASE="http://127.0.0.1:$port"
     if [ "$token_mode" = "none" ]; then :; else export JIRA_API_TOKEN="$token"; fi
     # Shorter than the default 30 seconds, so a timeout scenario is quick.
@@ -236,8 +240,13 @@ for dir in "${dirs[@]}"; do
     --skip "$work/config/config.toml" "$work/nsh.log" "$work/mock.log" "$work/data" "$work/config" 2>&1)" \
     || problem="${problem:+$problem; }the fake token leaked:"$'\n'"$leaks"
   # config.toml is the input. It must not have changed.
-  cmp -s "$dir/config.toml" "$work/config/config.toml" \
-    || problem="${problem:+$problem; }config.toml was changed during the run"
+  if [ "$config_mode" = none ]; then
+    [ ! -e "$work/config/config.toml" ] \
+      || problem="${problem:+$problem; }a config.toml appeared in a run that has none"
+  else
+    cmp -s "$dir/config.toml" "$work/config/config.toml" \
+      || problem="${problem:+$problem; }config.toml was changed during the run"
+  fi
 
   if [ -z "$problem" ]; then
     echo "--- PASS $name"

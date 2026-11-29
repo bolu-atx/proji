@@ -5,9 +5,9 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data and keychain access can
 depend on it.
 
-**Status:** foundation, the action list and the app layout (title bar, rail,
-sidebar, main area, details pane and hint bar, with no view and an empty main
-area). Story 2.3 added Rust code for the settings file, the token and a mock
+**Status:** foundation, the action list, the app layout (title bar, rail,
+sidebar, main area, details pane and hint bar, with no view) and the Jira setup
+check, which the main area shows in place of a view. Story 2.3 added Rust code for the settings file, the token and a mock
 Jira connection. It compiles, but its tests have not been run. SQLite and sync do not exist yet in
 the app. The docs describe the target unless they say that something works today.
 
@@ -46,10 +46,16 @@ issue is one story. Do not start feature work without an agreed story.
 
 ```bash
 ./scripts/verify.sh          # required gate. The coordinator runs it at the end of each phase
-nsh run --background         # dev app, does not take keyboard focus
-nsh test --filter "<name>"   # matching UI and Rust tests
+scripts/safe-env.sh nsh run --background         # dev app, does not take keyboard focus
+scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
 ```
+
+The app checks the Jira setup when it starts: that can read the user's real config and keychain and
+contact their live Jira site. So run it or its tests only through `scripts/safe-env.sh` (empty temporary
+folders, no tokens, a dead local `JIRA_API_BASE`). Tests open the real `App.tsx` only through
+`openRealApp` (`src/setup/open-app.ts`). The gate enforces both. A normal launch by the user uses their
+real settings. See [docs/verification.md](docs/verification.md#safe-settings-for-anything-that-runs-the-app).
 
 The first builds are slow: allow up to 4 minutes for each. Later runs take
 seconds.

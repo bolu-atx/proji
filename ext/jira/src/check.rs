@@ -18,7 +18,9 @@ use crate::fields::check_start_field;
 use crate::folders::{self, Kind};
 use crate::keychain::{self, Keychain};
 use crate::problem::{self, Scope};
-use crate::report::{AccountReport, CheckState, Problem, ProjectReport, Report, StartFieldReport};
+use crate::report::{
+    self, AccountReport, CheckState, Problem, ProjectReport, Report, StartFieldReport,
+};
 use crate::token::command::Limits;
 use crate::token::{self, TOKEN_VAR, TokenError, TokenSource};
 
@@ -118,17 +120,15 @@ impl Failure {
         let start_field = config
             .as_ref()
             .and_then(|config| config.start_date_field.clone())
-            .map(|id| StartFieldReport {
-                id,
-                name: None,
-                state: CheckState::NotChecked,
-                problem: None,
-            });
+            .map(|id| StartFieldReport::new(id, None, CheckState::NotChecked, None));
+        let site = config.as_ref().and_then(|config| host_of(&config.site));
+        let email = config.as_ref().map(|config| config.email.clone());
         Report {
             ok: false,
             summary: format!("Setup is not complete. {}", self.problem.title),
-            site: config.as_ref().and_then(|config| host_of(&config.site)),
-            email: config.as_ref().map(|config| config.email.clone()),
+            details: report::details(site.as_deref(), email.as_deref(), None),
+            site,
+            email,
             token_source: None,
             account: None,
             projects,
@@ -139,13 +139,7 @@ impl Failure {
 }
 
 fn not_checked_project(key: &str) -> ProjectReport {
-    ProjectReport {
-        key: key.to_owned(),
-        id: None,
-        name: None,
-        state: CheckState::NotChecked,
-        problem: None,
-    }
+    ProjectReport::new(key.to_owned(), None, None, CheckState::NotChecked, None)
 }
 
 fn fail(problem: Problem, config: Option<Config>) -> Box<Failure> {
@@ -232,6 +226,11 @@ pub async fn run(prepared: Prepared) -> Report {
             return Report {
                 ok: false,
                 summary: format!("Jira check failed. {}", problems[0].title),
+                details: report::details(
+                    site.as_deref(),
+                    email.as_deref(),
+                    token_source.as_deref(),
+                ),
                 site,
                 email,
                 token_source,
@@ -241,12 +240,9 @@ pub async fn run(prepared: Prepared) -> Report {
                     .iter()
                     .map(|key| not_checked_project(key))
                     .collect(),
-                start_field: config.start_date_field.map(|id| StartFieldReport {
-                    id,
-                    name: None,
-                    state: CheckState::NotChecked,
-                    problem: None,
-                }),
+                start_field: config
+                    .start_date_field
+                    .map(|id| StartFieldReport::new(id, None, CheckState::NotChecked, None)),
                 problems,
             };
         }
@@ -270,23 +266,11 @@ pub async fn run(prepared: Prepared) -> Report {
     let mut projects = Vec::new();
     for (key, result) in config.projects.iter().cloned().zip(results) {
         projects.push(match result {
-            Ok(info) => ProjectReport {
-                key,
-                id: Some(info.id),
-                name: info.name,
-                state: CheckState::Passed,
-                problem: None,
-            },
+            Ok(info) => ProjectReport::new(key, Some(info.id), info.name, CheckState::Passed, None),
             Err(error) => {
                 let found = problem::api(error, Scope::Project(&key));
                 problems.push(found.clone());
-                ProjectReport {
-                    key,
-                    id: None,
-                    name: None,
-                    state: CheckState::Failed,
-                    problem: Some(found),
-                }
+                ProjectReport::new(key, None, None, CheckState::Failed, Some(found))
             }
         });
     }
@@ -305,26 +289,17 @@ pub async fn run(prepared: Prepared) -> Report {
                     | crate::fields::StartFieldCheck::WrongType { name } => Some(name.clone()),
                     crate::fields::StartFieldCheck::Missing => None,
                 };
-                StartFieldReport {
-                    id,
-                    name,
-                    state: if found.is_none() {
-                        CheckState::Passed
-                    } else {
-                        CheckState::Failed
-                    },
-                    problem: found,
-                }
+                let state = if found.is_none() {
+                    CheckState::Passed
+                } else {
+                    CheckState::Failed
+                };
+                StartFieldReport::new(id, name, state, found)
             }
             Err(error) => {
                 let found = problem::api(error, Scope::StartField);
                 problems.push(found.clone());
-                StartFieldReport {
-                    id,
-                    name: None,
-                    state: CheckState::Failed,
-                    problem: Some(found),
-                }
+                StartFieldReport::new(id, None, CheckState::Failed, Some(found))
             }
         }),
     };
@@ -343,6 +318,7 @@ pub async fn run(prepared: Prepared) -> Report {
     Report {
         ok,
         summary,
+        details: report::details(site.as_deref(), email.as_deref(), token_source.as_deref()),
         site,
         email,
         token_source,

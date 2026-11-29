@@ -20,7 +20,10 @@ const action = (id: string, keys: string[], extra: Partial<Action> = {}): Action
 test("the app's real action list passes every check", () => {
   // The layout gives the functions its actions call. The checks read only keys, contexts and IDs.
   const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
-  expect(checkActions(appActions(layout))).toEqual([]);
+  const setup = { isChecking: () => false, start() {} };
+  const list = appActions(layout, setup);
+  expect(list.map((a) => a.id)).toContain("setup.check");
+  expect(checkActions(list)).toEqual([]);
 });
 
 test("a good list passes: sequences, several keys, pane keys that say so", () => {

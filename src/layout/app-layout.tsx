@@ -5,7 +5,8 @@ import { appActions } from "../app-actions";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
 import type { Action, Context } from "../shortcuts/action";
-import { bindShortcuts } from "../shortcuts/bind";
+import { bindShortcuts, type Shortcuts } from "../shortcuts/bind";
+import type { SetupControls } from "../setup/setup-actions";
 import { IconButton } from "../ui/icon-button";
 import { Pane, PaneGroup } from "../ui/pane-group";
 import { AppTitleBar } from "../ui/title-bar";
@@ -19,12 +20,16 @@ import { DETAILS, MAIN_MIN, SIDEBAR } from "./sizes";
  * the hint bar. It also makes the action list's layout actions and binds the keys. A window shows
  * one. `views` are the views that work (none yet), `currentView` the one that shows, and
  * `mainContext` the action context of the main area (its view's). `actions` are the actions of the
- * views. `sidebar`, `details` and `children` (the main area) are what the panes show. */
+ * views. `setup` adds the setup action. `sidebar`, `details` and the main area are what the panes
+ * show: `main` builds the main area from the shortcuts (a button runs an action by ID), `children`
+ * is a main area that needs none. */
 export function AppLayout(props: {
   views: readonly RailView[];
   currentView: () => string | null;
   mainContext: () => Context;
   actions?: readonly Action[];
+  setup?: SetupControls;
+  main?: (shortcuts: Shortcuts) => JSX.Element;
   sidebar?: JSX.Element;
   details?: JSX.Element;
   children?: JSX.Element;
@@ -35,7 +40,7 @@ export function AppLayout(props: {
     mainContext: props.mainContext,
   });
   const shortcuts = bindShortcuts({
-    actions: [...appActions(layout.controls), ...(props.actions ?? [])],
+    actions: [...appActions(layout.controls, props.setup), ...(props.actions ?? [])],
     context: layout.context,
     layer: () => null,
   });
@@ -74,7 +79,7 @@ export function AppLayout(props: {
           </Pane>
           <Pane testID="pane:main" minSize={MAIN_MIN} class="bg-background">
             <PaneBody pane="main" label="Main" layout={layout}>
-              {props.children}
+              {props.main === undefined ? props.children : props.main(shortcuts)}
             </PaneBody>
           </Pane>
           <Pane
