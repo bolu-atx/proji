@@ -54,6 +54,7 @@ issue is one story. Do not start feature work without an agreed story.
 scripts/safe-env.sh nsh run --background         # dev app, does not take keyboard focus
 scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
+scripts/local-jira.sh        # mock Jira with a full made-up fixture + the packaged app "proji local" (never `nsh run`; docs/verification.md#local-jira)
 ```
 
 The app opens the user's real issue database, can start a sync and runs the setup check when a setup problem shows: that can read the user's
