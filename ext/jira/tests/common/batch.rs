@@ -88,6 +88,7 @@ pub fn batch(started: &str, issues: Vec<Issue>) -> Batch {
         context: Vec::new(),
         unavailable: Vec::new(),
         start_dates: Vec::new(),
+        priority_order: None,
     }
 }
 

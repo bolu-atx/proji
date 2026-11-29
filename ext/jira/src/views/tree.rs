@@ -6,7 +6,8 @@
 //! - A loop of parents is cut at the issue that is oldest in the sort order (the same one every
 //!   time). It becomes a top-level row with a warning. No issue is hidden.
 //! - Counts are the saved children that are in the view.
-//! - Siblings and top-level rows are oldest first.
+//! - Siblings and top-level rows follow the list's sort (oldest first by default). The sort never
+//!   moves an issue to another parent.
 //!
 //! Every step is linear in the number of issues. The walk down is iterative, so a deep tree
 //! cannot overflow the stack.
@@ -20,7 +21,7 @@ use crate::views::{INDENT, Layouted, MAX_LEVELS, ViewRow};
 const NOT_AVAILABLE: &str = "Parent not available";
 const LOOP: &str = "Parent loop: this issue is shown at the top level to break it";
 
-/// Builds the rows. `in_view` says which issues match the view. `closed` holds the IDs of the
+/// Builds the rows. `in_view` says which issues match the view and the filters. `closed` holds the IDs of the
 /// closed parents. `selected` is used to find the parent that hides it.
 pub fn layout(
     loaded: &Loaded,
@@ -28,8 +29,11 @@ pub fn layout(
     closed: &HashSet<&str>,
     selected: Option<&str>,
     ctx: &Ctx,
+    order: &[usize],
 ) -> Layouted {
     let nodes = &loaded.nodes;
+    // Loops are cut by the default order (created, oldest first), so the cut never depends on the
+    // sort that a person chose. `order` sorts the siblings.
     let rank = load::ranks(nodes);
     let index: HashMap<&str, usize> = nodes
         .iter()
@@ -107,9 +111,9 @@ pub fn layout(
             None => roots.push(i),
         }
     }
-    roots.sort_by_key(|&i| rank[i]);
+    roots.sort_by_key(|&i| order[i]);
     for list in &mut children {
-        list.sort_by_key(|&i| rank[i]);
+        list.sort_by_key(|&i| order[i]);
     }
 
     let counts = |p: usize| -> (usize, usize) {

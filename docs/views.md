@@ -91,7 +91,8 @@ must check these details again before using them.
 - Blocker markers follow [relationships.md](relationships.md). The epic is the
   nearest parent at the epic level. If Jira does not provide levels, show the
   top-level parent instead.
-- People can filter by epic, label and assignee, using story 4.3's filter code.
+- People can filter by epic, label and assignee, using story 4.3's filter code (`ext/jira/src/views/filter.rs`,
+  see [architecture.md](architecture.md#sort-and-filter-story-43)). Planning will need its own epic kind. Not built yet.
   With a filter on, totals show both the matching and full amounts.
 - Show sprint dates in this Mac's time zone. If a sprint has no dates, say so.
   Do not calculate days left without an end date.

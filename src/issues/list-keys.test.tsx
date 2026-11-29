@@ -5,11 +5,11 @@
 import { expect, test } from "nsh/test";
 import type { ViewQuery, ViewRead } from "jira";
 
-import { SAMPLES, sampleRead } from "./sample-data";
+import { listQuery, SAMPLES, sampleRead } from "./sample-data";
 import { createStandIn } from "./stand-in";
 import { hold, openList, selected, shownIds } from "./test-driver";
 
-const ALL_TREE: ViewQuery = { view: "all", layout: "tree", closed: [] };
+const ALL_TREE: ViewQuery = listQuery("all", "tree");
 const ids = (query: ViewQuery) => sampleRead(query).rows.map((row) => row.id);
 const last = <T,>(list: readonly T[]) => list[list.length - 1]!;
 
@@ -207,7 +207,7 @@ test("a failed or late read changes nothing on screen, and only the newest answe
   gates[0]!.resolve(sampleRead({ ...ALL_TREE, layout: "status" })); // late: dropped
   await app.waitUntil(() => stand.queries.length === 3);
   expect(app.shows("id:row:status:new:To Do")).toBe(false);
-  gates[1]!.resolve(sampleRead({ view: "project:2", layout: "tree", closed: [] }));
+  gates[1]!.resolve(sampleRead(listQuery("project:2", "tree")));
   await app.waitFor("id:row:30");
   expect(app.texts()).toContain("Operations");
   expect(app.shows("id:row:status:new:To Do")).toBe(false);

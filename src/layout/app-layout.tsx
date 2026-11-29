@@ -7,7 +7,7 @@ import { loadHintBar } from "../hint-bar-state";
 import { PaletteHost } from "../palette/host";
 import { createLayers } from "../palette/layers";
 import { HELP_ACTION_ID, paletteActions } from "../palette/palette-actions";
-import type { Action, Context } from "../shortcuts/action";
+import type { Action, Context, Layer } from "../shortcuts/action";
 import { bindShortcuts, type Shortcuts } from "../shortcuts/bind";
 import type { SetupControls } from "../setup/setup-actions";
 import { IconButton } from "../ui/icon-button";
@@ -31,6 +31,9 @@ export function AppLayout(props: {
   currentView: () => string | null;
   mainContext: () => Context;
   actions?: readonly Action[];
+  /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
+   * the palette or the help comes before it. */
+  layer?: () => Layer | null;
   setup?: SetupControls;
   main?: (shortcuts: Shortcuts, focusMain: () => void) => JSX.Element;
   sidebar?: JSX.Element;
@@ -51,7 +54,8 @@ export function AppLayout(props: {
   const shortcuts = bindShortcuts({
     actions,
     context: layout.context,
-    layer: layers.layer,
+    // The palette or the help first, then the menus of the view.
+    layer: () => layers.layer() ?? props.layer?.() ?? null,
   });
   loadHintBar();
 

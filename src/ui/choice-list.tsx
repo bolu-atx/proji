@@ -1,0 +1,100 @@
+import { Text, View } from "nsh";
+import { Command, type CommandRef } from "nsh/base";
+
+import { Icon } from "./icon";
+
+/** One row of a [`ChoiceList`]. `label` is what screen readers say (it does not say that the row is
+ * checked: NSH adds that from `checked`). `text`, `detail` and `end` are what the row draws. */
+export interface ChoiceItem {
+  id: string;
+  label: string;
+  text: string;
+  detail?: string | null;
+  end?: string | null;
+  checked: boolean;
+  disabled?: boolean;
+}
+
+/** A list of choices to pick from, on `nsh/base`'s `Command`: Up and Down move, Return and a press
+ * choose, and a search field filters. It looks like nothing by itself: this file styles it.
+ *
+ * `marks` says how a checked row looks: `"box"` is a check box (several rows can be on), `"tick"` a
+ * tick (one row is on), `"none"` nothing (a list of steps). A checked row has a mark and screen
+ * readers say it is checked, so color is not the only sign. The caller answers the search itself
+ * (`onQuery`): the rows are what it sends, never filtered here. */
+export function ChoiceList(props: {
+  testID: string;
+  label: string;
+  items: ChoiceItem[];
+  marks: "box" | "tick" | "none";
+  onSelect: (id: string) => void;
+  /** Escape with no search text: close or go back. */
+  onCancel: () => void;
+  searchable?: boolean;
+  query?: string;
+  onQuery?: (text: string) => void;
+  placeholder?: string;
+  empty?: string;
+  footer?: string | null;
+  loading?: boolean;
+  autoFocus?: boolean;
+  ref?: (ref: CommandRef) => void;
+}) {
+  // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
+  // row is made. The state is drawn by `group-checked:` classes.
+  const find = (id: string) => props.items.find((item) => item.id === id);
+  return (
+    <Command
+      testID={props.testID}
+      ref={props.ref}
+      accessibilityLabel={props.label}
+      searchAccessibilityLabel={props.placeholder ?? props.label}
+      items={props.items.map((item) => ({ id: item.id, label: item.label, disabled: item.disabled === true, checked: item.checked }))}
+      searchable={props.searchable === true}
+      filterable={false}
+      query={props.searchable === true ? (props.query ?? "") : undefined}
+      placeholder={props.placeholder}
+      autoFocus={props.autoFocus}
+      loading={props.loading}
+      separator={false}
+      searchBarClass="border-b border-border px-2"
+      searchClass="h-8 text-[13px] text-foreground placeholder:text-muted-foreground"
+      listClass="max-h-64 p-1"
+      itemClass="group h-8 flex-row items-center gap-2 rounded-sm px-2 focus:bg-accent disabled:opacity-50"
+      renderItem={(entry) => (
+        <View class="flex-1 flex-row items-center gap-2">
+          <If when={props.marks === "box"}>
+            <View class="size-4 items-center justify-center rounded border border-input bg-background group-checked:border-primary group-checked:bg-primary">
+              <View class="opacity-0 group-checked:opacity-100">
+                <Icon name="check" tone="primary" small />
+              </View>
+            </View>
+          </If>
+          <If when={props.marks === "tick"}>
+            <View class="size-4 items-center justify-center">
+              <View class="opacity-0 group-checked:opacity-100">
+                <Icon name="check" tone="foreground" small />
+              </View>
+            </View>
+          </If>
+          <Text class="flex-1 truncate text-[13px] text-foreground">{find(entry.id)?.text ?? entry.label}</Text>
+          <If when={find(entry.id)?.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
+          <If when={find(entry.id)?.end}>{(end) => <Text class="text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
+        </View>
+      )}
+      onSelect={(event) => props.onSelect(event.id)}
+      onQueryChange={(event) => props.onQuery?.(event.query)}
+      onCancel={props.onCancel}
+      empty={<Text class="px-3 py-2 text-xs text-muted-foreground">{props.empty ?? ""}</Text>}
+      footer={
+        <If when={props.footer}>
+          {(text) => (
+            <View class="border-t border-border px-3 py-1.5">
+              <Text testID={`${props.testID}:note`} class="text-xs leading-4 text-muted-foreground">{text()}</Text>
+            </View>
+          )}
+        </If>
+      }
+    />
+  );
+}

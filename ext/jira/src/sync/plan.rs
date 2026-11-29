@@ -79,6 +79,8 @@ mod tests {
             updated: updated.map(str::to_owned),
             due: DateField::Absent,
             start: DateField::Absent,
+            priority: Field::Absent,
+            versions: Field::Absent,
         }
     }
 

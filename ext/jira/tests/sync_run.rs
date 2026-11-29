@@ -72,6 +72,8 @@ fn a_first_sync_reads_every_page_of_every_project_with_no_row_cap() {
             "updated",
             "labels",
             "assignee",
+            "priority",
+            "fixVersions",
             CF1,
         ] {
             assert!(

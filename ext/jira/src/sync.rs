@@ -41,6 +41,8 @@ pub enum Where {
     Search(String),
     /// A lookup of issues by ID (parents, or dates after a start field change).
     Lookup,
+    /// The read of the site's priority order.
+    Priorities,
 }
 
 /// Why a sync did not save anything.
