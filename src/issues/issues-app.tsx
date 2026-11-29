@@ -15,6 +15,7 @@ import type { RailView } from "../layout/rail";
 import { createSetupCheck } from "../setup/setup-state";
 import { IssueDetails } from "./details";
 import { issueActions } from "./issue-actions";
+import { relationsActions } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
 import { IssuesSidebar } from "./sidebar";
@@ -47,19 +48,27 @@ export function IssuesApp(props: {
       setup.controls.start();
     });
   });
-  const actions = issueActions({
-    ...issues.controls,
-    hasIssue: issues.hasIssue,
-    canToggle: issues.canToggle,
-    canSync: issues.canSync,
-    canRefresh: issues.canRefresh,
-    hasFilters: issues.hasFilters,
-  });
+  const actions = [
+    ...issueActions({
+      ...issues.controls,
+      hasIssue: issues.hasIssue,
+      hasTarget: issues.hasTarget,
+      canToggle: issues.canToggle,
+      canSync: issues.canSync,
+      canRefresh: issues.canRefresh,
+      hasFilters: issues.hasFilters,
+    }),
+    ...relationsActions(issues.shown),
+  ];
   return (
     <AppLayout
       views={VIEWS}
       currentView={() => "issues"}
       mainContext={() => "list"}
+      detailsContext={() => (issues.shown.focused() ? "relations" : "details")}
+      onContext={(context) => {
+        issues.focus.context = context;
+      }}
       actions={actions}
       layer={issues.filter.layer}
       setup={{ ...setup.controls, again: props.onSetupAgain }}

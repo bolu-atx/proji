@@ -11,15 +11,17 @@ import { Application } from "nsh/desktop";
 import { Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, Layout, StartResult, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
+import type { Context } from "../shortcuts/action";
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, loadChoices, saveClosed, saveLayout, saveView } from "./choices";
 import { createDetails, type DetailsSession } from "./details-state";
 import { createListFilter } from "./list-filter-state";
+import { createShown, type RelationsSession } from "./relations-state";
 import { createReader } from "./read-loop";
 import { preserveAnchor, reveal } from "./scroll-hooks";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession {
+export interface SessionLike extends DetailsSession, RelationsSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
@@ -60,7 +62,7 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
   let scrollToSelection = false;
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window sets this: it moves the keyboard focus to the list. */
-  const focus = { main: () => {}, details: () => {} };
+  const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "list" };
 
   const rows = computed<readonly ViewRow[]>(() => read()?.rows ?? []);
   const index = computed(() => {
@@ -76,15 +78,41 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     const at = id === null ? undefined : index().get(id);
     return at === undefined ? null : (rows()[at] ?? null);
   });
-  /** The details pane (story 4.1): the selected issue's saved and fresh details, from Rust. */
+  const selectedIssueId = computed<string | null>(() => {
+    const row = selectedRow();
+    return row !== null && row.kind === "issue" ? row.id : null;
+  });
+  /** The issue the details pane shows and its relationships (story 4.2). It follows the selection, but an entry
+   * opened in the pane can show an issue that the list does not (`relations-state.ts`). */
+  const shown = createShown({
+    session: () => session,
+    selected: selectedIssueId,
+    revision: () => read()?.revision ?? 0,
+    showInList,
+    focusDetails: () => focus.details(),
+  });
+  /** The details pane (story 4.1): the shown issue's saved and fresh details, from Rust. */
   const details = createDetails({
     session: () => session,
-    target: () => {
-      const row = selectedRow();
-      return row !== null && row.kind === "issue" ? row.id : null;
-    },
+    target: shown.id,
     revision: () => read()?.revision ?? 0,
   });
+  const rowOf = (id: string): ViewRow | null => {
+    const at = index().get(id);
+    return at === undefined ? null : (rows()[at] ?? null);
+  };
+  /** True while the details pane (or its relationships) has the keyboard focus. */
+  const inDetails = () => focus.context() === "details" || focus.context() === "relations";
+  /** The issue that "Cmd+R", "Open in Jira" and "Copy issue key" act on: the shown issue when the details have the focus, the selected row when
+   * the list does. */
+  const targetId = (of?: "shown"): string | null => (of === "shown" || inDetails() ? shown.id() : selectedIssueId());
+  const targetKey = (of?: "shown"): string | null => {
+    const id = targetId(of);
+    if (id === null) return null;
+    const row = rowOf(id);
+    if (row !== null) return row.key;
+    return shown.id() === id ? (shown.relations()?.subject.openKey ?? shown.provisional()?.openKey ?? null) : null;
+  };
   const attention = computed(() => read()?.attention ?? null);
   const needsSetup = computed(() => attention()?.setup === true);
   const mode = computed<Mode>(() => {
@@ -266,10 +294,40 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
 
   function select(id: string) {
     selectedId.set(id);
+    // A press on the selected row shows it again, also when the pane shows an issue that is not in the list.
+    const at = untracked(index).get(id);
+    const row = at === undefined ? undefined : untracked(rows)[at];
+    shown.fromSelection(row?.kind === "issue" ? row.id : null);
   }
   function selectAndShow(id: string) {
-    selectedId.set(id);
+    select(id);
     void reveal(id);
+  }
+
+  /** The pane opened issue `id`. If the rows show it, select it. If it is under closed rows (`ancestors` are the
+   * parents above it) and opening them makes it show, open them as a person would (saved, or the
+   * filter's temporary rows while a filter is on). Never changes a filter. Gives false, and changes nothing, if the
+   * view cannot show it. */
+  async function showInList(id: string, ancestors: readonly string[]): Promise<boolean> {
+    if (untracked(index).has(id)) {
+      selectAndShow(id);
+      return true;
+    }
+    const open = session;
+    const now = untracked(ids);
+    if (open === null || !now.some((one) => ancestors.includes(one))) return false;
+    const next = now.filter((one) => !ancestors.includes(one));
+    const trial: ViewQuery = { ...query(), selected: id, selectedIndex: null, ...(untracked(listFilter.active) ? { filterClosed: next } : { closed: next }) };
+    try {
+      const result = await open.readView(trial);
+      if (closed || !result.rows.some((row) => row.id === id)) return false;
+    } catch {
+      return false;
+    }
+    scrollToSelection = true;
+    select(id);
+    setClosed(next);
+    return true;
   }
 
   /** Whether a sync can start now: see `canSync` in the result. */
@@ -351,7 +409,11 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       if (open === null) return;
       // Cmd+R also refreshes the open issue, once, and does it when no sync can start (a full sync
       // runs or is queued). A sync starts only if `canSync`, so there is never a second one.
-      details.refresh();
+      const id = untracked(targetId);
+      if (id !== null) {
+        if (id === untracked(shown.id)) details.refresh();
+        else void open.refreshDetails(id, true).catch(() => {});
+      }
       if (!canSync()) return;
       try {
         const result = await open.startSync();
@@ -368,18 +430,23 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     },
     /** Enter in the list: the keyboard focus goes to the details pane. */
     openDetails() {
-      if (untracked(selectedRow)?.kind === "issue") focus.details();
+      const id = untracked(selectedIssueId);
+      if (id === null) return;
+      shown.fromSelection(id);
+      shown.record(); // opened on purpose: a step of the history at once
+      focus.details();
     },
     /** Esc in the details pane: the keyboard focus goes back to the list. */
     closeDetails() {
       focus.main();
     },
-    async openInJira() {
-      const row = untracked(selectedRow);
-      if (row === null || row.kind !== "issue") return;
+    /** `of: "shown"`: the pane's own button, always for the shown issue. */
+    async openInJira(of?: "shown") {
+      const key = untracked(() => targetKey(of));
+      if (key === null) return;
       let url: string;
       try {
-        url = await Views.issueUrl(row.key);
+        url = await Views.issueUrl(key);
       } catch (error) {
         say(message(error)); // Rust's sentence
         return;
@@ -390,18 +457,18 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
       } catch {
         opened = false;
       }
-      say(Views.resultText("openInJira", row.key, opened));
+      say(Views.resultText("openInJira", key, opened));
     },
-    async copyKey() {
-      const row = untracked(selectedRow);
-      if (row === null || row.kind !== "issue") return;
+    async copyKey(of?: "shown") {
+      const key = untracked(() => targetKey(of));
+      if (key === null) return;
       let copied = false;
       try {
-        copied = (await Clipboard.writeText(row.key)) !== "failed";
+        copied = (await Clipboard.writeText(key)) !== "failed";
       } catch {
         copied = false;
       }
-      say(Views.resultText("copyKey", row.key, copied));
+      say(Views.resultText("copyKey", key, copied));
     },
   };
 
@@ -434,7 +501,11 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
     setWidth: (next: number) => width.set(next),
     focus,
     /** Whether the keys of a row can run: there is a selected row of that kind. */
-    hasIssue: () => selectedRow()?.kind === "issue",
+    hasIssue: () => selectedIssueId() !== null,
+    /** Whether "Open in Jira" and "Copy issue key" can run: the issue they act on has a key. */
+    hasTarget: () => targetKey() !== null,
+    /** Whether the pane's own buttons can run: the shown issue has a key. */
+    hasShownKey: () => targetKey("shown") !== null,
     /** Whether "Clear filters" can run: a filter is on. */
     hasFilters: () => listFilter.active(),
     canToggle: () => selectedRow()?.canOpen === true,
@@ -444,8 +515,14 @@ export function createIssues(options: { open: () => Promise<SessionLike> }) {
      * Not: no status yet, the store is closed, a full sync runs, or one is queued already. */
     canSync,
     /** Whether an issue is open in the pane, so that Cmd+R can refresh it. */
-    canRefresh: () => details.canRefresh(),
+    canRefresh: () => targetId() !== null,
     details,
+    /** The shown issue, its relationships and the history (story 4.2). */
+    shown,
+    /** The row of an ID in the rows on screen, or `null`. */
+    rowOf,
+    /** Whether the rows on screen have this issue. */
+    inRows: (id: string) => index().has(id),
   };
 }
 

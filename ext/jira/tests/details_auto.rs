@@ -55,6 +55,7 @@ fn fresh(fetched: Option<u64>, issue: Option<u64>, with: Option<u64>) -> Freshne
     Freshness {
         account_id: Some("acc-1".to_owned()),
         issue_saved: true,
+        link_end: false,
         issue_updated: issue.map(utc_stamp),
         fetched_at: fetched.map(utc_stamp),
         details_updated: with.map(utc_stamp),

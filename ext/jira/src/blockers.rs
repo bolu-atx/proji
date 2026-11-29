@@ -175,7 +175,7 @@ pub(crate) fn cmp_keys(a: &str, b: &str) -> Ordering {
 
 /// The fixed order of blocker lists: by key, then by ID. An unknown key goes
 /// last, whatever its ID.
-fn cmp_ends(a: &EndRef, b: &EndRef) -> Ordering {
+pub fn cmp_ends(a: &EndRef, b: &EndRef) -> Ordering {
     match (&a.key, &b.key) {
         (None, None) => a.id.cmp(&b.id),
         (None, Some(_)) => Ordering::Greater,
