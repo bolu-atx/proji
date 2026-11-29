@@ -188,6 +188,14 @@ have no style. Build shadcn-style versions in `src/ui/`:
   texts use the one rich text component: 13 on a 20 line, headings semibold, no images, math, alerts or raw HTML. The pane is a
   focusable `List` with the focus outline of the panes. Scroll position: kept for a refresh, top for a new issue. Tokens used:
   `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`.
+- The relationships (story 4.2, written, not run) are rows of the same list, after the properties and before the description (the
+  mockups do not show the details pane). A section has a medium-weight title (and a done count with a tooltip, a muted summary
+  line, a warning line with an icon for a loop). An entry is a row of 28 points or more: the status icon, the key in
+  `muted-foreground`, the title (one line, shortened), then a muted line with the status name and, for a blocker, the state in
+  words (`Open`, `Done`, `Not known whether it is done`) in `foreground`, then the lines for an issue that is not saved. The
+  cursor is `bg-accent` plus a 2 point `primary` bar at the left edge, so colour is not the only sign. Group titles of "Other
+  links" are small, medium weight, `muted-foreground`. Back and Forward are outline buttons next to "Open in Jira", disabled
+  without a step. Tokens: `accent`, `primary`, `muted-foreground`, `foreground`, `warning`, `status-*`.
 - Do not hide important actions until hover. Icon-only buttons need a tooltip
   and an accessible name. The tooltip includes the shortcut, if there is one.
 
