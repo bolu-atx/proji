@@ -280,6 +280,53 @@ unmapped status, an exceeded column limit, every estimate shape and epics with s
 **No scenario reads these routes yet:** the app does not send board requests until story 7.2, so only the two
 must-fail cases below use them. **None of this has been run.**
 
+**The mock server for the writes (stories 8.1 to 8.4, written, not run).** The write routes live in
+`scripts/e2e/mock_writes.py`, which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist
+**only if the fixture has a `"writes"` object**: without it every one of them is an unknown request, so
+every existing fixture and scenario behaves exactly as before. A live Jira write is not approved; this
+mock only accepts the requests of the local-test-server client (`ext/jira/src/writes/`).
+
+| Route | Query names or body |
+| --- | --- |
+| `GET /rest/api/3/issue/<ID>/transitions` | `expand=transitions.fields`, exactly |
+| `GET /rest/api/3/user/assignable/search` | `issueId`, `query`, `maxResults` (1 to 50), `startAt`, each once |
+| `POST /rest/api/3/issue/<ID>/transitions` | `{"transition":{"id":"<change ID>"}}` |
+| `PUT /rest/api/3/issue/<ID>/assignee` | `{"accountId":"<account ID>"}` or `{"accountId":null}` |
+| `POST /rest/api/3/issue/<ID>/comment` | `{"body": <ADF document>}` |
+| `POST /rest/agile/1.0/sprint/<S>/issue` | `issues`, and at most one of `rankBeforeIssue` and `rankAfterIssue` |
+| `POST /rest/agile/1.0/backlog/issue` | `issues` only |
+| `POST /rest/agile/1.0/backlog/<B>/issue` | like the sprint route |
+| `POST /rest/agile/1.0/board/<B>/issue` | like the sprint route |
+| `PUT /rest/agile/1.0/issue/rank` | like the sprint route, with exactly one anchor |
+
+The comment page is the existing `GET /rest/api/3/issue/<ID>/comment` route, so a posted comment appears
+in it. A key instead of an ID, an unknown or missing body key, an unknown change or account, an empty or
+over-long comment, a non-document body, more than 50 issues, a repeated issue, and both rank anchors (or,
+for the rank route, none) are a 400 **and** an `unknown mock request:` line, so the runner fails the
+scenario. A well-formed request for a missing issue, board, sprint or change is a 404, as Jira answers.
+A successful write changes the fixture in memory, so later reads, searches, delta syncs and board lists
+show it; it sets `updated` (and, after a status change, `changed`), keeps one issue in at most one sprint
+or backlog across boards, and keeps rank order in the lists that hold the anchor. The same comment twice
+makes two comments with new IDs. The fixture's optional `writes` section holds the transitions (an issue
+may have its own list), the assignable people and the first new comment ID. A change with a screen or a
+required field without a default value "needs fields"; one with `isAvailable: false` is refused. The
+fixture is `fixtures/jira-writes.json`: one change that needs no fields, two that need fields, one that
+is not available, two people with the same name (one inactive), a person with no account ID, comments,
+and a Scrum board with two active and two future sprints and a backlog.
+
+Scenario rules work here with the existing keys (`status`, `body`, `headers`, `times`, `delay`,
+`bad_json`, `when`, which may name `issue`, `board` or `sprint`) and three write keys: `apply: false`
+validates and changes nothing (for a chosen status, a 429 or 503 with `Retry-After`, or a redirect),
+`drop: true` closes the connection with no reply (after applying, or with `apply: false` before),
+and `partial: {"<id>": <status>}` answers 207 with one entry per issue and applies only the 200s.
+A rule with `delay` applies the write and answers late. Every write that reached the module is kept in
+memory with `GET /__e2e/writes` (test control, no sign-in): `seq`, `method`, `path`, `kind`, `at`,
+`status`, `applied`, `dropped`, `issues`, `applied_issues`, `body_len` and `body_sha256`. It never holds
+the Authorization header, the token, an email, a name or any body text, so a scenario can check that
+each write was sent exactly once. Its unit tests are `scripts/e2e/mock_writes_test.py` (not in the gate).
+**No scenario uses these routes yet:** the app sends no write before story 8.1. **None of this has been
+run.**
+
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
 
