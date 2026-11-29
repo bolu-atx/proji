@@ -70,7 +70,8 @@ seconds.
 | `src/app-actions.ts` | The app's action list |
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
-| `src/hint-bar.tsx` | Hint bar. `src/ui/kbd.tsx` is `Kbd` |
+| `src/hint-bar.tsx` | Hint bar, with its `?` that opens the help. `src/ui/kbd.tsx` is `Kbd` |
+| `src/palette/` | The command palette (`Cmd+K`) and the shortcut help (`?`): their two actions, the layers they open, the rows made from the action list, and the one place where a chosen action runs |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |
