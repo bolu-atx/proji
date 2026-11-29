@@ -35,6 +35,7 @@ pub mod timeline;
 pub mod timeline_view;
 pub mod token;
 pub mod views;
+pub mod writes;
 
 pub use onboarding::{Onboarding, OnboardingSession};
 pub use setup::Setup;
