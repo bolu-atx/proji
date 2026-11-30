@@ -30,7 +30,7 @@ import { settingsActions, SETTINGS_OPEN_ID } from "../settings/settings-actions"
 import { SettingsMain } from "../settings/settings-screen";
 import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
-import { boardActions, type BoardControls } from "../boards/board-actions";
+import { boardActions, moveActions, type BoardControls } from "../boards/board-actions";
 import { createBoardChoice } from "../boards/board-state";
 import { createPlanning } from "../boards/planning-state";
 import { PlanningMain } from "../boards/planning-main";
@@ -326,6 +326,17 @@ export function IssuesApp(props: {
   const actions = [
     ...issueActions(controls),
     ...boardActions(boards),
+    ...moveActions({
+      toggleSelect: planning.toggleSelect,
+      canToggleSelect: planning.canToggleSelect,
+      openMoveTo: planning.controls.openMoveTo,
+      canMoveTo: planning.canMoveTo,
+      moveUp: planning.controls.moveUp,
+      moveDown: planning.controls.moveDown,
+      moveFirst: planning.controls.moveFirst,
+      moveLast: planning.controls.moveLast,
+      canMove: planning.canMove,
+    }),
     ...relationsActions(relations),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
     ...settingsActions(settings, { leaveTo: () => {} }),

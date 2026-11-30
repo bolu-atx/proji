@@ -11,6 +11,8 @@ import type {
   ChoiceList,
   IssueFacts,
   PlanItem,
+  PlanningMove,
+  PlanningMoveRequest,
   PlanningQuery,
   PlanningRead,
   SprintQuery,
@@ -30,6 +32,8 @@ export interface BoardsSession {
   planningStep(request: BoardStepRequest): BoardStepResult;
   planningFacts(issue: string): IssueFacts | null;
   planningChoices(query: BoardChoicesQuery): ChoiceList;
+  /** Builds the request that `moveIssues` sends for the selected Planning rows (story 8.4). From memory: never async. */
+  planningMove(request: PlanningMoveRequest): PlanningMove;
   prepareSprint(query: SprintQuery): Promise<SprintRead>;
   sprintCard(id: string): BoardCard | null;
   sprintStep(request: BoardStepRequest): BoardStepResult;

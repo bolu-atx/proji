@@ -43,13 +43,19 @@ function Header(props: Props & { group: () => BoardGroup }) {
 
 function Issue(props: Props & { row: () => BoardRow }) {
   const selected = () => props.planning.selectedId() === props.id();
+  const chosen = () => props.planning.isSelected(props.id());
+  const label = () => (chosen() ? `${props.row().name}. Selected for the move.` : props.row().name);
+  const toggle = () => {
+    props.planning.select(props.id());
+    props.planning.toggleSelect();
+  };
   return (
     <View
       testID={`row:${props.id()}`}
       role="treeitem"
-      accessibilityLabel={props.row().name}
+      accessibilityLabel={label()}
       accessibilityLevel={2}
-      accessibilityState={{ selected: selected() }}
+      accessibilityState={{ selected: selected() || chosen() }}
       class="flex-row items-center gap-2 px-4"
       classList={{ "bg-accent": selected(), "hover:bg-accent/50": !selected(), "opacity-60": props.row().unavailable }}
       style={{ height: PLAN_H }}
@@ -58,11 +64,26 @@ function Issue(props: Props & { row: () => BoardRow }) {
       <If when={selected()}>
         <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
       </If>
+      <If when={!props.row().unavailable}>
+        <View
+          testID={`select:${props.id()}`}
+          role="checkbox"
+          accessibilityLabel={chosen() ? "Remove this row from the move" : "Add this row to the move"}
+          accessibilityState={{ selected: chosen() }}
+          class="size-5 items-center justify-center rounded-sm border border-border"
+          classList={{ "border-primary": chosen() }}
+          onPress={toggle}
+        >
+          <If when={chosen()}>
+            <Icon name="check" small />
+          </If>
+        </View>
+      </If>
       <If when={props.row().unavailable} else={<StatusIcon kind={props.row().statusKind} />}>
         <Icon name="circle-question-mark" tone="muted" />
       </If>
       <Text class="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
-      <Text class="flex-1 truncate text-[13px] text-foreground">{props.row().title}</Text>
+      <Text class="flex-1 truncate text-[13px] text-foreground">{props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`}</Text>
       <Markers row={props.row} fixedSlot={false} />
       <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
       <Text testID={`estimate:${props.id()}`} class="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().points ?? ""}</Text>

@@ -538,3 +538,51 @@ pub struct BoardChoicesQuery {
     /// The search text.
     pub text: String,
 }
+
+/// What to do with the selected rows of one Planning group (story 8.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PlanningMoveKind {
+    /// Past the next issue above, in the full order of the group.
+    Up,
+    /// Past the next issue below, in the full order of the group.
+    Down,
+    /// To the top of the group.
+    First,
+    /// To the bottom of the group.
+    Last,
+    /// To another group of the same board.
+    Place,
+}
+
+/// What TSX asks `planning_move` for: the prepared Planning answer this selection was seen on,
+/// the selected row IDs (`<group>/<issue>`) and what to do. For `Place`, `to_place` holds the
+/// target place (`backlog` or `sprint-<ID>`); otherwise it is `None`.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PlanningMoveRequest {
+    /// The prepared number.
+    pub prepared: u32,
+    /// The revision of the saved data that the rows were seen on.
+    pub revision: u32,
+    /// The selected row IDs, in any order.
+    pub rows: Vec<String>,
+    /// What to do.
+    pub kind: PlanningMoveKind,
+    /// The target place, for `Place` only.
+    pub to_place: Option<String>,
+}
+
+/// The answer of `planning_move`: either a request for `moveIssues`, or ready words that say why
+/// not. TSX sends `request` with `moveIssues`, or shows the words. Nothing is sent by this call.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PlanningMove {
+    /// The prepared data is old: read again. The words say so.
+    pub stale: bool,
+    /// The request for `moveIssues`, if one was built.
+    pub request: Option<crate::moves_view::IssueMoveRequest>,
+    /// A short title.
+    pub title: String,
+    /// What to do next.
+    pub what_to_do: String,
+    /// The name for screen readers.
+    pub screen_name: String,
+}

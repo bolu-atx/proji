@@ -1193,17 +1193,22 @@ it is not restored, and is kept and never sent; the app never wrote one, so no m
 
 **What boards show for an open move (Rust half, written, not run).** Planning rows (`BoardRow.move_note`) and
 Sprint cards (`BoardCard.move_note`) carry the words, and the screen reader names hold the same string. The wire
-adds nothing else for TSX logic: each Planning group carries its exact `place` (`backlog` or `sprint-<ID>`) for
-`moveIssues`' `from_places` and `to_place` (every Planning group is active, future or backlog, so every group can
-be a target and none is closed), and each Sprint lane carries its `status_ids` for `columnMoves`. The existing
-`IssueMoveRequest` fields (`board`, `issues`, `from_places`, `to_place`, `before`, `after`) already say the rest:
-TSX takes the row's group `place` for each issue's `from_places`, the target group's `place` for `to_place`, and
-the neighbour issue IDs in the target list for `before`/`after`; for a column move TSX sends the issue with the
-lane's `status_ids` to `columnMoves` and runs the chosen entry with `changeStatus`.
+adds one call for TSX logic: `planningMove` (a sync `Session` member, from memory, in
+`agile_view/planning_move.rs`) takes the prepared number, the revision, the selected row IDs and what to do
+(`up`, `down`, `first`, `last`, or a target `place`) and returns either an `IssueMoveRequest` for `moveIssues`
+or ready words that say why not. It uses the full synced order of the group, INCLUDING rows that filters or
+closed groups hide; several issues move as one block in their synced order; the anchor is always a visible
+issue outside the block; a place move carries no anchor (it lands at the end of the target group). Each
+Planning group carries its exact `place` (`backlog` or `sprint-<ID>`) for `from_places` and `to_place` (every
+Planning group is active, future or backlog, so every group can be a target and none is closed), and each
+Sprint lane carries its `status_ids` for `columnMoves`; for a column move TSX sends the issue with the lane's
+`status_ids` to `columnMoves` and runs the chosen entry with `changeStatus` and the same list number.
 A `Done` move row is pruned like a `Done` status change (after a week, once `needed_for_display` is false for its
 board), and a terminal message lives until dismissed; nothing else drops an open move.
 
-**Not done:** the TSX menus, an end-to-end scenario, and running any of it.
+**Not done:** the Sprint column-move menus, the full answer flow (per-issue results, check/close/dismiss by local
+ID), an end-to-end scenario, and running any of it. Planning has its selection, keys, "Move to…" menu and a
+minimal send path (one request at a time, the summary as words, the boards read again), written, not run.
 
 ## Reference code in ghit
 

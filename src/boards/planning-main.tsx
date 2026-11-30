@@ -6,6 +6,7 @@ import { IconButton } from "../ui/icon-button";
 import type { Shortcuts } from "../shortcuts/bind";
 import { BoardBanner, BoardBar, BoardChips } from "./board-bar";
 import { BoardStates } from "./board-states";
+import { MoveMenu } from "./move-menu";
 import { PlanList } from "./plan-list";
 import type { Planning } from "./planning-state";
 
@@ -25,6 +26,7 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
           <View role="group" accessibilityLabel="Groups and filter" class="flex-row items-center gap-1">
             <IconButton testID="close-all" icon="chevrons-down-up" label={shortcuts.labelOf("list.closeAll")} keys={shortcuts.keyOf("list.closeAll")} disabled={planning.mode() !== "ready"} onPress={() => shortcuts.run("list.closeAll")} />
             <IconButton testID="open-all" icon="chevrons-up-down" label={shortcuts.labelOf("list.openAll")} keys={shortcuts.keyOf("list.openAll")} disabled={planning.mode() !== "ready"} onPress={() => shortcuts.run("list.openAll")} />
+            <MoveMenu planning={planning} shortcuts={shortcuts} />
             <FilterMenu issues={planning} shortcuts={shortcuts} />
           </View>
         }

@@ -49,7 +49,9 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 **Open changes (story 8, written, not run).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). An open move or rank is only words too (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. A card never moves to another lane or group for it: the lanes, limits, totals, counts, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
 
 These views are read-only at first and come after the first release. Story 8.4
-adds moving issues, after the other write features.
+adds moving Planning rows (written, not run): `x` chooses the highlighted row, `Esc` clears the choice,
+`Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. The Sprint
+column move is not built yet.
 
 ### Jira data
 
@@ -124,7 +126,14 @@ sent (paging follows `isLast`, then `total`).
 - Show active sprints first, then future sprints, then the backlog. Keep Jira's
   order. There can be more than one active sprint.
 - Each group can be collapsed. Its header shows its dates, issue count and
-  points. Each row shows the status, key, title, blockers, epic and points.
+  points. Each row shows the status, key, title, blockers, epic and points. An
+  open move shows its words on the row, in the same text (never color only).
+- `x` adds the highlighted row to the move choice, or removes it (a checkbox
+  before the row does the same with the mouse). `Esc` clears the choice first.
+  Gone rows drop out of the choice on a refresh and are never replaced. With no
+  choice, the moves act on the highlighted row. `Shift+↑`/`Shift+↓` move past
+  the next shown issue, `Shift+Home`/`Shift+End` go first or last, `m` moves to
+  another group. One press sends at most one request.
 - The sidebar lists epics with their progress. Choosing one filters the view.
 
 ### Sprint

@@ -14,8 +14,8 @@ use crate::agile_view::facts::Copies;
 use crate::agile_view::screen;
 use crate::agile_view::wire::{
     BoardEpic, BoardGroup, BoardRow, BoardScreen, BoardStepKind, BoardStepRequest, BoardStepResult,
-    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningQuery, PlanningRead,
-    ScreenKind,
+    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningMove, PlanningMoveKind,
+    PlanningMoveRequest, PlanningQuery, PlanningRead, ScreenKind,
 };
 use crate::day::Day;
 use crate::store::boards::view::{ViewData, read_view};
@@ -51,14 +51,14 @@ pub struct PreparedPlanning {
     pub day: Day,
     /// What TSX gets with the answer.
     pub read: PlanningRead,
-    planning: Planning,
+    pub(crate) planning: Planning,
     places: Vec<Place>,
     ids: Vec<String>,
     by_id: HashMap<String, usize>,
     by_issue: HashMap<String, usize>,
     items: HashMap<String, PlanItem>,
     copies: Copies,
-    assembled: Arc<Assembled>,
+    pub(crate) assembled: Arc<Assembled>,
     members: Vec<String>,
     year: i32,
 }
@@ -74,7 +74,7 @@ fn wire_kind(kind: GroupKind) -> GroupWire {
 /// The place text for `moveIssues` from a group ID: `backlog` stays, `sprint:<ID>` becomes
 /// `sprint-<ID>`. Planning shows only active sprints, future sprints and the backlog, so every
 /// group can be a target and none is closed.
-fn group_place(id: &str) -> String {
+pub(crate) fn group_place(id: &str) -> String {
     id.strip_prefix("sprint:")
         .map_or_else(|| "backlog".to_owned(), |rest| format!("sprint-{rest}"))
 }
@@ -542,6 +542,13 @@ impl PreparedPlanning {
                 }
             }
         }
+    }
+
+    /// Builds the request that `moveIssues` sends for the selected rows of one group, or the
+    /// ready words that say why not (the rules are in `planning_move.rs`). It reads nothing and
+    /// sends nothing. From memory, at once, so it is not `async`.
+    pub fn move_request(&self, request: &PlanningMoveRequest) -> PlanningMove {
+        super::planning_move::request(self, request)
     }
 
     /// The choices of one filter type.

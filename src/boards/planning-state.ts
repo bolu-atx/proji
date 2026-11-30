@@ -10,7 +10,7 @@
 // builds it (`itemOf`), so only the rows near the screen cost anything, and a scroll event costs nothing here.
 
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, PlanItem, PlanningQuery, PlanningRead } from "jira";
+import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, PlanItem, PlanningMoveKind, PlanningQuery, PlanningRead } from "jira";
 
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
@@ -27,6 +27,8 @@ import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 export function createPlanning(options: { issues: Issues; choice: BoardChoice; active: () => boolean }) {
   const { issues, choice } = options;
   const read = signal<PlanningRead | null>(null);
@@ -35,6 +37,12 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const selectedId = signal<string | null>(null);
   const selectedIssue = signal<string | null>(null);
   const filterOpen = signal(false);
+  /** The rows chosen for a move: row IDs, never positions. Rows that are gone are dropped on the next read, never replaced. */
+  const selection = signal<string[]>([]);
+  /** The "Move to…" menu. */
+  const moveMenu = signal(false);
+  /** One press sends at most one request: while a move runs, no second one starts. */
+  let moving = false;
   const scroll = { track: createScrollTrack(), hooks: createScrollHooks() };
   const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "planning" };
   const session = () => issues.session();
@@ -77,6 +85,10 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
         selectedId.set(result.selected ?? null);
         selectedIssue.set(result.selectedIssue ?? null);
       }
+      // Rows that are gone are dropped from the move selection, never replaced by others.
+      const keep = new Set(result.items);
+      const next = untracked(selection).filter((id) => keep.has(id));
+      if (next.length !== untracked(selection).length) selection.set(next);
     });
     clearTimeout(dayTimer);
     dayTimer = setTimeout(() => reader.request(), Math.min(MAX_TIMER_MS, Math.max(1000, result.dayEndsInMs + 500)));
@@ -130,6 +142,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
           read.set(null);
           selectedId.set(null);
           selectedIssue.set(null);
+          selection.set([]);
           loading.set(true);
         });
       }
@@ -190,6 +203,103 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     if (decided.toggle !== null && decided.toggle !== undefined) setOpen(decided.toggle.id, decided.toggle.open);
     if (decided.select !== null && decided.select !== undefined) selectAndShow(decided.select);
   }
+  // ---- move selection and moves (story 8.4) ---------------------------------------------------------
+
+  /** Whether a row is chosen for a move. */
+  const isSelected = (id: string): boolean => selection().includes(id);
+  /** The rows a move acts on: the selection, or the highlighted row. IDs only, never positions.
+   * Group headers, empty sentences and rows that are not saved never move. */
+  function moveRows(): string[] {
+    const now = untracked(read);
+    const open = untracked(session);
+    if (now === null || open === null) return [];
+    const kept = new Set(now.items);
+    const highlighted = untracked(selectedId);
+    const use = untracked(selection).filter((id) => kept.has(id));
+    const rows = (use.length > 0 ? use : highlighted === null ? [] : [highlighted]).filter((id) => kept.has(id));
+    return rows.filter((id) => {
+      const item = open.planningItem(id);
+      return item?.row !== null && item?.row !== undefined && !item.row.unavailable;
+    });
+  }
+  /** Adds the highlighted row to the move selection, or removes it. Only issue rows can be chosen.
+   * A row of another group starts a new selection: one move holds one group. */
+  function toggleSelect() {
+    const id = untracked(selectedId);
+    const open = untracked(session);
+    if (id === null || open === null) return;
+    if (open.planningItem(id)?.row === null || open.planningItem(id)?.row === undefined) return;
+    const group = id.split("/")[0];
+    const kept = untracked(selection);
+    if (kept.length > 0 && kept[0]!.split("/")[0] !== group) {
+      selection.set([id]);
+      return;
+    }
+    selection.set(kept.includes(id) ? kept.filter((one) => one !== id) : [...kept, id]);
+  }
+  const canToggleSelect = (): boolean => {
+    const id = untracked(selectedId);
+    const open = untracked(session);
+    if (id === null || open === null) return false;
+    const row = open.planningItem(id)?.row;
+    return row !== null && row !== undefined && !row.unavailable;
+  };
+  /** One press sends at most one request: while a move runs, no second one starts. After any
+   * answer the boards read again through the existing path (`request`). */
+  async function runMove(kind: PlanningMoveKind, toPlace?: string) {
+    if (moving) return;
+    const now = untracked(read);
+    const open = untracked(session);
+    if (now === null || open === null) return;
+    const rows = moveRows();
+    if (rows.length === 0) return;
+    const available = open.changesAvailable();
+    if (!available.available) {
+      choice.say(available.text ?? "Changes to Jira are not available here.");
+      return;
+    }
+    const built = open.planningMove({ prepared: now.prepared, revision: now.revision, rows, kind, toPlace: toPlace ?? null });
+    if (built.stale) {
+      choice.say(`${built.title}. ${built.whatToDo}`);
+      request();
+      return;
+    }
+    if (built.request === null || built.request === undefined) {
+      choice.say(`${built.title}. ${built.whatToDo}`);
+      return;
+    }
+    moving = true;
+    try {
+      const answer = await open.moveIssues(built.request);
+      if (closed) return;
+      choice.say(answer.summary);
+    } catch (error) {
+      if (!closed) choice.say(message(error));
+    } finally {
+      moving = false;
+      if (!closed) request();
+    }
+  }
+  /** The other groups of this board, for "Move to…": Rust's place text and titles. Every Planning
+   * group (active sprints, future sprints, the backlog) can be a target: none is a closed sprint. */
+  function moveTargets(): { place: string; title: string }[] {
+    const now = untracked(read);
+    const open = untracked(session);
+    if (now === null || open === null) return [];
+    const groupOf = (id: string) => id.split("/")[0];
+    const here = [...new Set(moveRows().map(groupOf))];
+    const targets: { place: string; title: string }[] = [];
+    for (const id of now.groups) {
+      const item = open.planningItem(id);
+      const group = item?.group;
+      if (group === null || group === undefined) continue;
+      if (here.includes(group.id)) continue;
+      targets.push({ place: group.place, title: group.title });
+    }
+    return targets;
+  }
+  const canMoveTo = (): boolean => moveRows().length > 0 && moveTargets().length > 0;
+
   /** Where an issue's row is among the rows that show now: its item ID, or `null`. */
   const locate = (issue: string): string | null => stepRequest("locate", issue)?.select ?? null;
   function selectIfShown(issue: string): boolean {
@@ -247,7 +357,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       return open.planningChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : choice.layer()));
+  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: [] } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
@@ -312,8 +422,36 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       shown.record();
       focus.details();
     },
-    closeDetails: () => focus.main(),
+    /** Esc clears the move selection first, before it goes back to the list. */
+    closeDetails() {
+      if (untracked(selection).length > 0) {
+        selection.set([]);
+        return;
+      }
+      focus.main();
+    },
     showMain: () => focus.main(),
+    /** Moves the rows up, down, to the top or to the bottom of their group. */
+    moveUp: () => void runMove("up"),
+    moveDown: () => void runMove("down"),
+    moveFirst: () => void runMove("first"),
+    moveLast: () => void runMove("last"),
+    /** Opens the "Move to…" menu. */
+    openMoveTo() {
+      if (!canMoveTo()) return;
+      moveMenu.set(true);
+    },
+    /** Closes the "Move to…" menu and moves the keyboard focus to the main area. */
+    closeMoveTo() {
+      if (!untracked(moveMenu)) return;
+      moveMenu.set(false);
+      focus.main();
+    },
+    /** Moves the rows to another group. */
+    moveToPlace: (place: string) => {
+      moveMenu.set(false);
+      void runMove("place", place);
+    },
     /** The epic of the sidebar: filters by it (a second press removes it). `null` is "All epics". */
     chooseEpic(filter: string | null) {
       const now = untracked(filters);
@@ -332,6 +470,18 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     choice,
     selectedId: selectedId as () => string | null,
     selectedIssue: selectedIssue as () => string | null,
+    /** The rows chosen for a move. */
+    selection: selection as () => string[],
+    /** Whether a row is chosen for a move. */
+    isSelected,
+    toggleSelect,
+    canToggleSelect,
+    /** Whether a rank move can start on the rows. */
+    canMove: () => moveRows().length > 0,
+    canMoveTo,
+    /** The other groups of this board, for "Move to…". */
+    moveTargets,
+    moveMenu: moveMenu as () => boolean,
     itemOf,
     select,
     /** Opens or closes a group by its arrow, and moves the focus to the list. */

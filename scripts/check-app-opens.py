@@ -109,6 +109,8 @@ CHANGE_MEMBERS = (
     "readChanges",
     "allowedStatusChanges",
     "changeStatus",
+    "moveIssues",
+    "columnMoves",
     "searchPeople",
     "assignIssue",
     "assignToMe",

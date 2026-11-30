@@ -37,3 +37,36 @@ export function boardActions(controls: BoardControls): Action[] {
     { id: "sprint.previous", label: "Show the previous sprint", group: "Sprint", keys: [], contexts: ["sprint"], enabled: () => controls.canStepSprint(-1), run: () => controls.stepSprint(-1) },
   ];
 }
+
+/** What the Planning move actions do. `issues-app.tsx` makes the real ones from the Planning state. */
+export interface MoveControls {
+  /** Adds the highlighted row to the move selection, or removes it. */
+  toggleSelect(): void;
+  /** Whether the highlighted row can be chosen for a move. */
+  canToggleSelect(): boolean;
+  /** Opens the "Move to…" menu. */
+  openMoveTo(): void;
+  /** Whether "Move to…" can open: rows are chosen and another group exists. */
+  canMoveTo(): boolean;
+  /** Moves the rows up, down, to the top or to the bottom of their group. */
+  moveUp(): void;
+  moveDown(): void;
+  moveFirst(): void;
+  moveLast(): void;
+  /** Whether a rank move can start on the rows. */
+  canMove(): boolean;
+}
+
+/** The Planning move actions (story 8.4, points 2 and 5). The keys are free in the `planning`
+ * context: `x` and `m` are unused single keys, and no `shift` combination with an arrow,
+ * `home` or `end` is taken there. "Move to…" opens a menu of the other groups. */
+export function moveActions(controls: MoveControls): Action[] {
+  return [
+    { id: "plan.select", label: "Select or unselect the row for a move", group: "Boards", keys: ["x"], contexts: ["planning"], enabled: () => controls.canToggleSelect(), run: () => controls.toggleSelect() },
+    { id: "plan.moveTo", label: "Move to another group", group: "Boards", keys: ["m"], contexts: ["planning"], enabled: () => controls.canMoveTo(), run: () => controls.openMoveTo() },
+    { id: "plan.moveUp", label: "Move the rows up", group: "Boards", keys: ["shift+up"], contexts: ["planning"], repeat: true, enabled: () => controls.canMove(), run: () => controls.moveUp() },
+    { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], repeat: true, enabled: () => controls.canMove(), run: () => controls.moveDown() },
+    { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },
+    { id: "plan.moveLast", label: "Move the rows to the bottom", group: "Boards", keys: ["shift+end"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveLast() },
+  ];
+}

@@ -96,6 +96,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to All Issues | `g` `a` | Global |
 | Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global. Written, not run (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
 | Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons) |
+| Move Planning rows (story 8.4, written, not run) | `x` chooses the highlighted row, `m` opens the other groups, `Shift+↑` / `Shift+↓` move, `Shift+Home` / `Shift+End` go first or last | Planning only. `Esc` clears the choice first. With no choice the moves act on the highlighted row. One press sends at most one request. `x`, `m` and the `Shift` combinations were free in Planning (`board-actions.test.ts` checks them with the rest) |
 | Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |

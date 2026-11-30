@@ -5,7 +5,7 @@ import { appActions } from "../app-actions";
 import { issueActions, type IssueControls } from "../issues/issue-actions";
 import { checkActions } from "../shortcuts/check";
 import { timelineActions } from "../timeline/timeline-actions";
-import { boardActions, type BoardControls } from "./board-actions";
+import { boardActions, moveActions, type BoardControls, type MoveControls } from "./board-actions";
 
 const calls: string[] = [];
 const note = (name: string) => () => void calls.push(name);
@@ -23,7 +23,11 @@ const boards: BoardControls = {
 const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const timeline = { panEarlier() {}, panLater() {}, zoomIn() {}, zoomOut() {}, today() {}, toSelected() {}, toggleBlockers() {}, toggleNoDates() {}, nameWider() {}, nameNarrower() {}, hasIssue: () => true };
-const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...timelineActions(timeline)];
+const moves: MoveControls = {
+  toggleSelect: note("select"), canToggleSelect: () => true, openMoveTo: note("moveTo"), canMoveTo: () => true,
+  moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true,
+};
+const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...timelineActions(timeline)];
 
 test("the list with Planning and Sprint passes every check: no duplicate IDs, valid keys, no key used twice in one context", () => {
   expect(checkActions(all())).toEqual([]);
@@ -55,4 +59,20 @@ test("each action runs its control", () => {
   calls.length = 0;
   for (const a of boardActions(boards)) a.run();
   expect(calls).toEqual(["planning", "sprint", "board", "project", "refresh", "step1", "step-1"]);
+});
+
+test("the move actions have their keys, only in Planning, and run their control", () => {
+  const list = new Map(all().map((a) => [a.id, a]));
+  expect(list.get("plan.select")?.keys).toEqual(["x"]);
+  expect(list.get("plan.moveTo")?.keys).toEqual(["m"]);
+  expect(list.get("plan.moveUp")?.keys).toEqual(["shift+up"]);
+  expect(list.get("plan.moveDown")?.keys).toEqual(["shift+down"]);
+  expect(list.get("plan.moveFirst")?.keys).toEqual(["shift+home"]);
+  expect(list.get("plan.moveLast")?.keys).toEqual(["shift+end"]);
+  for (const id of ["plan.select", "plan.moveTo", "plan.moveUp", "plan.moveDown", "plan.moveFirst", "plan.moveLast"]) {
+    expect(list.get(id)?.contexts).toEqual(["planning"]);
+  }
+  calls.length = 0;
+  for (const a of moveActions(moves)) a.run();
+  expect(calls).toEqual(["select", "moveTo", "up", "down", "first", "last"]);
 });

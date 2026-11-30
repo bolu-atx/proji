@@ -3,7 +3,7 @@
 // value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
 // as text: a call keeps only its length, so a test failure never prints it.
 
-import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, PersonRow, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, MoveAnswer, PeoplePage, PersonRow, WriteAnswer } from "jira";
 
 import type { ChangesSession } from "./session";
 
@@ -12,6 +12,8 @@ export type ChangesCall =
   | { name: "readChanges"; issueId: string }
   | { name: "allowedStatusChanges"; issueId: string }
   | { name: "changeStatus"; issueId: string; list: number; changeId: string }
+  | { name: "moveIssues"; issues: string[]; toPlace: string }
+  | { name: "columnMoves"; issueId: string; statusIds: string[] }
   | { name: "searchPeople"; issueId: string; query: string; startAt: number }
   | { name: "assignIssue"; issueId: string; accountId: string }
   | { name: "assignToMe"; issueId: string }
@@ -28,6 +30,8 @@ export interface ChangesScript {
   available?: ChangesAvailable;
   allowed?: (issueId: string) => AllowedChanges | Promise<AllowedChanges>;
   changeStatus?: (issueId: string, list: number, changeId: string) => WriteAnswer | Promise<WriteAnswer>;
+  moveIssues?: (request: IssueMoveRequest) => MoveAnswer | Promise<MoveAnswer>;
+  columnMoves?: (issueId: string, statusIds: string[]) => AllowedChanges | Promise<AllowedChanges>;
   people?: (issueId: string, query: string, startAt: number) => PeoplePage | Promise<PeoplePage>;
   assign?: (issueId: string, target: string) => WriteAnswer | Promise<WriteAnswer>;
   readDraft?: (issueId: string) => DraftRead | Promise<DraftRead>;
@@ -113,6 +117,42 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     changeStatus(issueId, list, changeId) {
       calls.push({ name: "changeStatus", issueId, list, changeId });
       return Promise.resolve(script.changeStatus === undefined ? answer(issueId, "done") : script.changeStatus(issueId, list, changeId));
+    },
+    moveIssues(request) {
+      calls.push({ name: "moveIssues", issues: request.issues, toPlace: request.toPlace });
+      if (script.moveIssues !== undefined) return Promise.resolve(script.moveIssues(request));
+      return Promise.resolve({
+        outcome: "done" as const,
+        localId: null,
+        summary: "Issues moved",
+        title: "Issues moved",
+        whatToDo: "Every issue is where you sent it.",
+        screenName: "Issues moved",
+        issues: request.issues.map((issueId) => ({
+          issueId,
+          kind: "done" as const,
+          title: "Moved",
+          whatToDo: "The issue is where you sent it.",
+          screenName: "Issue moved",
+        })),
+        laterNotSent: false,
+        requestsSent: 1,
+        unavailable: false,
+      });
+    },
+    columnMoves(issueId, statusIds) {
+      calls.push({ name: "columnMoves", issueId, statusIds });
+      if (script.columnMoves !== undefined) return Promise.resolve(script.columnMoves(issueId, statusIds));
+      listNo++;
+      return Promise.resolve({
+        issueId,
+        list: listNo,
+        currentStatusId: "1",
+        text: null,
+        changes: [
+          { id: "21", name: "Start progress", toId: "2", toName: "In Progress", toCategory: "indeterminate", canChoose: true, openInJira: false, reason: null },
+        ],
+      });
     },
     searchPeople(issueId, query, startAt) {
       calls.push({ name: "searchPeople", issueId, query, startAt });

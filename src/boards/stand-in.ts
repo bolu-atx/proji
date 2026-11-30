@@ -16,6 +16,8 @@ import type {
   Filters,
   IssueFacts,
   PlanItem,
+  PlanningMove,
+  PlanningMoveRequest,
   PlanningQuery,
   PlanningRead,
   ScreenKind,
@@ -170,6 +172,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   let items = new Map<string, PlanItem>();
   let order: string[] = [];
   let planningId = 0;
+  let planningBoard = 0;
   let cards = new Map<string, BoardCard>();
   let lanes: BoardLane[] = [];
   let sprintId = 0;
@@ -223,6 +226,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       epic: unavailable ? "" : (iss!.epic?.title ?? "No epic"),
       points: unavailable ? null : (iss!.points ?? null),
       unavailable,
+      moveNote: null,
       name: unavailable ? "Issue not available" : `${iss!.key}, ${iss!.title}. Status: ${iss!.status}.`,
     };
   }
@@ -231,12 +235,14 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     calls.planning.push(query);
     const screen = screenOf(query.board);
     planningId++;
+    planningBoard = query.board;
     items = new Map();
     order = [];
     const groups: string[] = [];
     const show = screen.kind === "ready";
     const filtered = query.filters.labels.length + query.filters.assignees.length + query.filters.epics.length > 0;
     const matchingIds = new Set<string>();
+    const placeOf = (id: string) => (id === "backlog" ? "backlog" : `sprint-${id.slice("sprint:".length)}`);
     const make = (id: string, title: string, kind: "active" | "future" | "backlog", ids: string[]) => {
       groups.push(id);
       const collapsed = query.collapsed.includes(id);
@@ -248,7 +254,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       const metaText = [state, dates, count].filter((part) => part !== "").join(" · ");
       const points = pointsText(world, rows, ids, filtered);
       const name = `${[title, state, dates, count, points, collapsed ? "Collapsed" : "Expanded"].filter((part) => part !== "").join(". ")}.`;
-      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, kind, title, metaText, pointsText: points, collapsed, name }, row: null, text: null });
+      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, place: placeOf(id), kind, title, metaText, pointsText: points, collapsed, name }, row: null, text: null });
       order.push(id);
       if (collapsed) return;
       if (rows.length === 0) {
@@ -352,6 +358,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       lane: one.lane,
       kind: one.kind,
       id: one.id,
+      statusIds: one.kind === "column" ? [`c${one.lane + 1}`] : [],
       title: one.title,
       note: one.kind === "column" ? null : `These issues are ${one.id}.`,
       countText: issuesText(one.ids.length),
@@ -365,7 +372,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       lane.cards.forEach((id, place) => {
         const iss = world.issues[id];
         const unavailable = iss === undefined || iss.column === "unavailable";
-        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", unavailable, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
+        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", unavailable, moveNote: null, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
       });
     }
     const first = lanes.find((lane) => lane.cards.length > 0)?.cards[0] ?? null;
@@ -472,6 +479,66 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       return item === null ? null : { ...item, stale: options.stale?.() === true };
     },
     planningStep: stepPlanning,
+    planningMove: (request: PlanningMoveRequest): PlanningMove => {
+      const stale = (title: string, whatToDo: string): PlanningMove => ({ stale: true, request: null, title, whatToDo, screenName: title });
+      const bad = (): PlanningMove => ({ stale: false, request: null, title: "Cannot send this move", whatToDo: "Choose the issues, the place they go to and where to put them, then try again. Nothing was sent.", screenName: "Move cannot be sent" });
+      const nothing = (): PlanningMove => ({ stale: false, request: null, title: "Nothing to change", whatToDo: "The issues are in this order already. Nothing was sent.", screenName: "Nothing to change, nothing sent" });
+      if (request.prepared !== planningId || request.revision !== revision) return stale("The board has changed", "An issue is not where you saw it. Refresh the board and choose again. Nothing was sent.");
+      if (request.rows.length === 0 || request.rows.length > 1000) return bad();
+      // Every row names its group: all rows must share one. The stand-in has no hidden rows,
+      // so the visible order is the full order; unavailable rows cannot be moved.
+      const parts = request.rows.map((row) => row.split("/"));
+      const group = parts[0]![0]!;
+      if (parts.some((part) => part[0] !== group || part[1] === undefined || part[1] === "")) return bad();
+      const visible = order
+        .map((id) => items.get(id))
+        .filter((item) => item !== undefined && item.kind === "row" && item.id.startsWith(`${group}/`))
+        .map((item) => item!.issueId as string);
+      const blockAt = [...new Set(parts.map((part) => part[1]!))].map((issue) => visible.indexOf(issue));
+      if (blockAt.some((at) => at < 0)) return bad();
+      if (parts.some((part) => world.issues[part[1]!] === undefined || world.issues[part[1]!]!.column === "unavailable")) return bad();
+      blockAt.sort((a, b) => a - b);
+      const block = blockAt.map((at) => visible[at]!);
+      const moved = new Set(block);
+      const place = placeOf(group);
+      if (request.kind === "place") {
+        if (request.toPlace === undefined || request.toPlace === null || request.toPlace === place) return bad();
+        const targets = order
+          .map((id) => items.get(id))
+          .filter((item) => item !== undefined && item.kind === "group")
+          .map((item) => placeOf(item!.id));
+        if (!targets.includes(request.toPlace)) return bad();
+        return { stale: false, request: { board: planningBoard, issues: block, fromPlaces: block.map(() => place), toPlace: request.toPlace, before: null, after: null }, title: "", whatToDo: "", screenName: "" };
+      }
+      if (request.toPlace !== undefined && request.toPlace !== null) return bad();
+      const rest = visible.filter((id) => !moved.has(id));
+      const rank = (before: string | null, after: string | null): PlanningMove => {
+        if (before === null && after === null) return nothing();
+        const anchor = (before ?? after)!;
+        const at = rest.indexOf(anchor);
+        const next = [...rest.slice(0, at + (after === null ? 0 : 1)), ...block, ...rest.slice(at + (after === null ? 0 : 1))];
+        if (next.join() === visible.join()) return nothing();
+        return { stale: false, request: { board: planningBoard, issues: block, fromPlaces: block.map(() => place), toPlace: place, before, after }, title: "", whatToDo: "", screenName: "" };
+      };
+      switch (request.kind) {
+        case "up": {
+          const first = blockAt[0]!;
+          const anchor = visible.slice(0, first).reverse().find((id) => !moved.has(id)) ?? null;
+          return rank(anchor, null);
+        }
+        case "down": {
+          const last = blockAt[blockAt.length - 1]!;
+          const anchor = visible.slice(last + 1).find((id) => !moved.has(id)) ?? null;
+          return rank(null, anchor);
+        }
+        case "first":
+          return rest.length === 0 ? nothing() : rank(rest[0]!, null);
+        case "last":
+          return rest.length === 0 ? nothing() : rank(null, rest[rest.length - 1]!);
+        default:
+          return bad();
+      }
+    },
     planningFacts: factsOf,
     planningChoices: choicesOf,
     async prepareSprint(query) {

@@ -30,7 +30,8 @@ use nsh_core::prelude::*;
 use crate::agile_view;
 use crate::agile_view::wire::{
     BoardCard, BoardChoicesQuery, BoardPicker, BoardStepRequest, BoardStepResult, IssueFacts,
-    PlanItem, PlanningQuery, PlanningRead, SprintQuery, SprintRead,
+    PlanItem, PlanningMove, PlanningMoveRequest, PlanningQuery, PlanningRead, SprintQuery,
+    SprintRead,
 };
 use crate::boards_view::{BoardRefresh, WantedResult};
 use crate::detail_view::{DetailsRead, DetailsRefresh};
@@ -334,6 +335,16 @@ impl Session {
         match self.agile.planning() {
             Some(prepared) if prepared.id == request.prepared => prepared.step(&request),
             _ => agile_view::stale_step(),
+        }
+    }
+
+    /// Builds the request that `moveIssues` sends for the selected Planning rows of one group
+    /// (story 8.4), or the ready words that say why not. From memory, at once, so it is not
+    /// `async`. `stale` if the prepared answer is another one.
+    pub fn planning_move(&self, request: PlanningMoveRequest) -> PlanningMove {
+        match self.agile.planning() {
+            Some(prepared) if prepared.id == request.prepared => prepared.move_request(&request),
+            _ => agile_view::planning_move::stale(),
         }
     }
 

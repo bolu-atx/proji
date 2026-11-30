@@ -238,3 +238,109 @@ test("a found issue that the board does not have opens in the Issues list", asyn
   await app.waitUntil(() => !app.shows("id:row:sprint:1"));
   expect(app.storage()["app.view"]).toContain("issues");
 });
+
+test("x selects the highlighted row by ID, and Esc clears the selection before it leaves the row", async () => {
+  const { app } = await openPlanning();
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("x");
+  expect(app.accessibility("id:row:sprint:1/1")?.selected).toBe(true);
+  expect(app.accessibility("id:select:sprint:1/1")?.selected).toBe(true);
+  await app.keyboard.press("k"); // back to the group header
+  await app.keyboard.press("j");
+  await app.keyboard.press("j"); // sprint:1/2: another row of the same group joins
+  await app.keyboard.press("x");
+  await app.keyboard.press("escape"); // clears the selection, stays on the row
+  expect(app.accessibility("id:select:sprint:1/1")?.selected).not.toBe(true);
+  expect(selectedItem(app)).toBe("sprint:1/2");
+});
+
+test("a refresh drops the selected rows that are gone and never replaces them", async () => {
+  const { app } = await openPlanning();
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("x");
+  expect(app.accessibility("id:select:sprint:1/1")?.selected).toBe(true);
+  await app.press("id:arrow:sprint:1"); // the group closes: its rows are gone
+  await app.waitUntil(() => !app.shows("id:row:sprint:1/1"));
+  expect(app.accessibility("id:select:sprint:1/1")).toBeUndefined();
+  await app.press("id:arrow:sprint:1"); // the group opens: no row is selected again
+  await app.waitFor("id:row:sprint:1/1");
+  expect(app.accessibility("id:select:sprint:1/1")?.selected).not.toBe(true);
+});
+
+test("shift+up sends one move built by planningMove, for the highlighted row when nothing is selected", async () => {
+  const { app, stand } = await openPlanning();
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("j"); // sprint:1/2
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+  const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
+  expect(sent.length).toBe(1);
+  expect(sent[0]).toEqual({ name: "moveIssues", issues: ["2"], toPlace: "sprint-1" });
+  // The board reads again after the answer: the words say the move is done.
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved")));
+});
+
+test("a second press while a move runs sends nothing more", async () => {
+  const done = {
+    outcome: "done" as const,
+    localId: null,
+    summary: "Issues moved",
+    title: "Issues moved",
+    whatToDo: "Every issue is where you sent it.",
+    screenName: "Issues moved",
+    issues: [{ issueId: "2", kind: "done" as const, title: "Moved", whatToDo: "The issue is where you sent it.", screenName: "Issue moved" }],
+    laterNotSent: false,
+    requestsSent: 1,
+    unavailable: false,
+  };
+  let release!: (answer: typeof done) => void;
+  const held = new Promise<typeof done>((resolve) => {
+    release = resolve;
+  });
+  const { app, stand } = await openPlanning({
+    stand: createStandIn({ changes: { moveIssues: () => held } }),
+  });
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+  await app.keyboard.press("shift+up"); // blocked: the first request still runs
+  await app.wait(300);
+  expect(stand.changes.calls.filter((call) => call.name === "moveIssues").length).toBe(1);
+  release(done);
+});
+
+test("with a real site, changesAvailable is checked before any call, and its words show", async () => {
+  const { app, stand } = await openPlanning({
+    stand: createStandIn({ changes: { available: { available: false, text: "Changes to Jira work only against a local test server." } } }),
+  });
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("local test server")));
+  expect(stand.changes.calls.some((call) => call.name === "moveIssues")).toBe(false);
+});
+
+test("m opens the other groups, and a choice moves the rows there", async () => {
+  const { app, stand } = await openPlanning();
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("x");
+  await app.keyboard.press("m");
+  await app.waitFor("id:move-menu");
+  expect(app.texts().some((text) => text.includes("Sprint 15"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Backlog"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Sprint 14"))).toBe(false); // never its own group, never a closed sprint
+  await app.press("id:choose-backlog");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+  const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
+  expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["1"], toPlace: "backlog" });
+});
+
+test("an open move shows its words on the row, with no color-only meaning", async () => {
+  const { app } = await openPlanning({
+    stand: createStandIn({ changes: { moveIssues: (request) => ({ outcome: "unclear", localId: `move-${request.issues[0]}`, summary: "Not known whether the issues moved", title: "Not known whether the issues moved", whatToDo: "The request may have reached Jira. Check the board. proji will not send it again.", screenName: "Not known whether the issues moved", issues: request.issues.map((issueId) => ({ issueId, kind: "unclear", title: "May have moved", whatToDo: "Check the board.", screenName: "May have moved" })), laterNotSent: false, requestsSent: 1, unavailable: false }) } }),
+  });
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+down");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved") || text.includes("Not known")));
+});

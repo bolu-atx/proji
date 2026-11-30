@@ -19,6 +19,7 @@
 
 pub mod facts;
 pub mod planning;
+pub mod planning_move;
 pub mod screen;
 pub mod sprint;
 pub mod wire;
