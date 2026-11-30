@@ -104,6 +104,44 @@ function Marker(props: { marker: () => WireMarker; timeline: Timeline }) {
   );
 }
 
+/** The words of a row without a bar, and the icon of dates that are outside the dates shown. They sit
+ * in front of the rows, above today's line, so the line never crosses them. They follow the List's
+ * own scroll offset like the lines and markers do. */
+function LaneWords(props: { timeline: Timeline; height: () => number }) {
+  const timeline = props.timeline;
+  return (
+    <View testID="lane-words" class="absolute" style={{ left: 0, top: 0, right: 0, height: props.height(), transform: [{ translateY: -timeline.scrollY() }], pointerEvents: "box-none" }}>
+      <Each of={timeline.frame()?.rows ?? []} key={(row) => row.row}>
+        {(row) => (
+          <>
+            <If when={row().shape === "noDates"}>
+              <Text testID={`nodates:${row().id}`} class="absolute left-3 bg-background text-xs text-muted-foreground" style={{ top: row().row * ROW_H + ROW_H / 2 - 8 }}>{row().text}</Text>
+            </If>
+            <If when={row().shape === "invalid"}>
+              <View testID={`invalid:${row().id}`} class="absolute left-3 flex-row items-center gap-1 bg-background" style={{ top: row().row * ROW_H + ROW_H / 2 - 8 }}>
+                <Icon name="triangle-alert" tone="warning" small />
+                <Text class="text-xs text-warning">{row().text}</Text>
+              </View>
+            </If>
+            <If when={row().outOfRange}>
+              {(text) => (
+                <View
+                  testID={`range:${row().id}`}
+                  tooltip={<TextTooltip text={text()} />}
+                  class="absolute"
+                  style={text().startsWith("Dates after") ? { right: 8, top: row().row * ROW_H + ROW_H / 2 - 8 } : { left: 8, top: row().row * ROW_H + ROW_H / 2 - 8 }}
+                >
+                  <Icon name={text().startsWith("Dates after") ? "arrow-right-to-line" : "arrow-left-to-line"} tone="warning" small />
+                </View>
+              )}
+            </If>
+          </>
+        )}
+      </Each>
+    </View>
+  );
+}
+
 /** Today's line, the blocker lines and the markers, in front of the rows. */
 export function LaneFront(props: { timeline: Timeline }) {
   const timeline = props.timeline;
@@ -122,6 +160,14 @@ export function LaneFront(props: { timeline: Timeline }) {
           />
         )}
       </If>
+      <If when={frame()?.todayX}>
+        {(x) => (
+          <View testID="today-label" class="absolute items-center bg-background px-1" style={{ left: Math.max(2, x() - timeline.offset() - 22), top: 2, width: 44, pointerEvents: "none" }}>
+            <Text class="text-[11px] font-medium text-primary">Today</Text>
+          </View>
+        )}
+      </If>
+      <LaneWords timeline={timeline} height={height} />
       <If when={frame()?.leftOutText}>
         {(text) => (
           <View testID="left-out" role="group" accessibilityLabel={text()} class="absolute bottom-2 right-3 flex-row items-center gap-1 rounded-md border border-border bg-popover px-2 py-1" style={{ pointerEvents: "none" }}>
@@ -169,13 +215,6 @@ export function Headings(props: { timeline: Timeline }) {
               </View>
             )}
           </Each>
-          <If when={frame()?.todayX}>
-            {(x) => (
-              <View class="absolute items-center" style={{ left: x() - 20, top: 2, width: 40 }}>
-                <Text class="text-[11px] font-medium text-primary">Today</Text>
-              </View>
-            )}
-          </If>
         </View>
       </View>
     </View>

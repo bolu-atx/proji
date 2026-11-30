@@ -10,7 +10,7 @@ the app layout (`src/layout/`), the shared components in `src/ui/` (button, icon
 button, icon, rail item, pane group, title bar, empty state, `Kbd`), the setup screen (`src/setup/`), the first-run onboarding screen (`src/onboarding/`, shown by `src/start/start-app.tsx`) and Inter.
 No visual check has been done yet: the coordinator and the user do it in a real
 window. The issue list, the sidebar and a details summary exist since stories 2.5 and 2.6 (`src/issues/`, with our own
-status icons in `src/ui/status-icons/`); `native/screenshots.native.tsx` takes pictures of every main state. The full
+status icons in `src/ui/status-icons/`); `native/screenshots.test.tsx` takes pictures of every main state. The full
 details and the other views do not exist yet.
 
 ## Principles

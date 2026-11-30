@@ -1,5 +1,5 @@
 // A test-only app that shows the setup screen with scripted results, for the screenshot script
-// (native/screenshots.native.tsx). App.tsx never imports it. It never calls `jira`: each press of
+// (native/screenshots.test.tsx). App.tsx never imports it. It never calls `jira`: each press of
 // "Check setup again" runs the next sample check. A macOS test window cannot replace a module, so
 // the real App.tsx is not opened there.
 

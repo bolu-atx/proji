@@ -63,7 +63,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
       </If>
       <Text class="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
       <Text class="flex-1 truncate text-[13px] text-foreground">{props.row().title}</Text>
-      <Markers row={props.row} />
+      <Markers row={props.row} fixedSlot={false} />
       <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
       <Text testID={`estimate:${props.id()}`} class="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().points ?? ""}</Text>
     </View>

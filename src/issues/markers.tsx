@@ -42,12 +42,13 @@ export interface MarkerRow {
 }
 
 /** The markers of a row, right-aligned in a fixed-width slot so that they line up from row to row
- * next to the labels and the date. Nothing shows for a row with no marker. */
-export function Markers(props: { row: () => MarkerRow }) {
+ * next to the labels and the date. Nothing shows for a row with no marker. Planning rows have no
+ * labels or date after the markers, so they sit directly after the title with no reserved slot. */
+export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {
   const any = () => Boolean(props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
   return (
     <If when={any()}>
-      <View class="min-w-28 shrink-0 flex-row items-center justify-end gap-2">
+      <View class="shrink-0 flex-row items-center justify-end gap-2" classList={{ "min-w-28": props.fixedSlot !== false }}>
         <If when={props.row().belowBlocked}>
           {(marker) => <Mark testID={`below:${props.row().id}`} icon="corner-down-right" tone="muted" marker={marker()} below />}
         </If>

@@ -1,5 +1,5 @@
 // Accessibility, sizes and both themes of the list. NONE OF THESE TESTS HAS BEEN RUN. The look itself
-// is checked by eye with native/screenshots.native.tsx (see the report).
+// is checked by eye with native/screenshots.test.tsx (see the report).
 
 import { expect, test } from "nsh/test";
 

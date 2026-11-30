@@ -122,6 +122,6 @@ test("the sidebar button shows its selected state to screen readers and with a f
   await app.waitUntil(() => app.accessibility("id:sidebar-toggle")?.selected === false);
   const hidden = app.viewStyle("id:sidebar-toggle");
   // Not run: the headless style may not include `selected:` styles. If it does not, the native
-  // screenshots (native/screenshots.native.tsx) are the check.
+  // screenshots (native/screenshots.test.tsx) are the check.
   expect(shown?.backgroundColor ?? null).not.toBe(hidden?.backgroundColor ?? null);
 });

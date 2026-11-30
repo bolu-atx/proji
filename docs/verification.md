@@ -31,7 +31,7 @@ It stops at the first failure:
 | `cargo clippy -D warnings` | Rust errors and lints |
 | `nsh check` | TypeScript errors, including wrong calls to Rust |
 | `nsh build`, with no warnings | Plain text in a `View`, missing assets, unknown classes, destructured props, undocumented Rust exports and an ignored theme. `nsh build` succeeds even with warnings, so the script makes them fail |
-| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures |
+| `cargo test` for `ext/jira`, then `nsh test` for each root test file | Headless UI test failures and `ext/jira` Rust test failures. `native/` is skipped: its `.test.` files need a real macOS window (`nsh test --target macos`) |
 | The same steps for `probes/list` and `probes/fixture` | Format, Clippy, type check, build warnings, Rust tests and headless UI tests of each probe. See below |
 | `probes/packaged/verify.sh` | The same checks for the packaged-app probe: format, Clippy, `nsh check`, `nsh build` with no warnings, Rust tests and each headless test file. See [Probes](#probes) |
 
@@ -230,7 +230,7 @@ scenario `find-jira`, which presses "Search Jira" (`find-jira`): page 1 of a wor
 (closed 150 days ago, so the sync leaves it out), and nothing written. `scripts/e2e/mock_search.py` answers that route: it accepts only
 the two JQL forms above (`project IN (...) AND text ~ "..."` and the `key = "..." OR text ~ ...` one) with the field list and `maxResults`
 that the app sends, and its page tokens (`find-<digest>-<page>`) only work for the same JQL, never for a sync's `page-N` and never the
-other way around. Screenshots: `native/screenshots.native.tsx` ("find window").
+other way around. Screenshots: `native/screenshots.test.tsx` ("find window").
 
 **The relationships (story 4.2, written, not run).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
 paths, loops, context and unavailable parents, counts, blockers, both directions, saved data winning, old link data,
@@ -238,7 +238,7 @@ the query plans, 500 children, a delta, no token or email) and `relations_load.r
 under the 4.1 rules). Headless: `src/issues/relations.test.tsx`, `relations-actions.test.ts` and `history.test.ts`.
 End to end: the scenario `relations` (`relations-first`, shutdown, `relations-restart`) on the fixture `jira-multi.json`: it
 follows a parent, a child and a blocker link into another project, goes back, and restarts with no server. Screenshots:
-`native/screenshots.native.tsx` ("relationships").
+`native/screenshots.test.tsx` ("relationships").
 
 **The mock server for the details (story 4.1, written, not run).** Two more GET routes, by the issue's numeric ID
 only: `/rest/api/3/issue/<ID>` (one query name: `fields`) and `/rest/api/3/issue/<ID>/comment` (the names `startAt`,
@@ -251,7 +251,7 @@ opens: the mock answers them, so they still pass. The scenario `details` (steps 
 shows the saved details, with Rust's offline sentence above them. The Rust tests are `ext/jira/tests/details_fetch.rs`,
 `details_auto.rs` and `details_store.rs` (with the fake server in `tests/common/{fake_jira,details}.rs`) and the unit
 tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.tsx` and `src/ui/safe-link.test.ts`.
-`native/screenshots.native.tsx` takes the states of the pane. **None of these has been run.**
+`native/screenshots.test.tsx` takes the states of the pane. **None of these has been run.**
 
 **The mock server's modules.** `mock_jira.py` owns the routes, the fixture and the scenario rules. The board, sprint and
 board-issue routes are in `mock_boards.py`, the write routes in `mock_writes.py`, the remote text search in `mock_search.py`, and
@@ -578,7 +578,7 @@ parts protect the tests:
   first, and each probe is its own app. The check reads text, so a path built from pieces of a string
   can get past it. Review any new test that opens an app.
 - A macOS test window cannot replace a module, so `native/` scripts never open the real `App.tsx`. They use
-  `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions. `native/onboarding.native.tsx` takes screenshots of every
+  `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions. `native/onboarding.test.tsx` takes screenshots of every
   onboarding step with made-up data (`src/onboarding/fake-controls.ts`); it is not in the gate and was not run.
   The end-to-end onboarding tests (`tests/e2e/onboarding-*.test.tsx`) open `src/onboarding/test-app.tsx` with
   the real Rust module, refuse to start outside `run.sh`, and run in a test run, which saves no file.
