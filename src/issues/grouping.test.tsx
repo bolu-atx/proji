@@ -10,7 +10,7 @@ import { listQuery, sampleRead } from "./sample-data";
 import { openList, selected, type ListApp } from "./test-driver";
 
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
-const open = (storage: Record<string, string> = {}) => openList({ width: 1600, height: 1600, stand: createStandInClient(), storage: { ...STORAGE, ...storage } });
+const grouping = (storage: Record<string, string> = {}) => openList({ width: 1600, height: 1600, stand: createStandInClient(), storage: { ...STORAGE, ...storage } });
 const byLabel = sampleRead(listQuery("all", "status", { group: "label" })).rows;
 const IDS = byLabel.map((row) => row.id);
 /** An issue with two labels: it has a row in each of the two groups. */
@@ -18,7 +18,7 @@ const twice = byLabel.filter((row) => row.kind === "issue" && byLabel.filter((ot
 const name = (app: ListApp, id: string) => app.accessibility(`id:${id}`)?.name ?? "";
 
 test("the palette groups the list: it shows the grouped list, and each view remembers its layout and grouping", async () => {
-  const { app, stand } = await open();
+  const { app, stand } = await grouping();
   await viaPalette(app, "Group by label");
   await app.waitFor("id:row:group:label:none");
   expect(app.storage()["issues.group.all"]).toBe("label");
@@ -31,14 +31,14 @@ test("the palette groups the list: it shows the grouped list, and each view reme
 });
 
 test("a saved grouping applies after a restart, and a bad one is ignored", async () => {
-  const kept = await open({ "issues.layout.all": "status", "issues.group.all": "label" });
+  const kept = await grouping({ "issues.layout.all": "status", "issues.group.all": "label" });
   await kept.app.waitFor("id:row:group:label:none");
-  const bad = await open({ "issues.layout.all": "status", "issues.group.all": "colour" });
+  const bad = await grouping({ "issues.layout.all": "status", "issues.group.all": "colour" });
   expect(bad.stand.queries[bad.stand.queries.length - 1]).toMatchObject({ group: "status" });
 });
 
 test("the sort menu offers the groupings in the grouped list only, ticks the one in use, and a choice closes it", async () => {
-  const { app } = await open();
+  const { app } = await grouping();
   await app.press("id:sort-button");
   await app.waitFor("id:sort-menu");
   expect(app.shows("label:Group by label")).toBe(false);
@@ -60,7 +60,7 @@ test("the sort menu offers the groupings in the grouped list only, ticks the one
 test("each row of an issue is selected by itself, acts on its issue, and gives way to the issue's row when the layout changes", async () => {
   expect(twice.length).toBeGreaterThan(1);
   const [first, second] = [twice[0]!, twice.filter((row) => row.issueId === twice[0]!.issueId)[1]!];
-  const { app, copied } = await open({ "issues.layout.all": "status", "issues.group.all": "label" });
+  const { app, copied } = await grouping({ "issues.layout.all": "status", "issues.group.all": "label" });
   await app.waitFor(`id:row:${second.id}`);
   await app.press(`id:row:${second.id}`);
   expect(selected(app, IDS)).toBe(second.id);
