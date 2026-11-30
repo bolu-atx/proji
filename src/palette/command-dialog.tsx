@@ -100,7 +100,6 @@ export function CommandDialog(props: {
           return <CommandRow label={entry.label} keys={action === undefined || props.keys === undefined ? [] : props.keys(action)} disabled={entry.disabled} />;
         }}
         onSelect={(event) => props.onSelect?.(event.id)}
-        onCancel={props.onClose}
       />
     </Dialog>
   );
