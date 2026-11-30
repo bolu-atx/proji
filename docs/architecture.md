@@ -1229,8 +1229,11 @@ thrown-error banner; Sprint has "Move to column…" (column, then Rust's list, t
 not run.
 
 **The TSX half of a move's lock and result (story 8.4, written, not run).** A move result and a thrown error
-belong to the board the move was built for: they show only on that board and are kept (the newest for each
-board) when the person switches away and back, until dismissed. One press sends at most one request. After
+belong to the board the move was built for: they show only on that board and are kept when the person switches
+away and back. A new answer replaces the board's results that are not unclear. An unclear result stays until the
+person dismisses it, or until a later `done` move and a fresh read show that its change is settled (`move-result.ts`).
+An answer that comes after the status, assignee or column menu closed is always said in the notice; for an unclear
+one, the words also say that the list of open changes has it (`answeredLate`). One press sends at most one request. After
 an answer, moves stay locked until a prepared read that STARTED after the answer arrives; a read that started
 BEFORE the send is dropped or ignored for the lock even if it ends after the answer, because it was prepared
 from the old order (`readStarts`/`rereadFrom` in `planning-state.ts`). A failed read keeps the old rows, says

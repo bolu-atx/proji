@@ -26,7 +26,7 @@ const timeline = { panEarlier() {}, panLater() {}, zoomIn() {}, zoomOut() {}, to
 const moves: MoveControls = {
   toggleSelect: note("select"), canToggleSelect: () => true, openMoveTo: note("moveTo"), canMoveTo: () => true,
   moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true,
-  resultLocalId: () => "m-1", canResultCheck: () => true, canResultClose: () => true, canResultDismiss: () => true,
+  canResultCheck: () => true, canResultClose: () => true, canResultDismiss: () => true,
   resultCheck: note("resultCheck"), resultClose: note("resultClose"), resultDismiss: note("resultDismiss"),
 };
 const columns: ColumnControls = { openColumn: note("column"), canColumn: () => true };
@@ -95,7 +95,7 @@ test("the move result's check, close and dismiss are actions, with no key, only 
 });
 
 test("the move result's actions are disabled while a change works on that ID, and without a result", () => {
-  const off = { resultLocalId: () => null, canResultCheck: () => false, canResultClose: () => false, canResultDismiss: () => false };
+  const off = { canResultCheck: () => false, canResultClose: () => false, canResultDismiss: () => false };
   const list = new Map(moveActions({ ...moves, ...off }).map((a) => [a.id, a]));
   for (const id of ["plan.resultCheck", "plan.resultClose", "plan.resultDismiss"]) {
     expect(list.get(id)?.enabled?.()).toBe(false);

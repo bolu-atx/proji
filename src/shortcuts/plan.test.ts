@@ -36,6 +36,7 @@ const LIST: Action[] = [
   action("noisy", ["n"], { contexts: ["list"], when: "always" }),
   action("pick", ["shift+enter"], { contexts: ["list"], forFocus: true }),
   action("ok", ["y"], { contexts: ["dialog"] }),
+  action("leave", ["escape"], { when: "always", layerOnly: true }),
 ];
 
 const keys = (context: Parameters<typeof planBindings>[1], layer: Layer | null = null) => planBindings(LIST, context, layer).map((b) => b.keystroke);
@@ -154,4 +155,18 @@ test("an action without a key is not a hint and has no binding", () => {
   const list = [action("a", [])];
   expect(hints(list, "global", null)).toEqual([]);
   expect(planBindings(list, "global", null)).toEqual([]);
+});
+
+test("a layer-only action has its key only in a layer that allows it", () => {
+  expect(at("escape", "global")).toBe(undefined);
+  expect(at("escape", "list")).toBe(undefined);
+  expect(at("escape", "list", { id: "other" })).toBe(undefined);
+  expect(at("escape", "list", { id: "own", allow: ["leave"] })?.entry.single?.id).toBe("leave");
+});
+
+test("Esc with `always` works in a text field, and never beats a focused component", () => {
+  const options = at("escape", "list", { id: "own", allow: ["leave"] })?.options;
+  expect(options?.when).toBe("always");
+  expect(options?.overFocused).toBe(false);
+  expect(at("n", "list")?.options.when).toBe("notEditing"); // a letter never does
 });

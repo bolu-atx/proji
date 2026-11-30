@@ -5,7 +5,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { openPlanning, openSprint, selectedCard } from "../boards/boards-driver";
+import { openPlanning, openSprint, selectedCard } from "../boards/bridge-driver";
 import { SAMPLES } from "../issues/sample-data";
 import { createStandInClient as createStandIn, type StandInClient } from "../issues/bridge-client";
 import { openList as openListDriver, selected, type ListOptions } from "../issues/test-driver";
@@ -143,7 +143,7 @@ test("one event marks the other views as old, and each reads again when it shows
   await app.waitUntil(() => stand.timeline.calls.prepare === prepared + 1); // the timeline shows: it reads at once
   const plan = await openPlanning();
   const reads = plan.stand.boards.calls.planning.length;
-  plan.stand.changes.fire();
+  await plan.stand.fireChanges();
   await plan.app.waitUntil(() => plan.stand.boards.calls.planning.length === reads + 1);
 });
 

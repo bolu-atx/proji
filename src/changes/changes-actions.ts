@@ -25,6 +25,10 @@ export interface ChangeControls {
   /** Whether a post can start now. */
   canPost(): boolean;
   post(): void;
+  /** A change screen or its question is open. */
+  screenOpen(): boolean;
+  /** Esc: one step of the open screen (a question says no, the editor saves its draft first, a menu closes). */
+  escape(): void;
   check(): void;
   askClose(): void;
   dismiss(): void;
@@ -56,6 +60,9 @@ export function changeActions(changes: ChangeControls): Action[] {
       enabled: () => changes.commentOpen() && changes.canPost(),
       run: () => changes.post(),
     },
+    // Esc closes the top change screen, one step at a time. A dialog never hears Esc while its text field has the focus, so the layer has the key.
+    // A focused list (`Command`) keeps its own Esc, which clears its search text first: so no `overFocused`.
+    { id: "changes.escape", label: "Close the open screen", group: "Changes", keys: ["escape"], contexts: ["global"], when: "always", layerOnly: true, enabled: () => changes.screenOpen(), run: () => changes.escape() },
     { id: "changes.check", label: "Check the change again", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canCheck(), run: () => changes.check() },
     { id: "changes.close", label: "Close the change without checking", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canClose(), run: () => changes.askClose() },
     { id: "changes.dismiss", label: "Dismiss the message of a change", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canDismiss(), run: () => changes.dismiss() },

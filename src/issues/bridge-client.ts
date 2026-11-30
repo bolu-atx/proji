@@ -22,6 +22,7 @@ const EMPTY: BridgeSnapshot = {
   find: { calls: { finds: [], starts: [], mores: [], rechecks: [], cancels: 0 } },
   settings: { calls: [], connected: true },
   changes: { calls: [], listeners: 0, drafts: {} },
+  boards: { calls: { picker: 0, setWanted: [], refresh: [], planning: [], sprint: [], items: 0, cards: 0 } },
 };
 
 /** A stand-in that lives in the app, driven from the test. `openList` attaches it to the open app. */
@@ -82,6 +83,9 @@ export class StandInClient {
   get changes() {
     return this.snapshot().changes;
   }
+  get boards() {
+    return this.snapshot().boards;
+  }
 
   /** The saved issues changed: a new list, and a new revision. */
   change(samples: BridgeData["samples"], revision?: number) {
@@ -116,6 +120,26 @@ export class StandInClient {
   /** The open changes changed: listeners hear a new revision. */
   fireChanges() {
     return this.send({ op: "fireChanges" });
+  }
+
+  /** The saved board data changed: a new revision, and a change event. */
+  bump() {
+    return this.send({ op: "boardsBump" });
+  }
+
+  /** While `hold` is true each board read waits for `releaseBoards`; while `fail` is true each rejects. */
+  gate(gate: { hold?: boolean; fail?: boolean }) {
+    return this.send({ op: "boardsGate", ...gate });
+  }
+
+  /** Lets the held board read at `index` (oldest first) go on, or every held read. */
+  releaseBoards(index?: number, answering?: { target: "moveIssues" | "changeStatus" | "columnMoves"; value: unknown }) {
+    return this.send({ op: "boardsRelease", ...(index === undefined ? {} : { index }), ...(answering === undefined ? {} : { answering }) });
+  }
+
+  /** A sprint (by ID) or the backlog now holds these issues; the next board read shows it. */
+  setIssues(place: number | "backlog", issues: string[]) {
+    return this.send({ op: "boardsIssues", place, issues });
   }
 
   /** Sends a command and resolves once the app has handled it. */

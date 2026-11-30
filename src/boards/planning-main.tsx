@@ -10,6 +10,7 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { BoardBanner, BoardBar, BoardChips } from "./board-bar";
 import { BoardStates } from "./board-states";
 import { MoveMenu } from "./move-menu";
+import { isUnclear } from "./move-result";
 import { PlanList } from "./plan-list";
 import type { Planning } from "./planning-state";
 
@@ -54,37 +55,40 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
   );
 }
 
-/** A move answer that was not all done (story 8.4, point B2): Rust's summary and each issue's
- * key, title and what to do, in Rust's words, until the person dismisses them. The change itself
- * is one open change with its local ID: "Check again" and "Close without checking" (with Rust's
- * warning and a yes, never skipped) and "Dismiss" are the ONE action list's actions
- * (`plan.resultCheck`, `plan.resultClose`, `plan.resultDismiss`), so the keyboard, the mouse and
- * the palette run the same code. They act through the existing change actions by that local ID,
- * from any of the move's issues and from the list of open changes. Text, never color only. The
- * result belongs to the board it was sent from: another board never shows it. */
+/** The move answers that were not all done (story 8.4, point B2), the newest first: Rust's summary
+ * and each issue's key, title and what to do, in Rust's words. A newer answer never hides an unclear
+ * one. Each has its own "Check again", "Close without checking" (with Rust's warning and a yes, never
+ * skipped) and "Dismiss", which act on its change by its local ID. The palette's actions
+ * (`plan.resultCheck`, `plan.resultClose`, `plan.resultDismiss`) run the same code on the first result
+ * that can be. Text, never color only. A result belongs to the board it was sent from: another board
+ * never shows it. */
 function MoveResult(props: { planning: Planning; shortcuts: Shortcuts }) {
-  const answer = () => props.planning.moveResult();
-  const result = () => props.planning.resultLocalId();
+  const { planning, shortcuts } = props;
   const keyOf = (issueId: string) => props.planning.rowOf(issueId)?.key ?? issueId;
   return (
-    <If when={answer()}>
-      {(now) => (
-        <View testID="move-result" role="alert" class="shrink-0 gap-1 border-b border-border bg-muted px-4 py-2">
-          <Text testID="move-result-summary" class="text-xs font-medium text-foreground">{now().summary}</Text>
-          {now().issues.map((issue) => (
-            <Text testID={`move-result-${issue.issueId}`} class="text-xs leading-4 text-muted-foreground">{`${keyOf(issue.issueId)}: ${issue.title}. ${issue.whatToDo}`}</Text>
-          ))}
-          <View class="flex-row items-center justify-end gap-2">
-            <If when={result() !== null && props.planning.resultUncertain()}>
-              <Button testID="move-result-check" label={props.shortcuts.labelOf("plan.resultCheck")} disabled={!props.planning.canResultCheck()} onPress={() => props.shortcuts.run("plan.resultCheck")} />
-            </If>
-            <If when={result() !== null && props.planning.resultUncertain()}>
-              <Button testID="move-result-close" label={props.shortcuts.labelOf("plan.resultClose")} disabled={!props.planning.canResultClose()} onPress={() => props.shortcuts.run("plan.resultClose")} />
-            </If>
-            <Button testID="move-result-dismiss" label={props.shortcuts.labelOf("plan.resultDismiss")} onPress={() => props.shortcuts.run("plan.resultDismiss")} />
-          </View>
-        </View>
-      )}
+    <If when={planning.results().length > 0}>
+      <View testID="move-result" role="alert" class="shrink-0 border-b border-border bg-muted">
+        <Each of={planning.results()} key={(result) => result.localId ?? "none"}>
+          {(result) => {
+            const id = () => result().localId ?? "none";
+            return (
+              <View testID={`move-result:${id()}`} class="gap-1 px-4 py-2">
+                <Text testID="move-result-summary" class="text-xs font-medium text-foreground">{result().summary}</Text>
+                {result().issues.map((issue) => (
+                  <Text testID={`move-result-${issue.issueId}`} class="text-xs leading-4 text-muted-foreground">{`${keyOf(issue.issueId)}: ${issue.title}. ${issue.whatToDo}`}</Text>
+                ))}
+                <View class="flex-row items-center justify-end gap-2">
+                  <If when={result().localId != null && isUnclear(result())}>
+                    <Button testID={`move-result-check:${id()}`} label={shortcuts.labelOf("plan.resultCheck")} disabled={!planning.resultReady(result())} onPress={() => planning.controls.resultCheck(result())} />
+                    <Button testID={`move-result-close:${id()}`} label={shortcuts.labelOf("plan.resultClose")} disabled={!planning.resultReady(result())} onPress={() => planning.controls.resultClose(result())} />
+                  </If>
+                  <Button testID={`move-result-dismiss:${id()}`} label={shortcuts.labelOf("plan.resultDismiss")} onPress={() => planning.controls.resultDismiss(result())} />
+                </View>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
     </If>
   );
 }

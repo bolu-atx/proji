@@ -2,8 +2,9 @@
 // support only. Plain JSON data both ways, so nothing in it is a function that would be lost when
 // it crosses NSH's host channel. `App.tsx` never imports this file.
 
-import type { Attention, ChangeInfo, ChangesAvailable, ChoicesQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
+import type { Attention, ChoicesQuery, DetailsView, FrameRequest, PlanningQuery, SprintQuery, StartResult, SyncStatus, ViewQuery } from "jira";
 
+import type { BoardsData, BoardsOp, AnswerName, ChangesData } from "../boards/bridge-boards";
 import type { ChangesCall } from "../changes/stand-in";
 import type { Sample } from "./sample-data";
 import type { createFindStandIn } from "../find/sample-find";
@@ -16,8 +17,10 @@ export interface BridgeData {
   staleText?: string | null;
   started?: StartResult;
   details?: Record<string, DetailsView>;
-  /** What `changesAvailable` answers (a real site says no). */
-  changes?: { available?: ChangesAvailable };
+  /** The board world of Planning and Sprint (`bridge-boards.ts`). */
+  boards?: BoardsData;
+  /** What `changesAvailable` answers. */
+  changes?: ChangesData;
   /** Named method behaviour needed before the first render. */
   scripts?: Partial<Record<BridgeTarget, BridgeScript>>;
 }
@@ -26,7 +29,6 @@ export interface BridgeData {
 export type BridgeTarget =
   | "find"
   | "readDraft"
-  | "closeUnclearChange"
   | "read"
   | "readChoices"
   | "startSync"
@@ -36,7 +38,11 @@ export type BridgeTarget =
   | "readDetails"
   | "refreshDetails"
   | "readRelations"
-  | "prepareTimeline";
+  | "prepareTimeline"
+  | "moveIssues"
+  | "changeStatus"
+  | "columnMoves"
+  | "closeUnclearChange";
 
 /** A named behaviour, with its data. The app side runs it; no code crosses. */
 export type BridgeScript =
@@ -47,7 +53,9 @@ export type BridgeScript =
   /** The call answers `value` instead of the saved data. */
   | { kind: "answer"; value: unknown }
   /** `read` only: the saved answer, without the rows with these IDs (a list that cannot show an issue). */
-  | { kind: "without"; ids: string[] };
+  | { kind: "without"; ids: string[] }
+  /** The call answers what the named builder makes from its arguments (`bridge-boards.ts`). */
+  | { kind: "build"; name: AnswerName };
 
 /** What a test asks the app-side stand-in to do, after the first plain data. */
 export type BridgeOp =
@@ -56,8 +64,7 @@ export type BridgeOp =
   | { op: "script"; target: BridgeTarget; script: BridgeScript | null }
   | { op: "release"; target: BridgeTarget; value?: unknown; index: number; /** Rejects the held call with this message instead. */ reject?: string }
   | { op: "fireChanges" }
-  /** Replaces the open changes that `readChanges` answers with. */
-  | { op: "openChanges"; changes: ChangeInfo[] };
+  | BoardsOp;
 
 /** One command: its `seq` comes back in `stand.done`, so a test knows the app handled it. */
 export type BridgeCommand = { seq: number } & BridgeOp;
@@ -75,6 +82,7 @@ export interface BridgeSnapshot {
   settings: { calls: string[]; connected: boolean };
   /** `listeners`: how many `onChanges` listeners are on (Rust keeps one). `drafts`: the saved comment drafts by issue ID, as Rust would keep them. */
   changes: { calls: ChangesCall[]; listeners: number; drafts: Record<string, string> };
+  boards: { calls: { picker: number; setWanted: { board: number; wanted: boolean }[]; refresh: number[]; planning: PlanningQuery[]; sprint: SprintQuery[]; items: number; cards: number } };
 }
 
 /** The name the app posts a snapshot with. */

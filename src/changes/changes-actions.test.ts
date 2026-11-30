@@ -27,6 +27,8 @@ const controls: ChangeControls = {
   commentOpen: () => on.comment,
   canPost: () => on.post,
   post: () => calls.push("post"),
+  screenOpen: () => true,
+  escape: () => calls.push("escape"),
   check: () => calls.push("check"),
   askClose: () => calls.push("close"),
   dismiss: () => calls.push("dismiss"),
@@ -112,5 +114,5 @@ test("every action runs its control, and no label says Retry", () => {
     action.run();
     expect(action.label).not.toMatch(/retry/i);
   }
-  expect(calls).toEqual(["status", "assignee", "comment", "list", "post", "check", "close", "dismiss"]);
+  expect(calls).toEqual(["status", "assignee", "comment", "list", "post", "escape", "check", "close", "dismiss"]);
 });

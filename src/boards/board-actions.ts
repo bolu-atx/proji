@@ -55,14 +55,12 @@ export interface MoveControls {
   moveLast(): void;
   /** Whether a rank move can start on the rows. */
   canMove(): boolean;
-  /** The local change of this board's move result, or `null`. */
-  resultLocalId(): string | null;
-  /** Whether the result's change can be checked (or closed): it is unclear and nothing works on it. */
+  /** Whether a result's change can be checked (or closed): it is unclear and nothing works on it. */
   canResultCheck(): boolean;
   canResultClose(): boolean;
   /** Whether there is a move result to dismiss. */
   canResultDismiss(): boolean;
-  /** Checks the result's change again, closes it (Rust's warning first), or dismisses the result. */
+  /** Checks the change of the first result that can be, closes it (Rust's warning first), or dismisses the first result. */
   resultCheck(): void;
   resultClose(): void;
   resultDismiss(): void;
