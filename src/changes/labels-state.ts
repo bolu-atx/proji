@@ -6,7 +6,8 @@
 // - A late answer is dropped. While a search loads, the old rows are removed from the list: nothing that was found for the old text can be chosen for
 //   the new text, and Return cannot hit a row that is no longer in its place.
 // - A choice is sent once, and only for a row that is on screen. It sends what the row says: add, or remove.
-// - Only a `done` answer closes the menu. A real site shows Rust's words and offers nothing.
+// - Only a `done` answer closes the menu. After any other answer the menu offers no more choices (`OPEN_AGAIN`). A real site shows Rust's words and
+//   offers nothing.
 
 import { batch, signal, untracked } from "nsh";
 import type { LabelRow, WriteAnswer } from "jira";
@@ -95,7 +96,7 @@ export function createLabelsMenu(ctx: MenuContext) {
   async function choose(label: string) {
     const target = untracked(subject);
     const row = untracked(rows).find((one) => one.label === label);
-    if (target === null || row === undefined || untracked(choosing) || untracked(loading) || untracked(unavailable)) return;
+    if (target === null || row === undefined || untracked(choosing) || untracked(loading) || untracked(unavailable) || untracked(result) !== null) return; // see `OPEN_AGAIN`
     const session = ctx.session();
     if (session === null) {
       text.set(NOT_OPEN); // nothing was sent

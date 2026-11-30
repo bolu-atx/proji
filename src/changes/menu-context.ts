@@ -29,6 +29,10 @@ export interface MenuContext {
 /** The sentence when no session is open. The same words as the list's. */
 export const NOT_OPEN = "The saved issues are not open.";
 
+/** Said in a menu whose send did not end `done`. Its highlight goes back to the first row, which is another change than the one that was tried: so
+ * the menu offers no more choices, and a second Return can never send something else. */
+export const OPEN_AGAIN = "To choose again, close this menu and open it again.";
+
 /** A rejected call, as words. Rust's sentence for a failure never holds comment text. */
 export const failure = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 

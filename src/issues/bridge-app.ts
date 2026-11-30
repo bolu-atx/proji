@@ -49,6 +49,8 @@ const SCRIPTS: readonly { target: BridgeTarget; method: string; record: (stand: 
   // The timeline's own counters stay as they are while a script holds or fails it: the call is the test's.
   { target: "moveIssues", method: "moveIssues", record: (stand, args) => stand.changes.calls.push({ name: "moveIssues", issues: (args[0] as { issues: string[] }).issues, toPlace: (args[0] as { toPlace: string }).toPlace }) },
   { target: "changeStatus", method: "changeStatus", record: (stand, args) => stand.changes.calls.push({ name: "changeStatus", issueId: args[0] as string, list: args[1] as number, changeId: args[2] as string }) },
+  { target: "assignIssue", method: "assignIssue", record: (stand, args) => stand.changes.calls.push({ name: "assignIssue", issueId: args[0] as string, accountId: args[1] as string }) },
+  { target: "changeLabel", method: "changeLabel", record: (stand, args) => stand.changes.calls.push({ name: "changeLabel", issueId: args[0] as string, label: args[1] as string, add: args[2] as boolean }) },
   { target: "columnMoves", method: "columnMoves", record: (stand, args) => stand.changes.calls.push({ name: "columnMoves", issueId: args[0] as string, statusIds: args[1] as string[] }) },
   { target: "prepareTimeline", method: "prepareTimeline", unscripted: () => {}, record: () => {} },
 ];

@@ -8,6 +8,7 @@ import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { AnswerLine, NoteLine } from "./answer-line";
 import type { Changes } from "./changes-state";
 import { ChangeDialog } from "./dialog";
+import { OPEN_AGAIN } from "./menu-context";
 
 export function LabelsMenu(props: { changes: Changes }) {
   const menu = props.changes.labels;
@@ -19,7 +20,7 @@ export function LabelsMenu(props: { changes: Changes }) {
       text: row.label,
       end: row.action,
       checked: row.on,
-      disabled: menu.loading() || menu.choosing(),
+      disabled: menu.loading() || menu.choosing() || menu.result() !== null,
     }));
   });
   const title = () => {
@@ -57,6 +58,9 @@ export function LabelsMenu(props: { changes: Changes }) {
             <Button testID="labels-again" label="Read the labels again" onPress={menu.again} />
           </View>
         </If>
+      </If>
+      <If when={menu.result() !== null && !menu.unavailable()}>
+        <NoteLine testID="labels-open-again" text={OPEN_AGAIN} />
       </If>
       <If when={menu.result()}>{(answer) => <AnswerLine testID="labels-result" answer={answer()} />}</If>
     </ChangeDialog>

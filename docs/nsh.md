@@ -296,6 +296,10 @@ Read in the source and compiled. **None of it has been run.**
   That can throw (`src/ui/forward-ref.ts`), or keep a closed component and its keys alive
   (`src/palette/command-dialog.tsx`).
 - `app.shows()` is also true for a list row that was made but is out of view. Use `app.layout(...)?.clipped`.
+- **`Command`'s `autoFocus` focuses only its search field** (`nsh-base` 0.7.2 `command.rs`). With
+  `searchable={false}` the list gets no focus, and keys do nothing. `src/ui/choice-list.tsx` calls
+  `CommandRef.focus()` once for such a list. After its items are all disabled and enabled again, `Command`
+  highlights the first enabled row, whatever was highlighted before.
 
 ## Before you finish
 

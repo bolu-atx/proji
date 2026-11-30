@@ -281,6 +281,14 @@ pane (`Change the status`, `Change the assignee`, `Change the labels`, `Write a 
 In the label menu a checked row is on the issue and choosing it removes that label; another row adds it. A choice
 is sent at once, one label each time.
 
+**After a send that did not end done** (refused, not sent, unclear or a failed call), the status, assignee, label
+and column menus send nothing more until they are opened again, and say so. NSH puts the highlight back on the first
+row, so a second `Return` would otherwise choose another change (`second-return.test.tsx`).
+
+**Focus in a list with no search field.** `ChoiceList` gives such a list the focus itself when `autoFocus` is set:
+NSH's `Command` only focuses a search field. Without it the arrows and `Return` do nothing in the status, column,
+move, board and project menus (`menu-keyboard.test.tsx`; not checked by a person in a real window).
+
 ## The layer of the sort and filter menus (story 4.3)
 
 The menus are NSH `Popover`s, and NSH popups do not block `keymap.bind` (see above). So `list-filter-state.ts` makes a layer

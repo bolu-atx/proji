@@ -17,12 +17,13 @@
 //   most is being sent. Rust answers `notSent` for
 //   an old list: the menu says so in Rust's words and loads the list again. It NEVER sends
 //   another choice by itself.
-// - Only a `done` answer closes the menu. A late answer never changes what another menu shows.
+// - Only a `done` answer closes the menu. After any other answer no more choice is sent until the menu is opened again (`OPEN_AGAIN`).
+//   A late answer never changes what another menu shows.
 
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { answeredLate, failure, NOT_OPEN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
+import { answeredLate, failure, NOT_OPEN, OPEN_AGAIN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
 
 export type ColumnPhase = "columns" | "loading" | "ready" | "failed" | "unavailable";
 
@@ -47,6 +48,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
   const text = signal<string | null>(null);
   const result = signal<WriteAnswer | null>(null);
   const choosing = signal(false);
+  const spent = signal(false); // a send did not end `done`: see `OPEN_AGAIN`. Going back to the columns does not clear it.
   let seq = 0; // counts opens, columns and closes: a late answer is dropped
 
   function open(target: Subject, lanes: ColumnTarget[]) {
@@ -59,6 +61,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       list.set(null);
       text.set(null);
       result.set(null);
+      spent.set(false);
       phase.set("columns");
     });
     const here = ctx.session()?.changesAvailable();
@@ -171,6 +174,10 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       return;
     }
     if (!row.canChoose) return;
+    if (untracked(spent)) {
+      ctx.say(OPEN_AGAIN); // the row stays pressable, and says why this press sends nothing
+      return;
+    }
     choosing.set(true);
     const mine = seq;
     let answer: WriteAnswer;
@@ -180,6 +187,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       // The error may come after the request was sent: the result is not known.
       const words = unknownResult(error);
       choosing.set(false);
+      if (untracked(subject)?.id === target.id) spent.set(true);
       if (mine === seq) {
         batch(() => {
           text.set(words);
@@ -198,6 +206,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     }
     batch(() => {
       choosing.set(false);
+      spent.set(answer.kind !== "done");
       if (answer.unavailable) {
         phase.set("unavailable");
         text.set(`${answer.title}. ${answer.whatToDo}`);
@@ -226,6 +235,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     text: text as () => string | null,
     result: result as () => WriteAnswer | null,
     choosing: choosing as () => boolean,
+    spent: spent as () => boolean,
     open,
     closed,
     /** Closes the menu. */
