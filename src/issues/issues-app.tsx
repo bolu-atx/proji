@@ -64,7 +64,7 @@ const VIEW_IDS = VIEWS.map((view) => view.id);
 const QUIT_SAVE_MS = 150;
 const QUIT_CLOSE_MS = 40;
 /** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
-const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
+const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "settings", actionId: SETTINGS_OPEN_ID }];
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
