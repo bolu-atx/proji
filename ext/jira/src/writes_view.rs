@@ -544,7 +544,7 @@ pub mod say {
                 "Jira labels cannot have spaces. Use - or _ instead. Nothing was sent."
             }
             LabelProblem::Control => {
-                "The label has a character that cannot be shown. Nothing was sent."
+                "The label has a character that cannot be seen. Type it again. Nothing was sent."
             }
             LabelProblem::TooLong => "A label can have at most 255 characters. Nothing was sent.",
         };

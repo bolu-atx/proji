@@ -377,3 +377,29 @@ fn the_details_pane_shows_the_open_change_over_the_saved_labels() {
     table.apply_detail_labels("10", &mut unknown);
     assert!(unknown.is_empty());
 }
+
+#[test]
+fn a_waiting_change_and_a_newer_one_both_show_and_a_sync_never_overwrites_them() {
+    let (w, opened, wire) = write_world(moving_options(&Moving::default()));
+    let engine = &opened.engine;
+    assert_eq!(add(engine, "10", "first").kind, AnswerKind::Done); // waits for a sync
+    wire.script(Rule::refuse(503)); // not applied, and not known
+    assert_eq!(add(engine, "10", "second").kind, AnswerKind::Unclear);
+    let shown = listed(engine, "10");
+    assert!(
+        shown.contains(&"first".to_owned()) && shown.contains(&"second".to_owned()),
+        "{shown:?}"
+    );
+    // Jira does not have `second`. A sync brings Jira's labels and leaves the open change on top.
+    assert_eq!(sync(engine), jira::sync::engine::Start::Started);
+    assert_eq!(jira_labels(&w, "10"), ["first"]);
+    assert_eq!(listed(engine, "10"), ["first", "second"]);
+    // The details pane says it in words.
+    let details = engine.read_details("10").unwrap().details.unwrap();
+    let labels = details
+        .properties
+        .iter()
+        .find(|p| p.id == "labels")
+        .unwrap();
+    assert_eq!(labels.value, "first, second (unclear)");
+}

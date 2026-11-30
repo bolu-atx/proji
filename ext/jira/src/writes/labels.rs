@@ -14,7 +14,7 @@ pub enum LabelProblem {
     Empty,
     /// It has a space, a tab or a line break.
     Space,
-    /// It has a control character.
+    /// It has a control character, or one that cannot be seen: the label would look like another.
     Control,
     /// It has more than [`MAX_LABEL`] characters.
     TooLong,
@@ -26,13 +26,18 @@ pub fn label_problem(label: &str) -> Option<LabelProblem> {
         Some(LabelProblem::Empty)
     } else if label.chars().any(char::is_whitespace) {
         Some(LabelProblem::Space)
-    } else if label.chars().any(char::is_control) {
+    } else if label.chars().any(|c| c.is_control() || is_invisible(c)) {
         Some(LabelProblem::Control)
     } else if label.encode_utf16().count() > MAX_LABEL {
         Some(LabelProblem::TooLong)
     } else {
         None
     }
+}
+
+/// Characters that draw nothing or turn the text round: soft hyphen, zero-width and direction marks.
+fn is_invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// The reason why a change of `label` cannot be sent. The rules are for a label that is added. A
@@ -92,6 +97,19 @@ mod tests {
             );
         }
         assert_eq!(label_problem("a\u{0}b"), Some(LabelProblem::Control));
+        for hidden in [
+            "bug\u{200b}",
+            "\u{feff}bug",
+            "b\u{ad}ug",
+            "\u{202e}gub",
+            "a\u{2066}b",
+        ] {
+            assert_eq!(
+                label_problem(hidden),
+                Some(LabelProblem::Control),
+                "{hidden:?}"
+            );
+        }
         assert_eq!(
             label_problem(&"a".repeat(MAX_LABEL + 1)),
             Some(LabelProblem::TooLong)
