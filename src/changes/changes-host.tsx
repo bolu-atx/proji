@@ -1,4 +1,4 @@
-// All the change screens in one place for the window: the status menu, the assignee menu, the comment editor, the list of open changes, and the
+// All the change screens in one place for the window: the status menu, the assignee menu, the label menu, the comment editor, the list of open changes, and the
 // question before an unclear change is closed. Each is a layer (`changes-state.ts`). The layout draws this over everything, like the find window.
 
 import { Text, View } from "nsh";
@@ -9,6 +9,7 @@ import { AssigneeMenu } from "./assignee-menu";
 import { ChangesList } from "./changes-list";
 import type { Changes } from "./changes-state";
 import { CommentEditor } from "./comment-editor";
+import { LabelsMenu } from "./labels-menu";
 import { ChangeDialog } from "./dialog";
 import { StatusMenu } from "./status-menu";
 
@@ -35,6 +36,7 @@ export function ChangesHost(props: { changes: Changes; shortcuts: Shortcuts }) {
     <>
       <StatusMenu changes={props.changes} shortcuts={props.shortcuts} />
       <AssigneeMenu changes={props.changes} />
+      <LabelsMenu changes={props.changes} />
       <CommentEditor changes={props.changes} shortcuts={props.shortcuts} />
       <ChangesList changes={props.changes} />
       <CloseWarning changes={props.changes} />

@@ -25,6 +25,7 @@ export function createStatusMenu(ctx: MenuContext) {
   const text = signal<string | null>(null);
   const result = signal<WriteAnswer | null>(null);
   const choosing = signal(false);
+  const spent = signal(false); // a send did not end `done`: see `OPEN_AGAIN`
   let seq = 0; // counts opens and reads: a late answer is dropped
   let choice = 0; // counts choices, opens and closes: only the newest choice may turn `choosing` off
 
@@ -65,6 +66,7 @@ export function createStatusMenu(ctx: MenuContext) {
       text.set(null);
       result.set(null);
       choosing.set(false);
+      spent.set(false);
       phase.set("loading");
     });
     const here = ctx.session()?.changesAvailable();
@@ -95,7 +97,7 @@ export function createStatusMenu(ctx: MenuContext) {
     const target = untracked(subject);
     if (session === null || now === null || target === null || untracked(choosing) || untracked(phase) !== "ready") return;
     const row = now.changes.find((one) => one.id === changeId);
-    if (row === undefined) return;
+    if (row === undefined || untracked(spent)) return;
     if (row.openInJira) {
       ctx.openInJira(target.key);
       return;
@@ -109,6 +111,7 @@ export function createStatusMenu(ctx: MenuContext) {
       answer = await session.changeStatus(target.id, now.list, changeId);
     } catch (error) {
       if (own === choice) choosing.set(false);
+      if (own === choice) spent.set(true); // it may have been sent, also when a reload took the list's place
       if (mine === seq) {
         batch(() => {
           text.set(unknownResult(error));
@@ -121,12 +124,16 @@ export function createStatusMenu(ctx: MenuContext) {
     // read again, and the notice says it. A reload must never leave every choice disabled, and a late answer of a closed
     // menu must never let a second press through in the menu that is open now.
     if (mine !== seq) {
-      if (own === choice) choosing.set(false);
+      if (own === choice) {
+        choosing.set(false);
+        spent.set(answer.kind !== "done");
+      }
       answeredLate(ctx, answer);
       return;
     }
     batch(() => {
       choosing.set(false);
+      spent.set(answer.kind !== "done");
       if (answer.unavailable) {
         phase.set("unavailable");
         text.set(`${answer.title}. ${answer.whatToDo}`);
@@ -153,6 +160,7 @@ export function createStatusMenu(ctx: MenuContext) {
     text: text as () => string | null,
     result: result as () => WriteAnswer | null,
     choosing: choosing as () => boolean,
+    spent: spent as () => boolean,
     open,
     closed,
     choose,

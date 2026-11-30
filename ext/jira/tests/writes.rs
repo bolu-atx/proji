@@ -202,6 +202,63 @@ fn each_assign_status_maps_to_its_result() {
 }
 
 #[test]
+fn a_label_change_sends_one_operation_and_never_the_list() {
+    let server = Server::start(|_| Reply::json(204, ""));
+    let writer = writer(&server);
+    let added = block_on(writer.change_label("10001", "front-end", true));
+    assert_eq!(added.outcome, WriteOutcome::Done);
+    // A label that breaks Jira's rules can still be removed.
+    let removed = block_on(writer.change_label("10001", "two words", false));
+    assert_eq!(removed.outcome, WriteOutcome::Done);
+    let seen = server.requests();
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].method, "PUT");
+    assert_eq!(seen[0].path, "/rest/api/3/issue/10001");
+    assert_eq!(
+        seen[0].body,
+        r#"{"update":{"labels":[{"add":"front-end"}]}}"#
+    );
+    assert_eq!(
+        seen[1].body,
+        r#"{"update":{"labels":[{"remove":"two words"}]}}"#
+    );
+    let long = "a".repeat(256);
+    for (issue, label, add) in [
+        ("10001", "", true),
+        ("10001", "", false),
+        ("10001", "two words", true),
+        ("10001", long.as_str(), true),
+        ("PR-1", "fine", true),
+    ] {
+        let result = block_on(writer.change_label(issue, label, add));
+        assert_eq!(result.outcome, WriteOutcome::NotSent, "{issue} {label:?}");
+    }
+    assert_eq!(server.requests().len(), 2, "nothing else was sent");
+}
+
+#[test]
+fn each_label_status_maps_to_its_result() {
+    use WriteOutcome::{Done, Rejected, Unclear};
+    let cases = [
+        (204, Done),
+        (200, Unclear),
+        (400, Rejected),
+        (401, Rejected),
+        (403, Rejected),
+        (404, Rejected),
+        (409, Unclear),
+        (422, Unclear),
+        (429, Unclear),
+        (500, Unclear),
+        (307, Unclear),
+    ];
+    status_table(&cases, |writer, outcome, status| {
+        let result = block_on(writer.change_label("10001", "x", true));
+        assert_eq!(result.outcome, outcome, "status {status}");
+    });
+}
+
+#[test]
 fn comment_sends_adf_and_returns_the_new_id() {
     let server = Server::start(|_| Reply::json(201, r#"{"id":"10000"}"#));
     let result = block_on(writer(&server).add_comment("10001", "first\n\nsecond"));

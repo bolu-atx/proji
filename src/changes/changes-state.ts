@@ -1,5 +1,5 @@
-// The one controller of the change screens (stories 8.1 to 8.3): the status menu (`s`), the assignee menu (`a`), the comment editor
-// (`c`), the changes of the shown issue (pending, unclear, why one did not work) and the list of every open change. Rust owns every rule,
+// The one controller of the change screens (stories 8.1 to 8.3 and 8.5): the status menu (`s`), the assignee menu (`a`), the label menu (`l`), the
+// comment editor (`c`), the changes of the shown issue (pending, unclear, why one did not work) and the list of every open change. Rust owns every rule,
 // check and sentence. This file owns what a person chose, and the order of the calls.
 //
 // Rules, each with a test:
@@ -18,12 +18,13 @@ import type { ChangeInfo, ChangesRead, WriteAnswer } from "jira";
 import type { Layer } from "../shortcuts/action";
 import { createAssigneeMenu } from "./assignee-state";
 import { createComposer } from "./comment-state";
+import { createLabelsMenu } from "./labels-state";
 import { failure, type MenuContext, sentence, type Subject } from "./menu-context";
 import type { ChangesSession } from "./session";
 import { createStatusMenu } from "./status-state";
 
 /** The screens that the layer holds. `list` is the list of every open change. */
-export type MenuKind = "status" | "assignee" | "comment" | "list";
+export type MenuKind = "status" | "assignee" | "labels" | "comment" | "list";
 
 /** The question before an unclear change is closed without a check. The words are Rust's. */
 export interface CloseQuestion {
@@ -78,6 +79,7 @@ export function createChanges(options: ChangesOptions) {
     });
     status.closed();
     assignee.closed();
+    labels.closed();
     comment.closed();
     listSeq++;
   };
@@ -97,6 +99,7 @@ export function createChanges(options: ChangesOptions) {
   };
   const status = createStatusMenu(ctx);
   const assignee = createAssigneeMenu(ctx);
+  const labels = createLabelsMenu(ctx);
   const comment = createComposer(ctx);
 
   // ---- the changes of the shown issue, and of every issue ------------------------------------------------
@@ -217,6 +220,7 @@ export function createChanges(options: ChangesOptions) {
       menu.set(kind);
       if (kind === "status") status.open(target);
       else if (kind === "assignee") assignee.open(target);
+      else if (kind === "labels") labels.open(target);
       else comment.open(target);
     },
     close: closeMenu,
@@ -280,6 +284,7 @@ export function createChanges(options: ChangesOptions) {
     closing: closing as () => CloseQuestion | null,
     status,
     assignee,
+    labels,
     comment,
     revision: revision as () => number,
     busy: busy as () => readonly string[],

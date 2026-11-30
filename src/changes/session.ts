@@ -1,9 +1,9 @@
 // What the screens for changes to Jira need from a `Session` (stories 8.1 to 8.3). They are members of the
 // session, not of a module, so a test that replaces `Library.open` replaces all of them and none can reach a
 // real file or a Jira site. Every rule, check and sentence is Rust's (`ext/jira/src/writes_view.rs`,
-// `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls. Written, not run.
+// `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls.
 
-import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, MoveAnswer, PeoplePage, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, MoveAnswer, PeoplePage, WriteAnswer } from "jira";
 
 /** The members of `Session` that the change screens call. */
 export interface ChangesSession {
@@ -23,6 +23,10 @@ export interface ChangesSession {
   assignIssue(issueId: string, accountId: string): Promise<WriteAnswer>;
   assignToMe(issueId: string): Promise<WriteAnswer>;
   unassignIssue(issueId: string): Promise<WriteAnswer>;
+  /** The labels that can be chosen for an issue, from the saved issues, in the order to draw them. No network. */
+  labelChoices(issueId: string, query: string): Promise<LabelChoices>;
+  /** Adds or removes ONE label. */
+  changeLabel(issueId: string, label: string, add: boolean): Promise<WriteAnswer>;
   saveDraft(issueId: string, text: string, editNo: number): Promise<DraftSaved>;
   readDraft(issueId: string): Promise<DraftRead>;
   postComment(issueId: string, acceptUnchecked: boolean, acceptRepost: boolean): Promise<WriteAnswer>;

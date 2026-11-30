@@ -9,14 +9,15 @@ import { ME, NOBODY } from "./assignee-state";
 import { AnswerLine, NoteLine } from "./answer-line";
 import type { Changes } from "./changes-state";
 import { ChangeDialog } from "./dialog";
+import { OPEN_AGAIN } from "./menu-context";
 
 export function AssigneeMenu(props: { changes: Changes }) {
   const menu = props.changes.assignee;
   const items = computed<ChoiceItem[]>(() => {
     if (menu.unavailable()) return [];
     const fixed: ChoiceItem[] = [
-      { id: ME, label: "Assign to me", text: "Assign to me", checked: false, disabled: menu.choosing() },
-      { id: NOBODY, label: "Unassign", text: "Unassign", checked: false, disabled: menu.choosing() },
+      { id: ME, label: "Assign to me", text: "Assign to me", checked: false, disabled: menu.choosing() || menu.result() !== null },
+      { id: NOBODY, label: "Unassign", text: "Unassign", checked: false, disabled: menu.choosing() || menu.result() !== null },
     ];
     const people = menu.people().map<ChoiceItem>((person) => ({
       id: `person:${person.accountId}`,
@@ -24,7 +25,7 @@ export function AssigneeMenu(props: { changes: Changes }) {
       text: person.label,
       end: person.selectable ? null : "Not active",
       checked: false,
-      disabled: !person.selectable || menu.loading() || menu.choosing(),
+      disabled: !person.selectable || menu.loading() || menu.choosing() || menu.result() !== null,
     }));
     return [...fixed, ...people];
   });
@@ -71,6 +72,9 @@ export function AssigneeMenu(props: { changes: Changes }) {
             <Button testID="assignee-more" label="Show more people" disabled={menu.loading()} onPress={menu.more} />
           </If>
         </View>
+      </If>
+      <If when={menu.result() !== null && !menu.unavailable()}>
+        <NoteLine testID="assignee-open-again" text={OPEN_AGAIN} />
       </If>
       <If when={menu.result()}>{(answer) => <AnswerLine testID="assignee-result" answer={answer()} />}</If>
     </ChangeDialog>

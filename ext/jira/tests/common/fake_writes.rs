@@ -76,6 +76,8 @@ impl Rule {
 pub struct Wire {
     rules: Mutex<VecDeque<Rule>>,
     log: Mutex<Vec<String>>,
+    /// The bodies of the issue edits (labels), in order.
+    pub edits: Mutex<Vec<String>>,
     /// The people for the assignable search, as Jira sends them.
     pub people: Mutex<Vec<Value>>,
     /// The allowed changes, as Jira sends them.
@@ -142,6 +144,26 @@ fn issue_id(path: &str) -> String {
     path.split('/').nth(5).unwrap_or_default().to_owned()
 }
 
+/// `/rest/api/3/issue/{id}` with nothing after the ID.
+fn is_issue_path(path: &str) -> bool {
+    path.strip_prefix("/rest/api/3/issue/")
+        .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+}
+
+/// Applies `update.labels` as Jira does: adds and removes, never a whole list.
+fn apply_labels(labels: &mut Vec<String>, body: &Value) {
+    for op in body["update"]["labels"].as_array().into_iter().flatten() {
+        if let Some(add) = op["add"].as_str()
+            && !labels.iter().any(|label| label == add)
+        {
+            labels.push(add.to_owned());
+        }
+        if let Some(remove) = op["remove"].as_str() {
+            labels.retain(|label| label != remove);
+        }
+    }
+}
+
 fn apply_status(state: &mut State, id: &str, transition: &str) {
     let category = if transition == "21" {
         "done"
@@ -190,6 +212,27 @@ pub fn handler(
                 if rule.apply {
                     let id = body["transition"]["id"].as_str().unwrap_or("").to_owned();
                     apply_status(&mut state.lock().unwrap(), &issue_id(&path), &id);
+                }
+                wire.answer(
+                    &rule,
+                    Reply {
+                        status: 204,
+                        headers: vec![],
+                        body: String::new(),
+                        delay: Duration::ZERO,
+                    },
+                )
+            }
+            ("PUT", p) if is_issue_path(p) => {
+                wire.log.lock().unwrap().push(format!("PUT {path}"));
+                wire.edits.lock().unwrap().push(request.body.clone());
+                let rule = wire.next();
+                if rule.apply {
+                    let mut state = state.lock().unwrap();
+                    if let Some(issue) = state.issues.iter_mut().find(|i| i.id == issue_id(&path)) {
+                        apply_labels(&mut issue.labels, &body);
+                        issue.updated = NOW_SECS;
+                    }
                 }
                 wire.answer(
                     &rule,

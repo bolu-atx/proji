@@ -8,6 +8,7 @@ import { computed, View } from "nsh";
 import type { Shortcuts } from "../shortcuts/bind";
 import { AnswerLine, NoteLine } from "../changes/answer-line";
 import { ChangeDialog } from "../changes/dialog";
+import { OPEN_AGAIN } from "../changes/menu-context";
 import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
@@ -96,6 +97,9 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
           <View class="flex-row items-center justify-end px-3 pb-2">
             <Button testID="column-reload" label="Read the changes again" onPress={column().reload} />
           </View>
+        </If>
+        <If when={column().spent() && column().phase() !== "unavailable"}>
+          <NoteLine testID="column-open-again" text={OPEN_AGAIN} />
         </If>
         <If when={column().result()}>{(answer) => <AnswerLine testID="column-result" answer={answer()} />}</If>
       </ChangeDialog>

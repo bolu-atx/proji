@@ -57,8 +57,8 @@ use crate::timeline_view::{
 use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{ViewQuery, ViewRead};
 use crate::writes_view::{
-    AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage,
-    WriteAnswer,
+    AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved,
+    LabelChoices, PeoplePage, WriteAnswer,
 };
 
 /// The saved issues of one site, and the sync that fills them.
@@ -510,11 +510,7 @@ impl Session {
         query: String,
         start_at: u32,
     ) -> Result<PeoplePage, String> {
-        let closed = Self::closed_people(issue_id.clone(), query.clone(), start_at);
-        Self::with_engine(this, closed, move |e| async move {
-            e.search_people(issue_id, query, start_at).await
-        })
-        .await
+        Self::search_people_now(this, issue_id, query, start_at).await
     }
 
     /// Assigns an issue to an active person that `searchPeople` showed.
@@ -523,11 +519,7 @@ impl Session {
         issue_id: String,
         account_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(issue_id.clone());
-        Self::with_engine(this, closed, move |e| async move {
-            e.assign(issue_id, Target::Person(account_id)).await
-        })
-        .await
+        Self::assign_now(this, issue_id, Target::Person(account_id)).await
     }
 
     /// Assigns an issue to the account that proji checked.
@@ -535,11 +527,7 @@ impl Session {
         this: Instance<Self>,
         issue_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(issue_id.clone());
-        Self::with_engine(this, closed, move |e| async move {
-            e.assign(issue_id, Target::Me).await
-        })
-        .await
+        Self::assign_now(this, issue_id, Target::Me).await
     }
 
     /// Unassigns an issue (sends `null`).
@@ -547,11 +535,26 @@ impl Session {
         this: Instance<Self>,
         issue_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(issue_id.clone());
-        Self::with_engine(this, closed, move |e| async move {
-            e.assign(issue_id, Target::Nobody).await
-        })
-        .await
+        Self::assign_now(this, issue_id, Target::Nobody).await
+    }
+
+    /// The labels that can be chosen for an issue, from the saved issues. No network.
+    pub async fn label_choices(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+    ) -> Result<LabelChoices, String> {
+        Self::label_choices_now(this, issue_id, query).await
+    }
+
+    /// Adds (`add`) or removes ONE label. The issue's other labels are not sent.
+    pub async fn change_label(
+        this: Instance<Self>,
+        issue_id: String,
+        label: String,
+        add: bool,
+    ) -> Result<WriteAnswer, String> {
+        Self::change_label_now(this, issue_id, label, add).await
     }
 
     /// Saves the draft of a comment after an edit. A lower `edit_no` never replaces a higher one.

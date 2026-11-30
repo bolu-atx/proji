@@ -5,7 +5,7 @@
 //!
 //! Clear statuses per endpoint (spec of 2026-11-29; only these are `Rejected`).
 //! Done / Rejected: transitions 204 / 400, 401, 404; assign 204 / 400, 403,
-//! 404; comment 201 / 400, 401, 404, 413; sprint and backlog moves 204 / 400,
+//! 404; one label (spec of 2026-11-30) 204 / 400, 401, 403, 404; comment 201 / 400, 401, 404, 413; sprint and backlog moves 204 / 400,
 //! 401, 403, 404; board-backlog move 204 (207 per issue) / 400, 401, 403, 404;
 //! board move 204 (207 per issue) / 400, 401, 403; rank 204 (207 per issue) /
 //! 400, 401, 403. Everything else is `Unclear`: 3xx (never followed), 409,
@@ -22,6 +22,7 @@ use crate::writes::batches::{BatchEntries, EntryOutcome, MAX_BATCH, parse_207};
 use crate::writes::ids::{
     check_issue_list, is_account_id, is_change_id, is_issue_id, is_numeric_id,
 };
+use crate::writes::labels::change_problem;
 use crate::writes::outcome::{
     WriteOutcome, WriteResult, not_sent_transport, unclear_redirect, unclear_status,
     unclear_transport,
@@ -231,6 +232,48 @@ impl WriteClient {
                 status,
                 "The change was rejected",
                 "Jira clearly said no before changing anything. The issue may not take this change.",
+            ),
+            status if (300..400).contains(&status) => unclear_redirect(),
+            _ => unclear_status(reply.retry_after),
+        }
+    }
+
+    /// Adds or removes ONE label (`PUT /rest/api/3/issue/{id}` with `update.labels`). The request
+    /// never holds the issue's list of labels, so it cannot replace another person's labels. A
+    /// label that Jira does not allow is refused before anything is sent. Done on 204; rejected on
+    /// 400, 401, 403 or 404. A 409 or 422 is `Unclear`, so a read decides.
+    pub async fn change_label(&self, issue_id: &str, label: &str, add: bool) -> WriteResult {
+        if let Some(no) = gate(self) {
+            return no;
+        }
+        if !is_issue_id(issue_id) {
+            return WriteResult::not_sent(
+                "Bad issue ID",
+                "The issue must be an ID: digits only, never a key.",
+            );
+        }
+        if change_problem(label, add).is_some() {
+            return WriteResult::not_sent("Bad label", "Jira does not allow this label.");
+        }
+        let op = if add { "add" } else { "remove" };
+        let body = json!({"update": {"labels": [{op: label}]}});
+        let reply = match once(
+            self,
+            Method::PUT,
+            &format!("/rest/api/3/issue/{issue_id}"),
+            Some(&body),
+        )
+        .await
+        {
+            Ok(reply) => reply,
+            Err(result) => return result,
+        };
+        match reply.status {
+            204 => WriteResult::done("Labels changed", "The issue shows its new labels."),
+            status if rejected(status, &[400, 401, 403, 404]) => WriteResult::rejected_by(
+                status,
+                "The label change was rejected",
+                "Jira clearly said no before changing anything. This issue may not take this label.",
             ),
             status if (300..400).contains(&status) => unclear_redirect(),
             _ => unclear_status(reply.retry_after),

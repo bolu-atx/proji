@@ -958,7 +958,7 @@ Drafts of comments, and reading the changes, still work for a real site (no requ
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 
-`src/changes/`: `session.ts` (the 15 members of the `Session` that the screens use, `ChangesSession`, part of
+`src/changes/`: `session.ts` (the members of the `Session` that the screens use, `ChangesSession`, part of
 `SessionLike` and passed on by `library-gate.ts`), `stand-in.ts` (made-up data, held or failed calls, a record of the calls; the check script
 `scripts/check-app-opens.py` requires a stand-in for each member and no value import from `jira`), `changes-state.ts` (the one controller: the layer,
 the kept target, the single `onChanges` listener, the changes of the shown issue and of every issue), `status-state.ts`, `assignee-state.ts`,
@@ -984,7 +984,8 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
   shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. An open move or rank is only words too
-  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. The status ID and the status category
+  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane.
+  Cards draw no labels, but the board's label filter and its choices use the pending ones. The status ID and the status category
   stay the synced ones, so a card never changes lane or group for a pending, unclear or waiting change, and the lanes, limits, totals, points, counts, epic progress and blocked states use synced values.
   Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee. Moves never reach quick find, the Issues view or the timeline.
 
@@ -998,7 +999,8 @@ Then changes are unavailable, with words, and the issues still read (`Engine::in
 error at opening; each action says it). Every row has its site (the cache file name) and its account. Reads
 take both, so rows of another account are never shown, checked or sent. A row that
 `PendingChange::restore` refuses is kept, never sent, and listed as `unreadable` with words.
-Tables: `changes`, `drafts`, `used_comments`. The file holds draft and comment text (it is private to the
+Tables: `changes`, `drafts`, `used_comments`. Version 2 (story 8.5) lets `changes.field` hold `labels`: the migration
+makes the table again and copies every row (`tests/changes_labels.rs` opens a version 1 file with open and unclear rows). The file holds draft and comment text (it is private to the
 user), never a token or an email, and the text never goes to a log, an error, an event or `Debug` output.
 
 **Durability.** `synchronous=FULL` and `fullfsync=ON` (`Store::make_durable`). After an app crash (the Mac
@@ -1053,6 +1055,25 @@ nothing. A check or a close takes the same lock for its save.
   seeded when the outbox opens, recorded after a `Done` write, and compared after each good sync (`check_due`). A
   row that ended long ago no longer makes every check send one.
 
+### Labels (story 8.5, `sync/engine/writes_labels.rs`)
+
+One change is ONE label, added or removed. The request is `PUT /rest/api/3/issue/{id}` with
+`{"update":{"labels":[{"add":".."}]}}` or `remove`. It never holds the issue's list, so it cannot replace another
+person's labels. Just before saving, proji reads the issue's labels: if that read fails, or Jira already has what is
+asked for, nothing is sent. 204 is done; 400, 401, 403 and 404 are a clear no; everything else is unclear. One open
+label change for each issue. A check of an unclear one reads the labels: found as asked is `Done`, with words that
+say Jira shows it and that proji cannot tell who changed it; the old presence after 60 seconds is `NotMade`.
+
+A new label may have no spaces or control characters and at most 255 characters (`writes/labels.rs`). A label that is
+removed only has to be there, so a label that breaks these rules can still be removed. The picker
+(`labelChoices`) reads only saved data: the labels of the saved issues and board issues, with the open changes of
+this issue on top. Rust returns the rows in order. With search text, labels to add come before the issue's own
+matching labels, so Return does not remove a label that was only partly typed.
+
+**A real site must confirm** (the first two come from Atlassian's pages, not from the API spec): no spaces; 255
+characters, counted here as UTF-16 units; that labels differ by case; that 400 means nothing changed; and whether a
+label can be changed on every issue type that proji shows.
+
 ### Checks of unclear changes (`sync/engine/writes_check.rs`)
 
 A check is a read by ID (a complete comment list for a comment) that starts after the request ended;
@@ -1068,8 +1089,9 @@ too soon; "done" never depends on that wait.
 
 ### Display: one function, every reader (`overlay.rs`)
 
-`Overlay` is built from the open changes of the current site and account (`pending::show` for status and
-assignee, raw per-issue move entries for 8.4). The engine sets it on
+`Overlay` is built from the open changes of the current site and account (`pending::show` for status, assignee and
+labels, raw per-issue move entries for 8.4). Each open label change adds or removes its one label on top of the
+synced list. The engine sets it on
 the issue `Store` (`Store::set_overlay`), so each reader calls it without a new parameter. A pending or unclear
 status keeps the SYNCED category when it leads to `done`: the issue is not hidden and no issue it blocks looks
 unblocked before Jira confirms. The blocked markers are always worked out from synced values. Rejected, not made
@@ -1082,14 +1104,14 @@ never moves `synced_at`, and another board's read writes another row, so neither
 
 | Reader | Uses the pending value? | How |
 | --- | --- | --- |
-| List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee yes; category only if not `done` | `Overlay::apply_loaded` |
+| List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee and labels yes; category only if not `done` | `Overlay::apply_loaded` |
 | Blocked, blocking and unknown markers | no, synced values only | computed before the overlay |
 | Timeline (`timeline_view::build::read`) | as the list | `apply_loaded` |
 | `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
-| Details pane (`Engine::read_details`) | status and assignee properties, with words | `apply_details` |
+| Details pane (`Engine::read_details`) | status, assignee and labels properties, with words | `apply_detail_labels` before the view is built, then `apply_details` |
 | Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
-| Board readers (`store/boards`) | status and assignee words plus the assignee filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read

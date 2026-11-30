@@ -48,8 +48,9 @@ columns. ghit has none of these for Jira, so they are new work.
 
 Next is milestone M9, "Edit and organize issues": adding and removing labels,
 changes on a real Jira site (off by default, and only where the user allows
-them), a choice of the shown fields, and more ways to group issues. None of it is
-built yet.
+them), a choice of the shown fields, and more ways to group issues. Adding and
+removing labels works against the local test server (#77). The rest is not built
+yet.
 
 ## Not in the first release
 

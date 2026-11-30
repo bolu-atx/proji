@@ -1,4 +1,4 @@
-import { Text, View } from "nsh";
+import { cleanup, Text, View } from "nsh";
 import { Command, type CommandRef } from "nsh/base";
 
 import { Icon } from "./icon";
@@ -44,10 +44,21 @@ export function ChoiceList(props: {
   // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
   // row is made. The state is drawn by `group-checked:` classes.
   const find = (id: string) => props.items.find((item) => item.id === id);
+  // `Command`'s own `autoFocus` focuses only its search field. A list with no search field takes the focus here, once: without it, the arrow keys
+  // and Return do nothing. It waits for a frame, because a dialog or popup that opens with the list takes the focus on its first frame in a real
+  // window (headless tests do not show that: `native/menu-keyboard.test.tsx`). The ref is not kept (a kept `CommandRef` keeps a closed list and its
+  // Esc).
+  const give = forwardRef(props);
+  let pending: number | undefined;
+  cleanup(() => cancelAnimationFrame(pending)); // a list that goes at once is never asked for the focus
+  const taken = (command: CommandRef) => {
+    give(command);
+    if (props.autoFocus === true && props.searchable !== true) pending = requestAnimationFrame(() => command.focus());
+  };
   return (
     <Command
       testID={props.testID}
-      ref={forwardRef(props)}
+      ref={taken}
       accessibilityLabel={props.label}
       searchAccessibilityLabel={props.placeholder ?? props.label}
       items={props.items.map((item) => ({ id: item.id, label: item.label, disabled: item.disabled === true, checked: item.checked }))}

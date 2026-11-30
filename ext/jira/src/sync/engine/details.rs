@@ -245,10 +245,14 @@ impl Engine {
     pub fn read_details(&self, issue_id: &str) -> Result<DetailsRead, StoreError> {
         let found = saved::read(&self.store, issue_id)?;
         Ok(match found {
-            Some(found) => {
-                let mut details = view::build(&found, &self.shown());
+            Some(mut found) => {
                 // Open changes to Jira show on the pane, in words (`overlay.rs`).
-                if let Some(overlay) = self.store.overlay() {
+                let overlay = self.store.overlay();
+                if let Some(overlay) = &overlay {
+                    overlay.apply_detail_labels(issue_id, &mut found.props);
+                }
+                let mut details = view::build(&found, &self.shown());
+                if let Some(overlay) = &overlay {
                     overlay.apply_details(issue_id, &mut details);
                 }
                 DetailsRead {

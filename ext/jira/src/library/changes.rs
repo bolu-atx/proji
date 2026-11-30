@@ -1,7 +1,7 @@
 //! Helpers for the Session methods of changes to Jira (stories 8.1 to 8.3). A `#[class]` can have
 //! only one `impl` block, so the methods themselves are in `library.rs`; this plain `impl` holds
 //! what they share. The rules, the words and the checks that keep every write to a local test
-//! server are in `sync/engine/writes*.rs`. Written, not run.
+//! server are in `sync/engine/writes*.rs`.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -10,9 +10,10 @@ use nsh_core::prelude::*;
 
 use crate::library::{Session, stopped};
 use crate::sync::engine::Engine;
+use crate::sync::engine::writes_actions::Target;
 use crate::writes_view::{
-    AllowedChanges, AnswerKind, ChangesAvailable, ChangesRead, DraftRead, DraftSaved, PeoplePage,
-    WriteAnswer, say,
+    AllowedChanges, AnswerKind, ChangesAvailable, ChangesRead, DraftRead, DraftSaved, LabelChoices,
+    PeoplePage, WriteAnswer, say,
 };
 
 fn sentence(words: crate::pending::Words) -> String {
@@ -60,6 +61,63 @@ impl Session {
                 .await
                 .map_err(stopped),
         }
+    }
+
+    pub(crate) async fn search_people_now(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+        start_at: u32,
+    ) -> Result<PeoplePage, String> {
+        let closed = Self::closed_people(issue_id.clone(), query.clone(), start_at);
+        Self::with_engine(this, closed, move |e| async move {
+            e.search_people(issue_id, query, start_at).await
+        })
+        .await
+    }
+
+    pub(crate) async fn assign_now(
+        this: Instance<Self>,
+        issue_id: String,
+        target: Target,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.assign(issue_id, target).await
+        })
+        .await
+    }
+
+    pub(crate) async fn label_choices_now(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+    ) -> Result<LabelChoices, String> {
+        let closed = LabelChoices {
+            issue_id: issue_id.clone(),
+            query: query.clone(),
+            rows: Vec::new(),
+            more: false,
+            new_problem: None,
+            text: Some(sentence(say::outbox_unavailable())),
+        };
+        Self::with_engine(this, closed, move |e| async move {
+            e.label_choices(issue_id, query).await
+        })
+        .await
+    }
+
+    pub(crate) async fn change_label_now(
+        this: Instance<Self>,
+        issue_id: String,
+        label: String,
+        add: bool,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.change_label(issue_id, label, add).await
+        })
+        .await
     }
 
     pub(crate) fn closed_answer(issue_id: String) -> WriteAnswer {

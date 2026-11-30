@@ -151,6 +151,8 @@ fn every_write_action(engine: &Arc<Engine>) -> Vec<WriteAnswer> {
         block_on(engine.assign(id.clone(), Target::Nobody)),
         block_on(engine.assign(id.clone(), Target::Person("acc-2".to_owned()))),
         block_on(engine.post_comment(id.clone(), true, true)),
+        block_on(engine.change_label(id.clone(), "new".to_owned(), true)),
+        block_on(engine.change_label(id.clone(), "old".to_owned(), false)),
     ]
 }
 

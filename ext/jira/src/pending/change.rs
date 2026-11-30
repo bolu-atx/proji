@@ -1,4 +1,4 @@
-//! The four changes: status, assignee, comment, and move or rank.
+//! The five changes: status, assignee, comment, one label, and move or rank.
 //!
 //! Every change has its own local ID and the site and account it belongs to.
 //! A change for another site or account is never shown, checked or sent:
@@ -24,6 +24,7 @@ use crate::writes::batches::MAX_BATCH;
 use crate::writes::ids::{
     check_issue_list, is_account_id, is_change_id, is_issue_id, is_numeric_id,
 };
+use crate::writes::labels::change_problem;
 use crate::writes::text::{TextError, comment_adf};
 
 /// The most issues one move change may hold: 20 groups of [`MAX_BATCH`]. The
@@ -42,6 +43,8 @@ pub enum ChangeField {
     Comment,
     /// A move or rank of up to 50 issues in one order.
     Move,
+    /// One label added to or removed from an issue.
+    Labels,
 }
 
 /// Who a change belongs to: its own local ID, the site and the account.
@@ -78,6 +81,18 @@ pub struct AssigneeChange {
     pub from: Option<String>,
     /// The assignee the change asks for, or none to unassign.
     pub to: Option<String>,
+}
+
+/// A label change: ONE label, added or removed. It never holds the issue's list of labels, so it
+/// cannot replace another person's labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelChange {
+    /// The issue ID.
+    pub issue_id: String,
+    /// The label, exactly as Jira spells it.
+    pub label: String,
+    /// True to add it, false to remove it.
+    pub add: bool,
 }
 
 /// A comment change. The body is the ADF built from the draft text, so the
@@ -156,6 +171,8 @@ pub enum ChangeKind {
     Comment(CommentChange),
     /// A move or rank.
     Move(MoveChange),
+    /// A label added or removed.
+    Label(LabelChange),
 }
 
 /// One pending change: its identity, its kind, and the state of its parts.
@@ -186,6 +203,7 @@ impl std::fmt::Debug for ChangeKind {
             Self::Assignee(inner) => f.debug_tuple("Assignee").field(inner).finish(),
             Self::Comment(inner) => f.debug_tuple("Comment").field(inner).finish(),
             Self::Move(inner) => f.debug_tuple("Move").field(inner).finish(),
+            Self::Label(inner) => f.debug_tuple("Label").field(inner).finish(),
         }
     }
 }
@@ -241,6 +259,9 @@ fn validate_kind(kind: &ChangeKind) -> Result<(), PendingError> {
                 && is_plain_doc(&comment.body)
         }
         ChangeKind::Move(moved) => validate_move(moved),
+        ChangeKind::Label(change) => {
+            is_issue_id(&change.issue_id) && change_problem(&change.label, change.add).is_none()
+        }
     };
     if ok { Ok(()) } else { Err(bad_input()) }
 }
@@ -348,6 +369,7 @@ impl PendingChange {
             ChangeKind::Assignee(_) => ChangeField::Assignee,
             ChangeKind::Comment(_) => ChangeField::Comment,
             ChangeKind::Move(_) => ChangeField::Move,
+            ChangeKind::Label(_) => ChangeField::Labels,
         }
     }
 
@@ -358,10 +380,11 @@ impl PendingChange {
             ChangeKind::Assignee(inner) => &inner.issue_id,
             ChangeKind::Comment(inner) => &inner.issue_id,
             ChangeKind::Move(inner) => inner.issues.first().map_or("", String::as_str),
+            ChangeKind::Label(inner) => &inner.issue_id,
         }
     }
 
-    /// The state of each part: one for a status, assignee or comment, and one
+    /// The state of each part: one for a status, assignee, comment or label, and one
     /// for each issue of a move, in the order of the issues.
     pub fn parts(&self) -> &[Part] {
         &self.parts

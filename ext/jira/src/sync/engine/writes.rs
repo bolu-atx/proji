@@ -612,6 +612,11 @@ async fn send(writer: &WriteClient, change: &PendingChange) -> WriteResult {
                 .add_comment_adf(&comment.issue_id, &comment.body)
                 .await
         }
+        ChangeKind::Label(change) => {
+            writer
+                .change_label(&change.issue_id, &change.label, change.add)
+                .await
+        }
         // Never reached: `run_change` refuses a move before anything is saved.
         ChangeKind::Move(_) => WriteResult::not_sent(
             "Not a change of one issue",

@@ -101,6 +101,15 @@ pub fn sync(engine: &Arc<Engine>) -> Start {
     started
 }
 
+/// Waits for a result that another thread brings, then returns. Never a fixed sleep.
+pub fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !done() {
+        assert!(std::time::Instant::now() < end, "timed out: {what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// Everything that waits in the channel.
 pub fn drain(wakes: &mut UnboundedReceiver<Wake>) -> Vec<Wake> {
     let mut out = Vec::new();

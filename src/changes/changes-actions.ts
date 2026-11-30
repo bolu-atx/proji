@@ -1,7 +1,7 @@
 // The actions of the change screens for the one action list (stories 8.1 to 8.3). Every one works from the keyboard, the mouse (a button runs it by
 // its ID) and the palette. No NSH calls: the controller gives the functions, so a test can check the list with stand-ins.
 //
-// Keys: `s`, `a` and `c` were free in every context where they work (the list, planning, sprint, timeline, details and relations): see the
+// Keys: `s`, `a`, `c` and `l` were free in every context where they work (the list, planning, sprint, timeline, details and relations): see the
 // check in `changes-actions.test.ts`. `g a` and `g s` are sequences that start with `g`: a first key `g` opens a sequence, and `a` or `s` as a second
 // key belongs to it, so a single `a` or `s` does not clash. The screens have no other keys of their own: Esc and the choice keys are the dialogs' and the lists'.
 // "Post the comment" (Cmd+Enter) is a GLOBAL action that the change layer allows (`changes-state.ts`, `CHANGES_LAYER`), because `find.searchJira` has Cmd+Enter as a
@@ -16,6 +16,7 @@ const ISSUE_CONTEXTS = ["list", "timeline", "planning", "sprint", "details", "re
 export interface ChangeControls {
   openStatus(): void;
   openAssignee(): void;
+  openLabels(): void;
   openComment(): void;
   openList(): void;
   /** Whether an issue is there to act on (it is saved and has a key). */
@@ -42,6 +43,7 @@ export function changeActions(changes: ChangeControls): Action[] {
   return [
     { id: "changes.status", label: "Change the status", group: "Changes", keys: ["s"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openStatus() },
     { id: "changes.assignee", label: "Change the assignee", group: "Changes", keys: ["a"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openAssignee() },
+    { id: "changes.labels", label: "Change the labels", group: "Changes", keys: ["l"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openLabels() },
     { id: "changes.comment", label: "Write a comment", group: "Changes", keys: ["c"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openComment() },
     // The list of open changes works from every view: an issue that is not on screen can be found from it.
     { id: "changes.list", label: "Show the open changes", group: "Changes", keys: [], contexts: ["global"], run: () => changes.openList() },

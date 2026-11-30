@@ -71,7 +71,8 @@ fn block_of(other: &PendingChange, hit: impl Fn(usize, &Part) -> bool) -> Option
 fn conflict<'a>(other: &'a PendingChange, candidate: &PendingChange) -> Option<Hit<'a>> {
     match (other.kind(), candidate.kind()) {
         (ChangeKind::Status(_), ChangeKind::Status(_))
-        | (ChangeKind::Assignee(_), ChangeKind::Assignee(_)) => {
+        | (ChangeKind::Assignee(_), ChangeKind::Assignee(_))
+        | (ChangeKind::Label(_), ChangeKind::Label(_)) => {
             if other.issue_id() == candidate.issue_id() {
                 block_of(other, |_, _| true)
             } else {

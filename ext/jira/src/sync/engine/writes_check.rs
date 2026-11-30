@@ -48,6 +48,11 @@ use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 /// Seconds after the end of a request before a check may run by itself.
 pub const AUTO_CHECK_AFTER: i64 = 60;
 
+/// A label's presence as the two values that [`check_field`] compares.
+fn presence(has: bool) -> &'static str {
+    if has { "present" } else { "absent" }
+}
+
 impl Engine {
     /// Checks one unclear change. `explicit` is true when a person asked.
     pub async fn check_change(self: &Arc<Self>, local_id: String, explicit: bool) -> WriteAnswer {
@@ -173,6 +178,20 @@ impl Engine {
                 });
                 Verdict::Comment(verdict)
             }
+            // One label is there or it is not. A label that is there does not prove that our
+            // request added it, so the words of a found result never say that (see `apply_verdict`).
+            ChangeKind::Label(change) => {
+                let read = match ready.client.issue_labels(&issue_id).await {
+                    Ok(labels) => Some(presence(labels.contains(&change.label))),
+                    Err(error) => {
+                        self.read_failed_effects(error);
+                        None
+                    }
+                };
+                let ended = row.change.parts().first().and_then(|p| p.request_ended);
+                let (old, new) = (presence(!change.add), presence(change.add));
+                Verdict::Field(check_field(old, new, read, started, ended))
+            }
             kind => {
                 let (old, new) = match kind {
                     ChangeKind::Status(s) => (s.from_status.clone(), s.to_status.clone()),
@@ -270,7 +289,11 @@ impl Engine {
                         AnswerKind::Unclear,
                     ),
                     (FieldCheck::Done, Ok(next)) => {
-                        (next, None, None, say::check_done(), AnswerKind::Done)
+                        let found = match fresh.change.kind() {
+                            ChangeKind::Label(_) => say::label_check_done(),
+                            _ => say::check_done(),
+                        };
+                        (next, None, None, found, AnswerKind::Done)
                     }
                     (FieldCheck::NotMade, Ok(next)) => (
                         next,

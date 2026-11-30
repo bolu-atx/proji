@@ -4,7 +4,7 @@
 //! migrations and never touches this file.
 
 /// The outbox migrations. Migration `n` (counting from 1) takes the file from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
 
 /// The newest outbox version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -68,4 +68,39 @@ CREATE TABLE used_comments (
     used_at INTEGER NOT NULL,
     PRIMARY KEY (site, account, comment_id)
 ) STRICT;
+";
+
+// Version 2 (story 8.5) lets the `field` column hold `labels`. SQLite cannot change a CHECK, so the
+// table is made again and every row is copied. No row is changed, and the other tables stay.
+const MIGRATION_2: &str = "
+CREATE TABLE changes_new (
+    local_id TEXT PRIMARY KEY,
+    site TEXT NOT NULL,
+    account TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    field TEXT NOT NULL CHECK (field IN ('status', 'assignee', 'comment', 'move', 'labels')),
+    kind TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    shown TEXT NOT NULL DEFAULT '{}',
+    message_title TEXT,
+    message_todo TEXT,
+    message_screen TEXT,
+    message_dismissed INTEGER NOT NULL DEFAULT 0 CHECK (message_dismissed IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    auto_boot TEXT,
+    last_check_at INTEGER,
+    draft_edit INTEGER
+) STRICT;
+INSERT INTO changes_new (local_id, site, account, issue_id, field, kind, parts, shown, message_title,
+    message_todo, message_screen, message_dismissed, created_at, updated_at, finished_at, auto_boot,
+    last_check_at, draft_edit)
+SELECT local_id, site, account, issue_id, field, kind, parts, shown, message_title,
+    message_todo, message_screen, message_dismissed, created_at, updated_at, finished_at, auto_boot,
+    last_check_at, draft_edit
+FROM changes ORDER BY rowid;
+DROP TABLE changes;
+ALTER TABLE changes_new RENAME TO changes;
+CREATE INDEX changes_scope ON changes (site, account, issue_id);
 ";

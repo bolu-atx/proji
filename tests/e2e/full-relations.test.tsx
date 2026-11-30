@@ -2,8 +2,7 @@
 // parent and a child, three blockers (open, unknown, done), one issue that it blocks, and one link of every other
 // type: Relates (both directions), Duplicate (both directions), Cloners and a custom type, Documents, whose far
 // end (WEB-2) is not synced. The test reads them with the real Rust core, follows two links to issues that are
-// not saved here and goes back. The numbers are worked out by hand ("note" in the fixture). NONE OF THIS HAS BEEN
-// RUN.
+// not saved here and goes back. The numbers are worked out by hand ("note" in the fixture).
 import { expect, test } from "nsh/test";
 import { expectNoToken, openAllIssues, showsText } from "./common";
 import { filterByLabel } from "./full-common";
@@ -52,6 +51,8 @@ test("APP-52 shows its parent, child, blockers in the right order, and every oth
 
 test("a link to an issue that is not saved opens it with what the link says, loads its details and goes back", async () => {
   const app = await openAllIssues();
+  // Room for the whole pane, as above: the buttons of the pane (the change buttons wrap) leave less of a short window for the links.
+  await app.setViewport(1000, 2000);
   await app.waitFor("id:row:20001", { timeout: 120000 });
   await filterByLabel(app, "lj-rel", 12);
   await app.press("id:row:20052");

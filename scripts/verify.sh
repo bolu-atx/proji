@@ -127,6 +127,7 @@ python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/moc
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_search.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_times.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_writes.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_writes_fields.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_writes_test.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-app-opens.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/local-jira-prep.py

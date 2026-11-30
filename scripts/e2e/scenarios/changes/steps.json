@@ -1,9 +1,15 @@
 [
   {"test": "changes-first.test.tsx"},
-  {"expectWrites": {"transition": 1, "assignee": 1, "comment": 1}},
+  {"expectWrites": {"transition": 1, "assignee": 1, "comment": 1, "labels": 2}},
+  {"rules": [
+    {"match": "PUT /rest/api/3/issue/9003", "status": 400, "apply": false, "times": 1},
+    {"match": "PUT /rest/api/3/issue/9004", "drop": true, "times": 1}
+  ]},
+  {"test": "changes-labels.test.tsx"},
+  {"expectWrites": {"transition": 1, "assignee": 1, "comment": 1, "labels": 4}},
   {"rules": [{"match": "PUT /rest/api/3/issue/9002/assignee", "drop": true, "times": 1}]},
   {"test": "changes-unclear.test.tsx"},
-  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1}},
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4}},
   {"test": "changes-restart.test.tsx"},
-  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1}}
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4}}
 ]

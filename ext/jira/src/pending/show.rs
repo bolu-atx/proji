@@ -114,6 +114,30 @@ pub fn shown_status(
     ))
 }
 
+/// What to show for a label change: whether the issue has THIS label, wanted over synced. The other
+/// labels of the issue are not touched. `None` for another site or account, or a change that is
+/// not a label change.
+pub fn shown_label(
+    change: &PendingChange,
+    synced_has: bool,
+    site: &str,
+    account: &str,
+    read_started: Option<i64>,
+) -> Option<Shown<bool>> {
+    if !in_scope(change, site, account) {
+        return None;
+    }
+    let ChangeKind::Label(label) = change.kind() else {
+        return None;
+    };
+    Some(shown_value(
+        &label.add,
+        &synced_has,
+        change.parts().first()?,
+        read_started,
+    ))
+}
+
 /// What to show for an assignee change: the wanted account ID (or none for
 /// unassigned) over the synced one. `None` for another site or account, or
 /// a change that is not an assignee change.

@@ -75,6 +75,7 @@ class RoutesOffByDefault(unittest.TestCase):
             ("POST", "/rest/agile/1.0/backlog/21/issue"),
             ("POST", "/rest/agile/1.0/board/21/issue"),
             ("PUT", "/rest/agile/1.0/issue/rank"),
+            ("PUT", "/rest/api/3/issue/101"),
         ):
             status, _, _, logs = send(plain, method, path, {"issues": ["101"]})
             self.assertEqual(status, 404, f"{method} {path}")
@@ -163,6 +164,51 @@ class Transitions(unittest.TestCase):
         )
         self.assertEqual(status, 204)
         self.assertEqual(found.issues["9001"]["fields"]["status"]["id"], "5")
+
+
+class Labels(unittest.TestCase):
+    PATH = "/rest/api/3/issue/9001"
+
+    def op(self, found, kind, label, rule=None):
+        return send(found, "PUT", self.PATH, {"update": {"labels": [{kind: label}]}}, rule)
+
+    def test_one_add_and_one_remove_change_only_that_label(self):
+        found = fixture()
+        found.issues["9001"]["fields"]["labels"] = ["kept"]
+        self.assertEqual(self.op(found, "add", "mine")[0], 204)
+        self.assertEqual(self.op(found, "add", "mine")[0], 204)
+        self.assertEqual(found.issues["9001"]["fields"]["labels"], ["kept", "mine"])
+        self.assertEqual(self.op(found, "remove", "kept")[0], 204)
+        self.assertEqual(found.issues["9001"]["fields"]["labels"], ["mine"])
+        self.assertEqual([entry["kind"] for entry in mock_writes.records(found)], ["labels"] * 3)
+
+    def test_a_list_a_bad_label_and_an_unknown_issue_are_refused(self):
+        found = fixture()
+        before = list(found.issues["9001"]["fields"].get("labels", []))
+        for body in (
+            {"fields": {"labels": ["a"]}},
+            {"update": {"labels": [{"add": "a"}, {"add": "b"}]}},
+            {"update": {"labels": [{"set": ["a"]}]}},
+            {"update": {"labels": [{"add": "two words"}]}},
+            {"update": {"labels": [{"add": "a" * 256}]}},
+            {"update": {"labels": [{"add": ""}]}},
+            {"update": {"labels": []}},
+        ):
+            status, _, _, logs = send(found, "PUT", self.PATH, body)
+            self.assertEqual((status, len(logs)), (400, 1), body)
+        status, _, _, _ = send(
+            found, "PUT", "/rest/api/3/issue/9999", {"update": {"labels": [{"add": "a"}]}}
+        )
+        self.assertEqual(status, 404)
+        self.assertEqual(found.issues["9001"]["fields"].get("labels", []), before)
+
+    def test_apply_false_changes_nothing_and_drop_still_applies(self):
+        found = fixture()
+        status, _, _, _ = self.op(found, "add", "no", {"apply": False, "status": 503})
+        self.assertNotIn("no", found.issues["9001"]["fields"].get("labels", []))
+        _, _, drop, _ = self.op(found, "add", "yes", {"drop": True})
+        self.assertTrue(drop)
+        self.assertIn("yes", found.issues["9001"]["fields"]["labels"])
 
 
 class Assignee(unittest.TestCase):

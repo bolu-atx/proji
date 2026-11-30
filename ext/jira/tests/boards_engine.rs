@@ -13,6 +13,7 @@ use jira::boards_view::BoardRefreshOutcome;
 use jira::store::boards::BoardState;
 use jira::sync::engine::{Engine, Start};
 use jira::sync::open::{open_with, prepare_with};
+use jira::sync::status::SyncState;
 
 use common::assert_clean;
 use common::board_world::*;
@@ -195,12 +196,18 @@ fn a_wait_that_jira_asks_for_holds_every_request_and_the_board_is_read_after_it(
         "no request during the hold"
     );
     // After the hold the board is read again, and the queued full sync runs by itself.
+    // The asks during the hold started the real schedule thread, and it can see the end of the hold
+    // before this tick does. So this test checks what happens, whoever starts it.
     advance(&moving, &w.fake, 121);
     engine.tick();
-    engine.join();
+    wait_for(
+        "the queued sync to end and the board to be read again",
+        || {
+            let status = engine.status();
+            !status.queued && status.state == SyncState::Idle && data_dump(engine.store()) != clean
+        },
+    );
     assert!(w.server.requests().len() > total);
-    assert_ne!(data_dump(engine.store()), clean, "the board was read again");
-    assert!(!engine.status().queued);
     finish(engine);
 }
 

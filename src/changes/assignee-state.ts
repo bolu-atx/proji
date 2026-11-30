@@ -8,7 +8,8 @@
 // - While a search loads, the old people are removed from the list: nothing that was found for the old text can be chosen for
 //   the new text. "Load more" appends one page, from `nextStart`, and only if the text did not change meanwhile.
 // - A person who is not active (`selectable` false) cannot be chosen. A choice is sent once.
-// - Only a `done` answer closes the menu. A real site shows Rust's words and offers nothing.
+// - Only a `done` answer closes the menu. After any other answer the menu offers no more choices (`OPEN_AGAIN`). A real site shows Rust's words and
+//   offers nothing.
 
 import { batch, signal, untracked } from "nsh";
 import type { PersonRow, WriteAnswer } from "jira";
@@ -116,7 +117,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
 
   async function send(run: (session: ChangesSession, id: string) => Promise<WriteAnswer>) {
     const target = untracked(subject);
-    if (target === null || untracked(choosing) || untracked(unavailable)) return;
+    if (target === null || untracked(choosing) || untracked(unavailable) || untracked(result) !== null) return; // see `OPEN_AGAIN`
     const session = ctx.session();
     if (session === null) {
       text.set(NOT_OPEN); // nothing was sent
