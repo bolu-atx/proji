@@ -161,7 +161,8 @@ test("the shown issue's changes show in Rust's words with the buttons, and Check
   await app.waitFor("id:change:l1");
   expect(app.texts()).toContain("Unclear: not known whether Jira made this change");
   expect(app.texts()).toContain("Jira said no");
-  // No "retry" anywhere: not as a text or a button. Only the issues' own titles say it.
+  // No "retry" anywhere: not in the names and buttons of the changes, and not as a text. Only the issues' own titles say it.
+  expect(JSON.stringify([app.accessibility("id:change:l1"), app.accessibility("id:change:l2")])).not.toMatch(/retry/i);
   const titles = SAMPLES.map((sample) => sample.title);
   expect(app.texts().filter((text) => /retry/i.test(text) && !titles.includes(text))).toEqual([]);
   await app.press("id:change:l1:check");

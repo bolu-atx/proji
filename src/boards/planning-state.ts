@@ -606,6 +606,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       const snap = moveSnapshot;
       moveMenu.set(false);
       moveSnapshot = null;
+      focus.main(); // the menu's button is off while the move is sent, so it cannot keep the focus
       if (snap === null || snap.board !== untracked(board)) return;
       void runMove(kind, undefined, snap.rows);
     },
@@ -635,6 +636,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       const snap = moveSnapshot;
       moveMenu.set(false);
       moveSnapshot = null;
+      focus.main();
       if (snap === null || snap.board !== untracked(board)) return;
       if (!snap.targets.some((target) => target.place === place)) return;
       void runMove("place", place, snap.rows);
