@@ -9,16 +9,23 @@
 //! - Every row must be a row of the same group, in any order: the issues move in their synced
 //!   order. A row of another group, an unknown row and an empty selection are refused. The same
 //!   issue in two groups (two rows) moves only with the group of the selected row.
+//! - Every selected row must be VISIBLE in its group now: a row that a filter hides, or whose
+//!   group is closed, refuses the whole move, also for `Place`. Nothing is sent for the rest.
 //! - Rows that are not saved cannot be moved. At most 1,000 issues.
 //! - The full synced order of the group is used, INCLUDING rows that filters or closed groups
 //!   hide: only the visible rows show, but the hidden ones are still there.
 //! - Several issues move as ONE block in their synced order: the block is taken out and put back
-//!   next to the anchor, keeping its order, wherever its members stood before.
-//! - `Up` and `Down` move the block past the next VISIBLE issue above or below it. With a filter
-//!   on, hidden issues between the block and that anchor travel with the block: in the full order
-//!   the block ends up just past every hidden issue up to and including the next visible one.
-//!   At the visible top (`Up`) or bottom (`Down`) there is no visible anchor, so the answer says
-//!   that nothing would change. `First` and `Last` work on the full order instead.
+//!   next to the anchor, keeping its order, wherever its members stood before. Hidden issues
+//!   do NOT travel with the block: they stay where they are, so a block can land on either
+//!   side of a hidden issue.
+//! - `Up` and `Down` move the block past the next VISIBLE issue above or below it. At the
+//!   visible top (`Up`) or bottom (`Down`) there is no visible anchor, so the answer says that
+//!   nothing would change. `First` and `Last` work on the full order instead, so their anchor
+//!   can be a hidden issue: the block still goes to the very top or bottom.
+//! - While ANY move of an issue is still open (saved, sending, unclear, or done and still
+//!   waiting), no new move builds on its order: a rank is refused when any issue of the group's
+//!   full order waits, or when any waiting issue on the board moves TO this group, and a place
+//!   move is refused when a selected issue waits. The words say to wait for the next sync.
 //! - `Place` moves the block to another group of this board, with no `before` or `after`: it
 //!   lands at the end of the target group. The target must be another group of this board, never
 //!   a closed sprint (closed sprints are never groups, so every group here can be a target, and
@@ -95,10 +102,27 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
         }
         issues.push(issue.to_owned());
     }
-    let group = group.expect("rows are not empty");
+    let Some(group) = group else {
+        return bad();
+    };
     let Some(full) = full_order(prepared, group) else {
         return bad();
     };
+    // The visible rows of the group, in order: hidden rows are not in them. A closed group shows
+    // no rows, so nothing of it can be selected. Every selected row must be visible now, also for
+    // a place move: a hidden one refuses the whole move, and nothing is sent for the rest.
+    let Some(visible) = visible_order(prepared, group) else {
+        return bad();
+    };
+    if !issues.iter().all(|issue| visible.contains(issue)) {
+        return bad();
+    }
+    // A still-open move keeps the saved order and places old until this board syncs: no new move
+    // builds on them. `pending/moves.rs` already refuses the contradictions it can see (an issue
+    // that left its place, a missing anchor, an order that already holds); this refuses the ones
+    // whose order is still unknown.
+    let wait = || refused(false, None, move_words::wait_for_sync());
+    let (waiting_ids, waiting_targets) = open_moves(prepared);
     if request.kind == PlanningMoveKind::Place {
         let Some(to_place) = request.to_place.as_deref() else {
             return bad();
@@ -107,15 +131,25 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
         if to_place == from_place || !places_ok(prepared, to_place) {
             return bad();
         }
+        if issues
+            .iter()
+            .any(|issue| waiting_ids.contains(issue.as_str()))
+        {
+            return wait();
+        }
         return place_request(prepared, group, &full, &issues, to_place);
     }
     if request.to_place.is_some() {
         return bad();
     }
-    // The visible rows of the group, in order: hidden rows are not in them.
-    let Some(visible) = visible_order(prepared, group) else {
-        return bad();
-    };
+    let place = group_place(group);
+    if full
+        .iter()
+        .any(|issue| waiting_ids.contains(issue.as_str()))
+        || waiting_targets.contains(place.as_str())
+    {
+        return wait();
+    }
     let direction = match request.kind {
         PlanningMoveKind::Up => MoveDirection::Up,
         PlanningMoveKind::Down => MoveDirection::Down,
@@ -126,7 +160,23 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
     rank_request(prepared, group, &full, &visible, &issues, direction)
 }
 
+/// The issues with a still-open move on this board, and the places those moves go to (from
+/// `AgileIssue::move_waiting`, set in `agile/pending.rs` from the same entries as the words).
+fn open_moves(prepared: &PreparedPlanning) -> (HashSet<&str>, HashSet<&str>) {
+    let mut ids: HashSet<&str> = HashSet::new();
+    let mut targets: HashSet<&str> = HashSet::new();
+    for issue in &prepared.assembled.issues {
+        if issue.move_waiting {
+            ids.insert(issue.id.as_str());
+            targets.extend(issue.move_waiting_to.iter().map(String::as_str));
+        }
+    }
+    (ids, targets)
+}
+
 /// The full synced order of a group, INCLUDING hidden rows. `None` for an unknown group.
+/// `members[i]` holds the issues of `sprints[i]`: `assemble.rs` fills the two in the same order,
+/// so the index of a sprint is the index of its members.
 fn full_order(prepared: &PreparedPlanning, group: &str) -> Option<Vec<String>> {
     if group == "backlog" {
         return Some(prepared.assembled.backlog.clone());
@@ -256,6 +306,9 @@ fn rank_request(
             if rest.is_empty() {
                 return nothing();
             }
+            // `First` and `Last` use the full order: the anchor can be a hidden issue, which
+            // `check_before_send` still finds in the complete list. The block still goes to the
+            // very top or bottom, past every hidden issue too.
             let mut new_full = block.clone();
             new_full.extend(rest.clone());
             let anchor = rest.first().cloned();
@@ -310,474 +363,5 @@ fn place_request(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashSet;
-    use std::time::{Duration, SystemTime};
-
-    use crate::agile::days::Times;
-    use crate::agile_view::planning;
-    use crate::store::boards::BoardState;
-    use crate::store::boards::read::{
-        BoardIssueRaw, BoardRaw, BoardSummary, ColumnRaw, EstimateState, IssueSource, ListRaw,
-        MemberRaw, SprintRaw,
-    };
-    use crate::store::boards::view::ViewData;
-    use crate::sync::clock::{Shown, fixed_zone};
-    use crate::views::filter::Filters;
-
-    /// 2026-11-29T12:00:00Z.
-    const NOW: u64 = 1_795_953_600;
-
-    fn times() -> Times {
-        Times {
-            now: SystemTime::UNIX_EPOCH + Duration::from_secs(NOW),
-            zone: fixed_zone(0),
-        }
-    }
-
-    fn shown() -> Shown {
-        Shown {
-            now: SystemTime::UNIX_EPOCH + Duration::from_secs(NOW),
-            mono: Duration::ZERO,
-            zone: fixed_zone(0),
-        }
-    }
-
-    fn summary() -> BoardSummary {
-        BoardSummary {
-            id: 7,
-            name: "App board".to_owned(),
-            kind: "simple".to_owned(),
-            project_key: Some("APP".to_owned()),
-            project_name: Some("App".to_owned()),
-            wanted: true,
-            state: BoardState::Ready,
-            not_listed: false,
-            has_data: true,
-            synced_at: Some("2026-11-29T11:00:00Z".to_owned()),
-            problem: None,
-            problem_at: None,
-            text: None,
-        }
-    }
-
-    fn issue(id: &str, labels: &[&str]) -> BoardIssueRaw {
-        BoardIssueRaw {
-            id: id.to_owned(),
-            key: format!("APP-{id}"),
-            source: IssueSource::Synced,
-            member: true,
-            partial: false,
-            project_key: Some("APP".to_owned()),
-            summary: Some(format!("Issue {id}")),
-            status_id: Some("1".to_owned()),
-            status_name: Some("To do".to_owned()),
-            status_category: Some("new".to_owned()),
-            type_id: None,
-            type_name: None,
-            type_level: Some(0),
-            type_subtask: Some(false),
-            parent_id: None,
-            labels: labels.iter().map(|label| (*label).to_owned()).collect(),
-            assignee_account_id: None,
-            assignee_name: None,
-            created: None,
-            updated: None,
-            due_date: None,
-            start_date: None,
-        }
-    }
-
-    fn member(id: &str, unavailable: bool) -> MemberRaw {
-        MemberRaw {
-            issue_id: id.to_owned(),
-            unavailable,
-            estimate_state: EstimateState::Value,
-            estimate: Some(2.0),
-            text: None,
-        }
-    }
-
-    /// A board with sprint 1 (active), sprint 2 (future) and the backlog. `labels` gives each
-    /// saved issue its labels; every member without a saved issue is not available.
-    fn data(
-        sprint: &[&str],
-        future: &[&str],
-        backlog: &[&str],
-        labels: &[(&str, Vec<&str>)],
-        unavailable: &[&str],
-        filters: Filters,
-    ) -> (ViewData, crate::agile_view::wire::PlanningQuery) {
-        let label_of = |id: &str| {
-            labels
-                .iter()
-                .find(|(one, _)| *one == id)
-                .map_or(Vec::new(), |(_, got)| got.clone())
-        };
-        let mut issues: Vec<BoardIssueRaw> = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
-        for id in sprint
-            .iter()
-            .chain(future.iter())
-            .chain(backlog.iter())
-            .chain(unavailable.iter())
-        {
-            if seen.insert(id) && !unavailable.contains(id) {
-                issues.push(issue(id, &label_of(id)));
-            }
-        }
-        let list = |sprint: Option<u32>, ids: &[&str]| ListRaw {
-            sprint_id: sprint,
-            members: ids
-                .iter()
-                .map(|id| member(id, unavailable.contains(id)))
-                .collect(),
-        };
-        let data = ViewData {
-            raw: BoardRaw {
-                revision: 5,
-                found: true,
-                board: Some(summary()),
-                constraint_type: Some("issueCount".to_owned()),
-                estimation_kind: Some("field".to_owned()),
-                estimation_field_id: Some("customfield_1".to_owned()),
-                estimation_field_name: Some("Story Points".to_owned()),
-                ranking_field_id: None,
-                closed_more: false,
-                closed_text: None,
-                columns: vec![ColumnRaw {
-                    name: "To do".to_owned(),
-                    status_ids: vec!["1".to_owned()],
-                    min: None,
-                    max: None,
-                }],
-                sprints: vec![
-                    SprintRaw {
-                        id: 1,
-                        name: "Sprint 1".to_owned(),
-                        state: "active".to_owned(),
-                        start: None,
-                        end: None,
-                        complete: None,
-                        start_text: None,
-                        end_text: None,
-                        complete_text: None,
-                        dates_text: String::new(),
-                        goal: None,
-                        origin_board_id: None,
-                    },
-                    SprintRaw {
-                        id: 2,
-                        name: "Sprint 2".to_owned(),
-                        state: "future".to_owned(),
-                        start: None,
-                        end: None,
-                        complete: None,
-                        start_text: None,
-                        end_text: None,
-                        complete_text: None,
-                        dates_text: String::new(),
-                        goal: None,
-                        origin_board_id: None,
-                    },
-                ],
-                lists: vec![
-                    list(Some(1), sprint),
-                    list(Some(2), future),
-                    list(None, backlog),
-                ],
-                issues,
-                links: Vec::new(),
-            },
-            parent_unavailable: HashSet::new(),
-            ends: Vec::new(),
-            overlay: None,
-        };
-        let query = crate::agile_view::wire::PlanningQuery {
-            board: 7,
-            filters,
-            collapsed: Vec::new(),
-            selected: None,
-            selected_index: None,
-        };
-        (data, query)
-    }
-
-    fn plan(
-        sprint: &[&str],
-        future: &[&str],
-        backlog: &[&str],
-        labels: &[(&str, Vec<&str>)],
-        unavailable: &[&str],
-        filters: Filters,
-    ) -> PreparedPlanning {
-        let (data, query) = data(sprint, future, backlog, labels, unavailable, filters);
-        planning::build(&data, &query, &times(), &shown(), 1)
-    }
-
-    fn ask(
-        prepared: &PreparedPlanning,
-        rows: &[&str],
-        kind: PlanningMoveKind,
-        to_place: Option<&str>,
-    ) -> PlanningMove {
-        request(
-            prepared,
-            &PlanningMoveRequest {
-                prepared: prepared.id,
-                revision: prepared.read.revision,
-                rows: rows.iter().map(|row| (*row).to_owned()).collect(),
-                kind,
-                to_place: to_place.map(str::to_owned),
-            },
-        )
-    }
-
-    fn labels_filter(label: &str) -> Filters {
-        Filters {
-            labels: vec![format!("label:{label}")],
-            ..Filters::default()
-        }
-    }
-
-    #[test]
-    fn up_moves_past_the_visible_issue_above() {
-        let prepared = plan(&["1", "2", "3"], &[], &[], &[], &[], Filters::default());
-        let got = ask(&prepared, &["sprint:1/2"], PlanningMoveKind::Up, None);
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["2".to_owned()]);
-        assert_eq!(request.from_places, vec!["sprint-1".to_owned()]);
-        assert_eq!(request.to_place, "sprint-1");
-        assert_eq!(request.before, Some("1".to_owned()));
-        assert_eq!(request.after, None);
-        assert_eq!(request.board, 7);
-    }
-
-    #[test]
-    fn down_moves_past_the_visible_issue_below() {
-        let prepared = plan(&["1", "2", "3"], &[], &[], &[], &[], Filters::default());
-        let got = ask(&prepared, &["sprint:1/2"], PlanningMoveKind::Down, None);
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["2".to_owned()]);
-        assert_eq!(request.before, None);
-        assert_eq!(request.after, Some("3".to_owned()));
-    }
-
-    #[test]
-    fn at_the_top_up_and_first_say_nothing_would_change() {
-        let prepared = plan(&["1", "2", "3"], &[], &[], &[], &[], Filters::default());
-        for kind in [PlanningMoveKind::Up, PlanningMoveKind::First] {
-            let got = ask(&prepared, &["sprint:1/1"], kind, None);
-            assert!(got.request.is_none(), "{kind:?} sends nothing");
-            assert!(!got.stale);
-            assert_eq!(got.title, "Nothing to change");
-        }
-    }
-
-    #[test]
-    fn at_the_bottom_down_and_last_say_nothing_would_change() {
-        let prepared = plan(&["1", "2", "3"], &[], &[], &[], &[], Filters::default());
-        for kind in [PlanningMoveKind::Down, PlanningMoveKind::Last] {
-            let got = ask(&prepared, &["sprint:1/3"], kind, None);
-            assert!(got.request.is_none(), "{kind:?} sends nothing");
-            assert_eq!(got.title, "Nothing to change");
-        }
-    }
-
-    #[test]
-    fn several_non_adjacent_issues_move_as_one_block() {
-        // The block keeps its synced order, wherever its members stood: [2, 4] goes before 1.
-        let prepared = plan(
-            &["1", "2", "3", "4", "5"],
-            &[],
-            &[],
-            &[],
-            &[],
-            Filters::default(),
-        );
-        let got = ask(
-            &prepared,
-            &["sprint:1/4", "sprint:1/2"],
-            PlanningMoveKind::Up,
-            None,
-        );
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["2".to_owned(), "4".to_owned()]);
-        assert_eq!(request.before, Some("1".to_owned()));
-        assert_eq!(request.after, None);
-        assert!(
-            !request.issues.contains(request.before.as_ref().unwrap()),
-            "the anchor is never moved"
-        );
-    }
-
-    #[test]
-    fn up_with_a_filter_uses_the_next_visible_anchor() {
-        // Full order [1, 2, 3]: only 1 and 3 show. Moving 3 up anchors before 1, so in the
-        // full order 3 ends up before 1, ahead of the hidden 2.
-        let prepared = plan(
-            &["1", "2", "3"],
-            &[],
-            &[],
-            &[("1", vec!["keep"]), ("3", vec!["keep"])],
-            &[],
-            labels_filter("keep"),
-        );
-        let got = ask(&prepared, &["sprint:1/3"], PlanningMoveKind::Up, None);
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["3".to_owned()]);
-        assert_eq!(request.before, Some("1".to_owned()));
-        assert_eq!(request.after, None);
-    }
-
-    #[test]
-    fn down_with_a_filter_lands_after_the_next_visible_issue() {
-        // Full order [1, 2, 3]: only 1 and 3 show. Moving 1 down anchors after 3, so in the
-        // full order 1 ends up after 3, behind the hidden 2.
-        let prepared = plan(
-            &["1", "2", "3"],
-            &[],
-            &[],
-            &[("1", vec!["keep"]), ("3", vec!["keep"])],
-            &[],
-            labels_filter("keep"),
-        );
-        let got = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Down, None);
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.after, Some("3".to_owned()));
-    }
-
-    #[test]
-    fn a_filter_with_no_visible_anchor_says_nothing_would_change() {
-        // Only 1 shows: it is already at the visible top and bottom.
-        let prepared = plan(
-            &["1", "2", "3"],
-            &[],
-            &[],
-            &[("1", vec!["keep"])],
-            &[],
-            labels_filter("keep"),
-        );
-        let up = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Up, None);
-        assert!(up.request.is_none());
-        assert_eq!(up.title, "Nothing to change");
-        let down = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Down, None);
-        assert!(down.request.is_none());
-        assert_eq!(down.title, "Nothing to change");
-    }
-
-    #[test]
-    fn a_place_move_has_no_anchor_and_goes_to_the_other_group() {
-        let prepared = plan(&["1", "2"], &["3"], &["4"], &[], &[], Filters::default());
-        let got = ask(
-            &prepared,
-            &["sprint:1/2"],
-            PlanningMoveKind::Place,
-            Some("backlog"),
-        );
-        let request = got.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["2".to_owned()]);
-        assert_eq!(request.from_places, vec!["sprint-1".to_owned()]);
-        assert_eq!(request.to_place, "backlog");
-        assert_eq!(request.before, None);
-        assert_eq!(request.after, None);
-    }
-
-    #[test]
-    fn a_place_move_to_the_same_or_an_unknown_place_is_refused() {
-        let prepared = plan(&["1", "2"], &[], &[], &[], &[], Filters::default());
-        let same = ask(
-            &prepared,
-            &["sprint:1/2"],
-            PlanningMoveKind::Place,
-            Some("sprint-1"),
-        );
-        assert!(same.request.is_none());
-        assert_eq!(same.title, "Cannot send this move");
-        let unknown = ask(
-            &prepared,
-            &["sprint:1/2"],
-            PlanningMoveKind::Place,
-            Some("sprint-99"),
-        );
-        assert!(unknown.request.is_none());
-        assert_eq!(unknown.title, "Cannot send this move");
-    }
-
-    #[test]
-    fn rows_of_two_groups_are_refused_and_each_group_moves_on_its_own() {
-        // Issue 1 is in two groups. Both rows together are refused …
-        let prepared = plan(&["1", "2"], &[], &["1", "3"], &[], &[], Filters::default());
-        let both = ask(
-            &prepared,
-            &["sprint:1/1", "backlog/1"],
-            PlanningMoveKind::Down,
-            None,
-        );
-        assert!(both.request.is_none());
-        assert_eq!(both.title, "Cannot send this move");
-        // … but the row of one group moves with that group.
-        let one = ask(&prepared, &["backlog/1"], PlanningMoveKind::Down, None);
-        let request = one.request.expect("a request is built");
-        assert_eq!(request.issues, vec!["1".to_owned()]);
-        assert_eq!(request.from_places, vec!["backlog".to_owned()]);
-        assert_eq!(request.after, Some("3".to_owned()));
-    }
-
-    #[test]
-    fn unavailable_rows_cannot_be_moved() {
-        let prepared = plan(&["1", "9"], &[], &[], &[], &["9"], Filters::default());
-        let got = ask(&prepared, &["sprint:1/9"], PlanningMoveKind::Down, None);
-        assert!(got.request.is_none());
-        assert_eq!(got.title, "Cannot send this move");
-    }
-
-    #[test]
-    fn old_prepared_data_is_refused() {
-        let prepared = plan(&["1", "2"], &[], &[], &[], &[], Filters::default());
-        let wrong_number = request(
-            &prepared,
-            &PlanningMoveRequest {
-                prepared: prepared.id + 1,
-                revision: prepared.read.revision,
-                rows: vec!["sprint:1/2".to_owned()],
-                kind: PlanningMoveKind::Down,
-                to_place: None,
-            },
-        );
-        assert!(wrong_number.request.is_none());
-        assert!(wrong_number.stale);
-        assert_eq!(wrong_number.title, "The board has changed");
-        let wrong_revision = request(
-            &prepared,
-            &PlanningMoveRequest {
-                prepared: prepared.id,
-                revision: prepared.read.revision + 1,
-                rows: vec!["sprint:1/2".to_owned()],
-                kind: PlanningMoveKind::Down,
-                to_place: None,
-            },
-        );
-        assert!(wrong_revision.request.is_none());
-        assert!(wrong_revision.stale);
-    }
-
-    #[test]
-    fn more_than_a_thousand_issues_are_refused() {
-        let prepared = plan(&["1", "2"], &[], &[], &[], &[], Filters::default());
-        let rows: Vec<String> = (0..1001).map(|_| "sprint:1/1".to_owned()).collect();
-        let got = request(
-            &prepared,
-            &PlanningMoveRequest {
-                prepared: prepared.id,
-                revision: prepared.read.revision,
-                rows,
-                kind: PlanningMoveKind::Down,
-                to_place: None,
-            },
-        );
-        assert!(got.request.is_none());
-        assert_eq!(got.title, "Cannot send this move");
-    }
-}
+#[path = "planning_move/tests.rs"]
+mod tests;

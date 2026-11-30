@@ -30,7 +30,7 @@ import { settingsActions, SETTINGS_OPEN_ID } from "../settings/settings-actions"
 import { SettingsMain } from "../settings/settings-screen";
 import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
-import { boardActions, moveActions, type BoardControls } from "../boards/board-actions";
+import { boardActions, columnActions, moveActions, type BoardControls } from "../boards/board-actions";
 import { createBoardChoice } from "../boards/board-state";
 import { createPlanning } from "../boards/planning-state";
 import { PlanningMain } from "../boards/planning-main";
@@ -336,6 +336,10 @@ export function IssuesApp(props: {
       moveFirst: planning.controls.moveFirst,
       moveLast: planning.controls.moveLast,
       canMove: planning.canMove,
+    }),
+    ...columnActions({
+      openColumn: sprint.controls.openColumn,
+      canColumn: sprint.canColumn,
     }),
     ...relationsActions(relations),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),

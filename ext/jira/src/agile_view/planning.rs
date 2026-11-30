@@ -14,8 +14,8 @@ use crate::agile_view::facts::Copies;
 use crate::agile_view::screen;
 use crate::agile_view::wire::{
     BoardEpic, BoardGroup, BoardRow, BoardScreen, BoardStepKind, BoardStepRequest, BoardStepResult,
-    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningMove, PlanningMoveKind,
-    PlanningMoveRequest, PlanningQuery, PlanningRead, ScreenKind,
+    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningMove, PlanningMoveRequest,
+    PlanningQuery, PlanningRead, ScreenKind,
 };
 use crate::day::Day;
 use crate::store::boards::view::{ViewData, read_view};

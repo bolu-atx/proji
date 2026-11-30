@@ -63,6 +63,9 @@ export interface BoardWorld {
   issues: Record<string, BoardIssue>;
 }
 
+/** The place text for `moveIssues` from a group ID: `backlog` stays, `sprint:<ID>` becomes `sprint-<ID>`. */
+const placeOf = (id: string): string => (id === "backlog" ? "backlog" : `sprint-${id.slice("sprint:".length)}`);
+
 const board = (id: number, name: string, extra: Partial<BoardSummary> = {}): BoardSummary => ({
   id,
   name,
@@ -242,7 +245,6 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     const show = screen.kind === "ready";
     const filtered = query.filters.labels.length + query.filters.assignees.length + query.filters.epics.length > 0;
     const matchingIds = new Set<string>();
-    const placeOf = (id: string) => (id === "backlog" ? "backlog" : `sprint-${id.slice("sprint:".length)}`);
     const make = (id: string, title: string, kind: "active" | "future" | "backlog", ids: string[]) => {
       groups.push(id);
       const collapsed = query.collapsed.includes(id);

@@ -1,7 +1,8 @@
 // The "Move to…" menu of Planning (story 8.4, point 2): the other groups of the board, from Rust's
-// place text and titles. Choosing one moves the rows there at once. It keeps the IDs, the place
-// and the board that the menu opened with: the choice sends the rows chosen then, even if the
-// highlight, the filters or the data changed behind it.
+// place text and titles. Choosing one moves the rows there at once. The state (`planning-state.ts`)
+// keeps what the menu opened with — the row IDs, their group, the board ID and the list of targets —
+// and the choice sends exactly those rows: a refresh, a highlight, a filter or a board change behind
+// the menu never changes what moves. This menu only shows those saved targets; the choice uses them.
 
 import { computed } from "nsh";
 

@@ -1,8 +1,10 @@
-import { View } from "nsh";
+import { Text, View } from "nsh";
 
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
+import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
+import { Icon } from "../ui/icon";
 import type { Shortcuts } from "../shortcuts/bind";
 import { BoardBanner, BoardBar, BoardChips } from "./board-bar";
 import { BoardStates } from "./board-states";
@@ -32,6 +34,8 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
         }
       />
       <BoardBanner screen={() => read()?.screen ?? null} />
+      <MoveError planning={planning} />
+      <MoveResult planning={planning} shortcuts={shortcuts} />
       <BoardChips host={planning} shortcuts={shortcuts} />
       <If when={planning.mode() === "ready"}>
         <PlanList planning={planning} />
@@ -45,5 +49,62 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
         failed={() => planning.readError()}
       />
     </View>
+  );
+}
+
+/** A move answer that was not all done (story 8.4, point B2): Rust's summary and each issue's
+ * key, title and what to do, in Rust's words, until the person dismisses them. The change itself
+ * is one open change with its local ID: "Check again" and "Close without checking" (with Rust's
+ * warning and a yes, never skipped) and "Dismiss" act on it through the existing change actions,
+ * from any of its issues and from the list of open changes. Text, never color only. */
+function MoveResult(props: { planning: Planning; shortcuts: Shortcuts }) {
+  const answer = () => props.planning.moveResult();
+  const changes = () => props.planning.changes();
+  const localId = () => answer()?.localId ?? null;
+  const uncertain = () => (answer()?.issues ?? []).some((issue) => issue.kind === "unclear");
+  const keyOf = (issueId: string) => props.planning.rowOf(issueId)?.key ?? issueId;
+  const dismiss = () => {
+    const id = localId();
+    if (id !== null) changes()?.controls.dismiss(id);
+    props.planning.dismissMoveResult();
+  };
+  return (
+    <If when={answer()}>
+      {(now) => (
+        <View testID="move-result" role="alert" class="shrink-0 gap-1 border-b border-border bg-muted px-4 py-2">
+          <Text testID="move-result-summary" class="text-xs font-medium text-foreground">{now().summary}</Text>
+          {now().issues.map((issue) => (
+            <Text testID={`move-result-${issue.issueId}`} class="text-xs leading-4 text-muted-foreground">{`${keyOf(issue.issueId)}: ${issue.title}. ${issue.whatToDo}`}</Text>
+          ))}
+          <View class="flex-row items-center justify-end gap-2">
+            <If when={localId() !== null && changes() !== null && uncertain()}>
+              <Button testID="move-result-check" label={props.shortcuts.labelOf("changes.check")} disabled={changes()?.busy().includes(localId()!) === true} onPress={() => changes()?.controls.check(localId()!)} />
+            </If>
+            <If when={localId() !== null && changes() !== null && uncertain()}>
+              <Button testID="move-result-close" label={props.shortcuts.labelOf("changes.close")} disabled={changes()?.busy().includes(localId()!) === true} onPress={() => changes()?.controls.askClose(localId()!)} />
+            </If>
+            <Button testID="move-result-dismiss" label={props.shortcuts.labelOf("changes.dismiss")} onPress={dismiss} />
+          </View>
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** A thrown error from `moveIssues` after a send (story 8.4, point A6): the result is not known, and
+ * proji will not send it again. It stays until the person dismisses it: no read clears it. Text,
+ * never color only, like the other banners. */
+function MoveError(props: { planning: Planning }) {
+  const text = () => props.planning.moveError();
+  return (
+    <If when={text()}>
+      {(words) => (
+        <View testID="move-error" role="alert" class="shrink-0 flex-row items-center gap-3 border-b border-border bg-muted px-4 py-2">
+          <Icon name="triangle-alert" tone="warning" />
+          <Text class="flex-1 text-xs leading-4 text-muted-foreground">{words()}</Text>
+          <IconButton testID="move-error-dismiss" icon="x" label="Dismiss this message" onPress={() => props.planning.dismissMoveError()} />
+        </View>
+      )}
+    </If>
   );
 }

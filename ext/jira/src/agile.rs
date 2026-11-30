@@ -145,6 +145,15 @@ pub struct AgileIssue {
     /// Words for an open move or rank of this issue, if any. The row or card stays in its synced
     /// place: this is only words, and the order, counts, points, limits and totals ignore it.
     pub move_note: Option<String>,
+    /// True while ANY move of this issue on this board is still open: `Saved`, `Sending`,
+    /// `Unclear`, or `Done` and still waiting for the next sync. Set apart from the words that
+    /// `pick` chooses in `pending.rs`: ended parts (`Rejected`, `NotSent`, `NotMade`, closed)
+    /// never set it. `planning_move` refuses a new move that would build on an unknown order
+    /// while this is true.
+    pub move_waiting: bool,
+    /// Where those still-open moves go: the `to_place` of each waiting entry on this board
+    /// (`backlog` or `sprint-<ID>`). Empty when `move_waiting` is false.
+    pub move_waiting_to: Vec<String>,
 }
 
 /// The parts of one board's configuration that these views use.

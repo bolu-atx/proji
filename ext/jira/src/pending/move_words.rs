@@ -68,6 +68,15 @@ pub fn account_changed() -> Words {
     }
 }
 
+/// A move of these issues is still open: wait for the next sync.
+pub fn wait_for_sync() -> Words {
+    Words {
+        title: "Wait for the next sync",
+        what_to_do: "A move of these issues is still open. Wait for the next sync, then try again. Nothing was sent.",
+        screen_name: "Wait for the next sync, nothing sent",
+    }
+}
+
 /// A move or rank that asks for nothing or cannot be sent.
 pub fn bad_move() -> Words {
     Words {

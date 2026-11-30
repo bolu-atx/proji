@@ -542,13 +542,13 @@ pub struct BoardChoicesQuery {
 /// What to do with the selected rows of one Planning group (story 8.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum PlanningMoveKind {
-    /// Past the next issue above, in the full order of the group.
+    /// Past the next VISIBLE issue above. Hidden issues stay where they are.
     Up,
-    /// Past the next issue below, in the full order of the group.
+    /// Past the next VISIBLE issue below. Hidden issues stay where they are.
     Down,
-    /// To the top of the group.
+    /// To the top of the group, past every hidden issue too: the anchor can be hidden.
     First,
-    /// To the bottom of the group.
+    /// To the bottom of the group, past every hidden issue too: the anchor can be hidden.
     Last,
     /// To another group of the same board.
     Place,

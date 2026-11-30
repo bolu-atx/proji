@@ -129,11 +129,20 @@ sent (paging follows `isLast`, then `total`).
   points. Each row shows the status, key, title, blockers, epic and points. An
   open move shows its words on the row, in the same text (never color only).
 - `x` adds the highlighted row to the move choice, or removes it (a checkbox
-  before the row does the same with the mouse). `Esc` clears the choice first.
-  Gone rows drop out of the choice on a refresh and are never replaced. With no
-  choice, the moves act on the highlighted row. `Shift+↑`/`Shift+↓` move past
-  the next shown issue, `Shift+Home`/`Shift+End` go first or last, `m` moves to
-  another group. One press sends at most one request.
+  before the row does the same with the mouse; an unavailable row is refused).
+  `Esc` clears the choice first. Gone rows drop out of the choice on a refresh
+  and are never replaced. With no choice, the moves act on the highlighted row.
+  A chosen row that cannot move refuses the whole move with words: nothing is
+  sent for the rest. `Shift+↑`/`Shift+↓` move past the next shown issue,
+  `Shift+Home`/`Shift+End` go first or last, `m` moves to another group. The
+  menu sends the rows it opened with, even if the choice changed behind it.
+  One press sends at most one request; a move that is still open blocks the
+  next one until the next sync. When the move is not all done, Rust's summary
+  and each issue's key, words and what to do stay until dismissed, with "Check
+  again", "Close without checking" (Rust's warning and a yes, never skipped)
+  and "Dismiss" on the change's local ID — found from any of its issues and
+  from the list of open changes. A thrown error after a send stays as a banner
+  until dismissed: its result is not known, and it is never sent again.
 - The sidebar lists epics with their progress. Choosing one filters the view.
 
 ### Sprint
@@ -150,7 +159,11 @@ sent (paging follows `isLast`, then `total`).
   column limits, and warn when one is broken.
 - Each card shows the status, key, title, blockers, epic, points and assignee.
   `←`/`→` move between columns, and `j`/`k` move between cards. `Enter` opens
-  the details.
+  the details. `m` moves one card to another column: first the column (never
+  its own lane, never a lane without statuses), then Rust's list from
+  `columnMoves`, then the person's choice, sent with `changeStatus` and the
+  list number. Even a single allowed change needs the choice; a late answer
+  never changes another menu.
 
 ### Not included
 

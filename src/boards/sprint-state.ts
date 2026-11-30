@@ -10,6 +10,7 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { BoardCard, BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, SprintQuery, SprintRead } from "jira";
 
+import { sentence } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDetails } from "../issues/details-state";
@@ -21,6 +22,7 @@ import { createScrollHooks } from "../issues/scroll-hooks";
 import { createScrollTrack, type ScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
+import { createColumnMenu, type ColumnTarget } from "./column-state";
 import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -63,6 +65,28 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   const saved = computed(() => choice.choicesOf(board()));
   const filters = computed<Filters>(() => saved().sprintFilters);
   const pick = computed(() => saved().pick);
+
+  // The "Move to column…" menu (story 8.4, point 3). One card only: the menu keeps the issue ID,
+  // the board and the lane it opened with. A change the menu made reads the views again through
+  // the engine's change event; this reads Sprint again too, for the new words.
+  const column = createColumnMenu(
+    {
+      session: () => session(),
+      close: () => {
+        column.closed();
+        focus.main();
+      },
+      openInJira: (key) => void issues.act.openKey(key),
+      answered: (answer) => {
+        if (answer.kind === "done") issues.say(sentence(answer));
+        request();
+      },
+      say: (text) => issues.say(text),
+    },
+    () => untracked(board),
+  );
+  /** Whether the column menu is open: while it is, no board action key runs. */
+  const columnOpen = (): boolean => column.subject() !== null;
 
   // ---- reading ----------------------------------------------------------------------------------
 
@@ -142,6 +166,8 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
           selectedIndex.set(null);
           loading.set(true);
         });
+        // The card, the columns and any running choice belong to the old board: drop the menu.
+        column.closed();
       }
       if (!on || !ready) return;
       if (read() === null || dirty) {
@@ -228,6 +254,19 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     choice.patch(id, { sprintFilters: next }, "sprintFilters");
     request();
   }
+  /** The other columns with status IDs, for "Move to…": never the card's own lane. */
+  function columnTargets(): ColumnTarget[] {
+    const now = untracked(read);
+    const open = untracked(session);
+    const id = untracked(selectedId);
+    if (now === null || open === null || id === null) return [];
+    const lane = open.sprintCard(id)?.lane ?? null;
+    return now.lanes
+      .filter((one) => one.lane !== lane && one.statusIds.length > 0)
+      .map((one) => ({ lane: one.lane, title: one.title, statusIds: [...one.statusIds] }));
+  }
+  const canColumn = (): boolean => untracked(selectedIssue) !== null && columnTargets().length > 0;
+
   const filterControls = {
     toggle(kind: FilterKind, id: string) {
       const now = untracked(filters);
@@ -257,7 +296,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       return open.sprintChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : choice.layer()));
+  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: [] } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
@@ -319,6 +358,14 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     closeDetails: () => focus.main(),
     showMain: () => focus.main(),
     chooseSprint,
+    /** Opens "Move to column…" for the selected card: one card only. */
+    openColumn() {
+      const issue = untracked(selectedIssue);
+      if (issue === null) return;
+      const lanes = columnTargets();
+      if (lanes.length === 0) return;
+      column.open({ id: issue, key: keyOf(issue) ?? issue }, lanes);
+    },
   };
 
   return {
@@ -331,6 +378,9 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     choice,
     selectedId: selectedId as () => string | null,
     selectedIssue: selectedIssue as () => string | null,
+    /** The "Move to column…" menu: one card, then Rust's list, then the person's choice. */
+    column,
+    canColumn,
     cardOf,
     select,
     focus,

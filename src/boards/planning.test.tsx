@@ -280,6 +280,63 @@ test("shift+up sends one move built by planningMove, for the highlighted row whe
   await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved")));
 });
 
+test("the menu sends the rows it opened with, even when the selection changed behind it", async () => {
+  const { app, stand } = await openPlanning();
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("x");
+  await app.keyboard.press("m");
+  await app.waitFor("id:move-menu");
+  await app.press("id:select:sprint:1/2"); // the selection grows behind the open menu
+  await app.press("id:choose-backlog");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+  const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
+  expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["1"], toPlace: "backlog" }); // never the newer, larger selection
+});
+
+test("an unavailable row is never chosen: x refuses it, and a move refuses with words and sends nothing", async () => {
+  const { app, stand } = await openPlanning();
+  await app.press("id:row:backlog/7"); // not available
+  await app.keyboard.press("x");
+  expect(app.shows("id:select:backlog/7")).toBe(false); // no checkbox, nothing selected
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Cannot send this move")));
+  expect(stand.changes.calls.some((call) => call.name === "moveIssues")).toBe(false);
+});
+
+test("after a done answer the board reads again through the existing refresh, and the answer still shows", async () => {
+  const { app, stand } = await openPlanning();
+  const refreshes = stand.boards.calls.refresh.length;
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("j"); // sprint:1/2
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved")));
+  expect(stand.boards.calls.refresh).toEqual([...stand.boards.calls.refresh.slice(0, refreshes), 7]);
+});
+
+test("a thrown error after a send stays until dismissed, and a new read never clears it", async () => {
+  const { app, stand } = await openPlanning({
+    stand: createStandIn({
+      changes: {
+        moveIssues: async () => {
+          throw new Error("the test server broke");
+        },
+      },
+    }),
+  });
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("j"); // sprint:1/2
+  await app.keyboard.press("shift+up");
+  await app.waitFor("id:move-error");
+  expect(app.texts().some((text) => text.includes("not known") && text.includes("will not send it again"))).toBe(true);
+  expect(stand.changes.calls.filter((call) => call.name === "moveIssues").length).toBe(1);
+  stand.boards.bump();
+  stand.change([], stand.boards.revision());
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
+  expect(app.shows("id:move-error")).toBe(true); // the next read never clears it
+  await app.press("id:move-error-dismiss");
+  await app.waitUntil(() => !app.shows("id:move-error"));
+});
+
 test("a second press while a move runs sends nothing more", async () => {
   const done = {
     outcome: "done" as const,
@@ -334,6 +391,38 @@ test("m opens the other groups, and a choice moves the rows there", async () => 
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
   const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
   expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["1"], toPlace: "backlog" });
+});
+
+test("a move that is not all done shows each issue's words until dismissed, with check, close and dismiss by its local ID", async () => {
+  const { app, stand } = await openPlanning({
+    stand: createStandIn({ changes: { moveIssues: (request) => ({ outcome: "unclear", localId: `move-${request.issues[0]}`, summary: "Not known whether the issues moved", title: "Not known whether the issues moved", whatToDo: "The request may have reached Jira. Check the board. proji will not send it again.", screenName: "Not known whether the issues moved", issues: request.issues.map((issueId) => ({ issueId, kind: "unclear", title: "May have moved", whatToDo: "Check the board.", screenName: "May have moved" })), laterNotSent: false, requestsSent: 1, unavailable: false }) } }),
+  });
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("shift+down");
+  await app.waitFor("id:move-result");
+  expect(app.texts().some((text) => text.includes("Not known whether the issues moved"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("May have moved"))).toBe(true);
+  expect(app.texts().some((text) => text.includes("Check the board."))).toBe(true);
+  stand.boards.bump();
+  stand.change([], stand.boards.revision());
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
+  expect(app.shows("id:move-result")).toBe(true); // a new read never clears the results
+  await app.press("id:move-result-check");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "checkChange" && call.localId === "move-1"));
+  await app.press("id:move-result-close");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.localId === "move-1" && call.warningAccepted === false));
+  await app.press("id:move-result-dismiss");
+  await app.waitUntil(() => !app.shows("id:move-result"));
+  expect(stand.changes.calls.some((call) => call.name === "dismissChangeMessage" && call.localId === "move-1")).toBe(true);
+});
+
+test("a done answer clears the results and only says its summary", async () => {
+  const { app } = await openPlanning();
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved")));
+  expect(app.shows("id:move-result")).toBe(false);
 });
 
 test("an open move shows its words on the row, with no color-only meaning", async () => {

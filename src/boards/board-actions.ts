@@ -57,15 +57,34 @@ export interface MoveControls {
   canMove(): boolean;
 }
 
+/** What the Sprint column move needs. `issues-app.tsx` makes it from the Sprint state. */
+export interface ColumnControls {
+  /** Opens "Move to column…" for the selected card. */
+  openColumn(): void;
+  /** Whether the selected card can move to another column. */
+  canColumn(): boolean;
+}
+
+/** The Sprint column move (story 8.4, point 3). `m` is free in the `sprint` context (Planning's
+ * `plan.moveTo` is `planning` only). One card only: first the column, then Rust's list, then the
+ * person's choice. */
+export function columnActions(controls: ColumnControls): Action[] {
+  return [
+    { id: "sprint.column", label: "Move to column…", group: "Sprint", keys: ["m"], contexts: ["sprint"], enabled: () => controls.canColumn(), run: () => controls.openColumn() },
+  ];
+}
+
 /** The Planning move actions (story 8.4, points 2 and 5). The keys are free in the `planning`
  * context: `x` and `m` are unused single keys, and no `shift` combination with an arrow,
- * `home` or `end` is taken there. "Move to…" opens a menu of the other groups. */
+ * `home` or `end` is taken there. "Move to…" opens a menu of the other groups. No move
+ * action repeats: holding the key must never send again (`plan.ts` only repeats an action
+ * with `repeat: true`, and a second press while a move runs is blocked by the state). */
 export function moveActions(controls: MoveControls): Action[] {
   return [
     { id: "plan.select", label: "Select or unselect the row for a move", group: "Boards", keys: ["x"], contexts: ["planning"], enabled: () => controls.canToggleSelect(), run: () => controls.toggleSelect() },
     { id: "plan.moveTo", label: "Move to another group", group: "Boards", keys: ["m"], contexts: ["planning"], enabled: () => controls.canMoveTo(), run: () => controls.openMoveTo() },
-    { id: "plan.moveUp", label: "Move the rows up", group: "Boards", keys: ["shift+up"], contexts: ["planning"], repeat: true, enabled: () => controls.canMove(), run: () => controls.moveUp() },
-    { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], repeat: true, enabled: () => controls.canMove(), run: () => controls.moveDown() },
+    { id: "plan.moveUp", label: "Move the rows up", group: "Boards", keys: ["shift+up"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveUp() },
+    { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveDown() },
     { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },
     { id: "plan.moveLast", label: "Move the rows to the bottom", group: "Boards", keys: ["shift+end"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveLast() },
   ];

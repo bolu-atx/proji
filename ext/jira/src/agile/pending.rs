@@ -57,8 +57,41 @@ pub(crate) fn apply(
     for issue in &mut assembled.issues {
         if let Some(entries) = overlay.moves.get(&issue.id) {
             issue.move_note = pick(entries, board, board_started, &names);
+            let (waiting, to) = waiting(entries, board, board_started);
+            issue.move_waiting = waiting;
+            issue.move_waiting_to = to;
         }
     }
+}
+
+/// Whether ANY move of the issue on this board is still open, and where those moves go. True for
+/// `Saved`, `Sending`, `Unclear` and `Partial` entries, and for `Done` ones that still show (their
+/// board read started before the request ended). Ended parts (`Rejected`, `NotSent`, `NotMade`,
+/// closed) never count. Set apart from the words that `pick` chooses: it guards the order, not
+/// the sentence.
+fn waiting(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> (bool, Vec<String>) {
+    let wanted = board.to_string();
+    let mut to: Vec<String> = Vec::new();
+    for entry in entries {
+        if entry.board != wanted {
+            continue;
+        }
+        let open = match entry.state {
+            PendingState::Saved
+            | PendingState::Sending
+            | PendingState::Unclear
+            | PendingState::Partial => true,
+            PendingState::Done => move_still_showing(board_started, entry.fresh_from),
+            PendingState::Rejected
+            | PendingState::NotSent
+            | PendingState::NotMade
+            | PendingState::ClosedUnknown => false,
+        };
+        if open && !to.contains(&entry.to_place) {
+            to.push(entry.to_place.clone());
+        }
+    }
+    (!to.is_empty(), to)
 }
 
 /// The sprint names of one board read, by sprint ID. Unknown sprints are not in the map: the
@@ -312,6 +345,38 @@ mod tests {
             one.issues[0].move_note.as_deref(),
             Some("Moving to Sprint 15 (pending)")
         );
+    }
+
+    #[test]
+    fn a_saved_move_marks_the_issue_as_waiting_with_its_target() {
+        // Apart from the words: `Saved` waits, `Rejected` never does.
+        let mut one = assembled(vec![issue("1"), issue("2")]);
+        let mut table = Overlay::default();
+        table.moves.insert(
+            "1".to_owned(),
+            vec![move_entry(
+                "7",
+                "backlog",
+                "sprint-15",
+                PendingState::Saved,
+                0,
+            )],
+        );
+        table.moves.insert(
+            "2".to_owned(),
+            vec![move_entry(
+                "7",
+                "backlog",
+                "sprint-15",
+                PendingState::Rejected,
+                1,
+            )],
+        );
+        apply(&mut one, &table, 7, None);
+        assert!(one.issues[0].move_waiting);
+        assert_eq!(one.issues[0].move_waiting_to, vec!["sprint-15".to_owned()]);
+        assert!(!one.issues[1].move_waiting);
+        assert!(one.issues[1].move_waiting_to.is_empty());
     }
 
     #[test]

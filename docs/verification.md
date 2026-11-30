@@ -354,7 +354,9 @@ and a Scrum board with two active and two future sprints and a backlog.
 
 The `changes` scenario (stories 8.1 to 8.3, written, not run) uses this fixture with the real app: step 1 changes a status, assigns an issue and posts a comment; its `client.py`
 (an extra step `expectWrites`) asks `GET /__e2e/writes` that each write arrived exactly once; a `drop: true` rule makes the next assignee write unclear; the app restarts and
-the client checks again that nothing was sent. The test-only app is not needed: the real one does it all.
+the client checks again that nothing was sent. The test-only app is not needed: the real one does it all. The `boards-moves` scenario (story 8.4, written, not run)
+does the same for one Planning rank move and one Sprint column move: its test ranks a row within its group and sends a card to another column with `columnMoves`
+and `changeStatus`, the notes show on the row, and `expectWrites` asks that exactly one `rank` and one `transition` request arrived.
 
 Scenario rules work here with the existing keys (`status`, `body`, `headers`, `times`, `delay`,
 `bad_json`, `when`, which may name `issue`, `board` or `sprint`) and three write keys: `apply: false`

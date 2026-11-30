@@ -8,6 +8,7 @@ import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { BoardBanner, BoardBar, BoardChips } from "./board-bar";
 import { BoardStates } from "./board-states";
+import { ColumnMenu } from "./column-menu";
 import { SprintLanes } from "./sprint-lanes";
 import type { Sprint } from "./sprint-state";
 
@@ -64,6 +65,7 @@ export function SprintMain(props: { sprint: Sprint; issues: Issues; shortcuts: S
         notice={() => sprint.choice.notice() ?? props.issues.notice()}
         extra={
           <View role="group" accessibilityLabel="Filter" class="flex-row items-center gap-1">
+            <ColumnMenu sprint={sprint} shortcuts={shortcuts} />
             <FilterMenu issues={sprint} shortcuts={shortcuts} />
           </View>
         }

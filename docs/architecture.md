@@ -1197,8 +1197,13 @@ adds one call for TSX logic: `planningMove` (a sync `Session` member, from memor
 `agile_view/planning_move.rs`) takes the prepared number, the revision, the selected row IDs and what to do
 (`up`, `down`, `first`, `last`, or a target `place`) and returns either an `IssueMoveRequest` for `moveIssues`
 or ready words that say why not. It uses the full synced order of the group, INCLUDING rows that filters or
-closed groups hide; several issues move as one block in their synced order; the anchor is always a visible
-issue outside the block; a place move carries no anchor (it lands at the end of the target group). Each
+closed groups hide; every chosen row must still be VISIBLE, or the whole move is refused and nothing is sent
+for the rest. Several issues move as one block in their synced order; hidden issues stay where they are. For
+`up` and `down` the anchor is always a visible issue outside the block; `first` and `last` use the full order,
+so their anchor can be hidden; a place move carries no anchor (it lands at the end of the target group). While
+ANY move of an issue on the board is still open (saved, sending, unclear, or done and still waiting, per
+`AgileIssue::move_waiting` from the same overlay entries as the words), a rank that would build on its order
+is refused with "wait for the next sync" words, and so is a place move of a waiting issue. Each
 Planning group carries its exact `place` (`backlog` or `sprint-<ID>`) for `from_places` and `to_place` (every
 Planning group is active, future or backlog, so every group can be a target and none is closed), and each
 Sprint lane carries its `status_ids` for `columnMoves`; for a column move TSX sends the issue with the lane's
@@ -1206,9 +1211,11 @@ Sprint lane carries its `status_ids` for `columnMoves`; for a column move TSX se
 A `Done` move row is pruned like a `Done` status change (after a week, once `needed_for_display` is false for its
 board), and a terminal message lives until dismissed; nothing else drops an open move.
 
-**Not done:** the Sprint column-move menus, the full answer flow (per-issue results, check/close/dismiss by local
-ID), an end-to-end scenario, and running any of it. Planning has its selection, keys, "Move to…" menu and a
-minimal send path (one request at a time, the summary as words, the boards read again), written, not run.
+**Not done:** running any of it. Planning has its selection, keys, "Move to…" menu, send path (one request at a
+time, the summary as words, the boards read again), move results with check/close/dismiss by local ID, and the
+thrown-error banner; Sprint has "Move to column…" (column, then Rust's list, then the choice, sent with
+`changeStatus`); the `boards-moves` end-to-end scenario ranks a row and moves a card on the mock. All written,
+not run.
 
 ## Reference code in ghit
 

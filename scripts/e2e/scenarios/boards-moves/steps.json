@@ -1,0 +1,4 @@
+[
+  {"test": "boards-moves.test.tsx"},
+  {"expectWrites": {"rank": 1, "transition": 1}}
+]

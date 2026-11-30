@@ -206,6 +206,8 @@ impl Assembled {
                 status_note: None,
                 assignee_note: None,
                 move_note: None,
+                move_waiting: false,
+                move_waiting_to: Vec::new(),
             });
         }
         let mut assembled = Assembled {

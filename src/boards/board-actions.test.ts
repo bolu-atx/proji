@@ -5,7 +5,7 @@ import { appActions } from "../app-actions";
 import { issueActions, type IssueControls } from "../issues/issue-actions";
 import { checkActions } from "../shortcuts/check";
 import { timelineActions } from "../timeline/timeline-actions";
-import { boardActions, moveActions, type BoardControls, type MoveControls } from "./board-actions";
+import { boardActions, columnActions, moveActions, type BoardControls, type ColumnControls, type MoveControls } from "./board-actions";
 
 const calls: string[] = [];
 const note = (name: string) => () => void calls.push(name);
@@ -27,7 +27,8 @@ const moves: MoveControls = {
   toggleSelect: note("select"), canToggleSelect: () => true, openMoveTo: note("moveTo"), canMoveTo: () => true,
   moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true,
 };
-const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...timelineActions(timeline)];
+const columns: ColumnControls = { openColumn: note("column"), canColumn: () => true };
+const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...columnActions(columns), ...timelineActions(timeline)];
 
 test("the list with Planning and Sprint passes every check: no duplicate IDs, valid keys, no key used twice in one context", () => {
   expect(checkActions(all())).toEqual([]);
@@ -59,6 +60,23 @@ test("each action runs its control", () => {
   calls.length = 0;
   for (const a of boardActions(boards)) a.run();
   expect(calls).toEqual(["planning", "sprint", "board", "project", "refresh", "step1", "step-1"]);
+});
+
+test("the column move has its key, only in Sprint, and runs its control", () => {
+  const list = new Map(all().map((a) => [a.id, a]));
+  expect(list.get("sprint.column")?.keys).toEqual(["m"]);
+  expect(list.get("sprint.column")?.contexts).toEqual(["sprint"]);
+  calls.length = 0;
+  for (const a of columnActions(columns)) a.run();
+  expect(calls).toEqual(["column"]);
+});
+
+test("no move action repeats: holding a key must never send again", () => {
+  // `plan.ts` only repeats an action with `repeat: true` (`keymap.bind` gets `repeat: false`
+  // otherwise, so holding the key fires once). Every action that can send a move is listed here.
+  for (const a of [...moveActions(moves), ...columnActions(columns)]) {
+    expect(a.repeat ?? false).toBe(false);
+  }
 });
 
 test("the move actions have their keys, only in Planning, and run their control", () => {
