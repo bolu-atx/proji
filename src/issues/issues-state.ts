@@ -5,13 +5,15 @@
 // Selection moves with the rows TSX already has, so j and k never wait for Rust. Everything that
 // needs data (a view, a layout, a closed row) asks for a new read. One read runs at a time, and the
 // old rows stay on screen until the new ones arrive (`read-loop.ts`).
-
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
-import { Application } from "nsh/desktop";
+
 import { Find, Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import type { BoardsSession } from "../boards/session";
+import type { Changes } from "../changes/changes-state";
+import { changeTarget } from "../changes/target";
+import type { ChangesSession } from "../changes/session";
 import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
 import type { SettingsSession } from "../settings/controls";
@@ -25,7 +27,7 @@ import { createScrollTrack } from "./scroll-track";
 import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
-export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession, SettingsSession {
+export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession, SettingsSession, ChangesSession {
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
@@ -67,6 +69,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   const width = signal(0);
   /** What the sidebar's live region says. It changes only when the kind of state changes. */
   const announcement = signal("");
+  /** The window's change screens (stories 8.1 to 8.3), set once by the window. Every view's details pane draws the changes of its shown issue from it. */
+  const changesSlot = signal<Changes | null>(null);
 
   /** The list's own scroll tracking and hooks: a second view has its own, so they never disturb each other. */
   const scroll = { track: createScrollTrack(), hooks: createScrollHooks() };
@@ -296,10 +300,13 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     reader.close();
     clearTimeout(noticeTimer);
     stops.splice(0).forEach((stop) => stop());
-    void session?.close().catch(() => {});
+    // THE ORDER: the comment draft is saved first, by the change screens that hold it, and the session closes after
+    // it. A cleanup's promise is not awaited by NSH (`cleanup` takes `() => void`), so this only orders the two calls.
+    // The quit listener in `issues-app.tsx` does the same with a time limit: NSH runs every quit listener at once, so
+    // this must not close the session there too.
+    const draft = untracked(changesSlot)?.flush() ?? Promise.resolve(true);
+    void draft.catch(() => true).then(() => session?.close().catch(() => {}));
   });
-  // Quitting the app does not always close the window first. Stop the sync here too.
-  cleanup(Application.on("quit", () => session?.close().catch(() => {})));
   void start();
 
   // While a filter is on, Rust ignores the saved closed rows and shows every match. A row that a
@@ -643,6 +650,15 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     scroll,
     /** The window's session, once it is open. The other views use it: there is one session and one sync. */
     session: sessionSignal as () => SessionLike | null,
+    /** Rust says the changes to Jira were updated (`onChanges`, once, in `changes-state.ts`): the list reads again and every other view hears it
+     * like a committed change, so a view that is not on screen is only marked as old. */
+    /** The change screens, or `null` before the window made them. The pane reads it; it is the same for every view. */
+    changes: changesSlot as () => Changes | null,
+    setChanges: (next: Changes) => changesSlot.set(next),
+    notifyChanges(value: ChangeEvent) {
+      reader.request();
+      changeListeners.forEach((listener) => listener(value));
+    },
     /** Calls `listener` after each committed change, like the list does. Gives back a function that removes it. */
     onChange(listener: (value: ChangeEvent) => void): () => void {
       changeListeners.add(listener);
@@ -650,6 +666,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     },
     /** Opens a key in Jira and copies one: shared by every view. */
     act: actions,
+    /** Shows a short sentence in the window's notice. */
+    say,
     /** The refresh of the issue this view acts on. */
     refreshTarget,
     /** The selected row's ID, set by the window when the person comes back to this view with a selection. */
@@ -662,6 +680,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     hasIssue: () => selectedIssueId() !== null,
     /** Whether "Open in Jira" and "Copy issue key" can run: the issue they act on has a key. */
     hasTarget: () => targetKey() !== null,
+    /** The issue the change screens act on, like "Open in Jira": saved, with a key (stories 8.1 to 8.3). */
+    target: (of?: "shown") => changeTarget(targetId(of), targetKey(of), shown),
     /** Whether the pane's own buttons can run: the shown issue has a key. */
     hasShownKey: () => targetKey("shown") !== null,
     /** Whether "Clear filters" can run: a filter is on. */

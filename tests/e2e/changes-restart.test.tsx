@@ -1,0 +1,11 @@
+// Step 6 of the changes scenario: the app starts again. The unclear change is still there, in Rust's words, and the scenario's client then checks that the
+// mock got no new write. NONE OF THIS HAS BEEN RUN.
+import { expect, test } from "nsh/test";
+import { openChangesApp, selectIssue, showsText } from "./changes-common";
+
+test("after a restart the unclear change shows again and nothing is sent", async () => {
+  const app = await openChangesApp();
+  await selectIssue(app, "9002");
+  await app.waitUntil(() => showsText(app, "Unclear: not known whether Jira made this change"), { timeout: 60000 });
+  expect(showsText(app, "Check again")).toBe(true);
+});

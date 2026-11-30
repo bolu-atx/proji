@@ -29,12 +29,12 @@ use super::writes::{answer, on_outbox, text_answer};
 use crate::detail::Doc;
 use crate::pending::{
     ChangeField, ChangeKind, CommentCheck, CommentCheckInput, CommentFact, FieldCheck,
-    PendingState, apply_comment_check, apply_field_check, check_comment, check_field,
+    PendingState, RefuseReason, apply_comment_check, apply_field_check, check_comment, check_field,
     close_unclear,
     words::{self},
 };
 use crate::store::outbox::{CommentDone, Message, Row, WriteStep};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 /// Seconds after the end of a request before a check may run by itself.
 pub const AUTO_CHECK_AFTER: i64 = 60;
@@ -341,8 +341,16 @@ impl Engine {
             Ok(next) => next,
             Err(error) => {
                 drop(held);
-                let kind = AnswerKind::NeedsConfirmation;
-                return text_answer(kind, &issue_id, error.title, error.what_to_do);
+                // Only the missing warning asks a question. Every other error is a plain refusal.
+                let (kind, question) = match error.reason {
+                    RefuseReason::CloseWarning => {
+                        (AnswerKind::NeedsConfirmation, Some(QuestionKind::Close))
+                    }
+                    _ => (AnswerKind::NotSent, None),
+                };
+                let mut no = text_answer(kind, &issue_id, error.title, error.what_to_do);
+                no.question = question;
+                return no;
             }
         };
         let message = Message::of(words::closed_unknown());
@@ -413,11 +421,11 @@ impl Engine {
         else {
             return 0;
         };
-        // The sync may have confirmed a `Done` change without a new revision (someone changed the value
-        // back, so the saved values are the same). The screens must still read again.
-        if !loaded.rows.is_empty() {
-            self.changes_updated();
-        }
+        // A sync can confirm a `Done` change (it waited for a newer read) without a new revision: the saved values
+        // are the same. The screens must read again then, and only then: the event goes when the `Done` changes that
+        // still wait for a newer read differ from what the screens were last told, never for a row that ended long
+        // ago. It is sent before the checks below, so a check that runs never loses it.
+        self.shown_after_sync(&loaded);
         let (boot, now) = (self.writes().boot.clone(), self.now_secs());
         let mut checked = 0;
         for row in loaded.rows {

@@ -5,6 +5,7 @@
 import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import { createBoardsStandIn, type BoardsStandInOptions } from "../boards/stand-in";
+import { type ChangesScript, createChangesStandIn } from "../changes/stand-in";
 import { createFindStandIn, type FindStandInOptions } from "../find/sample-find";
 import { createSettingsStandIn, type SettingsScript } from "../settings/sample-settings";
 import { createTimelineStandIn } from "../timeline/sample-timeline";
@@ -59,6 +60,8 @@ export interface StandInOptions {
   find?: Pick<FindStandInOptions, "hold" | "fail" | "limit">;
   /** What the Settings members answer (story 6.3). The default answers from made-up data and removes nothing. */
   settings?: SettingsScript;
+  /** What the change members answer (stories 8.1 to 8.3). The default answers from made-up data and sends nothing. */
+  changes?: ChangesScript;
 }
 
 /** A stand-in session and what a test can do with it. */
@@ -81,6 +84,7 @@ export function createStandIn(options: StandInOptions = {}) {
   const boards = createBoardsStandIn(options.boards);
   const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
   const settings = createSettingsStandIn(options.settings);
+  const changes = createChangesStandIn(options.changes);
   const finder = createFindStandIn({ samples: () => samples, revision: () => revision, ...options.find });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
     queries.push(query);
@@ -144,6 +148,7 @@ export function createStandIn(options: StandInOptions = {}) {
     ...boards.session,
     ...finder.session,
     ...settings.session,
+    ...changes.session,
   };
 
   return {
@@ -160,6 +165,8 @@ export function createStandIn(options: StandInOptions = {}) {
     find: { calls: finder.calls, jira: finder.script },
     /** The calls of the Settings members, in order (a token is only its length), and whether it is still connected. */
     settings: { calls: settings.calls, set: settings.set, connected: settings.connected },
+    /** The change members (stories 8.1 to 8.3): every call in order, the drafts, the open changes, and `fire` for an `onChanges` event. */
+    changes,
     refreshes,
     reads,
     relationReads,

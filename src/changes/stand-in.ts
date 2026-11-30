@@ -1,0 +1,191 @@
+// A stand-in for the change members of a `Session`, for tests and the screenshot app. It answers from made-up
+// data, records every call, and lets a test hold or fail a call. It sends nothing, reads no file and imports no
+// value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
+// as text: a call keeps only its length, so a test failure never prints it.
+
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, PersonRow, WriteAnswer } from "jira";
+
+import type { ChangesSession } from "./session";
+
+/** One call, in order. A draft's text is only its length. */
+export type ChangesCall =
+  | { name: "readChanges"; issueId: string }
+  | { name: "allowedStatusChanges"; issueId: string }
+  | { name: "changeStatus"; issueId: string; list: number; changeId: string }
+  | { name: "searchPeople"; issueId: string; query: string; startAt: number }
+  | { name: "assignIssue"; issueId: string; accountId: string }
+  | { name: "assignToMe"; issueId: string }
+  | { name: "unassignIssue"; issueId: string }
+  | { name: "saveDraft"; issueId: string; length: number; editNo: number }
+  | { name: "readDraft"; issueId: string }
+  | { name: "postComment"; issueId: string; acceptUnchecked: boolean; acceptRepost: boolean }
+  | { name: "checkChange"; localId: string }
+  | { name: "closeUnclearChange"; localId: string; warningAccepted: boolean }
+  | { name: "dismissChangeMessage"; localId: string };
+
+/** What a test can script. Each member may return a promise that the test holds or rejects. */
+export interface ChangesScript {
+  available?: ChangesAvailable;
+  allowed?: (issueId: string) => AllowedChanges | Promise<AllowedChanges>;
+  changeStatus?: (issueId: string, list: number, changeId: string) => WriteAnswer | Promise<WriteAnswer>;
+  people?: (issueId: string, query: string, startAt: number) => PeoplePage | Promise<PeoplePage>;
+  assign?: (issueId: string, target: string) => WriteAnswer | Promise<WriteAnswer>;
+  readDraft?: (issueId: string) => DraftRead | Promise<DraftRead>;
+  saveDraft?: (issueId: string, length: number, editNo: number) => DraftSaved | Promise<DraftSaved>;
+  postComment?: (issueId: string, acceptUnchecked: boolean, acceptRepost: boolean) => WriteAnswer | Promise<WriteAnswer>;
+  readChanges?: (issueId: string) => ChangesRead | Promise<ChangesRead>;
+  check?: (localId: string) => WriteAnswer | Promise<WriteAnswer>;
+  close?: (localId: string, warningAccepted: boolean) => WriteAnswer | Promise<WriteAnswer>;
+}
+
+export const answer = (issueId: string, kind: WriteAnswer["kind"], title = "Done", whatToDo = "The change was made.", more: Partial<WriteAnswer> = {}): WriteAnswer => ({
+  kind,
+  issueId,
+  title,
+  whatToDo,
+  screenName: title,
+  unavailable: false,
+  localId: null,
+  question: null,
+  ...more,
+});
+
+export const person = (accountId: string, label: string, more: Partial<PersonRow> = {}): PersonRow => ({ accountId, label, screenName: label, selectable: true, sameName: false, ...more });
+
+const stateText = (state: ChangeInfo["state"]): string => {
+  if (state === "unclear") return "Unclear: not known whether Jira made this change";
+  if (state === "saved" || state === "sending") return "Pending: waiting for Jira";
+  return "Done";
+};
+
+export const change = (localId: string, issueId: string, field: ChangeInfo["field"], state: ChangeInfo["state"], more: Partial<ChangeInfo> = {}): ChangeInfo => ({
+  localId,
+  issueId,
+  field,
+  state,
+  stateText: stateText(state),
+  screenName: `${field} change, ${state}`,
+  shownText: field === "comment" ? null : "Done",
+  message: null,
+  canCheck: state === "unclear",
+  canClose: state === "unclear",
+  ...more,
+});
+
+/** The made-up world of the stand-in. */
+export function createChangesStandIn(script: ChangesScript = {}) {
+  const calls: ChangesCall[] = [];
+  const listeners = new Set<(value: ChangesEvent) => void>();
+  let revision = 0;
+  let listNo = 0;
+  /** The draft by issue: its text and edit number, as Rust keeps them. */
+  const drafts = new Map<string, { text: string; editNo: number }>();
+  const open: ChangeInfo[] = [];
+  const available: ChangesAvailable = script.available ?? { available: true, text: null };
+
+  const session: ChangesSession = {
+    onChanges(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    changesAvailable: () => available,
+    readChanges(issueId) {
+      calls.push({ name: "readChanges", issueId });
+      if (script.readChanges !== undefined) return Promise.resolve(script.readChanges(issueId));
+      return Promise.resolve({ issueId: issueId === "" ? null : issueId, changes: open.filter((one) => issueId === "" || one.issueId === issueId), problem: null });
+    },
+    allowedStatusChanges(issueId) {
+      calls.push({ name: "allowedStatusChanges", issueId });
+      if (script.allowed !== undefined) return Promise.resolve(script.allowed(issueId));
+      listNo++;
+      return Promise.resolve({
+        issueId,
+        list: listNo,
+        currentStatusId: "1",
+        text: null,
+        changes: [
+          { id: "21", name: "Start progress", toId: "2", toName: "In Progress", toCategory: "indeterminate", canChoose: true, openInJira: false, reason: null },
+          { id: "31", name: "Done", toId: "3", toName: "Done", toCategory: "done", canChoose: true, openInJira: false, reason: null },
+          { id: "41", name: "Needs a reason", toId: "4", toName: "Blocked", toCategory: "indeterminate", canChoose: false, openInJira: true, reason: "This change needs more fields. Open the issue in Jira." },
+        ],
+      });
+    },
+    changeStatus(issueId, list, changeId) {
+      calls.push({ name: "changeStatus", issueId, list, changeId });
+      return Promise.resolve(script.changeStatus === undefined ? answer(issueId, "done") : script.changeStatus(issueId, list, changeId));
+    },
+    searchPeople(issueId, query, startAt) {
+      calls.push({ name: "searchPeople", issueId, query, startAt });
+      if (script.people !== undefined) return Promise.resolve(script.people(issueId, query, startAt));
+      return Promise.resolve({ issueId, query, startAt, people: [person("a1", "Ada Lovelace"), person("a2", "Bo Chen")], hasMore: false, nextStart: startAt + 2, stale: false, text: null });
+    },
+    assignIssue(issueId, accountId) {
+      calls.push({ name: "assignIssue", issueId, accountId });
+      return Promise.resolve(script.assign === undefined ? answer(issueId, "done") : script.assign(issueId, accountId));
+    },
+    assignToMe(issueId) {
+      calls.push({ name: "assignToMe", issueId });
+      return Promise.resolve(script.assign === undefined ? answer(issueId, "done") : script.assign(issueId, "me"));
+    },
+    unassignIssue(issueId) {
+      calls.push({ name: "unassignIssue", issueId });
+      return Promise.resolve(script.assign === undefined ? answer(issueId, "done") : script.assign(issueId, "nobody"));
+    },
+    saveDraft(issueId, text, editNo) {
+      calls.push({ name: "saveDraft", issueId, length: text.length, editNo });
+      if (script.saveDraft !== undefined) return Promise.resolve(script.saveDraft(issueId, text.length, editNo));
+      const kept = drafts.get(issueId);
+      // Rust: a lower edit number never replaces a higher one.
+      if (kept !== undefined && editNo < kept.editNo) return Promise.resolve({ issueId, saved: false, editNo: kept.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
+      drafts.set(issueId, { text, editNo });
+      return Promise.resolve({ issueId, saved: true, editNo, stale: false, tooLong: false, text: null });
+    },
+    readDraft(issueId) {
+      calls.push({ name: "readDraft", issueId });
+      if (script.readDraft !== undefined) return Promise.resolve(script.readDraft(issueId));
+      const kept = drafts.get(issueId);
+      return Promise.resolve({ issueId, text: kept?.text ?? "", editNo: kept?.editNo ?? 0, problem: null });
+    },
+    postComment(issueId, acceptUnchecked, acceptRepost) {
+      calls.push({ name: "postComment", issueId, acceptUnchecked, acceptRepost });
+      if (script.postComment !== undefined) return Promise.resolve(script.postComment(issueId, acceptUnchecked, acceptRepost));
+      // Rust deletes a draft that was posted: its edit numbers then start again at 0.
+      drafts.delete(issueId);
+      return Promise.resolve(answer(issueId, "done", "The comment was posted", "Nothing more to do."));
+    },
+    checkChange(localId) {
+      calls.push({ name: "checkChange", localId });
+      return Promise.resolve(script.check === undefined ? answer("", "unclear", "Still not known", "The check could not tell.") : script.check(localId));
+    },
+    closeUnclearChange(localId, warningAccepted) {
+      calls.push({ name: "closeUnclearChange", localId, warningAccepted });
+      return Promise.resolve(script.close === undefined ? answer("", "closed", "Closed", "The result was never known.") : script.close(localId, warningAccepted));
+    },
+    dismissChangeMessage(localId) {
+      calls.push({ name: "dismissChangeMessage", localId });
+      return Promise.resolve(true);
+    },
+  };
+
+  return {
+    session,
+    calls,
+    /** The names of the calls, in order. */
+    names: () => calls.map((call) => call.name),
+    /** The draft that Rust would keep for an issue. */
+    draft: (issueId: string) => drafts.get(issueId),
+    /** Puts a draft where `readDraft` finds it. */
+    setDraft: (issueId: string, text: string, editNo: number) => void drafts.set(issueId, { text, editNo }),
+    /** The open changes `readChanges` answers with. */
+    open,
+    /** The changes were updated: listeners hear a new number. */
+    fire() {
+      revision++;
+      for (const listener of listeners) listener({ revision });
+    },
+    /** How many listeners are on. Rust keeps one: the app must add exactly one. */
+    listeners: () => listeners.size,
+  };
+}
+
+export type ChangesStandIn = ReturnType<typeof createChangesStandIn>;

@@ -16,9 +16,12 @@ import { cleanup, computed, effect, List, Text, untracked, View } from "nsh";
 import type { ListRef } from "nsh";
 import type { RelRow } from "jira";
 
+import type { Changes } from "../changes/changes-state";
+
 import type { Shortcuts } from "../shortcuts/bind";
 import { Comment, CommentsTitle, Dates, Description, Facts, Head, type HeadData, type Item, Notes, Props, State } from "./details-parts";
 import type { DetailsHost } from "./details-host";
+import { IssueChanges, hasChanges } from "../changes/issue-changes";
 import { RelationsRow } from "./relations-parts";
 
 /** The details pane. */
@@ -75,6 +78,8 @@ export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts 
       { kind: "head", key: "head", head: head() },
       { kind: "state", key: "state" },
     ];
+    const changes = props.issues.changes?.() ?? null;
+    if (changes !== null && hasChanges(changes, id)) out.push({ kind: "changes", key: "changes", issueId: id });
     if (notes().length > 0) out.push({ kind: "notes", key: "notes", lines: notes() });
     if (dates() !== null) out.push({ kind: "dates", key: "dates", dates: dates()! });
     if (mine === null) {
@@ -154,6 +159,7 @@ export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts 
             <View selectable={item().kind !== "rel"} class={item().kind === "rel" ? "" : "gap-3 pb-3"}>
               <If when={of(item(), "head")}>{(part) => <Head head={() => part().head} shortcuts={props.shortcuts} issues={props.issues} />}</If>
               <If when={of(item(), "state")}>{() => <State details={details} />}</If>
+              <If when={of(item(), "changes")}>{(part) => <IssueChanges changes={props.issues.changes?.() as Changes} issueId={part().issueId} />}</If>
               <If when={of(item(), "notes")}>{(part) => <Notes lines={() => part().lines} />}</If>
               <If when={of(item(), "dates")}>{(part) => <Dates dates={() => part().dates} />}</If>
               <If when={of(item(), "facts")}>{(part) => <Facts row={() => part().row} />}</If>

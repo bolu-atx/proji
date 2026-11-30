@@ -359,7 +359,7 @@ fn card(index: &Index, at: usize, issue: &AgileIssue) -> Card {
     let epic_name = text::epic_name(index, at);
     let points = index.unit().card_text(issue.estimate);
     let points_name = index.unit().access_text(issue.estimate);
-    let assignee = text::assignee_text(&issue.assignee);
+    let assignee = text::assignee_of(issue);
     Card {
         id: issue.id.clone(),
         key: issue.key.clone(),
