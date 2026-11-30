@@ -1,5 +1,7 @@
 // The sizes of Planning and Sprint, in points (docs/design.md, "Layout").
 
+import type { Shown } from "../fields/fields";
+
 /** The height of a Planning item: a group header, an issue row and the sentence of an empty group all have it, so the list knows where an item is. */
 export const PLAN_H = 36;
 /** The width of a Sprint lane and the gap between lanes. */
@@ -11,6 +13,11 @@ export const LANE_GAP = 12;
  * is 72 points, plus three 8 point gaps, 16 points of padding and a 2 point border: 114. The card
  * keeps an 8 point margin below it, so the lists scroll by 122. */
 export const CARD_H = 122;
+/** A line that a person adds to every card (story 7.4): 16 points of text and a 4 point gap. */
+export const CARD_LINE_H = 20;
+/** The height that a list scrolls by for one card, with the fields that show. The due date and the labels each add a line, also on a card
+ * that has none, so that every card has the same height. The assignee shares its line with the markers, so hiding it changes no height. */
+export const cardHeight = (shown: Shown): number => CARD_H + (shown.due ? CARD_LINE_H : 0) + (shown.labels ? CARD_LINE_H : 0);
 export const CARD_GAP = 8;
 /** The height of a lane's title. */
 export const LANE_HEAD_H = 56;

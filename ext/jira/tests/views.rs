@@ -699,6 +699,7 @@ fn dates_show_without_the_year_in_the_current_year_and_with_it_in_another() {
     assert_eq!(row(&r, "1").date_text, "Jan 5");
     assert_eq!(row(&r, "2").date_text, "Nov 28, 2025");
     assert_eq!(row(&r, "1").due_text, "", "no due date");
+    assert_eq!(row(&r, "1").due_column, "");
     assert_eq!(
         row(&r, "2").due_text,
         "Unknown",

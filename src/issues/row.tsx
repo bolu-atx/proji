@@ -7,6 +7,7 @@ import { Image, Text, View } from "nsh";
 import type { ViewRow } from "jira";
 
 import chevron from "../../assets/icons/chevron-right.svg";
+import { spokenName } from "../fields/fields";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
 import { TextTooltip } from "../ui/text-tooltip";
@@ -56,8 +57,8 @@ function Key(props: RowProps) {
 
 function Label(props: { text: string }) {
   return (
-    <View class="h-5 justify-center rounded-full border border-input px-2">
-      <Text class="text-[11px] text-muted-foreground">{props.text}</Text>
+    <View class="h-5 min-w-0 shrink justify-center rounded-full border border-input px-2">
+      <Text class="truncate text-[11px] text-muted-foreground">{props.text}</Text>
     </View>
   );
 }
@@ -69,7 +70,7 @@ function IssueRow(props: RowProps) {
     <View
       testID={`row:${props.row().id}`}
       role="treeitem"
-      accessibilityLabel={props.row().name}
+      accessibilityLabel={spokenName(props.row().name, props.issues.display.shown(), { assignee: props.row().assigneeSpoken, due: props.row().dueSpoken })}
       accessibilityLevel={props.row().level}
       accessibilityState={{ selected: selected(), expanded: props.row().canOpen ? props.row().open : undefined }}
       class="flex-row items-center gap-2 px-4"
@@ -90,7 +91,7 @@ function IssueRow(props: RowProps) {
       <If when={tree()}>
         <Key row={props.row} issues={props.issues} />
       </If>
-      <Text class={`flex-1 truncate text-[13px] text-foreground ${props.row().canOpen ? "font-medium" : ""}`}>{props.row().title}</Text>
+      <Text testID={`title:${props.row().id}`} class={`flex-1 truncate text-[13px] text-foreground ${props.row().canOpen ? "font-medium" : ""}`}>{props.row().title}</Text>
       <If when={props.row().warning}>
         {(warning) => (
           <View class="shrink-0 flex-row items-center gap-1">
@@ -107,15 +108,25 @@ function IssueRow(props: RowProps) {
           </View>
         )}
       </If>
-      <If when={props.issues.labelsShown()}>
-        <View class="shrink-0 flex-row items-center gap-1">
+      <If when={props.issues.columns().labels}>
+        {/* Beside an added column, the labels keep to their own column, so that long ones never take the title's room. */}
+        <View testID={`label-column:${props.row().id}`} class="shrink-0 flex-row items-center justify-end gap-1" classList={{ "w-28 overflow-hidden": props.issues.columns().assignee || props.issues.columns().due }}>
           <Each of={props.row().labels} key={(label) => label}>
             {(label) => <Label text={label()} />}
           </Each>
+          <If when={props.row().labelsNote !== ""}>
+            <Text testID={`labels-note:${props.row().id}`} class="min-w-0 truncate text-[11px] text-muted-foreground">{props.row().labelsNote}</Text>
+          </If>
         </View>
       </If>
       <Markers row={props.row} />
-      <Text class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
+      <If when={props.issues.columns().assignee}>
+        <Text testID={`assignee:${props.row().id}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
+      </If>
+      <If when={props.issues.columns().due}>
+        <Text testID={`due:${props.row().id}`} class="w-28 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground">{props.row().dueColumn}</Text>
+      </If>
+      <Text testID={`date:${props.row().id}`} class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
     </View>
   );
 }

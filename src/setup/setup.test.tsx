@@ -174,13 +174,13 @@ test("a second press during a check starts no second check", async () => {
 });
 
 test("the keyboard rechecks: F6 to the main area, Tab to the button, then Return", async () => {
-  // F6 goes details, sidebar, main (the sidebar shows). In the main area Tab stops at the filter button and the sort button
-  // (story 4.3), the two layout buttons of the view header (the open-all and close-all buttons are off with no rows), the
-  // setup screen's scroll view, and then the button: six stops, measured by trying 1 to 6 Tabs (only 6 rechecks).
+  // F6 goes details, sidebar, main (the sidebar shows). In the main area Tab stops at the "Display" button (story 7.4), the sort
+  // button and the filter button (story 4.3), the two layout buttons of the view header (the open-all and close-all buttons are off
+  // with no rows), the setup screen's scroll view, and then the button: seven stops.
   const { app, state } = await openScripted([goodReport()]);
   await app.waitFor("id:setup-report");
   for (let i = 0; i < 3; i++) await app.keyboard.press("f6");
-  for (let i = 0; i < 6; i++) await app.keyboard.press("tab");
+  for (let i = 0; i < 7; i++) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitUntil(() => state.calls === 2);
   await app.waitUntil(() => app.enabled("id:setup-check"));

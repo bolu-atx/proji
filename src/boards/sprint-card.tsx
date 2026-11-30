@@ -3,26 +3,28 @@
 
 import { Text, View } from "nsh";
 
+import { spokenName } from "../fields/fields";
 import { Markers } from "../issues/markers";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
-import { CARD_H } from "./sizes";
+import { CARD_GAP, cardHeight } from "./sizes";
 import type { Sprint } from "./sprint-state";
 
 export function SprintCard(props: { id: () => string; sprint: Sprint }) {
   const card = () => props.sprint.cardOf(props.id());
   const selected = () => props.sprint.selectedId() === props.id();
+  const shown = () => props.sprint.display.shown();
   return (
     <If when={card()}>
       {(now) => (
         <View
           testID={`card:${props.id()}`}
           role="button"
-          accessibilityLabel={now().name}
+          accessibilityLabel={spokenName(now().name, shown(), { due: now().fields.dueSpoken, labels: now().fields.labelsSpoken })}
           accessibilityState={{ selected: selected() }}
           class="mb-2 gap-1 rounded-md border border-border bg-card px-3 py-2"
           classList={{ "bg-accent border-primary": selected(), "hover:bg-accent/50": !selected(), "opacity-60": now().unavailable }}
-          style={{ height: CARD_H - 8 }}
+          style={{ height: cardHeight(shown()) - CARD_GAP }}
           onPress={() => props.sprint.select(props.id())}
         >
           <View class="flex-row items-center gap-2">
@@ -34,8 +36,14 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
           </View>
           <Text class="truncate text-[13px] text-foreground">{now().moveNote === null || now().moveNote === undefined ? now().title : `${now().title} (${now().moveNote})`}</Text>
           <Text class="truncate text-xs text-muted-foreground">{now().epic}</Text>
+          <If when={shown().due && now().fields.due !== ""}>
+            <Text testID={`due:${props.id()}`} class="h-4 truncate text-xs tabular-nums text-muted-foreground">{now().fields.due}</Text>
+          </If>
+          <If when={shown().labels && now().fields.labels !== ""}>
+            <Text testID={`labels:${props.id()}`} class="h-4 truncate text-xs text-muted-foreground">{now().fields.labels}</Text>
+          </If>
           <View class="flex-row items-center gap-2">
-            <Text class="flex-1 truncate text-xs text-muted-foreground">{now().assignee}</Text>
+            <Text testID={`assignee:${props.id()}`} class="flex-1 truncate text-xs text-muted-foreground">{shown().assignee ? now().assignee : ""}</Text>
             <Markers row={now} />
           </View>
         </View>

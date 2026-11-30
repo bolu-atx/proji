@@ -40,6 +40,8 @@ export interface BoardIssue {
   epic?: { id: string; title: string };
   points?: string;
   assignee?: { id: string; name: string };
+  /** The due date as Rust writes it, such as `Nov 30`. Left out: none. */
+  due?: string;
   blocked?: boolean;
   /** Only the board holds it: the pane says so. */
   boardOnly?: boolean;
@@ -215,12 +217,13 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     clearText: "Clear filters",
   });
 
-  /** The words of the fields that a person can show, as `agile/fields.rs` writes them. The made-up issues have no due date. */
+  /** The words of the fields that a person can show, as `agile/fields.rs` writes them. */
   function fieldsOf(iss: BoardIssue | undefined): BoardRow["fields"] {
     if (iss === undefined || iss.column === "unavailable") return { assignee: "", assigneeSpoken: "", due: "", dueSpoken: "", labels: "", labelsSpoken: "" };
     const assignee = iss.assignee?.name ?? "Unassigned";
     const labels = (iss.labels ?? []).join(", ");
-    return { assignee, assigneeSpoken: `Assignee: ${assignee}.`, due: "", dueSpoken: "No due date.", labels, labelsSpoken: labels === "" ? "No labels." : `Labels: ${labels}.` };
+    const due = iss.due === undefined ? "" : `Due ${iss.due}`;
+    return { assignee, assigneeSpoken: `Assignee: ${assignee}.`, due, dueSpoken: due === "" ? "No due date." : `${due}.`, labels, labelsSpoken: labels === "" ? "No labels." : `Labels: ${labels}.` };
   }
 
   function rowOf(group: string, id: string): BoardRow {

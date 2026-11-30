@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 
+import { DisplayMenu } from "../fields/display-menu";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
 import { NoticeRow } from "../issues/view-header";
@@ -30,6 +31,7 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
             <IconButton testID="close-all" icon="chevrons-down-up" label={shortcuts.labelOf("list.closeAll")} keys={shortcuts.keyOf("list.closeAll")} disabled={planning.mode() !== "ready"} onPress={() => shortcuts.run("list.closeAll")} />
             <IconButton testID="open-all" icon="chevrons-up-down" label={shortcuts.labelOf("list.openAll")} keys={shortcuts.keyOf("list.openAll")} disabled={planning.mode() !== "ready"} onPress={() => shortcuts.run("list.openAll")} />
             <MoveMenu planning={planning} shortcuts={shortcuts} />
+            <DisplayMenu display={planning.display} shortcuts={shortcuts} note="Kept for this board. A narrow window hides columns, so that titles stay readable." />
             <FilterMenu issues={planning} shortcuts={shortcuts} />
           </View>
         }

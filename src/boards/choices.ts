@@ -4,11 +4,12 @@
 // choice that points at something that is gone (a board, a sprint, a group) is dropped by Rust's answer, never breaks a view.
 //
 // Keys: `boards.project`, `boards.board.<project key>`, `planning.closed.<board>`, `planning.filters.<board>`,
-// `sprint.filters.<board>`, `sprint.pick.<board>`.
+// `sprint.filters.<board>`, `sprint.pick.<board>`, and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
 
 import { Storage } from "nsh";
 import type { Filters } from "jira";
 
+import { DEFAULT_SHOWN, fieldsKey, parseShown, type Shown } from "../fields/fields";
 import { closedText, filtersText, NO_FILTERS, parseClosed, parseFilters } from "../issues/choices";
 
 const PROJECT = "boards.project";
@@ -17,7 +18,7 @@ const CLOSED = "planning.closed.";
 const PLAN_FILTERS = "planning.filters.";
 const SPRINT_FILTERS = "sprint.filters.";
 const PICK = "sprint.pick.";
-const MAX_KEYS = 600;
+const MAX_KEYS = 900;
 
 /** The filters these views offer: epic, label and assignee. Another type never filters here. */
 export const forBoard = (filters: Filters): Filters => ({ ...NO_FILTERS, epics: filters.epics, labels: filters.labels, assignees: filters.assignees });
@@ -66,9 +67,11 @@ export interface BoardChoices {
   planningFilters: Filters;
   sprintFilters: Filters;
   pick: SprintPick;
+  planningFields: Shown;
+  sprintFields: Shown;
 }
 
-export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK });
+export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
 
 export interface Saved {
   project: string | null;
@@ -95,6 +98,8 @@ export async function loadSaved(): Promise<Saved> {
         [PLAN_FILTERS, (id: number, text: unknown) => Object.assign(entry(id), { planningFilters: forBoard(parseFilters(text)) })],
         [SPRINT_FILTERS, (id: number, text: unknown) => Object.assign(entry(id), { sprintFilters: forBoard(parseFilters(text)) })],
         [PICK, (id: number, text: unknown) => Object.assign(entry(id), { pick: parsePick(text) })],
+        [fieldsKey("planning", ""), (id: number, text: unknown) => Object.assign(entry(id), { planningFields: parseShown(text, "planning") })],
+        [fieldsKey("sprint", ""), (id: number, text: unknown) => Object.assign(entry(id), { sprintFields: parseShown(text, "sprint") })],
       ] as const) {
         if (!key.startsWith(prefix)) continue;
         const id = parseBoardId(key.slice(prefix.length));

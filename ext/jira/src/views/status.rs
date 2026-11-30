@@ -92,6 +92,7 @@ pub fn layout(
             labels_note: String::new(),
             assignee_text: String::new(),
             assignee_spoken: String::new(),
+            due_column: String::new(),
             due_spoken: String::new(),
             labels_text: String::new(),
             date_text: String::new(),

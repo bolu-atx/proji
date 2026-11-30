@@ -180,7 +180,8 @@ fn the_assignee_column_says_unassigned_or_a_name_and_never_empty_for_not_known()
     assert_eq!(row(&shown, "1").assignee_text, "Unassigned");
     assert_eq!(row(&shown, "2").assignee_text, "Other Person");
     assert_eq!(row(&shown, "2").assignee_spoken, "Assignee: Other Person.");
-    assert_eq!(row(&shown, "3").assignee_text, "Unknown");
+    assert_eq!(row(&shown, "3").assignee_text, "Assignee unknown");
+    assert_eq!(row(&shown, "3").due_column, "Due unknown");
     assert_eq!(row(&shown, "3").due_text, "Unknown");
     assert_eq!(row(&shown, "3").labels_text, "Unknown");
     assert_eq!(row(&shown, "3").labels_note, "Labels unknown");

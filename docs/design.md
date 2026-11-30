@@ -104,7 +104,8 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 | Icons | 14 in rows, 20 in the app rail, 16 elsewhere |
 
 - Use 2, 4, 8, 12, 16, 24 and 32 for spacing. View content has 16 on each side.
-  The sidebar has 8.
+  The sidebar has 8. A view header narrower than 560 has 8 on each side and
+  less space between its parts, so that its buttons and texts fit.
 - Use `rounded-md` for controls. Issue rows use the full width and have no
   rounded corners.
 - Panes can be resized by mouse (drag the divider) and by keyboard (the

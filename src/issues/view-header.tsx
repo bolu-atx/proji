@@ -1,12 +1,13 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 
+import { DisplayMenu } from "../fields/display-menu";
 import type { Shortcuts } from "../shortcuts/bind";
 import { IconButton } from "../ui/icon-button";
 import { TextTooltip } from "../ui/text-tooltip";
 import { FilterMenu } from "./filter-menu";
 import { SortMenu } from "./sort-menu";
 import type { Issues } from "./issues-state";
-import { NOTICE_H, VIEW_HEADER_H } from "./sizes";
+import { LABELS_MIN_WIDTH, NOTICE_H, VIEW_HEADER_H } from "./sizes";
 
 /** The top of the main area: the view's title and count (Rust's text), the row buttons, the sort
  * and filter menus, and the layout buttons. The buttons run the layout actions, so their tooltips
@@ -15,12 +16,21 @@ import { NOTICE_H, VIEW_HEADER_H } from "./sizes";
  * in a narrow window this row squeezes a notice in the header to nothing. */
 export function ViewHeader(props: { issues: Issues; shortcuts: Shortcuts }) {
   const layout = () => props.issues.layout();
+  const width = signal(0);
+  /** With little room, less space between the parts, so that every button stays in the pane. The count gets shorter before the title. */
+  const narrow = () => width() > 0 && width() < LABELS_MIN_WIDTH; // 0: not measured yet
   return (
-    <View testID="view-header" class="shrink-0 flex-row items-center gap-3 border-b border-border px-4" style={{ height: VIEW_HEADER_H }}>
-      <Text testID="view-title" role="header" accessibilityLevel={1} class="text-[13px] font-medium text-foreground">
+    <View
+      testID="view-header"
+      class="shrink-0 flex-row items-center border-b border-border"
+      classList={{ "gap-3 px-4": !narrow(), "gap-1 px-2": narrow() }}
+      style={{ height: VIEW_HEADER_H }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
+      <Text testID="view-title" role="header" accessibilityLevel={1} class="min-w-0 shrink truncate text-[13px] font-medium text-foreground">
         {props.issues.read()?.title ?? ""}
       </Text>
-      <Text testID="view-count" class="text-xs tabular-nums text-muted-foreground">
+      <Text testID="view-count" class="min-w-0 truncate text-xs tabular-nums text-muted-foreground" style={{ flexShrink: 100 }}>
         {props.issues.read()?.countText ?? ""}
       </Text>
       <View class="flex-1" />
@@ -42,7 +52,8 @@ export function ViewHeader(props: { issues: Issues; shortcuts: Shortcuts }) {
           onPress={() => props.shortcuts.run("list.openAll")}
         />
       </View>
-      <View role="group" accessibilityLabel="Sort and filter" class="flex-row items-center gap-1">
+      <View role="group" accessibilityLabel="Fields, sort and filter" class="flex-row items-center gap-1">
+        <DisplayMenu display={props.issues.display} shortcuts={props.shortcuts} note="Kept for this view. A narrow window hides columns, so that titles stay readable." />
         <SortMenu issues={props.issues} shortcuts={props.shortcuts} />
         <FilterMenu issues={props.issues} shortcuts={props.shortcuts} />
       </View>

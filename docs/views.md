@@ -170,6 +170,8 @@ sent (paging follows `isLast`, then `total`).
   For a closed sprint, warn that the totals may not match Jira's report. Show
   column limits, and warn when one is broken.
 - Each card shows the status, key, title, blockers, epic, points and assignee.
+  The "Display" menu can hide the assignee and add the due date and the labels.
+  All cards have the same height, which depends on the chosen fields.
   `←`/`→` move between columns, and `j`/`k` move between cards. `Enter` opens
   the details. `m` moves one card to another column: first the column (never
   its own lane, never a lane without statuses), then Rust's list from
@@ -190,6 +192,16 @@ sprints, burndown charts, velocity, capacity planning and reports.
 - **The epic rule.** One rule for the filter and the row: the epic is the nearest parent at issue type level 1 (`agile/epics.rs`). The choice `epic:<ID>` matches the issues whose row shows that epic (the epic itself is not one of them), `none` matches an issue that is known to have no epic, and an issue whose epic is not known matches no epic choice.
 - **Planning.** Groups (active sprints, future sprints, backlog) can be closed, remembered for each board (`planning.closed.<board>`). An issue in two groups is two rows with two IDs (`<group>/<issue>`). The epic sidebar shows progress with text and a bar. Filters (epic, label, assignee) are saved for each board and view (`planning.filters.<board>`, `sprint.filters.<board>`); with a filter on, totals show the matching and the whole amount.
 - **Sprint.** Any number of lanes in one sideways scroll, plus lanes for unmapped, unknown and not-saved issues. Limits, the header and the totals use every card: a filter only hides cards. `j`/`k` and `←`/`→` use Rust's targets. The sprint choice is saved for each board (`sprint.pick.<board>`: the chosen sprint and the last active one, rules in `agile/sprints.rs`). Days left follow this Mac's time zone, and the view prepares again at the end of the day (`dayEndsInMs`, and a card that Rust says is stale).
+- **Shown fields (story 7.4).** "Display" (`d`) turns the assignee, the due date and the labels on or off. The choice is
+  kept for each Issues view, and for each board in Planning and in Sprint (`issues.fields.<view>`,
+  `planning.fields.<board>`, `sprint.fields.<board>`). With nothing saved, the screens are as before: labels in Issues,
+  none in Planning, the assignee in Sprint. In Issues and Planning a column shows only if the titles keep their room
+  (`fields/fields.ts`): the due date hides first, then the assignee, then the labels. Beside an added column the Issues
+  labels keep to one column. In Planning a chosen column takes the epic's room. The column of an open change starts with
+  its state (`Pending: Bo`, `Unclear: ...`, `Changed: ...`).
+  Screen readers get the chosen values also when a column is hidden. Rust writes every value (`views/text.rs`,
+  `agile/fields.rs`): not known never looks like none. A Sprint card with no due date or labels leaves that line out
+  and keeps the height.
 - **Details.** Each view has its own shown issue and history. A board-only issue shows the board's data and Rust's sentence; nothing is fetched for an issue that is not saved or not available.
 
 ## Tests

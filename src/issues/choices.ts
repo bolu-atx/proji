@@ -6,11 +6,13 @@
 // bad value gives the default. The sizes are limited.
 //
 // Keys: `issues.view`, `issues.layout.<view>`, `issues.closed.<view>`, `issues.sort.<view>`,
-// `issues.filters.<view>`. The rows that a person closes while a filter is on are never saved.
+// `issues.filters.<view>`, and `issues.fields.<view>` (`fields/fields.ts`). The rows that a person closes while a filter is on are never saved.
 
 import { Storage } from "nsh";
 
 import type { FilterKind, Filters, Layout, SortKey } from "jira";
+
+import { parseShown, type Shown } from "../fields/fields";
 
 /** The most closed IDs kept for one view. The oldest go first. */
 export const MAX_CLOSED = 2000;
@@ -24,6 +26,7 @@ const LAYOUT = "issues.layout.";
 const CLOSED = "issues.closed.";
 const SORT = "issues.sort.";
 const FILTERS = "issues.filters.";
+const FIELDS = "issues.fields.";
 
 /** The most chosen IDs kept for one filter type. */
 export const MAX_FILTER_IDS = 50;
@@ -39,6 +42,7 @@ export interface Choices {
   closed: Record<string, string[]>;
   sorts: Record<string, Sort>;
   filters: Record<string, Filters>;
+  fields: Record<string, Shown>;
 }
 
 /** A sort: the key and the direction. */
@@ -149,10 +153,10 @@ export function hasFilters(filters: Filters): boolean {
 
 /** Reads the saved choices. A failed read gives the defaults. */
 export async function loadChoices(): Promise<Choices> {
-  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {}, sorts: {}, filters: {} };
+  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {}, sorts: {}, filters: {}, fields: {} };
   try {
     choices.view = parseView(await Storage.getItem(VIEW));
-    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 6);
+    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 7);
     for (const key of keys) {
       if (key.startsWith(LAYOUT)) {
         const view = parseView(key.slice(LAYOUT.length));
@@ -166,6 +170,9 @@ export async function loadChoices(): Promise<Choices> {
       } else if (key.startsWith(FILTERS)) {
         const view = parseView(key.slice(FILTERS.length));
         if (view === key.slice(FILTERS.length)) choices.filters[view] = parseFilters(await Storage.getItem(key));
+      } else if (key.startsWith(FIELDS)) {
+        const view = parseView(key.slice(FIELDS.length));
+        if (view === key.slice(FIELDS.length)) choices.fields[view] = parseShown(await Storage.getItem(key), "issues");
       }
     }
   } catch (error) {

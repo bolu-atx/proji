@@ -6,6 +6,7 @@ import { Image, Text, View } from "nsh";
 import type { BoardGroup, BoardRow } from "jira";
 
 import chevron from "../../assets/icons/chevron-right.svg";
+import { spokenName } from "../fields/fields";
 import { Markers } from "../issues/markers";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
@@ -44,7 +45,11 @@ function Header(props: Props & { group: () => BoardGroup }) {
 function Issue(props: Props & { row: () => BoardRow }) {
   const selected = () => props.planning.selectedId() === props.id();
   const chosen = () => props.planning.isSelected(props.id());
-  const label = () => (chosen() ? `${props.row().name}. Selected for the move.` : props.row().name);
+  const named = () => {
+    const words = props.row().fields;
+    return spokenName(props.row().name, props.planning.display.shown(), { assignee: words.assigneeSpoken, due: words.dueSpoken, labels: words.labelsSpoken });
+  };
+  const label = () => (chosen() ? `${named()} Selected for the move.` : named());
   const toggle = () => {
     props.planning.select(props.id());
     props.planning.toggleSelect();
@@ -87,6 +92,15 @@ function Issue(props: Props & { row: () => BoardRow }) {
       <Markers row={props.row} fixedSlot={false} />
       <If when={props.planning.epicsShown()}>
         <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
+      </If>
+      <If when={props.planning.columns().assignee}>
+        <Text testID={`assignee:${props.id()}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().fields.assignee}</Text>
+      </If>
+      <If when={props.planning.columns().due}>
+        <Text testID={`due:${props.id()}`} class="w-28 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{props.row().fields.due}</Text>
+      </If>
+      <If when={props.planning.columns().labels}>
+        <Text testID={`labels:${props.id()}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().fields.labels}</Text>
       </If>
       <Text testID={`estimate:${props.id()}`} classList={{ "w-28": props.planning.epicsShown() }} class="shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().points ?? ""}</Text>
     </View>
