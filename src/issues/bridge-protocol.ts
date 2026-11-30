@@ -2,8 +2,9 @@
 // support only. Plain JSON data both ways, so nothing in it is a function that would be lost when
 // it crosses NSH's host channel. `App.tsx` never imports this file.
 
-import type { Attention, ChoicesQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
+import type { Attention, ChoicesQuery, PlanningQuery, SprintQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
 
+import type { BoardsData, BoardsOp, AnswerName, ChangesData } from "../boards/bridge-boards";
 import type { ChangesCall } from "../changes/stand-in";
 import type { Sample } from "./sample-data";
 import type { createFindStandIn } from "../find/sample-find";
@@ -16,6 +17,10 @@ export interface BridgeData {
   staleText?: string | null;
   started?: StartResult;
   details?: Record<string, DetailsView>;
+  /** The board world of Planning and Sprint (`bridge-boards.ts`). */
+  boards?: BoardsData;
+  /** What `changesAvailable` answers. */
+  changes?: ChangesData;
   /** Named method behaviour needed before the first render. */
   scripts?: Partial<Record<BridgeTarget, BridgeScript>>;
 }
@@ -31,7 +36,11 @@ export type BridgeTarget =
   | "readDetails"
   | "refreshDetails"
   | "readRelations"
-  | "prepareTimeline";
+  | "prepareTimeline"
+  | "moveIssues"
+  | "changeStatus"
+  | "columnMoves"
+  | "closeUnclearChange";
 
 /** A named behaviour, with its data. The app side runs it; no code crosses. */
 export type BridgeScript =
@@ -40,7 +49,9 @@ export type BridgeScript =
   /** The call rejects with `message`. */
   | { kind: "fail"; message?: string }
   /** The call answers `value` instead of the saved data. */
-  | { kind: "answer"; value: unknown };
+  | { kind: "answer"; value: unknown }
+  /** The call answers what the named builder makes from its arguments (`bridge-boards.ts`). */
+  | { kind: "build"; name: AnswerName };
 
 /** What a test asks the app-side stand-in to do, after the first plain data. */
 export type BridgeOp =
@@ -48,7 +59,8 @@ export type BridgeOp =
   | { op: "status"; status: SyncStatus }
   | { op: "script"; target: BridgeTarget; script: BridgeScript | null }
   | { op: "release"; target: BridgeTarget; value?: unknown; index: number }
-  | { op: "fireChanges" };
+  | { op: "fireChanges" }
+  | BoardsOp;
 
 /** One command: its `seq` comes back in `stand.done`, so a test knows the app handled it. */
 export type BridgeCommand = { seq: number } & BridgeOp;
@@ -65,6 +77,7 @@ export interface BridgeSnapshot {
   find: { calls: ReturnType<typeof createFindStandIn>["calls"] };
   settings: { calls: string[]; connected: boolean };
   changes: { calls: ChangesCall[] };
+  boards: { calls: { picker: number; setWanted: { board: number; wanted: boolean }[]; refresh: number[]; planning: PlanningQuery[]; sprint: SprintQuery[]; items: number; cards: number } };
 }
 
 /** The name the app posts a snapshot with. */

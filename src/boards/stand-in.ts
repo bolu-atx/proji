@@ -210,7 +210,8 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       ...filters.labels.map((id) => ({ kind: "label" as const, id, text: `Label: ${id.replace("label:", "")}`, missing: false, name: `Remove filter Label: ${id}` })),
       ...filters.assignees.map((id) => ({ kind: "assignee" as const, id, text: `Assignee: ${id}`, missing: false, name: `Remove filter Assignee: ${id}` })),
     ],
-    kinds: (["epic", "label", "assignee"] as const).map((kind) => ({ kind, title: kind, chosen: 0, chosenText: "", name: kind })),
+    // Rust's titles (`views/choices.rs:123`, `epic.rs:54`); the types of Planning and Sprint are these three.
+    kinds: ([["epic", "Epic"], ["label", "Label"], ["assignee", "Assignee"]] as const).map(([kind, title]) => ({ kind, title, chosen: 0, chosenText: "", name: title })),
     clearText: "Clear filters",
   });
 
@@ -235,7 +236,6 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   }
 
   function preparePlanning(query: PlanningQuery): PlanningRead {
-    calls.planning.push(query);
     const screen = screenOf(query.board);
     planningId++;
     planningBoard = query.board;
@@ -331,7 +331,6 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   }
 
   function prepareSprint(query: SprintQuery): SprintRead {
-    calls.sprint.push(query);
     const screen = screenOf(query.board);
     sprintId++;
     cards = new Map();
@@ -472,6 +471,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       return Promise.resolve({ board: id, outcome: "started", text: null });
     },
     async preparePlanning(query) {
+      calls.planning.push(query); // recorded when the read starts, like a call that Rust has begun: a held read counts
       await gate();
       return preparePlanning(query);
     },
@@ -544,6 +544,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     planningFacts: factsOf,
     planningChoices: choicesOf,
     async prepareSprint(query) {
+      calls.sprint.push(query);
       await gate();
       return prepareSprint(query);
     },

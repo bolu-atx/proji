@@ -1,31 +1,50 @@
-// What the Planning and Sprint tests share: opening the real App.tsx on a view with a stand-in session (through `openList`, which
-// replaces every Rust member that would touch the user's files or Jira). NONE OF THE TESTS THAT USE IT HAS BEEN RUN.
+// What the Planning and Sprint tests share: opening the app on a view with a stand-in session (through `openList`, which
+// replaces every Rust member that would touch the user's files or Jira). A test that gives `stand` a bridge client
+// (`createStandInClient`, see `bridge-driver.ts`) drives the stand-in that lives in the app; with a plain stand-in, or none, it is the plain one.
 
+import type { StandInClient } from "../issues/bridge-client";
 import { createStandIn } from "../issues/stand-in";
-import { openList, type ListApp } from "../issues/test-driver";
+import { openList, type ListApp, type ListOptions, type Opened } from "../issues/test-driver";
+
+type StandIn = ReturnType<typeof createStandIn>;
+type Plain = Omit<ListOptions, "stand"> & { stand?: StandIn };
+type Bridged = Omit<ListOptions, "stand"> & { stand: StandInClient };
 
 export type { ListApp };
 
 /** The saved choices of the made-up board: project APP, board 7. */
 export const BOARD_STORAGE = { "boards.project": "APP", "boards.board.APP": "7" };
 
-async function openBoardView(key: "mod+2" | "mod+3", wait: string, options: Parameters<typeof openList>[0] = {}) {
-  const opened = await openList({ ...options, wait: "none", storage: { ...BOARD_STORAGE, ...options.storage } });
+async function openBoardView(key: "mod+2" | "mod+3", wait: string, options: ListOptions = {}) {
+  const opened = await openAny({ ...options, wait: "none", storage: { ...BOARD_STORAGE, ...options.storage } });
   await opened.app.waitFor("id:view-header"); // the Issues view mounts at once
   await opened.app.keyboard.press(key);
   await opened.app.waitFor(wait);
   return opened;
 }
 
+/** `openList` for either stand-in. SAFETY: `ListOptions` holds one or the other; the overloads below give each caller its own type back. */
+const openAny = openList as (options: ListOptions) => Promise<Opened<StandIn> | Opened<StandInClient>>;
+
 /** Opens the app and goes to Planning of the made-up board. It waits for the first group. */
-export const openPlanning = (options: Parameters<typeof openList>[0] = {}) => openBoardView("mod+2", "id:row:sprint:1", options);
+export function openPlanning(options: Bridged): Promise<Opened<StandInClient>>;
+export function openPlanning(options?: Plain): Promise<Opened<StandIn>>;
+export function openPlanning(options: ListOptions = {}) {
+  return openBoardView("mod+2", "id:row:sprint:1", options);
+}
 
 /** Opens the app and goes to Sprint of the made-up board. It waits for the lanes. */
-export const openSprint = (options: Parameters<typeof openList>[0] = {}) => openBoardView("mod+3", "id:lanes", options);
+export function openSprint(options: Bridged): Promise<Opened<StandInClient>>;
+export function openSprint(options?: Plain): Promise<Opened<StandIn>>;
+export function openSprint(options: ListOptions = {}) {
+  return openBoardView("mod+3", "id:lanes", options);
+}
 
 /** Opens the app on a view and does not wait for anything: for states. */
-export async function openBoardState(key: "mod+2" | "mod+3", options: Parameters<typeof openList>[0] = {}) {
-  const opened = await openList({ ...options, wait: "none", storage: { ...options.storage } });
+export function openBoardState(key: "mod+2" | "mod+3", options: Bridged): Promise<Opened<StandInClient>>;
+export function openBoardState(key: "mod+2" | "mod+3", options?: Plain): Promise<Opened<StandIn>>;
+export async function openBoardState(key: "mod+2" | "mod+3", options: ListOptions = {}) {
+  const opened = await openAny({ ...options, wait: "none", storage: { ...options.storage } });
   await opened.app.waitFor("id:view-header");
   await opened.app.keyboard.press(key);
   return opened;

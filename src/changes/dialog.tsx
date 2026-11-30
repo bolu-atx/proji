@@ -15,6 +15,10 @@ export function ChangeDialog(props: { testID: string; name: string; title: strin
       role={props.question === true ? "alertdialog" : "dialog"}
       accessibilityLabel={props.name}
       onCancel={props.onCancel}
+      // Escape and a press on the backdrop are only an attempt: the caller decides (a menu with steps goes back, then closes). If the dialog
+      // closed itself, it would stay closed while the caller still holds `open`, and `onOpenChange` would call `onCancel` a second time.
+      closeOnEscape={false}
+      closeOnBackdropPress={false}
       onOpenChange={(event) => {
         if (!event.open) props.onCancel();
       }}

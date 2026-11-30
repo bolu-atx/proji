@@ -8,6 +8,7 @@
 
 import { Clipboard, host } from "nsh";
 
+import { buildAnswer, createBoardsGate, type BoardsOp } from "../boards/bridge-boards";
 import type { BridgeCommand, BridgeData, BridgeMessage, BridgeScript, BridgeSnapshot, BridgeTarget } from "./bridge-protocol";
 import { BRIDGE_DONE, BRIDGE_SNAPSHOT } from "./bridge-protocol";
 import { createStandIn } from "./stand-in";
@@ -40,12 +41,19 @@ const SCRIPTS: readonly { target: BridgeTarget; method: string; record: (stand: 
   { target: "refreshDetails", method: "refreshDetails", record: (stand, args) => stand.refreshes.push({ issueId: args[0] as string, explicit: args[1] as boolean }) },
   { target: "readRelations", method: "readRelations", record: (stand, args) => stand.relationReads.push(args[0] as string) },
   // The timeline's own counters stay as they are while a script holds or fails it: the call is the test's.
+  { target: "moveIssues", method: "moveIssues", record: (stand, args) => stand.changes.calls.push({ name: "moveIssues", issues: (args[0] as { issues: string[] }).issues, toPlace: (args[0] as { toPlace: string }).toPlace }) },
+  { target: "changeStatus", method: "changeStatus", record: (stand, args) => stand.changes.calls.push({ name: "changeStatus", issueId: args[0] as string, list: args[1] as number, changeId: args[2] as string }) },
+  { target: "columnMoves", method: "columnMoves", record: (stand, args) => stand.changes.calls.push({ name: "columnMoves", issueId: args[0] as string, statusIds: args[1] as string[] }) },
+  { target: "closeUnclearChange", method: "closeUnclearChange", record: (stand, args) => stand.changes.calls.push({ name: "closeUnclearChange", localId: args[0] as string, warningAccepted: args[1] as boolean }) },
   { target: "prepareTimeline", method: "prepareTimeline", record: () => {} },
 ];
 
 /** A stand-in made from plain data, with named scripts a test replaces and releases by command. */
 export function createBridgeStandIn(data: BridgeData = {}) {
+  const gate = createBoardsGate();
   const stand = createStandIn({
+    boards: { ...data.boards, ...gate.options },
+    changes: data.changes,
     samples: data.samples,
     status: data.status,
     attention: data.attention,
@@ -67,6 +75,7 @@ export function createBridgeStandIn(data: BridgeData = {}) {
     find: { calls: stand.find.calls },
     settings: { calls: stand.settings.calls, connected: stand.settings.connected() },
     changes: { calls: stand.changes.calls },
+    boards: { calls: stand.boards.calls },
   });
   const post = (message: BridgeMessage) => {
     void Clipboard.write({ text: JSON.stringify(message) });
@@ -82,6 +91,7 @@ export function createBridgeStandIn(data: BridgeData = {}) {
       if (script === undefined) return plain(...args);
       record(stand, args);
       if (script.kind === "answer") return Promise.resolve(script.value);
+      if (script.kind === "build") return Promise.resolve(buildAnswer(script.name, args));
       if (script.kind === "fail") return Promise.reject(new Error(script.message ?? "A scripted stand-in call failed."));
       const wait = held();
       holds.set(target, [...(holds.get(target) ?? []), wait]);
@@ -118,6 +128,37 @@ export function createBridgeStandIn(data: BridgeData = {}) {
         break;
       case "fireChanges":
         stand.changes.fire();
+        break;
+      default:
+        applyBoards(command);
+    }
+  };
+
+  const applyBoards = (command: BoardsOp) => {
+    switch (command.op) {
+      case "boardsBump":
+        stand.change([], stand.boards.bump());
+        break;
+      case "boardsGate":
+        gate.set(command);
+        break;
+      case "boardsRelease":
+        gate.release(command.index);
+        if (command.answering !== undefined) {
+          const wait = holds.get(command.answering.target)?.splice(0, 1)[0];
+          if (wait === undefined) throw new Error(`No held ${command.answering.target} call to answer.`);
+          wait.resolve(command.answering.value);
+        }
+        break;
+      case "boardsIssues": {
+        const sprint = typeof command.place === "number" ? stand.boards.world.sprints.find((one) => one.id === command.place) : undefined;
+        if (command.place === "backlog") stand.boards.world.backlog = command.issues;
+        else if (sprint === undefined) throw new Error(`No sprint ${command.place} in the made-up board.`);
+        else sprint.issues = command.issues;
+        break;
+      }
+      case "openChanges":
+        stand.changes.open.splice(0, stand.changes.open.length, ...command.changes);
         break;
     }
   };
