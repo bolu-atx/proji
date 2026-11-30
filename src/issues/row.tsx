@@ -149,7 +149,9 @@ function GroupRow(props: RowProps) {
         <View class="absolute inset-y-0 left-0 w-0.5 bg-primary" />
       </If>
       <Arrow row={props.row} issues={props.issues} />
-      <StatusIcon kind={props.row().statusKind} />
+      <If when={props.row().icon}>
+        <StatusIcon kind={props.row().statusKind} />
+      </If>
       <Text class="text-[13px] font-medium text-foreground">{props.row().title}</Text>
       <Text class="text-xs tabular-nums text-muted-foreground">{props.row().countText ?? ""}</Text>
     </View>

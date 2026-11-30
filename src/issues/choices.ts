@@ -6,11 +6,11 @@
 // bad value gives the default. The sizes are limited.
 //
 // Keys: `issues.view`, `issues.layout.<view>`, `issues.closed.<view>`, `issues.sort.<view>`,
-// `issues.filters.<view>`, and `issues.fields.<view>` (`fields/fields.ts`). The rows that a person closes while a filter is on are never saved.
+// `issues.filters.<view>`, `issues.group.<view>` (story 7.5), and `issues.fields.<view>` (`fields/fields.ts`). The rows that a person closes while a filter is on are never saved.
 
 import { Storage } from "nsh";
 
-import type { FilterKind, Filters, Layout, SortKey } from "jira";
+import type { FilterKind, Filters, GroupBy, Layout, SortKey } from "jira";
 
 import { parseShown, type Shown } from "../fields/fields";
 
@@ -27,6 +27,7 @@ const CLOSED = "issues.closed.";
 const SORT = "issues.sort.";
 const FILTERS = "issues.filters.";
 const FIELDS = "issues.fields.";
+const GROUP = "issues.group.";
 
 /** The most chosen IDs kept for one filter type. */
 export const MAX_FILTER_IDS = 50;
@@ -43,6 +44,7 @@ export interface Choices {
   sorts: Record<string, Sort>;
   filters: Record<string, Filters>;
   fields: Record<string, Shown>;
+  groups: Record<string, GroupBy>;
 }
 
 /** A sort: the key and the direction. */
@@ -61,7 +63,16 @@ export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "status
 export const forList = (filters: Filters): Filters => ({ ...filters, epics: [] });
 /** The filters the timeline may use: label and epic only. */
 export const forTimeline = (filters: Filters): Filters => ({ ...NO_FILTERS, labels: filters.labels, epics: filters.epics });
-const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key"];
+const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key", "due", "assignee"];
+/** Every grouping of the grouped list, in the order of the menu. */
+export const GROUPS: readonly GroupBy[] = ["status", "assignee", "reporter", "epic", "due", "label"];
+/** The grouping of a view that has none saved. */
+export const DEFAULT_GROUP: GroupBy = "status";
+
+/** A saved grouping, or the default. */
+export function parseGroup(value: unknown): GroupBy {
+  return GROUPS.includes(value as GroupBy) ? (value as GroupBy) : DEFAULT_GROUP;
+}
 
 /** The view a person starts in when nothing is saved. */
 export const DEFAULT_VIEW = "mine";
@@ -153,10 +164,10 @@ export function hasFilters(filters: Filters): boolean {
 
 /** Reads the saved choices. A failed read gives the defaults. */
 export async function loadChoices(): Promise<Choices> {
-  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {}, sorts: {}, filters: {}, fields: {} };
+  const choices: Choices = { view: DEFAULT_VIEW, layouts: {}, closed: {}, sorts: {}, filters: {}, fields: {}, groups: {} };
   try {
     choices.view = parseView(await Storage.getItem(VIEW));
-    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 7);
+    const keys = (await Storage.keys()).slice(0, MAX_VIEWS * 8);
     for (const key of keys) {
       if (key.startsWith(LAYOUT)) {
         const view = parseView(key.slice(LAYOUT.length));
@@ -170,6 +181,9 @@ export async function loadChoices(): Promise<Choices> {
       } else if (key.startsWith(FILTERS)) {
         const view = parseView(key.slice(FILTERS.length));
         if (view === key.slice(FILTERS.length)) choices.filters[view] = parseFilters(await Storage.getItem(key));
+      } else if (key.startsWith(GROUP)) {
+        const view = parseView(key.slice(GROUP.length));
+        if (view === key.slice(GROUP.length)) choices.groups[view] = parseGroup(await Storage.getItem(key));
       } else if (key.startsWith(FIELDS)) {
         const view = parseView(key.slice(FIELDS.length));
         if (view === key.slice(FIELDS.length)) choices.fields[view] = parseShown(await Storage.getItem(key), "issues");
@@ -196,6 +210,11 @@ export function saveView(view: string) {
 /** Saves the layout of one view. */
 export function saveLayout(view: string, layout: Layout) {
   save(LAYOUT + view, layout);
+}
+
+/** Saves the grouping of one view. */
+export function saveGroup(view: string, group: GroupBy) {
+  save(GROUP + view, group);
 }
 
 /** Saves the closed IDs of one view. */

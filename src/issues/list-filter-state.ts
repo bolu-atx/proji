@@ -20,7 +20,7 @@ import type { SessionLike } from "./issues-state";
 
 /** The IDs that the actions of the open menus run: they work while a menu is open, so the mouse and
  * the keyboard run them through the one action list. */
-const MENU_ACTIONS = ["list.sort.created", "list.sort.updated", "list.sort.priority", "list.sort.key", "list.sort.reverse", "list.filter.clear"] as const;
+const MENU_ACTIONS = ["list.sort.created", "list.sort.updated", "list.sort.priority", "list.sort.key", "list.sort.due", "list.sort.assignee", "list.sort.reverse", "list.group.status", "list.group.assignee", "list.group.reporter", "list.group.epic", "list.group.due", "list.group.label", "list.filter.clear"] as const;
 
 
 /** What the filter state needs from the list state. */

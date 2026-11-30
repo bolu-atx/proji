@@ -3,7 +3,7 @@
 // end-to-end tests). This stand-in follows them only as far as the TSX tests need. All names are
 // made up.
 
-import type { ChoiceList, ChoicesQuery, Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { GroupBy, ChoiceList, ChoicesQuery, Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { NO_FILTERS } from "./choices";
 import { belowMarker, marksFor, marksOf, type Marks } from "./sample-blocks";
@@ -44,7 +44,7 @@ export interface Sample {
 
 /** A query for tests: the view and layout, no sort change, no filter. */
 export function listQuery(view: string, layout: Layout, extra: Partial<ViewQuery> = {}): ViewQuery {
-  return { view, layout, closed: [], sort: "created", reverse: false, filters: NO_FILTERS, filterClosed: [], ...extra };
+  return { view, layout, group: "status", closed: [], sort: "created", reverse: false, filters: NO_FILTERS, filterClosed: [], ...extra };
 }
 
 const long = "Make the nightly export of archived project reports retry after a rate limit, keep the partial file and tell the person which rows were skipped";
@@ -131,6 +131,8 @@ function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>):
   const spoken = [mark.blocked, mark.unknown, mark.blocking, row.belowBlocked ?? null].map((m) => (m === null ? "" : ` ${m.tip}.`)).join("");
   return {
     id: sample.id,
+    issueId: sample.id,
+    icon: true,
     kind: "issue",
     level: 1,
     indent: 0,
@@ -219,32 +221,44 @@ function statusRows(samples: readonly Sample[], query: ViewQuery, marks: Map<str
   const closed = closedOf(query);
   const byAge = comparator(query.sort, query.reverse);
   const rank = { new: 0, indeterminate: 1, done: 2 } as const;
+  // Rust has every grouping (`views/groups.rs`). Here: by status, or by label, where an issue has a row under each label.
+  const byLabel = query.group === "label";
   const groups = new Map<string, Sample[]>();
   for (const s of samples.filter((x) => shown(x, query, marks)).sort(byAge)) {
-    const id = `status:${s.category}:${s.status}`;
-    groups.set(id, [...(groups.get(id) ?? []), s]);
+    const ids = !byLabel ? [`status:${s.category}:${s.status}`] : (s.labels ?? []).length === 0 ? ["group:label:none"] : s.labels!.map((label) => `group:label:name:${label}`);
+    for (const id of ids) groups.set(id, [...(groups.get(id) ?? []), s]);
   }
-  const ordered = [...groups.entries()].sort(([, a], [, b]) => rank[a[0]!.category] - rank[b[0]!.category] || a[0]!.status.localeCompare(b[0]!.status));
+  const titleOf = (id: string, first: Sample) => (!byLabel ? first.status : id === "group:label:none" ? "No label" : id.slice("group:label:name:".length));
+  const ordered = [...groups.entries()].sort(([x, a], [y, b]) =>
+    byLabel
+      ? Number(x === "group:label:none") - Number(y === "group:label:none") || x.localeCompare(y)
+      : rank[a[0]!.category] - rank[b[0]!.category] || a[0]!.status.localeCompare(b[0]!.status));
+  const rowId = (group: string, s: Sample) => (byLabel ? `${group}/${s.id}` : s.id);
   const rows: ViewRow[] = [];
   const byId = new Map(samples.map((s) => [s.id, s]));
   for (const [id, members] of ordered) {
     const first = members[0]!;
     const open = !closed.has(id);
+    const title = titleOf(id, first);
     rows.push({
-      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", assigneeText: "", assigneeSpoken: "", dueColumn: "", dueSpoken: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
-      firstChild: open ? first.id : null,
+      ...base(first, { id, issueId: "", icon: !byLabel, kind: "group", canOpen: true, open, key: "", title, dateText: "", updatedText: "", labels: [], labelsText: "", assigneeText: "", assigneeSpoken: "", dueColumn: "", dueSpoken: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
+      firstChild: open ? rowId(id, first) : null,
       countText: String(members.length),
-      name: `${first.status}, ${members.length} issues, ${open ? "expanded" : "collapsed"}`,
+      name: `${title}, ${members.length} issues, ${open ? "expanded" : "collapsed"}`,
     });
     if (open) {
       for (const s of members) {
         const parent = s.parent === undefined ? undefined : byId.get(s.parent);
-        rows.push(base(s, { parentRow: id, listParent: parent?.key ?? null, parentKey: parent?.key ?? "" }, marks));
+        rows.push(base(s, { id: rowId(id, s), parentRow: id, listParent: parent?.key ?? null, parentKey: parent?.key ?? "" }, marks));
       }
     }
   }
   return { rows, closeable: ordered.map(([id]) => id) };
 }
+
+const GROUP_NAMES: Record<GroupBy, string> = { status: "Status", assignee: "Assignee", reporter: "Reporter", epic: "Epic", due: "Due date", label: "Label" };
+/** Rust's words about the grouping (`views/groups.rs`). */
+const groupInfo = (by: GroupBy): ViewRead["group"] => ({ by, text: `Grouped by ${GROUP_NAMES[by].toLowerCase()}`, options: (Object.keys(GROUP_NAMES) as GroupBy[]).map((option) => ({ by: option, text: GROUP_NAMES[option] })) });
 
 /** What `Session.readView` answers, made from the samples. `samples` is the saved data. */
 export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLES, revision = 1): ViewRead {
@@ -258,7 +272,8 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
   const count = (v: string) => samples.filter((s) => inView(s, v)).length;
   const item = (v: string, title: string): SidebarItem => ({ view: v, title, countText: String(count(v)), name: `${title}, ${count(v)} issues` });
   const selected = query.selected ?? null;
-  const gone = selected === null || !rows.some((r) => r.id === selected);
+  // Like Rust's `views/select.rs`: the selected row, else a row of the same issue.
+  const found = selected === null ? undefined : (rows.find((r) => r.id === selected) ?? rows.find((r) => r.issueId === selected.slice(selected.lastIndexOf("/") + 1)));
   return {
     revision,
     view,
@@ -267,10 +282,12 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
     countText: filtered ? `${samples.filter((s) => shown(s, asked, marks)).length} of ${count(view)} issues` : `${count(view)} issues`,
     filtered,
     sort: sortInfo(query.sort, query.reverse),
+    group: groupInfo(query.group),
+    dayEndsInMs: null,
     filters: filterInfo(members, query.filters, marks),
     rows,
-    selectedId: !gone
-      ? selected
+    selectedId: found !== undefined
+      ? found.id
       : query.selectedIndex === undefined || query.selectedIndex === null
         ? (rows.find((r) => !r.dimmed) ?? rows[0])?.id ?? null
         : (rows[Math.min(query.selectedIndex, Math.max(rows.length - 1, 0))]?.id ?? null),

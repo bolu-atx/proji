@@ -58,7 +58,7 @@ const number = (key: string) => Number(key.slice(key.lastIndexOf("-") + 1));
 
 /** The comparator of a sort: unknown last in both directions, ties by ID as a number. */
 export function comparator(key: SortKey, reverse: boolean) {
-  const known = (s: Sample) => (key === "priority" ? s.priority !== undefined : true);
+  const known = (s: Sample) => (key === "priority" ? s.priority !== undefined : key === "due" ? s.due !== undefined : key === "assignee" ? s.assignee !== undefined : true);
   const within = (a: Sample, b: Sample) => {
     switch (key) {
       case "created":
@@ -68,6 +68,10 @@ export function comparator(key: SortKey, reverse: boolean) {
         return a.key.slice(0, a.key.lastIndexOf("-")).localeCompare(b.key.slice(0, b.key.lastIndexOf("-"))) || number(a.key) - number(b.key);
       case "priority":
         return PRIORITIES.indexOf(a.priority ?? "") - PRIORITIES.indexOf(b.priority ?? "");
+      case "due":
+        return (a.due ?? "").localeCompare(b.due ?? "");
+      case "assignee":
+        return (a.assignee?.name ?? "").localeCompare(b.assignee?.name ?? "");
     }
   };
   return (a: Sample, b: Sample) => Number(!known(a)) - Number(!known(b)) || (reverse ? -1 : 1) * within(a, b) || Number(a.id) - Number(b.id);
@@ -78,8 +82,10 @@ const DIRECTION: Record<SortKey, [string, string]> = {
   updated: ["oldest first", "newest first"],
   priority: ["highest first", "lowest first"],
   key: ["lowest first", "highest first"],
+  due: ["earliest first", "latest first"],
+  assignee: ["A to Z", "Z to A"],
 };
-const NAMES: Record<SortKey, string> = { created: "Created", updated: "Updated", priority: "Priority", key: "Key" };
+const NAMES: Record<SortKey, string> = { created: "Created", updated: "Updated", priority: "Priority", key: "Key", due: "Due date", assignee: "Assignee" };
 
 export function sortInfo(key: SortKey, reverse: boolean): SortInfo {
   const text = `${NAMES[key]}, ${DIRECTION[key][reverse ? 1 : 0]}`;
@@ -88,7 +94,7 @@ export function sortInfo(key: SortKey, reverse: boolean): SortInfo {
     reverse,
     text,
     name: `Sort. Now: ${text}`,
-    options: (["updated", "created", "priority", "key"] as const).map((option) => ({ key: option, text: NAMES[option] })),
+    options: (["updated", "created", "priority", "key", "due", "assignee"] as const).map((option) => ({ key: option, text: NAMES[option] })),
   };
 }
 

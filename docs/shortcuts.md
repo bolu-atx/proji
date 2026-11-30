@@ -10,7 +10,8 @@ the next and previous pane, and wider and narrower for the focused pane. Stories
 (`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
 `→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
 global, no key repeat) and "Read the saved issues again". Story 4.3 adds "Filter issues" (`f`, list context), "Clear filters" (enabled only while a filter is on), "Sort by updated", "Sort by created",
-"Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). `f` is used by no other action. The list's keys need no `overFocused`
+"Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). Story 7.5 adds "Sort by due date" and
+"Sort by assignee" (no keys). `f` is used by no other action. The list's keys need no `overFocused`
 (NSH's `List` takes no keys: `nsh-core` `core/list.rs` has no key binding), but the movement and arrow actions set it
 anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
 Story 2.3 adds "Check setup again"
@@ -118,7 +119,8 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). |
 | Collapse or expand group or tree row | `Space` | List |
 | Expand row or go to first child; collapse row or go to parent | `→` / `←` | List (tree) |
-| Switch between tree and status layouts | `t` | List |
+| Switch between the tree and the grouped list | `t` | List |
+| Group by status, assignee, reporter, epic, due date or label (story 7.5) | No key | List (palette and the sort menu). Shows the grouped list |
 | Go to relationships (story 4.2) | `r` | List, details, relationships. Disabled when the issue has none |
 | Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships): the context `relations`, which exists only while they have the focus. Repeats |
 | Open relationship | `Enter` | Details (relationships) |

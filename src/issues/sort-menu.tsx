@@ -5,9 +5,10 @@ import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { PopupMenu } from "../ui/popup-menu";
 import type { Issues } from "./issues-state";
 
-/** The sort menu in the view header: the four sorts (the one in use is ticked) and "Reverse the
- * sort order". Its words are Rust's (`ViewRead.sort`). A choice runs its action through the one
- * action list, so the menu, the palette and the keyboard run the same code, and the menu closes. */
+/** The sort menu in the view header: the sorts (the one in use is ticked) and "Reverse the sort
+ * order", and in the grouped list also the groupings (story 7.5). The names are Rust's
+ * (`ViewRead.sort` and `ViewRead.group`). A choice runs its action through the one action list, so
+ * the menu, the palette and the keyboard run the same code, and the menu closes. */
 export function SortMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
   const filter = () => props.issues.filter;
   const info = () => props.issues.read()?.sort;
@@ -20,13 +21,26 @@ export function SortMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
       checked: option.key === now.key,
     }));
     const reverse = { id: "reverse", label: props.shortcuts.labelOf("list.sort.reverse"), text: props.shortcuts.labelOf("list.sort.reverse"), checked: now.reverse };
-    return options.length === 0 ? [] : [...options, reverse];
+    const grouping = props.issues.layout() === "status" ? props.issues.read()?.group : undefined;
+    const groups = (grouping?.options ?? []).map((option) => ({
+      id: `group.${option.by}`,
+      label: props.shortcuts.labelOf(`list.group.${option.by}`),
+      text: `Group by ${option.text.toLowerCase()}`,
+      checked: option.by === grouping?.by,
+    }));
+    return options.length === 0 ? [] : [...options, reverse, ...groups];
   });
+  /** What the menu is for: in the grouped list also what it groups by. */
+  const named = () => {
+    const sort = info()?.name ?? "Sort";
+    const grouping = props.issues.layout() === "status" ? props.issues.read()?.group : undefined;
+    return grouping === undefined ? sort : `${sort}. ${grouping.text}`;
+  };
   const close = () => filter().controls.setSortOpen(false);
   return (
     <PopupMenu
       testID="sort-button"
-      label={info()?.name ?? "Sort"}
+      label={named()}
       icon="arrow-up-down"
       width={240}
       open={filter().sortOpen()}
@@ -42,7 +56,7 @@ export function SortMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
         autoFocus
         footer={info()?.text}
         onSelect={(id) => {
-          props.shortcuts.run(id === "reverse" ? "list.sort.reverse" : `list.sort.${id}`);
+          props.shortcuts.run(id.startsWith("group.") ? `list.${id}` : `list.sort.${id}`);
           close();
         }}
         onCancel={close}

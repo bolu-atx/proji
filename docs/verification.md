@@ -307,6 +307,7 @@ refuses). The test app `tests/e2e/Sync.tsx` has the buttons "Want board" and "Re
 **Board tests in Rust (story 7.1).** The fake Jira has the board routes
 (`ext/jira/tests/common/fake_boards.rs`: failures at the nth request, a hook between requests, a page that repeats an
 item, estimates by board). The files: `store_unknown.rs` (migration 6 and the fields that are not known),
+`store_reporter.rs` (migration 7 and the reporter), `views_groups.rs` (the groupings of the list),
 `boards_store.rs` (migration 5 from a version 4 file with data, the list of
 boards, wanted boards, boards that disappear), `boards_data.rs` (one board's data, every estimate state, failures at
 every save step, the four-state rules, old data never replacing new, the revision rule), `boards_removal.rs` (every

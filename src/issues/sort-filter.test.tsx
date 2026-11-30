@@ -48,7 +48,8 @@ test("sort by updated, created, priority and key, and reverse, each by the menu 
   await app.keyboard.press("t");
   await app.waitUntil(() => last(stand.queries).layout === "status");
   expect(last(stand.queries).sort).toBe("created");
-  expect(app.accessibility("id:sort-button")?.name).toBe("Sort. Now: Created, oldest first");
+  // In the grouped list the same menu also groups (story 7.5), and the button says by what.
+  expect(app.accessibility("id:sort-button")?.name).toBe("Sort. Now: Created, oldest first. Grouped by status");
 });
 
 test("each view remembers its own sort and filters, and both layouts share them", async () => {
