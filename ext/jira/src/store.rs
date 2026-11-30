@@ -11,6 +11,7 @@
 pub mod boards;
 pub mod change;
 pub mod details;
+pub mod labels;
 pub mod name;
 pub mod outbox;
 pub mod read;

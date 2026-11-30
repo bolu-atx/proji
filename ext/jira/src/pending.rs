@@ -54,8 +54,8 @@ pub mod transitions;
 pub mod words;
 
 pub use change::{
-    AssigneeChange, ChangeField, ChangeKind, CommentChange, MoveAnchor, MoveChange, Owner,
-    PendingChange, StatusChange, in_scope,
+    AssigneeChange, ChangeField, ChangeKind, CommentChange, LabelChange, MoveAnchor, MoveChange,
+    Owner, PendingChange, StatusChange, in_scope,
 };
 pub use check::{FieldCheck, Order, check_field, check_move_issue};
 pub use check_comment::{
@@ -67,8 +67,8 @@ pub use place::Place;
 pub use refuse::refuse_if_open;
 pub use settle::{apply_comment_check, apply_field_check};
 pub use show::{
-    ShowFlag, Shown, read_replaces, shown_assignee, shown_comment_flag, shown_move_place,
-    shown_status,
+    ShowFlag, Shown, read_replaces, shown_assignee, shown_comment_flag, shown_label,
+    shown_move_place, shown_status,
 };
 pub use transitions::{
     after_restart, close_all_unclear, close_unclear, mark_done, mark_not_sent, mark_rejected,

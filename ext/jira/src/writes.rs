@@ -30,6 +30,7 @@
 pub mod apply;
 pub mod batches;
 pub mod ids;
+pub mod labels;
 pub mod outcome;
 pub mod reads;
 pub mod text;

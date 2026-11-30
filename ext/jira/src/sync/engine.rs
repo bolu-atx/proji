@@ -57,6 +57,7 @@ pub mod search;
 pub mod writes;
 pub mod writes_actions;
 pub mod writes_check;
+pub mod writes_labels;
 pub mod writes_read;
 pub mod writes_state;
 

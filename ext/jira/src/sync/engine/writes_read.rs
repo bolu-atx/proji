@@ -18,6 +18,7 @@ fn field_view(field: ChangeField) -> FieldView {
         ChangeField::Assignee => FieldView::Assignee,
         ChangeField::Comment => FieldView::Comment,
         ChangeField::Move => FieldView::Move,
+        ChangeField::Labels => FieldView::Labels,
     }
 }
 
@@ -43,6 +44,10 @@ pub fn info_of(row: &Row) -> ChangeInfo {
         })),
         ChangeKind::Comment(_) => None,
         ChangeKind::Move(_) => Some(change_text(&row.change)),
+        ChangeKind::Label(change) => {
+            let verb = if change.add { "Add" } else { "Remove" };
+            Some(format!("{verb} {}", change.label))
+        }
     };
     let unclear = row.change.state() == PendingState::Unclear;
     let message = row
@@ -119,6 +124,7 @@ impl Engine {
                         "assignee" => FieldView::Assignee,
                         "comment" => FieldView::Comment,
                         "move" => FieldView::Move,
+                        "labels" => FieldView::Labels,
                         _ => FieldView::Status,
                     },
                     state: StateView::Unreadable,

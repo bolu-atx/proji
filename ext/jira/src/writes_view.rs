@@ -70,6 +70,8 @@ pub enum FieldView {
     Comment,
     /// A move or rank.
     Move,
+    /// One label added or removed.
+    Labels,
 }
 
 /// What a change has come to.
@@ -226,6 +228,36 @@ pub struct PeoplePage {
     pub text: Option<String>,
 }
 
+/// One saved label that can be chosen for an issue.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct LabelRow {
+    /// The label.
+    pub label: String,
+    /// True if the issue shows it now: choosing the row removes it.
+    pub on: bool,
+    /// What choosing the row does, for screen readers.
+    pub screen_name: String,
+}
+
+/// The labels to choose from, for one issue and one search. It needs no network.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct LabelChoices {
+    /// The issue.
+    pub issue_id: String,
+    /// The search text.
+    pub query: String,
+    /// The labels of the issue that match, then other saved labels that match.
+    pub rows: Vec<LabelRow>,
+    /// True if more labels match than the rows show.
+    pub more: bool,
+    /// The typed text, if it can be added as a label that no saved issue has.
+    pub new_label: Option<String>,
+    /// Why the typed text cannot be a new label, in words.
+    pub new_problem: Option<String>,
+    /// Why the labels could not be read, in words.
+    pub text: Option<String>,
+}
+
 /// A saved draft.
 #[derive(Clone, PartialEq, Eq, JsObject)]
 pub struct DraftRead {
@@ -318,6 +350,7 @@ pub fn state_view(state: PendingState) -> StateView {
 /// The ready words for things that only this module says.
 pub mod say {
     use super::Words;
+    use crate::writes::labels::LabelProblem;
 
     /// Changes to a real site are not possible.
     pub fn live_unavailable() -> Words {
@@ -487,6 +520,34 @@ pub mod say {
             title: "Still not known",
             what_to_do: "The check could not tell. Look at the issue in Jira, or close this change.",
             screen_name: "Check proved nothing",
+        }
+    }
+
+    /// A check found the label as the change asked for. That does not prove who made it so.
+    pub fn label_check_done() -> Words {
+        Words {
+            title: "Jira shows what you asked for",
+            what_to_do: "The check read the labels of the issue. It cannot tell who changed them.",
+            screen_name: "Jira shows what you asked for",
+        }
+    }
+
+    /// The typed text cannot be a label.
+    pub fn label_not_allowed(problem: LabelProblem) -> Words {
+        let what_to_do = match problem {
+            LabelProblem::Empty => "A label needs some text. Nothing was sent.",
+            LabelProblem::Space => {
+                "Jira labels cannot have spaces. Use - or _ instead. Nothing was sent."
+            }
+            LabelProblem::Control => {
+                "The label has a character that cannot be shown. Nothing was sent."
+            }
+            LabelProblem::TooLong => "A label can have at most 255 characters. Nothing was sent.",
+        };
+        Words {
+            title: "This label cannot be used",
+            what_to_do,
+            screen_name: "Label cannot be used",
         }
     }
 

@@ -228,6 +228,27 @@ impl Client {
         })
     }
 
+    /// Reads the labels of one issue by ID (`GET /rest/api/3/issue/{id}?fields=labels`). A reply
+    /// without a list of text labels is [`ApiError::BadReply`]: a missing list is never "no labels".
+    pub async fn issue_labels(&self, issue_id: &str) -> Result<Vec<String>, ApiError> {
+        if !is_issue_id(issue_id) {
+            return Err(ApiError::NotFound);
+        }
+        let reply = self
+            .get(&format!("/rest/api/3/issue/{issue_id}?fields=labels"))
+            .await?;
+        reply
+            .get("fields")
+            .and_then(|fields| fields.get("labels"))
+            .and_then(Value::as_array)
+            .and_then(|list| {
+                list.iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or(ApiError::BadReply)
+    }
+
     /// Reads people who can take one issue (`GET
     /// /rest/api/3/user/assignable/search?issueId={id}&query={q}&maxResults=50`).
     /// One page of at most [`ASSIGNABLE_PAGE`] people. People without an

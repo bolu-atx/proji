@@ -5,8 +5,8 @@
 use serde_json::{Value, json};
 
 use crate::pending::{
-    AssigneeChange, ChangeKind, CommentChange, MoveAnchor, MoveChange, Part, PendingState,
-    StatusChange,
+    AssigneeChange, ChangeKind, CommentChange, LabelChange, MoveAnchor, MoveChange, Part,
+    PendingState, StatusChange,
 };
 
 /// The name of a state in the file. `Partial` is never a state of a part.
@@ -45,6 +45,7 @@ pub fn field_name(kind: &ChangeKind) -> &'static str {
         ChangeKind::Assignee(_) => "assignee",
         ChangeKind::Comment(_) => "comment",
         ChangeKind::Move(_) => "move",
+        ChangeKind::Label(_) => "labels",
     }
 }
 
@@ -60,6 +61,8 @@ pub fn kind_to_json(kind: &ChangeKind) -> String {
         ChangeKind::Move(m) => json!({"t": "move", "board": m.board, "issues": m.issues,
             "from": m.from_place,
             "to": m.to_place, "before": m.anchor.before, "after": m.anchor.after}),
+        ChangeKind::Label(l) => json!({"t": "labels", "issue": l.issue_id,
+            "label": l.label, "add": l.add}),
     };
     value.to_string()
 }
@@ -118,6 +121,11 @@ pub fn kind_from_json(source: &str) -> Option<ChangeKind> {
                 before: maybe(&value, "before")?,
                 after: maybe(&value, "after")?,
             },
+        }),
+        "labels" => ChangeKind::Label(LabelChange {
+            issue_id: text(&value, "issue")?,
+            label: text(&value, "label")?,
+            add: value.get("add")?.as_bool()?,
         }),
         _ => return None,
     })
@@ -179,6 +187,14 @@ mod tests {
             },
         });
         assert_eq!(kind_from_json(&kind_to_json(&moved)), Some(moved));
+        let label = ChangeKind::Label(LabelChange {
+            issue_id: "10001".to_owned(),
+            label: "front-end".to_owned(),
+            add: false,
+        });
+        assert_eq!(kind_from_json(&kind_to_json(&label)), Some(label));
+        // No `add`: the direction is never guessed.
+        assert!(kind_from_json("{\"t\":\"labels\",\"issue\":\"1\",\"label\":\"x\"}").is_none());
         // A move with no board (not written by this code) is not read: it is kept and never sent.
         assert!(
             kind_from_json(

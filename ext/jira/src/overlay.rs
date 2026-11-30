@@ -1,9 +1,9 @@
 //! The ONE function that puts open changes on top of synced values (story 8.1 to 8.3, rule 7,
 //! plus story 8.4 moves for boards only).
-//! Every reader that shows a status or an assignee calls [`Overlay::for_store`] and applies the
+//! Every reader that shows a status, an assignee or labels calls [`Overlay::for_store`] and applies the
 //! result: the list, tree, status groups, filters and choices, counts (`views::load`), the
 //! timeline, `readIssues`, the relationships and the details pane. `pending::show` decides, per
-//! change, what shows (`shown_status`, `shown_assignee`). This module only collects the changes
+//! change, what shows (`shown_status`, `shown_assignee`, `shown_label`). This module only collects the changes
 //! of the current site and account and keeps a plain table.
 //! Moves are collected as raw per-issue entries (`moves`); only Planning and Sprint read them
 //! (through `ViewData::overlay` and `agile::pending::apply`), so the list, quick find and the
@@ -22,6 +22,8 @@
 //!   category keeps the SYNCED category. So the issue is not hidden from open lists, and no other
 //!   issue it blocks looks unblocked, before Jira confirms. The blocked markers always use synced
 //!   values only (they are worked out before this table is applied).
+//! - **Labels.** Each label change adds or removes ONE label on top of the synced list, oldest
+//!   change first. The other labels stay as synced.
 //! - **Scope.** Only rows of the current site and account are read. Rows of another account are
 //!   never loaded here.
 //! - **A sync never changes a change.** This table is built from the outbox on each read. The
@@ -35,8 +37,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
+use serde_json::{Map, Value};
 
-use crate::pending::{ChangeKind, PendingState, ShowFlag, shown_assignee, shown_status};
+use crate::pending::{
+    ChangeKind, PendingState, ShowFlag, shown_assignee, shown_label, shown_status,
+};
 use crate::relations::read::Known;
 use crate::store::outbox::{Loaded, Outbox, Row};
 use crate::store::read::{IssueRow, LinkEnd};
@@ -67,6 +72,15 @@ pub struct AssigneeOver {
     /// The display name.
     pub name: Option<String>,
     /// Words that say why it is not the synced value (see [`StatusOver::label`]).
+    pub label: &'static str,
+}
+
+/// The labels that changes add or remove on one issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelsOver {
+    /// Each label and whether it shows as added (`true`) or removed, oldest change first.
+    pub edits: Vec<(String, bool)>,
+    /// Words for the newest of these changes (see [`StatusOver::label`]).
     pub label: &'static str,
 }
 
@@ -103,6 +117,8 @@ pub struct Overlay {
     pub status: HashMap<String, StatusOver>,
     /// Assignee values by issue ID.
     pub assignee: HashMap<String, AssigneeOver>,
+    /// Label edits by issue ID.
+    pub labels: HashMap<String, LabelsOver>,
     /// The words for each issue that has a change that shows or a message that stays.
     pub notes: HashMap<String, String>,
     /// Move entries by issue ID, oldest change first. Boards read only this; the list, quick
@@ -269,6 +285,23 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                 add_note(&mut table.notes, &issue, note);
             }
         }
+        // The synced value of one label is not needed: only a change that still shows is kept.
+        if let Some(shown) = shown_label(change, false, site, account, started)
+            && let ChangeKind::Label(edit) = change.kind()
+        {
+            if shown.flag != ShowFlag::Synced {
+                let word = label_for(row, shown.flag);
+                let over = table.labels.entry(issue.clone()).or_insert(LabelsOver {
+                    edits: Vec::new(),
+                    label: word,
+                });
+                over.edits.push((edit.label.clone(), edit.add));
+                over.label = word;
+            }
+            if let Some(note) = note_for(row, shown.flag) {
+                add_note(&mut table.notes, &issue, note);
+            }
+        }
     }
     for (seq, row) in loaded.rows.iter().enumerate() {
         if let ChangeKind::Move(moved) = row.change.kind() {
@@ -332,6 +365,7 @@ impl Overlay {
     pub fn is_empty(&self) -> bool {
         self.status.is_empty()
             && self.assignee.is_empty()
+            && self.labels.is_empty()
             && self.notes.is_empty()
             && self.moves.is_empty()
     }
@@ -359,12 +393,44 @@ impl Overlay {
         }
     }
 
+    /// Puts the label edits of an issue on its synced list.
+    pub fn labels_for(&self, id: &str, labels: &mut Vec<String>) {
+        let Some(over) = self.labels.get(id) else {
+            return;
+        };
+        for (label, add) in &over.edits {
+            if !*add {
+                labels.retain(|old| old != label);
+            } else if !labels.contains(label) {
+                labels.push(label.clone());
+            }
+        }
+    }
+
+    /// Puts the label edits on the saved properties of an issue's details, before they are drawn.
+    /// A list that is not known stays not known.
+    pub fn apply_detail_labels(&self, issue_id: &str, props: &mut Map<String, Value>) {
+        if !self.labels.contains_key(issue_id) {
+            return;
+        }
+        let Some(saved) = props.get("labels").and_then(Value::as_array) else {
+            return;
+        };
+        let mut labels: Vec<String> = saved
+            .iter()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect();
+        self.labels_for(issue_id, &mut labels);
+        props.insert("labels".to_owned(), Value::from(labels));
+    }
+
     /// Applies the table to the loaded issues of the views, the filters, the choices, the counts
     /// and the timeline. The blocked markers are NOT recalculated: they stay from synced values.
     pub fn apply_loaded(&self, loaded: &mut Issues) {
         for node in &mut loaded.nodes {
             self.status_for(&node.id, &mut node.status_name, &mut node.status_category);
             self.assignee_for(&node.id, &mut node.assignee_id, &mut node.assignee_name);
+            self.labels_for(&node.id, &mut node.labels);
             node.pending = self.notes.get(&node.id).cloned();
         }
     }
@@ -378,6 +444,7 @@ impl Overlay {
                 &mut row.assignee_account_id,
                 &mut row.assignee_name,
             );
+            self.labels_for(&row.id, &mut row.labels);
         }
         for link in links {
             for end in [&mut link.source, &mut link.target] {
@@ -392,8 +459,9 @@ impl Overlay {
         }
     }
 
-    /// Applies the table to the details pane of one issue: the Status and Assignee properties say
-    /// the pending value and, in words, why (`In Progress (pending)`).
+    /// Applies the table to the details pane of one issue: the Status, Assignee and Labels
+    /// properties say the pending value and, in words, why (`In Progress (pending)`). The label
+    /// list itself comes from [`Overlay::apply_detail_labels`], before the pane was built.
     pub fn apply_details(&self, issue_id: &str, details: &mut crate::detail_view::DetailsView) {
         for property in &mut details.properties {
             match property.id.as_str() {
@@ -409,6 +477,11 @@ impl Overlay {
                         let name = over.name.clone().unwrap_or_else(|| "Unassigned".to_owned());
                         property.value = format!("{name} ({})", over.label);
                         property.known = true;
+                    }
+                }
+                "labels" => {
+                    if let Some(over) = self.labels.get(issue_id) {
+                        property.value = format!("{} ({})", property.value, over.label);
                     }
                 }
                 _ => {}
