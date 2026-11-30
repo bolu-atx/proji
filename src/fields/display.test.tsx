@@ -10,6 +10,7 @@ import { sampleWorld } from "../boards/stand-in";
 import { createStandInClient } from "../issues/bridge-client";
 import { listQuery, sampleRead } from "../issues/sample-data";
 import { openList, selected, type ListApp } from "../issues/test-driver";
+import { openStart, StartClient } from "../start/start-bridge-client";
 import { DEFAULT_SHOWN } from "./fields";
 
 const WIDE = { width: 1800, height: 900 };
@@ -171,13 +172,41 @@ test("in the smallest window every button of the Issues header and every row's d
   expect(list.x + list.width).toBeLessThanOrEqual(right);
   const row = app.layout(`id:row:${FIRST}`)!;
   expect(row.x + row.width).toBeLessThanOrEqual(right);
+  const date = app.layout(`id:date:${FIRST}`)!; // the last part of the row
+  expect(date.x + date.width).toBeLessThanOrEqual(right);
 });
 
 test("in Planning a chosen column takes the room of the epic when there is not room for both", async () => {
   const epics = (app: ListApp) => app.texts().filter((text) => text === "Faster sync").length; // also in the sidebar
   const before = await openPlanning({ width: 1280, height: 800 });
   const after = await openPlanning({ width: 1280, height: 800, storage: { "planning.fields.7": JSON.stringify(ALL) } });
-  await after.app.waitFor("id:assignee:sprint:1/1");
+  await after.app.waitFor("id:labels:sprint:1/1");
   expect(epics(after.app)).toBe(1);
   expect(epics(before.app)).toBeGreaterThan(1);
+});
+
+test("added columns leave the titles their room, and beside them long labels keep to one column", async () => {
+  // A blocker marker, a warning and a deep indent also take room, as they did before the columns: those rows are not measured here.
+  const plain = sampleRead(listQuery("all", "tree")).rows.filter((row) => !row.warning && !row.blocked && !row.blocking && !row.blockedUnknown && row.level <= 3);
+  expect(plain.some((row) => row.id === "170")).toBe(true); // two long labels
+  for (const width of [1280, 1360, 1440, 1480, 1560, 1800]) {
+    const { app } = await openIssues({ width, height: 1600, storage: { "issues.fields.all": JSON.stringify(ALL) } });
+    const narrow = plain.filter((row) => (app.layout(`id:title:${row.id}`)?.width ?? Infinity) < 80).map((row) => row.id);
+    expect({ window: width, narrow }).toEqual({ window: width, narrow: [] });
+    if (app.shows("id:assignee:170")) expect(app.layout("id:label-column:170")!.width).toBeLessThanOrEqual(112);
+  }
+});
+
+test("a choice cannot be made before the saved choices were read, so that none is replaced", async () => {
+  const kept = JSON.stringify({ assignee: false, due: true, labels: false });
+  // `holdOpen`: the saved issues are still opening, and the saved choices are not applied yet.
+  const client = new StartClient({ stands: [{ holdOpen: true }] });
+  const app = await openStart(client, { wait: "id:state:loading", storage: { "issues.fields.mine": kept } });
+  expect(app.enabled("id:display-button")).toBe(false);
+  await app.keyboard.press("d");
+  await app.wait(300);
+  expect(app.shows("id:display-menu")).toBe(false);
+  expect(app.storage()["issues.fields.mine"]).toBe(kept);
+  await client.settle("open");
+  await app.waitUntil(() => app.enabled("id:display-button"));
 });

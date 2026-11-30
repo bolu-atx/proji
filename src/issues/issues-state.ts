@@ -216,6 +216,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
 
   // The fields that each view shows (story 7.4), and the menu that changes them.
   const fields = signal<Record<string, Shown>>({});
+  /** The saved choices are applied: before that, a choice would replace a saved one. */
+  const fieldsRead = signal(false);
   const display = createDisplay({
     shown: () => fields()[view()] ?? DEFAULT_SHOWN.issues,
     keep: (next) => {
@@ -223,7 +225,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       fields.update((all) => ({ ...all, [here]: next }));
       saveShown("issues", here, next);
     },
-    ready: () => true,
+    ready: () => fieldsRead(),
     focusList: () => focus.main(),
   });
 
@@ -283,6 +285,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       closedByView.set(choices.closed);
       listFilter.load({ sorts: choices.sorts, filters: choices.filters });
       fields.set(choices.fields);
+      fieldsRead.set(true);
     });
     // Listen before the first read, so that no change is missed.
     stops.push(

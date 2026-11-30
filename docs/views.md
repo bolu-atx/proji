@@ -196,7 +196,9 @@ sprints, burndown charts, velocity, capacity planning and reports.
   kept for each Issues view, and for each board in Planning and in Sprint (`issues.fields.<view>`,
   `planning.fields.<board>`, `sprint.fields.<board>`). With nothing saved, the screens are as before: labels in Issues,
   none in Planning, the assignee in Sprint. In Issues and Planning a column shows only if the titles keep their room
-  (`fields/fields.ts`): the labels hide first, then the due date. In Planning a chosen column takes the epic's room.
+  (`fields/fields.ts`): the due date hides first, then the assignee, then the labels. Beside an added column the Issues
+  labels keep to one column. In Planning a chosen column takes the epic's room. The column of an open change starts with
+  its state (`Pending: Bo`, `Unclear: ...`, `Changed: ...`).
   Screen readers get the chosen values also when a column is hidden. Rust writes every value (`views/text.rs`,
   `agile/fields.rs`): not known never looks like none. A Sprint card with no due date or labels leaves that line out
   and keeps the height.

@@ -16,13 +16,14 @@ test("nothing saved or a bad value gives the screens as they were, field by fiel
   expect(parseShown(shownText(ALL), "planning")).toEqual(ALL);
 });
 
-test("a column shows only if the titles keep their room: the labels hide first, then the due date", () => {
+test("a column shows only if the titles keep their room: an added column hides before the labels", () => {
   expect(fitting(ALL, 0)).toEqual(NONE); // not measured yet
   expect(fitting(ALL, 559)).toEqual(NONE);
-  expect(fitting(ALL, 560)).toEqual({ assignee: true, due: false, labels: false });
-  expect(fitting(ALL, 679)).toEqual({ assignee: true, due: false, labels: false });
-  expect(fitting(ALL, 680)).toEqual({ assignee: true, due: true, labels: false });
-  expect(fitting(ALL, 799)).toEqual({ assignee: true, due: true, labels: false });
+  expect(fitting(ALL, 560)).toEqual({ assignee: false, due: false, labels: true });
+  expect(fitting(ALL, 679)).toEqual({ assignee: false, due: false, labels: true });
+  expect(fitting(ALL, 680)).toEqual({ assignee: true, due: false, labels: true });
+  expect(fitting(ALL, 799)).toEqual({ assignee: true, due: false, labels: true });
+  expect(fitting({ ...ALL, labels: false }, 560)).toEqual({ ...NONE, assignee: true });
   expect(fitting(ALL, 800)).toEqual(ALL);
   expect(fitting(DEFAULT_SHOWN.issues, 560)).toEqual(DEFAULT_SHOWN.issues); // the labels alone, as before
   expect(fitting(DEFAULT_SHOWN.issues, 559)).toEqual(NONE);

@@ -7,10 +7,11 @@ use nsh_core::prelude::*;
 use super::{AgileIssue, text};
 use crate::timeline::date_text;
 
-/// The words for the fields that a person can show.
+/// The words for the fields that a person can show. The column of an open change starts with its
+/// state (`Pending: Bo`), so that a narrow column never cuts it off.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
 pub struct BoardFields {
-    /// The assignee: a name, `Unassigned` or `Assignee not known`, with the words of an open
+    /// The assignee: a name, `Unassigned` or `Assignee not known`, after the state of an open
     /// change. Empty for an issue that is not available.
     pub assignee: String,
     /// The assignee for screen readers.
@@ -19,7 +20,7 @@ pub struct BoardFields {
     pub due: String,
     /// The due date for screen readers.
     pub due_spoken: String,
-    /// The labels in one line, `Labels unknown`, or empty if there are none, with the words of an
+    /// The labels in one line, `Labels unknown`, or empty if there are none, after the state of an
     /// open change.
     pub labels: String,
     /// The labels for screen readers.
@@ -28,8 +29,11 @@ pub struct BoardFields {
 
 /// The words for one saved issue. `year` is the year that a date leaves out.
 pub(crate) fn of(issue: &AgileIssue, year: i32) -> BoardFields {
-    let assignee = text::assignee_of(issue);
-    let assignee_spoken = format!("Assignee: {assignee}.");
+    let assignee_spoken = format!("Assignee: {}.", text::assignee_of(issue));
+    let assignee = marked(
+        text::assignee_text(&issue.assignee),
+        issue.assignee_note.as_deref(),
+    );
     let (due, due_spoken) = match issue.due {
         Some(day) => {
             let due = format!("Due {}", date_text(day, year));
@@ -50,12 +54,10 @@ pub(crate) fn of(issue: &AgileIssue, year: i32) -> BoardFields {
         ),
     };
     if let Some(note) = &issue.labels_note {
-        let shown = if labels.is_empty() {
-            "No labels"
-        } else {
-            labels.as_str()
-        };
-        labels = format!("{shown} ({note})");
+        if labels.is_empty() {
+            "No labels".clone_into(&mut labels);
+        }
+        labels = marked(labels, Some(note));
         labels_spoken = format!("{labels_spoken} {note}.");
     }
     BoardFields {
@@ -68,9 +70,21 @@ pub(crate) fn of(issue: &AgileIssue, year: i32) -> BoardFields {
     }
 }
 
+/// A column value with the state of its open change in front: `Pending`, `Unclear`, or `Changed`
+/// for a change that waits for the next sync (the notes are `overlay.rs`'s).
+fn marked(value: String, note: Option<&str>) -> String {
+    match note {
+        None => value,
+        Some("pending") => format!("Pending: {value}"),
+        Some("unclear") => format!("Unclear: {value}"),
+        Some(_) => format!("Changed: {value}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agile::Assignee;
     use crate::agile::test_data::issue;
     use crate::day::Day;
 
@@ -98,18 +112,36 @@ mod tests {
         let shown = of(&one, 2026);
         assert_eq!(shown.due, "Due Mar 4, 2025");
         assert_eq!(shown.due_spoken, "Due Mar 4, 2025.");
-        assert_eq!(shown.labels, "a, b (pending)");
+        // In the narrow column the word of the open change comes first, so that it is never cut off.
+        assert_eq!(shown.labels, "Pending: a, b");
         assert_eq!(shown.labels_spoken, "Labels: a, b. pending.");
         one.labels.clear();
-        assert_eq!(of(&one, 2026).labels, "No labels (pending)");
+        assert_eq!(of(&one, 2026).labels, "Pending: No labels");
         one.labels_known = false;
-        assert_eq!(of(&one, 2026).labels, "Labels unknown (pending)");
+        assert_eq!(of(&one, 2026).labels, "Pending: Labels unknown");
         one.labels = vec!["x".to_owned()];
         let part = of(&one, 2026);
-        assert_eq!(part.labels, "x, others unknown (pending)");
+        assert_eq!(part.labels, "Pending: x, others unknown");
         assert_eq!(
             part.labels_spoken,
             "Labels: x. Other labels not known. pending."
         );
+    }
+
+    #[test]
+    fn the_assignee_of_an_open_change_says_its_state_first() {
+        let mut one = issue("1");
+        one.assignee = Assignee::Named("Bo".to_owned());
+        assert_eq!(of(&one, 2026).assignee, "Bo");
+        for (note, shown) in [
+            ("pending", "Pending: Bo"),
+            ("unclear", "Unclear: Bo"),
+            ("changed in Jira, waiting for the next sync", "Changed: Bo"),
+        ] {
+            one.assignee_note = Some(note.to_owned());
+            let fields = of(&one, 2026);
+            assert_eq!(fields.assignee, shown);
+            assert_eq!(fields.assignee_spoken, format!("Assignee: Bo ({note})."));
+        }
     }
 }

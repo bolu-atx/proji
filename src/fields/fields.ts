@@ -28,12 +28,15 @@ export const COLUMN_W: Record<Field, number> = { assignee: 120, due: 120, labels
 /** The room that a row keeps for its key, its title, its markers and its last column before another column shows. */
 export const TITLE_ROOM = 440;
 
+/** The order in which the columns get room: the labels, which a list had before the choice, then the added ones. */
+const BY_ROOM: readonly Field[] = ["labels", "assignee", "due"];
+
 /** The chosen fields that fit in a row `width` points wide. A field that does not fit hides, so that
- * the titles keep their room. The assignee goes in first, the labels last. */
+ * the titles keep their room: the due date hides first, then the assignee, then the labels. */
 export function fitting(shown: Shown, width: number): Shown {
   let room = width - TITLE_ROOM;
   const fits = { assignee: false, due: false, labels: false };
-  for (const field of FIELDS) {
+  for (const field of BY_ROOM) {
     if (!shown[field]) continue;
     // The first field that has no room ends it, so that a wider list never shows fewer fields.
     if (COLUMN_W[field] > room) break;
