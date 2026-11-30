@@ -293,6 +293,27 @@ fn a_board_only_issue_has_facts_and_a_sentence_that_says_so() {
     );
 }
 
+/// Story 7.4: the pane of Planning and Sprint never shows a field that is not known as none.
+#[test]
+fn the_facts_say_unknown_for_a_due_date_or_labels_that_are_not_known() {
+    let facts = |change: fn(&mut BoardIssueRaw)| {
+        let mut one = issue("1", IssueSource::Board, "1", "new");
+        change(&mut one);
+        let facts = plan(&data(&["1"], &[], &[], vec![one]), &planning_query())
+            .facts("1")
+            .unwrap();
+        (facts.due_text, facts.labels_text)
+    };
+    let unknown = ("Unknown".to_owned(), "Unknown".to_owned());
+    assert_eq!(facts(|_| {}), (String::new(), String::new()));
+    assert_eq!(facts(|one| one.unknown_fields = 6), unknown);
+    assert_eq!(facts(|one| one.partial = true), unknown);
+    assert_eq!(
+        facts(|one| one.due_date = Some("soon".to_owned())),
+        ("Unknown".to_owned(), String::new())
+    );
+}
+
 #[test]
 fn a_saved_normal_issue_wins_over_a_board_copy() {
     let mut board_copy = issue("1", IssueSource::Board, "3", "done");

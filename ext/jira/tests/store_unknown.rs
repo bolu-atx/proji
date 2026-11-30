@@ -139,6 +139,30 @@ fn migration_6_keeps_every_row_and_asks_for_a_full_sync() {
     assert_eq!(scope, None, "the next sync is a full one");
 }
 
+/// A label of an open change on a list that is not known (`overlay.rs` adds it) is not the whole list.
+#[test]
+fn labels_on_a_list_that_is_not_known_are_never_shown_as_all_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), "jira-_test-u.sqlite").unwrap();
+    save_all(&store, &[bare("1")]);
+    store
+        .write(|tx| {
+            tx.execute("UPDATE issues SET labels = '[\"x\"]'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let shown = read(&store, &query(Layout::Tree));
+    let one = row(&shown, "1");
+    assert_eq!(one.labels, ["x"]);
+    assert_eq!(one.labels_text, "x, others unknown");
+    assert_eq!(one.labels_note, "Other labels unknown");
+    assert!(
+        one.name.contains("Labels: x. Other labels not known."),
+        "{}",
+        one.name
+    );
+}
+
 #[test]
 fn the_assignee_column_says_unassigned_or_a_name_and_never_empty_for_not_known() {
     let dir = tempfile::tempdir().unwrap();

@@ -38,13 +38,16 @@ pub(crate) fn of(issue: &AgileIssue, year: i32) -> BoardFields {
         None if issue.due_known => (String::new(), "No due date.".to_owned()),
         None => ("Due unknown".to_owned(), "Due date not known.".to_owned()),
     };
-    let (mut labels, mut labels_spoken) = if !issue.labels.is_empty() {
-        let list = issue.labels.join(", ");
-        (list.clone(), format!("Labels: {list}."))
-    } else if issue.labels_known {
-        (String::new(), "No labels.".to_owned())
-    } else {
-        ("Labels unknown".to_owned(), "Labels not known.".to_owned())
+    // A list that is not known is empty, or holds only what an open change adds.
+    let list = issue.labels.join(", ");
+    let (mut labels, mut labels_spoken) = match (list.is_empty(), issue.labels_known) {
+        (true, true) => (String::new(), "No labels.".to_owned()),
+        (false, true) => (list.clone(), format!("Labels: {list}.")),
+        (true, false) => ("Labels unknown".to_owned(), "Labels not known.".to_owned()),
+        (false, false) => (
+            format!("{list}, others unknown"),
+            format!("Labels: {list}. Other labels not known."),
+        ),
     };
     if let Some(note) = &issue.labels_note {
         let shown = if labels.is_empty() {
@@ -98,5 +101,14 @@ mod tests {
         assert_eq!(shown.labels_spoken, "Labels: a, b. pending.");
         one.labels.clear();
         assert_eq!(of(&one, 2026).labels, "No labels (pending)");
+        one.labels_known = false;
+        assert_eq!(of(&one, 2026).labels, "Labels unknown (pending)");
+        one.labels = vec!["x".to_owned()];
+        let part = of(&one, 2026);
+        assert_eq!(part.labels, "x, others unknown (pending)");
+        assert_eq!(
+            part.labels_spoken,
+            "Labels: x. Other labels not known. pending."
+        );
     }
 }

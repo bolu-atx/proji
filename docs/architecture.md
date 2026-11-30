@@ -155,7 +155,11 @@ sync is kept in memory only: it writes nothing to the file.
 did not give (`issue::unknown`). Not known is never "none". The migration clears the scope of the last full sync, so
 the next sync is a full one. Until then an empty field of an older saved row is not known. Rust writes the words
 (`views/text.rs`; `agile/fields.rs` for Planning rows and Sprint cards). The details pane shows `Unknown` for a due
-date or labels that are not known, and an issue row says to screen readers that its labels are not known.
+date or labels that are not known (`agile_view/facts.rs` in Planning and Sprint), and an issue row says to screen
+readers that its labels are not known. A label that an open change adds to such a list shows with "others unknown".
+A change in what is known moves the revision. **Not changed:** the filters count unknown labels as "No label", the
+Issues filter counts an unknown assignee as "Unassigned", the label menu reads an unknown list as empty, and the
+timeline words an unknown due date as a missing one.
 
 **Full sync.** `sync/engine.rs` runs one sync at a time on its own thread (own small runtime), never
 on the engine thread. A flag gives one sync for each engine, and an OS file lock (`flock`, released

@@ -111,11 +111,23 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         name.push_str(&format!(" {count} done. {tip}"));
     }
     let labels_unknown = node.unknown & unknown::LABELS != 0;
-    if !node.labels.is_empty() {
-        name.push_str(&format!(" Labels: {}.", node.labels.join(", ")));
-    } else if labels_unknown {
-        name.push_str(" Labels not known.");
-    }
+    // A list that is not known is empty, or holds only what an open change adds.
+    let list = node.labels.join(", ");
+    let (labels_text, labels_note, spoken) = match (list.is_empty(), labels_unknown) {
+        (true, false) => (String::new(), "", String::new()),
+        (false, false) => (list.clone(), "", format!(" Labels: {list}.")),
+        (true, true) => (
+            "Unknown".to_owned(),
+            "Labels unknown",
+            " Labels not known.".to_owned(),
+        ),
+        (false, true) => (
+            format!("{list}, others unknown"),
+            "Other labels unknown",
+            format!(" Labels: {list}. Other labels not known."),
+        ),
+    };
+    name.push_str(&spoken);
     name.push_str(&parts.block.name_text());
     if parts.dimmed {
         name.push_str(" Shown only as a parent.");
@@ -147,16 +159,8 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         status_kind: status_kind(node.status_category.as_deref()),
         status_name: status,
         labels: node.labels.iter().take(2).cloned().collect(),
-        labels_text: if node.labels.is_empty() && labels_unknown {
-            "Unknown".to_owned()
-        } else {
-            node.labels.join(", ")
-        },
-        labels_note: if node.labels.is_empty() && labels_unknown {
-            "Labels unknown".to_owned()
-        } else {
-            String::new()
-        },
+        labels_text,
+        labels_note: labels_note.to_owned(),
         assignee_text: shown.assignee,
         assignee_spoken: shown.assignee_spoken,
         due_spoken: shown.due_spoken,

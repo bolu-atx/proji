@@ -662,15 +662,16 @@ fn no_token_email_or_account_id_is_in_any_row() {
     for layout in [Layout::Tree, Layout::Status] {
         for view in ["mine", "all", "project:1"] {
             let mut shown = read(&store, &query(view, layout));
+            let text = format!("{shown:?}");
+            assert!(!text.contains(common::FAKE_TOKEN));
+            assert!(!text.contains(common::EMAIL));
+            assert!(!text.contains(ME), "no account ID");
             // The assignee column (story 7.4) is the one place for a person's name. Nowhere else.
             for row in &mut shown.rows {
                 row.assignee_text.clear();
                 row.assignee_spoken.clear();
             }
-            let text = format!("{:?}", shown);
-            assert!(!text.contains(common::FAKE_TOKEN));
-            assert!(!text.contains(common::EMAIL));
-            assert!(!text.contains(ME), "no account ID");
+            let text = format!("{shown:?}");
             assert!(
                 !text.contains("Test User") && !text.contains("Other Person"),
                 "no person's name"

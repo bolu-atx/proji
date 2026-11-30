@@ -128,7 +128,7 @@ pub struct ViewRow {
     pub status_name: String,
     /// The labels to show in the row. At most two.
     pub labels: Vec<String>,
-    /// Said in place of the labels when they are not known, else empty.
+    /// Said in place of the labels, or after them, when they are not all known, else empty.
     pub labels_note: String,
     /// The assignee column: a name, `Unassigned` or `Unknown`. Empty for a group.
     pub assignee_text: String,
