@@ -8,8 +8,11 @@ import { expect, test } from "nsh/test";
 import type { ViewQuery } from "jira";
 
 import { SAMPLES } from "./sample-data";
-import { createStandIn } from "./stand-in";
-import { openList } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const TREE = { "issues.view": "all", "issues.layout.all": "tree" };
 const STATUS = { "issues.view": "all", "issues.layout.all": "status" };

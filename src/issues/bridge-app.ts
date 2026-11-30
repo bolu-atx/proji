@@ -1,0 +1,135 @@
+// The stand-in a test drives from inside the app (`bridge-client.ts` from the test, `test-app.tsx`
+// as its window): plain commands come in, what the stand-in recorded goes out. Test support only:
+// `App.tsx` never imports it.
+//
+// Commands arrive through host.on, which receives events without a host-call capability. Replies
+// use Clipboard.write, replaced by open's modules in the test driver. No capability changes or
+// pending module reads are needed. Only the test entry, with its bridge host parameter, starts it.
+
+import { Clipboard, host } from "nsh";
+
+import type { BridgeCommand, BridgeData, BridgeMessage, BridgeScript, BridgeSnapshot, BridgeTarget } from "./bridge-protocol";
+import { BRIDGE_DONE, BRIDGE_SNAPSHOT } from "./bridge-protocol";
+import { createStandIn } from "./stand-in";
+
+interface Held {
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+  promise: Promise<unknown>;
+}
+
+function held(): Held {
+  let resolve!: (value: unknown) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<unknown>((ok, bad) => {
+    resolve = ok;
+    reject = bad;
+  });
+  return { resolve, reject, promise };
+}
+
+/** The session method each scripted target replaces, and the call that target records. */
+const SCRIPTS: readonly { target: BridgeTarget; method: string; record: (stand: ReturnType<typeof createStandIn>, args: unknown[]) => void }[] = [
+  { target: "read", method: "readView", record: (stand, args) => stand.queries.push(args[0] as never) },
+  { target: "readDetails", method: "readDetails", record: (stand, args) => stand.reads.push(args[0] as string) },
+  { target: "refreshDetails", method: "refreshDetails", record: (stand, args) => stand.refreshes.push({ issueId: args[0] as string, explicit: args[1] as boolean }) },
+  { target: "readRelations", method: "readRelations", record: (stand, args) => stand.relationReads.push(args[0] as string) },
+  // The timeline's own counters stay as they are while a script holds or fails it: the call is the test's.
+  { target: "prepareTimeline", method: "prepareTimeline", record: () => {} },
+];
+
+/** A stand-in made from plain data, with named scripts a test replaces and releases by command. */
+export function createBridgeStandIn(data: BridgeData = {}) {
+  const stand = createStandIn({
+    samples: data.samples,
+    status: data.status,
+    attention: data.attention,
+    staleText: data.staleText,
+    started: data.started,
+    details: data.details,
+  });
+  const scripts = new Map<BridgeTarget, BridgeScript>();
+  const holds = new Map<BridgeTarget, Held[]>();
+
+  const snapshot = (): BridgeSnapshot => ({
+    queries: stand.queries,
+    choiceQueries: stand.choiceQueries,
+    calls: stand.calls,
+    refreshes: stand.refreshes,
+    reads: stand.reads,
+    relationReads: stand.relationReads,
+    timeline: { calls: stand.timeline.calls, frames: stand.timeline.frames },
+    find: { calls: stand.find.calls },
+    settings: { calls: stand.settings.calls, connected: stand.settings.connected() },
+    changes: { calls: stand.changes.calls },
+  });
+  const post = (message: BridgeMessage) => {
+    void Clipboard.write({ text: JSON.stringify(message) });
+  };
+
+  // SAFETY: every session member but the listeners is a function; the listeners are wrapped too, and
+  // the wrapper keeps what each returns (a listener's unsubscribe, or a promise).
+  const session = stand.session as unknown as Record<string, (...args: never[]) => unknown>;
+  for (const { target, method, record } of SCRIPTS) {
+    const plain = session[method]!;
+    session[method] = (...args: never[]) => {
+      const script = scripts.get(target);
+      if (script === undefined) return plain(...args);
+      record(stand, args);
+      if (script.kind === "answer") return Promise.resolve(script.value);
+      if (script.kind === "fail") return Promise.reject(new Error(script.message ?? "A scripted stand-in call failed."));
+      const wait = held();
+      holds.set(target, [...(holds.get(target) ?? []), wait]);
+      return wait.promise;
+    };
+  }
+  // Every call posts what was recorded, so a test that has let the app run reads the calls in
+  // order, with no extra round trip.
+  for (const [key, value] of Object.entries(session)) {
+    if (typeof value !== "function") continue;
+    session[key] = (...args: never[]) => {
+      const out = value(...args);
+      post({ name: BRIDGE_SNAPSHOT, data: snapshot() });
+      return out;
+    };
+  }
+
+  const apply = (command: BridgeCommand) => {
+    switch (command.op) {
+      case "change":
+        stand.change(command.samples, command.revision);
+        break;
+      case "status":
+        stand.setStatus(command.status);
+        break;
+      case "script":
+        if (command.script === null) scripts.delete(command.target);
+        else scripts.set(command.target, command.script);
+        break;
+      case "release":
+        for (const wait of holds.get(command.target) ?? []) wait.resolve(undefined);
+        holds.delete(command.target);
+        break;
+      case "fireChanges":
+        stand.changes.fire();
+        break;
+    }
+  };
+
+  const handle = (command: BridgeCommand) => {
+    apply(command);
+    post({ name: BRIDGE_SNAPSHOT, data: snapshot() });
+    post({ name: BRIDGE_DONE, data: { seq: command.seq } });
+  };
+
+  return { session: stand.session, apply, handle, post: () => post({ name: BRIDGE_SNAPSHOT, data: snapshot() }), snapshot, scripts, holds };
+}
+
+/** Starts the stand-in a test drives: it posts its first snapshot, then answers commands. Only
+ * `test-app.tsx` calls it, and only when the test asked for the bridge. */
+export function installBridge(data: BridgeData = {}) {
+  const bridge = createBridgeStandIn(data);
+  bridge.post();
+  host.on("stand.command", (data) => bridge.handle(data as BridgeCommand));
+  return bridge;
+}
