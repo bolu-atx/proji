@@ -266,3 +266,18 @@ test("in the smallest window the bar still says how old its data is, and shows t
   const pane = app.layout("id:pane:main")!;
   expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
 });
+
+test("a long board name gets shorter in a wide window too: the age and every button stay whole", async () => {
+  const world = sampleWorld();
+  const long = "A board with a name that goes on and on, far past the width of any window that a person has";
+  world.boards = world.boards.map((board) => (board.id === 7 ? { ...board, name: long } : board));
+  const { app } = await openPlanning({ stand: createStandIn({ boards: { world } }) });
+  await app.waitUntil(() => app.texts().includes(long));
+  const pane = app.layout("id:pane:main")!;
+  const age = app.layout("id:board-age")!;
+  expect(age.width).toBeGreaterThan(100);
+  expect(age.x + age.width).toBeLessThanOrEqual(app.layout("id:close-all")!.x);
+  expect(app.layout("id:view-title")!.width).toBeGreaterThan(50);
+  const refresh = app.layout("id:board-refresh")!;
+  expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
+});

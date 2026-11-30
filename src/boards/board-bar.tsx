@@ -25,7 +25,7 @@ export function BoardBar(props: {
   const { choice, shortcuts } = props;
   const width = signal(0);
   /** With little room, the age goes on a second line, under the name. It never goes away: it says when the data is old. */
-  const narrow = () => width() < LABELS_MIN_WIDTH;
+  const narrow = () => width() > 0 && width() < LABELS_MIN_WIDTH; // 0: not measured yet
   return (
     <View
       testID="view-header"
@@ -39,7 +39,7 @@ export function BoardBar(props: {
         <BoardMenu choice={choice} shortcuts={shortcuts} />
       </View>
       <View class="min-w-0 flex-1" classList={{ "flex-row items-center gap-3": !narrow() }}>
-        <View class="min-w-0 flex-row items-center gap-2">
+        <View class="min-w-0 shrink flex-row items-center gap-2">
           <Text testID="view-title" role="header" accessibilityLevel={1} class="shrink truncate text-[13px] font-medium text-foreground">
             {props.screen()?.name ?? ""}
           </Text>
@@ -47,7 +47,7 @@ export function BoardBar(props: {
             {props.count()}
           </Text>
         </View>
-        <Text testID="board-age" class="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+        <Text testID="board-age" class="shrink-0 truncate text-xs leading-4 text-muted-foreground">
           {props.screen()?.ageText ?? ""}
         </Text>
       </View>
