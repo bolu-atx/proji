@@ -10,7 +10,7 @@ the next and previous pane, and wider and narrower for the focused pane. Stories
 (`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
 `→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
 global, no key repeat) and "Read the saved issues again". Story 4.3 adds "Filter issues" (`f`, list context), "Clear filters" (enabled only while a filter is on), "Sort by updated", "Sort by created",
-"Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). `f` is used by no other action. Written, not run. `g p` is not built. The list's keys need no `overFocused`
+"Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). `f` is used by no other action. The list's keys need no `overFocused`
 (NSH's `List` takes no keys: `nsh-core` `core/list.rs` has no key binding), but the movement and arrow actions set it
 anyway. `Space` needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Space.
 Story 2.3 adds "Check setup again"
@@ -23,7 +23,7 @@ screen binds its own actions (`onboarding.back`, Esc, in the `dialog` context) o
 and its keys are not mounted then. Story 4.4 adds the command palette (`Cmd+K`) and the shortcut help
 (`?`), both built from the same list, in `src/palette/`, and the hint bar's `?` button. Only an
 `AppLayout` window has them: onboarding binds its own actions. There are no menus yet; every tooltip
-takes its key from the list. Headless tests for all of this are written and **not run**: the palette,
+takes its key from the list. Headless tests cover all of this: the palette,
 the help, the hint bar's `?`, and the rows and ordering as plain data. Scripted keys worked in a real
 window. No one has tried the palette or the help by hand yet. The story 1.3 probe is separate: the
 user reported on 2026-11-29 that 1.3 is okay.
@@ -87,23 +87,23 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Make the focused pane wider or narrower | `Cmd+Option+→` / `Cmd+Option+←` | Global (works only in the sidebar and the details pane) |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
-| Find an issue (story 6.1, written, not run) | `Cmd+F` | Global. Opens the find window from every view. It is in the palette. With the palette, the help or a menu open it does nothing (their layers block it); with the window open it closes it |
-| Settings (story 6.3, written, not run) | `Cmd+,` opens it from every view, `Esc` closes a panel and then leaves (it asks first if something is not saved; so does every other way out: `Cmd+1` to `Cmd+4`, the rail, the palette, `g i`, `g a` and a result of the find window), `Cmd+S` saves the checked settings, `Cmd+Enter` checks them | `settings` actions in the main area. The others (load lists, check or save the token, disconnect, confirm, keep editing, discard) have no key and run from the buttons and the palette. Every key has a modifier or is Esc: typing never runs an action. `settings.confirmDisconnect` is enabled only while the Disconnect panel is open |
-| In the find window (stories 6.1 and 6.2, written, not run) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
-| Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. Written, not run. |
-| Change the status, the assignee; write a comment (stories 8.1 to 8.3, written, not run) | `s`, `a`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes.test.ts` checks it) |
-| Post the comment (story 8.3, written, not run) | `Cmd+Enter` | While the comment editor is open. It is a GLOBAL action that the `changes` layer allows (`allow: ["changes.post"]`), enabled only while the editor is open and a post can start. It is not a `dialog` action because `find.searchJira` already has `Cmd+Enter` as one, and the checks refuse two actions with one key in one context. A plain `Return` types a new line. `Esc` saves the draft and closes the editor |
-| Show the open changes, check a change again, close it without checking, dismiss its message (stories 8.1 to 8.3, written, not run) | none | `changes.list` is global (every open or unclear change, so one whose issue is not on screen can be found). `changes.check`, `changes.close` and `changes.dismiss` work in the issue contexts and act on the first change of the shown issue that has that button; each change's own buttons act on that change. Nothing is called "Retry". "Close without checking" asks Rust's warning first, with Cancel in focus |
+| Find an issue (story 6.1) | `Cmd+F` | Global. Opens the find window from every view. It is in the palette. With the palette, the help or a menu open it does nothing (their layers block it); with the window open it closes it |
+| Settings (story 6.3) | `Cmd+,` opens it from every view, `Esc` closes a panel and then leaves (it asks first if something is not saved; so does every other way out: `Cmd+1` to `Cmd+4`, the rail, the palette, `g i`, `g a` and a result of the find window), `Cmd+S` saves the checked settings, `Cmd+Enter` checks them | `settings` actions in the main area. The others (load lists, check or save the token, disconnect, confirm, keep editing, discard) have no key and run from the buttons and the palette. Every key has a modifier or is Esc: typing never runs an action. `settings.confirmDisconnect` is enabled only while the Disconnect panel is open |
+| In the find window (stories 6.1 and 6.2) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
+| Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. |
+| Change the status, the assignee; write a comment (stories 8.1 to 8.3) | `s`, `a`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes-actions.test.ts` checks it) |
+| Post the comment (story 8.3) | `Cmd+Enter` | While the comment editor is open. It is a GLOBAL action that the `changes` layer allows (`allow: ["changes.post"]`), enabled only while the editor is open and a post can start. It is not a `dialog` action because `find.searchJira` already has `Cmd+Enter` as one, and the checks refuse two actions with one key in one context. A plain `Return` types a new line. `Esc` saves the draft and closes the editor |
+| Show the open changes, check a change again, close it without checking, dismiss its message (stories 8.1 to 8.3) | none | `changes.list` is global (every open or unclear change, so one whose issue is not on screen can be found). `changes.check`, `changes.close` and `changes.dismiss` work in the issue contexts and act on the first change of the shown issue that has that button; each change's own buttons act on that change. Nothing is called "Retry". "Close without checking" asks Rust's warning first, with Cancel in focus |
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
-| Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global. Written, not run (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
+| Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
 | Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons) |
-| Move Planning rows (story 8.4, written, not run) | `x` chooses the highlighted row, `m` (or its button) opens a menu with the four moves inside the group and the other groups, `Shift+↑` / `Shift+↓` move, `Shift+Home` / `Shift+End` go first or last | Planning only. `Esc` clears the choice first. With no choice the moves act on the highlighted row. One press sends at most one request. While a move is being sent, and until a board read that STARTED after its answer arrives, every move action is disabled (the keys, the buttons and the palette agree), and a failed read says why. `x`, `m` and the `Shift` combinations were free in Planning (`board-actions.test.ts` checks them with the rest) |
+| Move Planning rows (story 8.4) | `x` chooses the highlighted row, `m` (or its button) opens a menu with the four moves inside the group and the other groups, `Shift+↑` / `Shift+↓` move, `Shift+Home` / `Shift+End` go first or last | Planning only. `Esc` clears the choice first. With no choice the moves act on the highlighted row. One press sends at most one request. While a move is being sent, and until a board read that STARTED after its answer arrives, every move action is disabled (the keys, the buttons and the palette agree), and a failed read says why. `x`, `m` and the `Shift` combinations were free in Planning (`board-actions.test.ts` checks them with the rest) |
 | A move result: check its change again, close it without checking, dismiss it | none | Planning, only while a result of THIS board shows. The newest result is first, and a newer one never hides an unclear one. Each result has its own buttons. From the palette, `plan.resultCheck` and `plan.resultClose` act on the first result that can be checked, and `plan.resultDismiss` on the banner for an unknown result, else on the first result. `Esc` dismisses neither. Check and close act on the result's local change ID through `changes.check`/`changes.close`, so closing still asks Rust's warning first. No key is taken: a palette entry without a key is enough |
-| Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
+| Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
-| Move to column… (story 8.4, written, not run) | `m` | Sprint. First the column, then Rust's list, then the person's choice; `changeStatus` is the only call that sends. `m` was free in Sprint (`board-actions.test.ts` checks it) |
+| Move to column… (story 8.4) | `m` | Sprint. First the column, then Rust's list, then the person's choice; `changeStatus` is the only call that sends. `m` was free in Sprint (`board-actions.test.ts` checks it) |
 | Scroll dates | `Shift+←` / `Shift+→` | Timeline |
 | Relationships (`r`, "Open the parent / first child / first open blocker") and `Cmd+[` / `Cmd+]` | as in the list | Also in the timeline, only while its details pane is open (it has its own history). While the pane is open over the dates, its relationships take `j`, `k`, `Enter` and `Esc` one step at a time (context `relations`) |
 | `o`, `Cmd+Shift+C`, the refresh of `Cmd+R` | as in the list | Act on the issue the pane shows while the details or relationships have the focus, else on the selected row, in both views |
@@ -115,11 +115,11 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Make the name column wider or narrower | No key | Timeline (palette and buttons) |
 | Filter timeline | `f` | Timeline |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List. Not in the details pane: there the arrow keys, Page Up and Down, Home and End scroll it |
-| Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). Written, not run. |
+| Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). |
 | Collapse or expand group or tree row | `Space` | List |
 | Expand row or go to first child; collapse row or go to parent | `→` / `←` | List (tree) |
 | Switch between tree and status layouts | `t` | List |
-| Go to relationships (story 4.2, written, not run) | `r` | List, details, relationships. Disabled when the issue has none |
+| Go to relationships (story 4.2) | `r` | List, details, relationships. Disabled when the issue has none |
 | Next or previous relationship | `j` / `k` or `↓` / `↑` | Details (relationships): the context `relations`, which exists only while they have the focus. Repeats |
 | Open relationship | `Enter` | Details (relationships) |
 | Leave the relationships | `Esc` | Details (relationships). The next `Esc` is `details.back` |
@@ -128,10 +128,10 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
-| Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search, and none of the last two exist yet) |
+| Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |
 
-Save `s` (status), `a` (assignee) and `c` (comment) for the later write
-features. Do not use these as single keys for anything else. `a` can still be
+`s` (status), `a` (assignee) and `c` (comment) belong to the change screens.
+Do not use these as single keys for anything else. `a` can still be
 the second key in `g` `a`.
 
 Do not use shortcuts that macOS reserves. NSH rejects `Cmd+Q`, `Cmd+H`,
@@ -259,7 +259,7 @@ The two actions are `palette.open` (`Cmd+K`) and `help.open` (`?`, written
 
 ## The find window (stories 6.1 and 6.2)
 
-**Status:** written and compiled, not run. It is a third layer (`LayerId` `find`, `src/palette/layers.ts`), made with the palette's dialog
+It is a third layer (`LayerId` `find`, `src/palette/layers.ts`), made with the palette's dialog
 (`CommandDialog`, with a few optional props that the palette does not use). The layer allows only `find.open`, so `Cmd+F` closes the
 window, and `Cmd+K`, `?` and the keys of the panes do nothing while it is open. The palette, the help and a menu are layers too, and
 only one is open: with one of them open `Cmd+F` does nothing. Choosing "Find an issue" in the palette closes the palette and opens the
@@ -269,14 +269,14 @@ then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `fin
 
 ## The change screens (stories 8.1 to 8.3)
 
-**Status:** written and compiled, not run. `src/changes/`. The status menu, the assignee menu, the comment editor, the list of open changes and the
+The code is in `src/changes/`. The status menu, the assignee menu, the comment editor, the list of open changes and the
 "close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post", "changes.escape"] }`, `changes-state.ts`), which
 `IssuesApp` puts before the view's own layer in `AppLayout`'s `layer` prop (the palette and help come first). While one is open the pane and global keys
 are removed, so typing in a search field or in the comment only types. A focused list
 (`Command`) has its own Esc: it clears its search text, then closes its menu. Everywhere else Esc is `changes.escape`, because a dialog never
 hears Esc while its text field has the focus. It does one step: a question says no, the editor saves the draft and closes, another screen closes.
 The action is `layerOnly` (it has no key without the layer, and the palette and the help leave it out) and `when: "always"`. While an input
-method composes text, macOS gives it every key, so its own Esc never closes anything. A press on the backdrop is one cancel. The focus goes back to where it was when NSH closes the dialog (not run). The buttons in the details
+method composes text, macOS gives it every key, so its own Esc never closes anything. A press on the backdrop is one cancel. The focus goes back to where it was when NSH closes the dialog (not checked by a person in a real window). The buttons in the details
 pane (`Change the status`, `Change the assignee`, `Write a comment`) run the same actions by ID.
 
 ## The layer of the sort and filter menus (story 4.3)
@@ -286,8 +286,7 @@ The menus are NSH `Popover`s, and NSH popups do not block `keymap.bind` (see abo
 help come before it, so `Cmd+K` does nothing while a menu is open. The layer removes the
 app's bindings, so typing `j`, `g` or `f` in the search field types text and runs nothing. The sort actions and "Clear filters"
 are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` is the popup's: `closeOnEscape` is off and
-`filter-menu.tsx` closes one thing at a time. Whether one Escape can reach both the search field and the popover is not known
-(not run): `filter-menu.tsx` counts one key press once.
+`filter-menu.tsx` closes one thing at a time. Whether one Escape can reach both the search field and the popover is not known: `filter-menu.tsx` counts one key press once.
 
 ## Hints
 
@@ -319,8 +318,7 @@ are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` 
 
 ## Tests
 
-These tests exist for what is built. NONE OF THEM HAVE BEEN RUN. Menu cases wait
-for menus:
+These tests exist for what is built, and they run in the gate:
 
 | Area | Cases |
 | --- | --- |

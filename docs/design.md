@@ -8,10 +8,10 @@ assets.
 **Works today (story 2.2):** the colors and radius in [`theme.json`](../theme.json),
 the app layout (`src/layout/`), the shared components in `src/ui/` (button, icon
 button, icon, rail item, pane group, title bar, empty state, `Kbd`), the setup screen (`src/setup/`), the first-run onboarding screen (`src/onboarding/`, shown by `src/start/start-app.tsx`) and Inter.
-No visual check has been done yet: the coordinator and the user do it in a real
-window. The issue list, the sidebar and a details summary exist since stories 2.5 and 2.6 (`src/issues/`, with Lucide
+The coordinator has looked at some of the pictures from the native tests. Most checks by a person in a real
+window are not done. The issue list, the sidebar and a details summary exist since stories 2.5 and 2.6 (`src/issues/`, with Lucide
 status icons in `src/ui/status-icon.tsx`); `native/screenshots.test.tsx` takes pictures of every main state. The full
-details and the other views do not exist yet.
+details, Planning, Sprint, Gantt, the find window and Settings exist too.
 
 ## Principles
 
@@ -138,9 +138,11 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   that story 1.3 is okay. There are no notes for each step (dragging, window
   buttons and full screen are on its checklist). The app uses the same title bar
   and also sets `minSize` to 1000x640. It spans the window and holds the sidebar
-  button. Headless tests for its layout are written but have not been run. In
-  the app, dragging, the window buttons, full screen and the minimum size are
-  not checked yet.
+  button, the project and the signed-in person ([views.md](views.md#title-bar)).
+  Headless tests check its layout. On 2026-11-30 the user saw the sidebar button
+  over the window buttons in the app. `native/title-bar.test.tsx` (not in the
+  gate) checks this. It passed on `a504d65`. Dragging, full screen and the minimum size are not checked in the
+  app yet.
 - Keep surfaces solid. Do not use blurred or see-through sidebars.
 
 ## Components
@@ -190,7 +192,7 @@ have no style. Build shadcn-style versions in `src/ui/`:
   texts use the one rich text component: 13 on a 20 line, headings semibold, no images, math, alerts or raw HTML. The pane is a
   focusable `List` with the focus outline of the panes. Scroll position: kept for a refresh, top for a new issue. Tokens used:
   `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`.
-- The relationships (story 4.2, written, not run) are rows of the same list, after the properties and before the description (the
+- The relationships (story 4.2) are rows of the same list, after the properties and before the description (the
   mockups do not show the details pane). A section has a medium-weight title (and a done count with a tooltip, a muted summary
   line, a warning line with an icon for a loop). An entry is a row of 28 points or more: the status icon, the key in
   `muted-foreground`, the title (one line, shortened), then a muted line with the status name and, for a blocker, the state in
