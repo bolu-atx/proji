@@ -32,7 +32,7 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
             <Text class="flex-1 truncate text-xs tabular-nums text-muted-foreground">{now().key}</Text>
             <Text testID={`estimate:${props.id()}`} class="shrink-0 text-xs tabular-nums text-muted-foreground">{now().points ?? ""}</Text>
           </View>
-          <Text class="truncate text-[13px] text-foreground">{now().title}</Text>
+          <Text class="truncate text-[13px] text-foreground">{now().moveNote === null || now().moveNote === undefined ? now().title : `${now().title} (${now().moveNote})`}</Text>
           <Text class="truncate text-xs text-muted-foreground">{now().epic}</Text>
           <View class="flex-row items-center gap-2">
             <Text class="flex-1 truncate text-xs text-muted-foreground">{now().assignee}</Text>

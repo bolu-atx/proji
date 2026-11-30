@@ -238,8 +238,9 @@ impl WriteClient {
     }
 
     /// Sets the assignee by account ID, or unassigns with `None` (`PUT
-    /// /rest/api/3/issue/{id}/assignee`). Never `-1` or a name: those are
-    /// refused before anything is sent. Done on 204; rejected on 400, 403 or
+    /// /rest/api/3/issue/{id}/assignee`). Never `-1`, an empty ID or one
+    /// with control characters: those are refused before anything is sent. A name can look like
+    /// an ID, so callers pass only account IDs that Jira gave. Done on 204; rejected on 400, 403 or
     /// 404.
     pub async fn assign_issue(&self, issue_id: &str, account: Option<&str>) -> WriteResult {
         if let Some(no) = gate(self) {
@@ -257,7 +258,7 @@ impl WriteClient {
                 if id == "-1" || !is_account_id(id) {
                     return WriteResult::not_sent(
                         "Bad account",
-                        "Assign by account ID only: never -1 or a name.",
+                        "Assign only by an account ID that Jira gave.",
                     );
                 }
                 json!({"accountId": id})

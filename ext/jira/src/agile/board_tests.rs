@@ -294,6 +294,65 @@ fn a_repeated_member_counts_once() {
 }
 
 #[test]
+fn columns_keep_their_status_ids_for_column_moves() {
+    let board = SprintBoard::build(input(
+        settings(),
+        &["1", "2"],
+        vec![with_status("1", "1"), with_status("2", "4")],
+        None,
+    ));
+    assert_eq!(board.columns[0].status_ids, vec!["1".to_owned()]);
+    assert_eq!(
+        board.columns[3].status_ids,
+        vec!["4".to_owned()],
+        "the done column keeps its IDs"
+    );
+    assert!(
+        board.columns[2].status_ids.is_empty(),
+        "no statuses: none to ask"
+    );
+}
+
+#[test]
+fn a_move_note_changes_no_lane_count_or_points() {
+    let plain = SprintBoard::build(input(
+        settings(),
+        &["1", "2"],
+        vec![with_status("1", "1"), with_status("2", "2")],
+        None,
+    ));
+    let mut moved_issue = with_status("1", "1");
+    moved_issue.move_note = Some("Moving to Sprint 14 (pending)".to_owned());
+    let moved = SprintBoard::build(input(
+        settings(),
+        &["1", "2"],
+        vec![moved_issue, with_status("2", "2")],
+        None,
+    ));
+    for (left, right) in plain.columns.iter().zip(moved.columns.iter()) {
+        assert_eq!(left.index, right.index);
+        assert_eq!(left.count, right.count);
+        assert_eq!(left.count_text, right.count_text);
+        assert_eq!(left.limit_verdict, right.limit_verdict);
+        let order: Vec<&str> = left.cards.iter().map(|card| card.id.as_str()).collect();
+        let moved_order: Vec<&str> = right.cards.iter().map(|card| card.id.as_str()).collect();
+        assert_eq!(order, moved_order, "cards keep the sprint's order");
+    }
+    assert_eq!(plain.header.points_text, moved.header.points_text);
+    assert_eq!(plain.header.blocked_text, moved.header.blocked_text);
+    let card = &moved.columns[0].cards[0];
+    assert_eq!(
+        card.move_note.as_deref(),
+        Some("Moving to Sprint 14 (pending)")
+    );
+    assert!(
+        card.name.contains("Moving to Sprint 14 (pending)."),
+        "screen reader name holds the same words: {}",
+        card.name
+    );
+}
+
+#[test]
 fn a_large_sprint_numbers_its_cards_and_their_targets() {
     let ids: Vec<String> = (1..=500).map(|id| id.to_string()).collect();
     let members: Vec<&str> = ids.iter().map(String::as_str).collect();

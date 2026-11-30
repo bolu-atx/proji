@@ -61,6 +61,7 @@ function Screen() {
   const boards = signal<BoardsRead | null>(null);
   const board = signal<BoardRaw | null>(null);
   const boardNote = signal("Board request: none");
+  let loading = 0; // only the newest board read shows: an older answer never replaces it
   const at = signal(0);
   /** The board that the lines below read now. */
   const choice = () => choices[Math.min(at(), choices.length - 1)]!;
@@ -77,10 +78,17 @@ function Screen() {
   }
   async function loadBoards() {
     if (!session) return;
+    const mine = ++loading;
+    const project = choice().project;
+    const id = boardId();
     try {
-      boards.set(await session.listBoards(choice().project));
-      board.set(await session.readBoard(boardId()));
+      const lists = await session.listBoards(project);
+      const current = await session.readBoard(id);
+      if (mine !== loading) return;
+      boards.set(lists);
+      board.set(current);
     } catch (error) {
+      if (mine !== loading) return;
       failure.set(`error: ${error instanceof Error ? error.message : String(error)}`);
     }
   }

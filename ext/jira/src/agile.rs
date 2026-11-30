@@ -49,6 +49,8 @@
 //! (the sprint choice and sidebar), `header` (the Sprint header), `nav` (the
 //! keyboard targets) and `board` (the Sprint view).
 
+use std::collections::HashSet;
+
 use crate::boards::issues::Estimate;
 use crate::boards::{BoardColumn, BoardConfig, ConstraintType, Estimation};
 use crate::day::Day;
@@ -99,6 +101,30 @@ pub enum Assignee {
     Unknown,
 }
 
+/// The open moves of one board read, for the rule that refuses a move built on an unknown order
+/// (story 8.4, `agile_view::planning_move`). It covers EVERY issue that the overlay names for this
+/// board, not only the saved ones: a move of an issue that is not available still makes its
+/// group's order unknown, and the board's order lists that issue.
+///
+/// Set in `agile::pending::apply` from the same overlay entries as the words, so the flags and the
+/// sentences never disagree. Ended parts (`Rejected`, `NotSent`, `NotMade`, `ClosedUnknown`) are
+/// never in it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MoveWaiting {
+    /// The issues with any open move on this board (`Saved`, `Sending`, `Unclear`, `Partial`, or
+    /// `Done` and still showing).
+    pub ids: HashSet<String>,
+    /// The issues among them whose open move is unclear (`Unclear` or `Partial`): its result is not
+    /// known, so only a check or a close ends it. The words then say to check or close, not to wait
+    /// for a sync.
+    pub unclear: HashSet<String>,
+    /// The places that those moves go to (`backlog` or `sprint-<ID>`). A rank in such a place
+    /// builds on an unknown order.
+    pub targets: HashSet<String>,
+    /// The places that an UNCLEAR move goes to.
+    pub unclear_targets: HashSet<String>,
+}
+
 /// One issue, as the Planning and Sprint rules need it. The store fills it from
 /// saved issues, context issues and board issues; it is plain data, so these
 /// rules never read SQLite.
@@ -142,6 +168,18 @@ pub struct AgileIssue {
     pub status_note: Option<String>,
     /// The same for an open change of the assignee. The assignee above is then the new person.
     pub assignee_note: Option<String>,
+    /// Words for an open move or rank of this issue, if any. The row or card stays in its synced
+    /// place: this is only words, and the order, counts, points, limits and totals ignore it.
+    pub move_note: Option<String>,
+    /// True while ANY move of this issue on this board is still open: `Saved`, `Sending`,
+    /// `Unclear`, or `Done` and still waiting for the next sync. Set apart from the words that
+    /// `pick` chooses in `pending.rs`: ended parts (`Rejected`, `NotSent`, `NotMade`, closed)
+    /// never set it. `planning_move` refuses a new move that would build on an unknown order
+    /// while this is true.
+    pub move_waiting: bool,
+    /// Where those still-open moves go: the `to_place` of each waiting entry on this board
+    /// (`backlog` or `sprint-<ID>`). Empty when `move_waiting` is false.
+    pub move_waiting_to: Vec<String>,
 }
 
 /// The parts of one board's configuration that these views use.

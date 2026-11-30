@@ -14,8 +14,8 @@ use crate::agile_view::facts::Copies;
 use crate::agile_view::screen;
 use crate::agile_view::wire::{
     BoardEpic, BoardGroup, BoardRow, BoardScreen, BoardStepKind, BoardStepRequest, BoardStepResult,
-    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningQuery, PlanningRead,
-    ScreenKind,
+    BoardStepToggle, GroupWire, IssueFacts, ItemKind, PlanItem, PlanningMove, PlanningMoveRequest,
+    PlanningQuery, PlanningRead, ScreenKind,
 };
 use crate::day::Day;
 use crate::store::boards::view::{ViewData, read_view};
@@ -51,14 +51,14 @@ pub struct PreparedPlanning {
     pub day: Day,
     /// What TSX gets with the answer.
     pub read: PlanningRead,
-    planning: Planning,
+    pub(crate) planning: Planning,
     places: Vec<Place>,
     ids: Vec<String>,
     by_id: HashMap<String, usize>,
     by_issue: HashMap<String, usize>,
     items: HashMap<String, PlanItem>,
     copies: Copies,
-    assembled: Arc<Assembled>,
+    pub(crate) assembled: Arc<Assembled>,
     members: Vec<String>,
     year: i32,
 }
@@ -69,6 +69,14 @@ fn wire_kind(kind: GroupKind) -> GroupWire {
         GroupKind::Future => GroupWire::Future,
         GroupKind::Backlog => GroupWire::Backlog,
     }
+}
+
+/// The place text for `moveIssues` from a group ID: `backlog` stays, `sprint:<ID>` becomes
+/// `sprint-<ID>`. Planning shows only active sprints, future sprints and the backlog, so every
+/// group can be a target and none is closed.
+pub(crate) fn group_place(id: &str) -> String {
+    id.strip_prefix("sprint:")
+        .map_or_else(|| "backlog".to_owned(), |rest| format!("sprint-{rest}"))
 }
 
 fn empty_text(group: &PlanGroup) -> &'static str {
@@ -152,6 +160,8 @@ fn blank(
             backlog: Vec::new(),
             issues: Vec::new(),
             assignee_ids: HashMap::new(),
+            // A board that shows no board has no open move to guard either.
+            move_waiting: crate::agile::MoveWaiting::default(),
         }),
         members: Vec::new(),
         year: times.this_year(),
@@ -250,6 +260,7 @@ pub fn build(
                 issue_id: None,
                 group: Some(BoardGroup {
                     id: group.id.clone(),
+                    place: group_place(&group.id),
                     kind: wire_kind(group.kind),
                     title: group.title.clone(),
                     meta_text: group.meta_text.clone(),
@@ -308,6 +319,7 @@ pub fn build(
                         epic: row.epic.clone(),
                         points: row.points.clone(),
                         unavailable: row.unavailable,
+                        move_note: row.move_note.clone(),
                         name: row.name.clone(),
                     }),
                     text: None,
@@ -534,6 +546,13 @@ impl PreparedPlanning {
         }
     }
 
+    /// Builds the request that `moveIssues` sends for the selected rows of one group, or the
+    /// ready words that say why not (the rules are in `planning_move.rs`). It reads nothing and
+    /// sends nothing. From memory, at once, so it is not `async`.
+    pub fn move_request(&self, request: &PlanningMoveRequest) -> PlanningMove {
+        super::planning_move::request(self, request)
+    }
+
     /// The choices of one filter type.
     pub fn choices(
         &self,
@@ -574,4 +593,19 @@ pub fn closed(
         times,
         filters,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_place;
+
+    #[test]
+    fn group_places_are_exact_move_places_and_never_closed() {
+        // Planning groups hold only active sprints, future sprints and the backlog, so every
+        // group can be a target and none is closed. The place text is what `moveIssues` sends as
+        // `from_places` and `to_place`: the group ID uses a colon, the place a dash.
+        assert_eq!(group_place("backlog"), "backlog");
+        assert_eq!(group_place("sprint:15"), "sprint-15");
+        assert_eq!(group_place("sprint:1"), "sprint-1");
+    }
 }

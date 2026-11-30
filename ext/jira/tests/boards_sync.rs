@@ -220,13 +220,21 @@ fn with_many_boards_only_the_wanted_ones_are_read_and_at_most_five_can_be_wanted
         engine.set_board_wanted(999, true).unwrap().outcome,
         WantedOutcome::NoSuchBoard
     );
-    // Refreshing two of the wanted boards reads those two and no other.
+    // Refreshing a wanted board reads every due board, not only the asked one: the other four
+    // wanted boards were never read, so they go at once. Boards nobody wants are never read.
     read_now(engine, 10);
     read_now(engine, 11);
-    assert_eq!(board_count(&w, "/configuration"), 2);
+    assert_eq!(board_count(&w, "/configuration"), 6);
     assert_eq!(board_count(&w, "/board/10/configuration"), 1);
-    assert_eq!(board_count(&w, "/board/11/configuration"), 1);
-    assert_eq!(board_count(&w, "/board/12/"), 0);
+    assert_eq!(board_count(&w, "/board/11/configuration"), 2);
+    for id in 12..15 {
+        assert_eq!(
+            board_count(&w, &format!("/board/{id}/configuration")),
+            1,
+            "board {id} was due once, and not read again"
+        );
+    }
+    assert_eq!(board_count(&w, "/board/16/"), 0);
 }
 
 #[test]

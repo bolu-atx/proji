@@ -528,7 +528,8 @@ schedule: the launch sync (full if one is due, else a delta), then deltas and fu
 so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
 settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
 reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
-issues. Each window has one `Session`, closed with the window and when the app quits.
+issues. Each opening of the window has one `Session`, closed with the window and when the app quits. The Dock icon opens the
+window again, and its session waits for the old one to close (`src/start/app-window.tsx`).
 
 **Sync status and Cmd+R (TSX side, written, not run).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
 the presence of `lastFailure` or `paused` changes: a quiet delta (`running`, not `busy`) causes no read, and a commit comes through `onChange`. The "syncing"
@@ -1000,9 +1001,10 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
 - **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
-  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. The status ID and the status category
-  stay the synced ones, so a card never changes lane for a pending, unclear or waiting status, and the lanes, limits, totals, points, epic progress and blocked states use synced values.
-  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee.
+  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. An open move or rank is only words too
+  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. The status ID and the status category
+  stay the synced ones, so a card never changes lane or group for a pending, unclear or waiting change, and the lanes, limits, totals, points, counts, epic progress and blocked states use synced values.
+  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee. Moves never reach quick find, the Issues view or the timeline.
 
 ### The outbox
 
@@ -1084,12 +1086,17 @@ too soon; "done" never depends on that wait.
 
 ### Display: one function, every reader (`overlay.rs`)
 
-`Overlay` is built from the open changes of the current site and account (`pending::show`). The engine sets it on
+`Overlay` is built from the open changes of the current site and account (`pending::show` for status and
+assignee, raw per-issue move entries for 8.4). The engine sets it on
 the issue `Store` (`Store::set_overlay`), so each reader calls it without a new parameter. A pending or unclear
 status keeps the SYNCED category when it leads to `done`: the issue is not hidden and no issue it blocks looks
 unblocked before Jira confirms. The blocked markers are always worked out from synced values. Rejected, not made
 and not sent changes show the synced value and keep their message until dismissed. Rows and the pane say
 "Pending" or "Unclear" in words (`ViewRow.warning` and `name`, the `Status` and `Assignee` properties).
+Move entries carry the board, the places and the part times; the board view (`agile::pending::apply`, with the
+board's sprint names and this board's `synced_at` from the same snapshot) turns them into words. A `Done` move
+shows until a read of THIS board that started after the part's request ended is saved; a failed or partial read
+never moves `synced_at`, and another board's read writes another row, so neither can end the words.
 
 | Reader | Uses the pending value? | How |
 | --- | --- | --- |
@@ -1099,8 +1106,8 @@ and not sent changes show the synced value and keep their message until dismisse
 | `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
 | Details pane (`Engine::read_details`) | status and assignee properties, with words | `apply_details` |
-| Quick find, remote search | not connected to the store yet (story 6): must call the overlay when it is | none |
-| Board readers (`store/boards`) | no: boards read `board_issues` (owned by story 7.1); a board save has its own `updated` guard | none |
+| Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
@@ -1135,7 +1142,11 @@ restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
 A group after one that is not completely `Done` is held (`gate_groups`): it is saved `NotSent` and never sent,
 because its anchor would not be certain. A `Retry-After` sets the shared hold and a 401 pauses (`write_result_
 effects`), and the later groups are then not sent. Nothing is retried, sent twice or sent by itself: a
-`Sending` row becomes `Unclear` at the next start and only a READ (the check below) can settle it.
+`Sending` row becomes `Unclear` at the next start and only a READ (the check below) can settle it. A
+check runs that SAME recovery first, under the SAME write lock, before it looks at the row: with the lock
+held no live process sends, so a leftover `Sending` row belongs to a process that is gone. It only changes
+rows, never sends, and a check whose lock is taken refuses with the "busy" words instead of calling a change
+that may still be going out "not known" (that would hide a change that is about to land).
 
 A saved move that cannot be read (field `move`) may hold ANY issue, because the row names only its first
 issue: it stops every new move, with words, before any read or request. A status, assignee or comment row that
@@ -1167,7 +1178,9 @@ place and not in the target is `NotMade`, only after the same 60 s; anything els
 missing) stays `Unclear`. A change of ORDER only is proved only by a complete list that shows exactly the
 wanted order next to the anchor: the place proves nothing and the answer is never `NotMade`, because other
 people change orders. A place move with an anchor is done by its place, and the message says the order was not
-checked. Closing an unclear move needs the same warning (`close_all_unclear`). A move never goes through
+checked. Closing an unclear move needs the same warning (`close_all_unclear`). A `Done` part still waits for a board
+read that started after the check (`pending::move_still_showing`), so a check ends the guard only once the
+board has read again; a `NotMade` or a close ends it at once. A move never goes through
 `check_change`'s part-0 path or `apply_verdict`: `check_change` hands a move to `check_move` before it.
 
 **After a move with a `Done` issue**, the board is asked to be read again with the existing
@@ -1185,7 +1198,53 @@ sends the chosen one, with the same checks. It is a read only.
 The outbox format gained one field for a move (`board` in `store/outbox/codec.rs`). A move row saved without
 it is not restored, and is kept and never sent; the app never wrote one, so no migration was added.
 
-**Not done:** the screens, what boards show for an open move, an end-to-end scenario, and running any of it.
+**What boards show for an open move (Rust half, written, not run).** Planning rows (`BoardRow.move_note`) and
+Sprint cards (`BoardCard.move_note`) carry the words, and the screen reader names hold the same string. The wire
+adds one call for TSX logic: `planningMove` (a sync `Session` member, from memory, in
+`agile_view/planning_move.rs`) takes the prepared number, the revision, the selected row IDs and what to do
+(`up`, `down`, `first`, `last`, or a target `place`) and returns either an `IssueMoveRequest` for `moveIssues`
+or ready words that say why not. It uses the full synced order of the group, INCLUDING rows that filters or
+closed groups hide; every chosen row must still be VISIBLE, or the whole move is refused and nothing is sent
+for the rest. Several issues move as one block in their synced order; hidden issues stay where they are. For
+`up` and `down` the anchor is always a visible issue outside the block; `first` and `last` use the full order,
+so their anchor can be hidden; a place move carries no anchor (it lands at the end of the target group). While
+ANY move of an issue on the board is still open (saved, sending, unclear, or done and still waiting, per
+`Assembled::move_waiting` from the same overlay entries as the words), a rank that would build on its order
+is refused, and so is a place move of a waiting issue. The refusal NAMES what ends it: an `Unclear` or
+`Partial` part is never ended by a sync, so the words say to check or close that change (in the issue's
+changes, the open-changes list, or the move result's own actions); a `Saved`, `Sending` or `Done` part says
+to wait for the next sync, and unclear words win when both kinds block. `Assembled::move_waiting` covers
+every issue the overlay names for the board, not only the saved ones: a move of a member that Jira says is
+not available still makes its group's order unknown. Each
+Planning group carries its exact `place` (`backlog` or `sprint-<ID>`) for `from_places` and `to_place` (every
+Planning group is active, future or backlog, so every group can be a target and none is closed), and each
+Sprint lane carries its `status_ids` for `columnMoves`; for a column move TSX sends the issue with the lane's
+`status_ids` to `columnMoves` and runs the chosen entry with `changeStatus` and the same list number.
+A `Done` move row is pruned like a `Done` status change (after a week, once `needed_for_display` is false for its
+board), and a terminal message lives until dismissed; nothing else drops an open move.
+
+**Not done:** running any of it. Planning has its selection, keys, "Move to…" menu, send path (one request at a
+time, the summary as words, the boards read again), move results with check/close/dismiss by local ID, and the
+thrown-error banner; Sprint has "Move to column…" (column, then Rust's list, then the choice, sent with
+`changeStatus`); the `boards-moves` end-to-end scenario ranks a row and moves a card on the mock. All written,
+not run.
+
+**The TSX half of a move's lock and result (story 8.4, written, not run).** A move result and a thrown error
+belong to the board the move was built for: they show only on that board and are kept when the person switches
+away and back. A new answer replaces the board's results that are not unclear. An unclear result stays until the
+person dismisses it, or until a later `done` move and a fresh read show that its change is settled (`move-result.ts`).
+An answer that comes after the status, assignee or column menu closed is always said in the notice; for an unclear
+one, the words also say that the list of open changes has it (`answeredLate`). One press sends at most one request. After
+an answer, moves stay locked until a prepared read that STARTED after the answer arrives; a read that started
+BEFORE the send is dropped or ignored for the lock even if it ends after the answer, because it was prepared
+from the old order (`readStarts`/`rereadFrom` in `planning-state.ts`). A failed read keeps the old rows, says
+why in `readError` and offers "Refresh this board"; a later change event, that refresh or a return to the view
+asks again, and only a good, newer read unlocks. While a move is locked or being sent, every move action is
+disabled, so the keyboard, the mouse and the palette agree. The result's check, close and dismiss are actions
+(`plan.resultCheck`, `plan.resultClose`, `plan.resultDismiss`, no keys) that act on its local change ID through
+`changes.check`, `changes.close` and `changes.dismiss`, from any of its issues and from the open-changes list;
+closing still asks Rust's warning first. A column menu with no open session says so, and a choice pressed while
+another is being sent says that a change is being sent.
 
 ## Reference code in ghit
 

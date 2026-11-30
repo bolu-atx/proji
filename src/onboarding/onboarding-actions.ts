@@ -18,6 +18,7 @@ export function onboardingActions(onboarding: Onboarding): Action[] {
       group: "Setup",
       keys: ["escape"],
       contexts: ["dialog"],
+      when: "always",
       enabled: () => onboarding.canGoBack(),
       run: () => onboarding.back(),
     },

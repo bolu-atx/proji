@@ -42,9 +42,12 @@ test("board 11 of the full fixture is saved with its sprints, its order, its est
   expect(line(app, "Board 11 estimates:")).toBe(
     "Board 11 estimates: 20016:value:5 20018:value:2 20022:value:3 20028:value:5 20037:value:5 20026:value:3 20038:value:2 20023:value:2.5 20029:value:2 20017:value:1 20025:unknown:- 20060:value:1 20052:value:5 20040:value:3 40006:value:2 20061:value:2 20030:value:3 20039:value:8 20024:value:0 20026:value:3 20025:unknown:- 20044:value:1 20073:unknown:- 20013:value:8 20017:value:1 20027:none:- 20072:unknown:- 20012:unknown:- 20042:none:- 20045:value:1 20041:value:2 20009:value:1 20008:value:3 20067:unknown:- 20068:unknown:- 20069:unknown:- 20070:value:0.5 20071:unknown:- 20075:value:3 20031:value:1 20033:unknown:- 20034:unknown:- 20035:unknown:- 20036:unknown:-",
   );
-  // The board issues of this board, by ID. WEB-6 (40006) and APP-12 (20012, closed long ago) are for the board only.
+  // The board issues of this board, by ID: the list members, and their parents up the chain
+  // (`issues_and_links` walks parents). APP-1 to APP-5 are synced parents of listed issues, WEB-1
+  // (40001) is their context parent, and 49999 is the unavailable parent stub of APP-9. WEB-6
+  // (40006) and APP-12 (20012, closed long ago) are for the board only.
   expect(line(app, "Board 11 issues:")).toBe(
-    "Board 11 issues: 20008:synced 20009:synced 20012:board 20013:synced 20016:synced 20017:synced 20018:synced 20022:synced 20023:synced 20024:synced 20025:synced 20026:synced 20027:synced 20028:synced 20029:synced 20030:synced 20031:synced 20033:synced 20034:synced 20035:synced 20036:synced 20037:synced 20038:synced 20039:synced 20040:synced 20041:synced 20042:synced 20044:synced 20045:synced 20052:synced 20060:synced 20061:synced 20067:synced 20068:synced 20069:synced 20070:synced 20071:synced 20072:synced 20073:synced 20075:synced 40006:board",
+    "Board 11 issues: 20001:synced 20002:synced 20003:synced 20004:synced 20005:synced 20008:synced 20009:synced 20012:board 20013:synced 20016:synced 20017:synced 20018:synced 20022:synced 20023:synced 20024:synced 20025:synced 20026:synced 20027:synced 20028:synced 20029:synced 20030:synced 20031:synced 20033:synced 20034:synced 20035:synced 20036:synced 20037:synced 20038:synced 20039:synced 20040:synced 20041:synced 20042:synced 20044:synced 20045:synced 20052:synced 20060:synced 20061:synced 20067:synced 20068:synced 20069:synced 20070:synced 20071:synced 20072:synced 20073:synced 20075:synced 40001:context 40006:board 49999:board",
   );
   // The board issues are in no other view: a reload still has the 375 rows of the sync.
   await app.press("id:reload");

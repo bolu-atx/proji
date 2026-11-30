@@ -11,8 +11,15 @@
 // - Jira is searched only when the person asks (`searchJira`, a row, or its key), never while typing. The next
 //   page loads only on `moreJira`. Typing, closing the window or searching again cancels the old search (Rust
 //   keeps the page token: TSX has only a search number). A late answer is dropped by `jiraSeq`.
-// - Choosing a row returns a function that the window runs AFTER it closed and the focus came back
+// - Choosing a row hands a function to the window, which runs it AFTER it closed and the focus came back
 //   (`choose`), like the palette does.
+// - The rows on screen can be older than the text: after typing, the old rows stay until the answer (`shownText`
+//   is the text of the rows). A choice made in that time never acts on an old row. Enter on an issue row WAITS for
+//   the answer to the newest text, then opens the row that is highlighted THEN, once. Typing again, closing, an
+//   error, an answer with no issue row, or the window opening again cancels it. "Search Jira" and "Load more" are
+//   never started by a waiting choice: a row that shows them while the rows are old does nothing. A press on a row
+//   that is not the highlighted one opens that row only if it is still in the new rows. Copy and Open in Jira
+//   have no target while the rows are old.
 
 import { batch, computed, signal, untracked } from "nsh";
 import type { CommandItem, CommandRef } from "nsh/base";
@@ -56,6 +63,8 @@ export function createFind(options: {
   const jiraBusy = signal(false);
   const jiraNote = signal<string | null>(null);
   const highlighted = signal<string | null>(null);
+  /** The text that the rows in `read` answered. Not the text that is typed now, while an ask runs. */
+  const shownText = signal<string | null>(null);
 
   let seq = 0; // the newest ask of the saved issues
   let jiraSeq = 0; // the newest request to Jira
@@ -64,6 +73,9 @@ export function createFind(options: {
   /** The last cancel. A new search waits for it: Rust could run them in the other order and forget the new search. */
   let cancelling: Promise<void> = Promise.resolve();
   let command: CommandRef | null = null;
+  /** A choice that waits for the rows of the newest text. `follow`: it was the highlighted row, so the row highlighted then is meant. */
+  let waiting: { id: string; follow: boolean; accept: (later: () => void) => void } | null = null;
+  const fresh = () => untracked(shownText) === untracked(text);
 
   const rowsById = computed(() => new Map((read()?.rows ?? []).map((row) => [row.id, row] as const)));
   const jiraById = computed(() => new Map((jira()?.rows ?? []).map((row) => [row.id, row] as const)));
@@ -87,7 +99,7 @@ export function createFind(options: {
   /** The row that is highlighted, if it is an issue (saved or from Jira). */
   const current = computed<{ id: string; key: string; saved: boolean; jira: boolean } | null>(() => {
     const id = highlighted();
-    if (id === null) return null;
+    if (id === null || shownText() !== text()) return null;
     if (id.startsWith(ISSUE)) {
       const row = rowsById().get(id.slice(ISSUE.length));
       return row === undefined ? null : { id: row.id, key: row.key, saved: true, jira: false };
@@ -128,22 +140,39 @@ export function createFind(options: {
         shownRevision = answer.revision;
         batch(() => {
           read.set(answer);
+          shownText.set(wanted);
           error.set(null);
           loading.set(false);
         });
         keep(keepId);
+        settleWaiting();
         const section = untracked(jira);
         // The saved flags of the Jira rows follow the new revision, by ID, in Rust.
         if (section !== null && !untracked(jiraBusy)) void recheck(section.number);
       },
       (failure) => {
         if (mine !== seq) return;
+        waiting = null; // an error: nothing opens later by surprise
         batch(() => {
           error.set(message(failure));
           loading.set(false);
         });
       },
     );
+  }
+
+  /** The rows now match the typed text: a waiting choice acts on the row that is highlighted after the next frame, once. */
+  function settleWaiting() {
+    const wait = waiting;
+    if (wait === null) return;
+    requestAnimationFrame(() => {
+      if (waiting !== wait || !untracked(open) || !fresh()) return; // cancelled, closed, or the text changed again
+      waiting = null;
+      const target = wait.follow ? untracked(highlighted) : wait.id;
+      if (target === null || target === SEARCH_ROW || target === MORE_ROW || !untracked(items).some((item) => item.id === target)) return;
+      const later = resolve(target);
+      if (later !== null) wait.accept(later);
+    });
   }
 
   async function recheck(number: number) {
@@ -231,6 +260,29 @@ export function createFind(options: {
     }
   }
 
+  /** What a choice of this row does now: starts a Jira search or loads more (and gives null), or gives what to run after the window closed. */
+  function resolve(id: string): (() => void) | null {
+    if (id === SEARCH_ROW) {
+      void searchJira();
+      return null;
+    }
+    if (id === MORE_ROW) {
+      void moreJira();
+      return null;
+    }
+    if (id.startsWith(ISSUE)) {
+      const row = untracked(rowsById).get(id.slice(ISSUE.length));
+      return row === undefined ? null : () => options.openSaved(row.id, row.key);
+    }
+    if (id.startsWith(JIRA)) {
+      const row = untracked(jiraById).get(id.slice(JIRA.length));
+      if (row === undefined) return null;
+      // A saved one opens in the tree, from the saved data. One that is not saved opens only in Jira.
+      return row.saved ? () => options.openSaved(row.id, row.key) : () => options.openInJira(row.key);
+    }
+    return null;
+  }
+
   /** The ids of the rows that can be highlighted, in order. */
   const ids = () => untracked(items).map((item) => item.id);
 
@@ -282,10 +334,12 @@ export function createFind(options: {
     opened() {
       seq++;
       shownRevision = 0;
+      waiting = null;
       batch(() => {
         open.set(true);
         text.set("");
         read.set(null);
+        shownText.set(null);
         error.set(null);
         highlighted.set(null);
       });
@@ -295,16 +349,20 @@ export function createFind(options: {
     /** The window closed: what runs stops, and a late answer is dropped. */
     closed() {
       seq++;
+      waiting = null;
+      command = null; // a kept ref keeps the closed `Command` and its Escape binding alive (docs/nsh.md). The next opening gives a new one.
       batch(() => {
         open.set(false);
         loading.set(false);
         read.set(null);
+        shownText.set(null);
       });
       cancelJira();
     },
     /** The person typed, or Escape cleared the field. New text cancels the Jira search. */
     setText(next: string) {
       if (next === untracked(text)) return;
+      waiting = null;
       text.set(next);
       cancelJira();
       ask(null);
@@ -317,28 +375,16 @@ export function createFind(options: {
     changed() {
       if (untracked(open)) ask(untracked(highlighted));
     },
-    /** A row was chosen. Returns what to run after the window closed, or `null` when the window stays open
-     * (Search Jira, Load more) or the row is not an issue. */
-    choose(id: string): (() => void) | null {
-      if (id === SEARCH_ROW) {
-        void searchJira();
-        return null;
+    /** A row was chosen. `accept` gets what to run after the window closed; it is not called when the window stays open
+     * (Search Jira, Load more), the row is not an issue, or the rows are older than the text and the choice waits or is dropped. */
+    choose(id: string, accept: (later: () => void) => void) {
+      if (!fresh()) {
+        // The rows are older than the text: never act on one of them.
+        if (id.startsWith(ISSUE) || id.startsWith(JIRA)) waiting = { id, follow: id === untracked(highlighted), accept };
+        return;
       }
-      if (id === MORE_ROW) {
-        void moreJira();
-        return null;
-      }
-      if (id.startsWith(ISSUE)) {
-        const row = untracked(rowsById).get(id.slice(ISSUE.length));
-        return row === undefined ? null : () => options.openSaved(row.id, row.key);
-      }
-      if (id.startsWith(JIRA)) {
-        const row = untracked(jiraById).get(id.slice(JIRA.length));
-        if (row === undefined) return null;
-        // A saved one opens in the tree, from the saved data. One that is not saved opens only in Jira.
-        return row.saved ? () => options.openSaved(row.id, row.key) : () => options.openInJira(row.key);
-      }
-      return null;
+      const later = resolve(id);
+      if (later !== null) accept(later);
     },
   };
 }

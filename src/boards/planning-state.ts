@@ -10,8 +10,9 @@
 // builds it (`itemOf`), so only the rows near the screen cost anything, and a scroll event costs nothing here.
 
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, PlanItem, PlanningQuery, PlanningRead } from "jira";
+import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, MoveAnswer, PlanItem, PlanningMoveKind, PlanningQuery, PlanningRead } from "jira";
 
+import { unknownResult } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDetails } from "../issues/details-state";
@@ -23,6 +24,11 @@ import { createScrollHooks } from "../issues/scroll-hooks";
 import { createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
+import { LABELS_MIN_WIDTH } from "../issues/sizes";
+import { addMoveResult, canClearMoveResult, isUnclear } from "./move-result";
+
+/** A move inside the rows' own group. */
+export type RankKind = Exclude<PlanningMoveKind, "place">;
 import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -35,6 +41,46 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const selectedId = signal<string | null>(null);
   const selectedIssue = signal<string | null>(null);
   const filterOpen = signal(false);
+  /** The rows chosen for a move: row IDs, never positions. Rows that are gone are dropped on the next read, never replaced. */
+  const selection = signal<string[]>([]);
+  /** The "Move to…" menu. */
+  const moveMenu = signal(false);
+  /** The width of the list, in points. */
+  const listWidth = signal(0);
+  /** The thrown error of a move, for the BOARD it was sent from, until the person dismisses it. A
+   * move belongs to the board it was built for: its error never shows as another board's. */
+  const moveErrors = signal<Record<number, string>>({});
+  /** The last move answer that was not all done, for the BOARD it was sent from: Rust's summary and
+   * each issue's words, until the person dismisses them. A `done` answer clears that board's entry,
+   * unless an older banner is still about an unclear change, and only says its summary. A board
+   * switch keeps it (the newest one for each board), and it shows only on its own board. */
+  const moveResults = signal<Record<number, readonly MoveAnswer[]>>({});
+  /** One press sends at most one request: while a move runs, no second one starts. A signal, so
+   * that every enabled check, button and palette row follows it (the keyboard, the mouse and the
+   * palette then agree that the move actions are off). */
+  const moving = signal(false);
+  /** True from the send to the end of its answer. Nothing else resets it, not even a board switch. */
+  let sending = false;
+  /** A move was answered: `moving` stays true until a prepared read that STARTED after the answer
+   * arrives (point 4), so `planningMove` cannot build a second request from the old order. */
+  let awaitingReread = false;
+  /** The number of prepared reads that have STARTED, and the one being accepted (`thisReadStart`).
+   * A move unlocks only on a read whose start is newer than `rereadFrom`: a read that started
+   * BEFORE the send, even one that ends after the answer, was prepared from the old order and must
+   * never unlock a move. */
+  let readStarts = 0;
+  let thisReadStart = 0;
+  let rereadFrom = 0;
+  /** What the "Move to…" menu opened with: the row IDs, their group, the board ID and the list of
+   * targets. The choice sends exactly these rows, never fewer. Declared here so the board-switch
+   * effect above can drop it. */
+  interface MoveSnapshot {
+    rows: string[];
+    group: string;
+    board: number;
+    targets: { place: string; title: string }[];
+  }
+  let moveSnapshot: MoveSnapshot | null = null;
   const scroll = { track: createScrollTrack(), hooks: createScrollHooks() };
   const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "planning" };
   const session = () => issues.session();
@@ -50,6 +96,42 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const saved = computed(() => choice.choicesOf(board()));
   const filters = computed<Filters>(() => saved().planningFilters);
   const collapsed = computed<string[]>(() => saved().closed);
+  /** The move error of the board on screen, or `null`. */
+  const moveError = (): string | null => {
+    const id = board();
+    return id === null ? null : (moveErrors()[id] ?? null);
+  };
+  /** The move results of the board on screen, the newest first (`addMoveResult` has the rule). */
+  const results = (): readonly MoveAnswer[] => {
+    const id = board();
+    return id === null ? [] : (moveResults()[id] ?? []);
+  };
+  /** A done move clears the board's results, except the ones that are unclear: each stays until
+   * the person dismisses it or its change is no longer unclear. When the open changes are not
+   * known, they stay too. */
+  async function clearDoneMoveResult(id: number) {
+    setMoveResults(id, (kept) => kept.filter(isUnclear));
+    const open = untracked(session);
+    for (const old of untracked(moveResults)[id] ?? []) {
+      if (!old.localId || open === null || !(await canClearMoveResult(old.localId, () => open.readChanges("")))) continue;
+      if (closed) return;
+      // By the object: a newer result that came while the read ran stays.
+      setMoveResults(id, (kept) => kept.filter((one) => one !== old));
+    }
+  }
+  /** Changes the results of one board; other boards keep theirs. */
+  function setMoveResults(id: number, change: (kept: readonly MoveAnswer[]) => readonly MoveAnswer[]) {
+    moveResults.update((all) => ({ ...all, [id]: change(all[id] ?? []) }));
+  }
+  /** The same for the thrown-error message. */
+  function setMoveError(id: number, text: string | null) {
+    moveErrors.update((all) => {
+      const next = { ...all };
+      if (text === null) delete next[id];
+      else next[id] = text;
+      return next;
+    });
+  }
   const indexOf = (id: string | null): number | null => {
     const items = untracked(read)?.items;
     const at = id === null || items === undefined ? -1 : items.indexOf(id);
@@ -58,14 +140,16 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
 
   // ---- reading ----------------------------------------------------------------------------------
 
-  const query = (): PlanningQuery =>
-    untracked(() => ({
+  const query = (): PlanningQuery => {
+    thisReadStart = ++readStarts;
+    return untracked(() => ({
       board: board() ?? 0,
       filters: filters(),
       collapsed: collapsed(),
       selected: selectedId(),
       selectedIndex: indexOf(selectedId()),
     }));
+  };
 
   function apply(result: PlanningRead, ask: PlanningQuery) {
     batch(() => {
@@ -77,6 +161,10 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
         selectedId.set(result.selected ?? null);
         selectedIssue.set(result.selectedIssue ?? null);
       }
+      // Rows that are gone are dropped from the move selection, never replaced by others.
+      const keep = new Set(result.items);
+      const next = untracked(selection).filter((id) => keep.has(id));
+      if (next.length !== untracked(selection).length) selection.set(next);
     });
     clearTimeout(dayTimer);
     dayTimer = setTimeout(() => reader.request(), Math.min(MAX_TIMER_MS, Math.max(1000, result.dayEndsInMs + 500)));
@@ -99,20 +187,30 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     },
     accept: async (result, ask, current) => {
       await scroll.hooks.preserveAnchor(() => apply(result, ask), current);
+      // Only a read that STARTED after the move's answer may unlock moves: a read that started
+      // before the send can end after the answer and still hold the old order.
+      if (awaitingReread && thisReadStart > rereadFrom) {
+        awaitingReread = false;
+        moving.set(false);
+      }
       if (scrollToSelection && current()) {
         scrollToSelection = false;
         void scroll.hooks.reveal(untracked(selectedId));
       }
     },
     failed: (text) => {
-      readError.set(text);
+      // The old rows stay on screen. A move that waits for a newer read stays locked, and only a
+      // good, newer read unlocks it: say why in the words that already show a failed read.
+      readError.set(moving() || awaitingReread ? `${text} Moves stay locked until this board is read again: refresh this board to try again.` : text);
       loading.set(false);
     },
   });
 
-  function request() {
-    if (untracked(board) === null || session() === null) return;
+  /** Asks for a new prepared read. True when one was really asked for (so `accept` will run). */
+  function request(): boolean {
+    if (untracked(board) === null || session() === null) return false;
     reader.request();
+    return true;
   }
 
   // The data is prepared when Planning is on screen and the board is chosen, and again after a change that came while it was not.
@@ -130,11 +228,21 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
           read.set(null);
           selectedId.set(null);
           selectedIssue.set(null);
+          selection.set([]);
+          moveMenu.set(false);
           loading.set(true);
         });
+        // The rows and the targets belong to the old board: drop them, so no choice can send them.
+        // An ANSWERED move no longer blocks this board. A move that is still being sent does.
+        // The move results and errors belong to the board they were sent from: they stay, and show
+        // again when that board is back.
+        moveSnapshot = null;
+        moving.set(sending);
+        awaitingReread = false;
       }
       if (!on || !ready) return;
-      if (read() === null || dirty) {
+      // A failed read keeps the old rows: retry it when the view comes back and a move waits for it.
+      if (read() === null || dirty || (readError() !== null && awaitingReread)) {
         dirty = false;
         request();
       }
@@ -190,6 +298,176 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     if (decided.toggle !== null && decided.toggle !== undefined) setOpen(decided.toggle.id, decided.toggle.open);
     if (decided.select !== null && decided.select !== undefined) selectAndShow(decided.select);
   }
+  // ---- move selection and moves (story 8.4) ---------------------------------------------------------
+
+  /** Whether a row is chosen for a move. */
+  const isSelected = (id: string): boolean => selection().includes(id);
+  /** The rows a move acts on: the selection, or the highlighted row. IDs only, never positions.
+   * Nothing is filtered out here: a chosen row that cannot move refuses the whole request with
+   * ready words, so a move never sends fewer rows than were chosen. This, `isMoveRow`, `canMove`, `canMoveTo`,
+   * `canToggleSelect` and `moveTargets` read signals WITH tracking: the button and the hints follow them. */
+  function moveCandidates(): string[] {
+    const now = read();
+    if (now === null) return [];
+    const kept = new Set(now.items);
+    const highlighted = selectedId();
+    const use = selection().filter((id) => kept.has(id));
+    const rows = use.length > 0 ? use : highlighted === null ? [] : [highlighted];
+    return rows.filter((id) => kept.has(id));
+  }
+  /** True for an issue row (not a group header or an empty sentence). An unavailable row counts:
+   * choosing it refuses with words instead of sending without it. */
+  const isMoveRow = (id: string): boolean => {
+    const item = session()?.planningItem(id);
+    return item?.row !== null && item?.row !== undefined;
+  };
+  /** The group of the chosen rows, or `null` when they hold more than one or none. */
+  const candidateGroup = (): string | null => {
+    const groups = [...new Set(moveCandidates().map((id) => id.split("/")[0]))];
+    return groups.length === 1 ? (groups[0] ?? null) : null;
+  };
+  /** Adds the highlighted row to the move selection, or removes it. Only rows that are saved can
+   * be chosen: an unavailable row is refused. A row of another group starts a new selection: one
+   * move holds one group. */
+  function toggleSelect() {
+    // A move is locked or being sent: the keyboard, the palette and the row's own control all
+    // refuse, so nothing changes the rows that the next move would use.
+    if (moving()) return;
+    const id = untracked(selectedId);
+    const open = untracked(session);
+    if (id === null || open === null) return;
+    const row = open.planningItem(id)?.row;
+    if (row === null || row === undefined || row.unavailable) return;
+    const group = id.split("/")[0];
+    const kept = untracked(selection);
+    if (kept.length > 0 && kept[0]!.split("/")[0] !== group) {
+      selection.set([id]);
+      return;
+    }
+    selection.set(kept.includes(id) ? kept.filter((one) => one !== id) : [...kept, id]);
+  }
+  const canToggleSelect = (): boolean => {
+    if (moving()) return false;
+    const id = selectedId();
+    const open = session();
+    if (id === null || open === null) return false;
+    const row = open.planningItem(id)?.row;
+    return row !== null && row !== undefined && !row.unavailable;
+  };
+  /** One press sends at most one request: while a move runs, no second one starts. `savedRows`
+   * sends exactly those rows (the "Move to…" choice); otherwise the selection or the highlighted
+   * row. After any answer the boards read again through the existing path (`request`). */
+  async function runMove(kind: PlanningMoveKind, toPlace?: string, savedRows?: string[]) {
+    if (moving()) return;
+    const now = untracked(read);
+    const open = untracked(session);
+    if (now === null || open === null) return;
+    // The rows chosen then, with the prepared number and the revision of NOW: Rust refuses them
+    // all when one is gone, so fewer rows are never sent.
+    const rows = savedRows ?? moveCandidates();
+    if (rows.length === 0) return;
+    const available = open.changesAvailable();
+    if (!available.available) {
+      choice.say(available.text ?? "Changes to Jira are not available here.");
+      return;
+    }
+    const built = open.planningMove({ prepared: now.prepared, revision: now.revision, rows, kind, toPlace: toPlace ?? null });
+    if (built.stale) {
+      choice.say(`${built.title}. ${built.whatToDo}`);
+      request();
+      return;
+    }
+    if (built.request === null || built.request === undefined) {
+      choice.say(`${built.title}. ${built.whatToDo}`);
+      return;
+    }
+    moving.set(true);
+    sending = true;
+    // The board this move was built for: its answer, result and error belong to it, never to a
+    // board the person switched to while it ran.
+    const sentBoard = now.screen.board;
+    try {
+      const answer = await open.moveIssues(built.request);
+      // The answer shows at once: the refresh below can take seconds. When every issue moved, the
+      // summary is enough. Otherwise the summary and each issue's words show in the results until
+      // the person dismisses them; the change itself is found from any of its issues and from the
+      // list of open changes, by its local ID.
+      if (!closed) {
+        // No answer ever hides an older move of this board that is still unclear.
+        if (answer.outcome === "done") await clearDoneMoveResult(sentBoard);
+        else setMoveResults(sentBoard, (kept) => addMoveResult(kept, answer));
+        choice.say(answer.summary);
+      }
+      if (answer.outcome === "done" || answer.outcome === "partial") {
+        // The existing board refresh: a read of this board only, never a write. It brings the new
+        // words. It says its own sentence first, and the answer is said after, so a failed refresh
+        // never hides the answer. Only the board that moved refreshes: another chosen board reads
+        // through the change event.
+        if (untracked(board) === sentBoard) await choice.controls.refresh();
+      }
+      // `closed` only skips what is Planning's own: the notice and the new prepare. Other views
+      // read again through the engine's change event, which the sent move fires.
+      if (!closed) choice.say(answer.summary);
+    } catch (error) {
+      // A thrown error may come AFTER the request was sent: the result is not known, and proji
+      // will not send it again, so there is nothing to offer. The message stays for its board
+      // until the person dismisses it: no read clears it.
+      if (!closed) {
+        const text = unknownResult(error);
+        setMoveError(sentBoard, text);
+        choice.say(text);
+      }
+    } finally {
+      sending = false;
+      // `moving` stays true until a prepared read that STARTED after this answer arrives (see
+      // `accept`): a second press cannot build another request from the old order, also after a
+      // late answer, and an older read that ends after it never unlocks it.
+      rereadFrom = readStarts;
+      awaitingReread = !closed && request();
+      if (!awaitingReread) moving.set(false);
+    }
+  }
+  /** The other groups of this board, for "Move to…": Rust's place text and titles. Every Planning
+   * group (active sprints, future sprints, the backlog) can be a target: none is a closed sprint.
+   * While the menu is open the targets it opened with show, even if the board changed behind it. */
+  function moveTargets(): { place: string; title: string }[] {
+    const now = read();
+    const open = session();
+    if (now === null || open === null) return [];
+    const snap = moveSnapshot;
+    if (moveMenu() && snap !== null && snap.board === board()) return snap.targets;
+    const here = candidateGroup();
+    const targets: { place: string; title: string }[] = [];
+    for (const id of now.groups) {
+      const item = open.planningItem(id);
+      const group = item?.group;
+      if (group === null || group === undefined) continue;
+      if (here !== null && group.id === here) continue;
+      targets.push({ place: group.place, title: group.title });
+    }
+    return targets;
+  }
+  const canMove = (): boolean => {
+    if (moving()) return false;
+    const rows = moveCandidates();
+    return rows.length > 0 && rows.every(isMoveRow);
+  };
+  const canMoveTo = (): boolean => {
+    if (moving()) return false;
+    const rows = moveCandidates();
+    return rows.length > 0 && rows.every(isMoveRow) && candidateGroup() !== null; // also with no other group: the menu has the moves inside the group
+  };
+
+  /** Whether a result's change can be checked or closed now: it is unclear and nothing works on it. */
+  const resultReady = (result: MoveAnswer): boolean => {
+    const changes = issues.changes();
+    return result.localId != null && changes !== null && isUnclear(result) && !changes.busy().includes(result.localId);
+  };
+  /** The result that the check and close actions act on: the first one on screen that can be. */
+  const readyResult = (): MoveAnswer | undefined => results().find(resultReady);
+  /** A result to dismiss: the banner shows one for this board (also one with no change). */
+  const canResultDismiss = (): boolean => moveError() !== null || results().length > 0;
+
   /** Where an issue's row is among the rows that show now: its item ID, or `null`. */
   const locate = (issue: string): string | null => stepRequest("locate", issue)?.select ?? null;
   function selectIfShown(issue: string): boolean {
@@ -247,7 +525,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       return open.planningChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : choice.layer()));
+  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: [] } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
@@ -312,8 +590,86 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       shown.record();
       focus.details();
     },
-    closeDetails: () => focus.main(),
+    /** Esc clears the move selection first, then goes back to the list. It never dismisses the words for an unknown result. */
+    closeDetails() {
+      if (untracked(selection).length > 0) {
+        selection.set([]);
+        return;
+      }
+      focus.main();
+    },
     showMain: () => focus.main(),
+    /** Moves the rows up, down, to the top or to the bottom of their group. */
+    moveUp: () => void runMove("up"),
+    moveDown: () => void runMove("down"),
+    moveFirst: () => void runMove("first"),
+    moveLast: () => void runMove("last"),
+    /** The four moves inside the group, from the menu: with the rows that it opened with, like a choice of a group. */
+    moveInGroup(kind: RankKind) {
+      const snap = moveSnapshot;
+      moveMenu.set(false);
+      moveSnapshot = null;
+      focus.main(); // the menu's button is off while the move is sent, so it cannot keep the focus
+      if (snap === null || snap.board !== untracked(board)) return;
+      void runMove(kind, undefined, snap.rows);
+    },
+    /** Reads the board's rows again (after "Refresh this board": it may bring no change event). */
+    reread: () => void request(),
+    /** Opens the "Move to…" menu. It saves the row IDs, their group, the board ID and the list
+     * of targets: the choice sends exactly these rows, even if the highlight, the filters, the
+     * board or the data changed behind the menu. */
+    openMoveTo() {
+      if (!canMoveTo()) return;
+      const group = candidateGroup();
+      const id = untracked(board);
+      if (group === null || id === null) return;
+      moveSnapshot = { rows: moveCandidates(), group, board: id, targets: moveTargets() };
+      moveMenu.set(true);
+    },
+    /** Closes the "Move to…" menu and moves the keyboard focus to the main area. */
+    closeMoveTo() {
+      if (!untracked(moveMenu)) return;
+      moveMenu.set(false);
+      moveSnapshot = null;
+      focus.main();
+    },
+    /** Moves the saved rows to another group. A choice for another board, or for a place that was
+     * not a target when the menu opened, closes the menu and sends nothing. */
+    moveToPlace: (place: string) => {
+      const snap = moveSnapshot;
+      moveMenu.set(false);
+      moveSnapshot = null;
+      focus.main();
+      if (snap === null || snap.board !== untracked(board)) return;
+      if (!snap.targets.some((target) => target.place === place)) return;
+      void runMove("place", place, snap.rows);
+    },
+    /** Dismisses the thrown-error message of this board. Only this does: no read clears it. */
+    dismissMoveError() {
+      const id = untracked(board);
+      if (id !== null) setMoveError(id, null);
+      focus.main();
+    },
+    /** Checks a result's change again, by its local ID. A button gives its own result. For the action:
+     * the first result on screen that can be checked. */
+    resultCheck(result = untracked(readyResult)) {
+      if (result?.localId != null) issues.changes()?.controls.check(result.localId);
+    },
+    /** The same for closing without checking: Rust's warning and a yes, never skipped. */
+    resultClose(result = untracked(readyResult)) {
+      if (result?.localId != null) issues.changes()?.controls.askClose(result.localId);
+    },
+    /** Dismisses a result and the message of its change (for the action: the first on screen). Only this and a
+     * settled change remove an unclear result: no read does. */
+    resultDismiss(one?: MoveAnswer) {
+      if (one === undefined && untracked(moveError) !== null) return controls.dismissMoveError(); // it is above the results
+      const result = one ?? untracked(results)[0];
+      const id = untracked(board);
+      if (id === null || result === undefined) return;
+      if (result.localId != null) issues.changes()?.controls.dismiss(result.localId);
+      setMoveResults(id, (kept) => kept.filter((one) => one !== result));
+      focus.main();
+    },
     /** The epic of the sidebar: filters by it (a second press removes it). `null` is "All epics". */
     chooseEpic(filter: string | null) {
       const now = untracked(filters);
@@ -332,6 +688,29 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     choice,
     selectedId: selectedId as () => string | null,
     selectedIssue: selectedIssue as () => string | null,
+    /** The rows chosen for a move. */
+    selection: selection as () => string[],
+    /** Whether a row is chosen for a move. */
+    isSelected,
+    toggleSelect,
+    canToggleSelect,
+    /** Whether a rank move can start on the rows. */
+    canMove,
+    /** Whether moves are locked (a move is being sent, or waits for a newer read). */
+    movesLocked: () => moving(),
+    canMoveTo,
+    /** The move results of this board, the newest first, until the person dismisses them. */
+    results,
+    resultReady,
+    canResultCheck: () => readyResult() !== undefined,
+    canResultClose: () => readyResult() !== undefined,
+    canResultDismiss,
+    /** The other groups of this board, for "Move to…". */
+    moveTargets,
+    moveMenu: moveMenu as () => boolean,
+    /** The thrown-error message, until the person dismisses it. */
+    moveError: moveError as () => string | null,
+    dismissMoveError: () => controls.dismissMoveError(),
     itemOf,
     select,
     /** Opens or closes a group by its arrow, and moves the focus to the list. */
@@ -366,6 +745,9 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     canRefresh: () => targetId() !== null,
     refreshTarget,
     selectIfShown,
+    /** The epic column shows only if there is room for the titles too, like the labels in Issues. */
+    epicsShown: computed(() => listWidth() >= LABELS_MIN_WIDTH),
+    setListWidth: (width: number) => listWidth.set(width),
     /** The window carries a selection from another view: it is selected when the first read arrives, if Planning shows it. */
     preselect(issue: string) {
       if (untracked(read) === null) wanted = issue;

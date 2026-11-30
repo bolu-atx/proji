@@ -1,11 +1,10 @@
 // The app rail, with the test app's four views: keyboard, mouse, tooltips with shortcuts, the
-// current view without color, screen readers, and the real app's empty rail. NONE OF THESE TESTS
-// HAVE BEEN RUN. Tooltip tests rely on the keyboard focus showing a tooltip at once (NSH docs for
-// `tooltip`); they are the first to check when the tests run.
+// current view without color, screen readers, and the real app's rail. Tooltip tests rely on the keyboard focus showing a tooltip at once (NSH docs for
+// `tooltip`).
 
 import { expect, test } from "nsh/test";
 
-import { openRealApp } from "../setup/open-app";
+import { openStart, StartClient } from "../start/start-bridge-client";
 
 import { frame, lastRun, LARGE, near, ready, viewName, where, type TestApp } from "./test-driver";
 
@@ -114,14 +113,20 @@ test("the rail's width is the same at 1000x640 and in both themes", async () => 
   }
 });
 
-test("the real app has an empty rail: no views, and Cmd+1 to Cmd+4 do nothing", async () => {
-  const app = await openRealApp("../../App.tsx");
-  await app.waitFor("id:rail");
+test("the app's rail has its four views and then Settings, and each one's key selects it and only it", async () => {
+  const app = await openStart(new StartClient({ stands: [{}] }), { wait: "id:list" });
   expect(app.layout("id:rail")?.width).toBe(64);
-  for (const key of ["mod+1", "mod+2", "mod+3", "mod+4"]) await app.keyboard.press(key);
-  expect(app.storage()).toEqual({});
-  expect(app.accessibility("id:rail")?.children).toEqual([]);
-  expect(app.count("id:hint:view.issues")).toBe(0);
+  const items = [...VIEWS, ["settings", "Settings"]] as const;
+  const keys = ["mod+1", "mod+2", "mod+3", "mod+4", "mod+,"]; // docs/views.md
+  for (const [id, name] of items) expect(app.accessibility(`id:rail:${id}`)?.name).toBe(name);
+  const tops = items.map(([id]) => app.layout(`id:rail:${id}`)!.y);
+  expect([...tops].sort((a, b) => a - b)).toEqual(tops);
+  const selected = () => items.map(([id]) => id).filter((id) => app.accessibility(`id:rail:${id}`)?.selected === true);
+  expect(selected()).toEqual(["issues"]);
+  for (const at of [3, 1, 2, 0, 4]) {
+    await app.keyboard.press(keys[at]!);
+    await app.waitUntil(() => selected().join() === items[at]![0]);
+  }
 });
 
 /** How many texts on screen read like `⌘3`, for each digit. */

@@ -4,7 +4,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { drawing, openProbe, rowNames, press } from "./driver";
+import { drawing, namesInView, openProbe, press } from "./driver";
 
 test("the names stay in place while the dates scroll sideways", async () => {
   const app = await openProbe();
@@ -23,8 +23,10 @@ test("the names stay in place while the dates scroll sideways", async () => {
 
 test("a row's name and its bar stay on the same line when rows close and open", async () => {
   const app = await openProbe();
-  // The first row is APP-100 with 500 children. Closing it removes them; OPS-100 and WEB-100
-  // (issues 10001 and 10002) move to the top, and their names and bars must be level.
+  // The first row is APP-100 with 500 children. Closing it, and then OPS-100 (every parent starts open), removes
+  // their children: OPS-100 and WEB-100 (issues 10001 and 10002) move to the top, and their names and bars must be level.
+  await app.keyboard.press("left");
+  await app.keyboard.press("j");
   await app.keyboard.press("left");
   for (const id of ["10001", "10002"]) {
     const name = app.layout(`id:row-${id}`);
@@ -34,6 +36,7 @@ test("a row's name and its bar stay on the same line when rows close and open", 
     expect(bar?.y).toBe(name?.y);
   }
   // Opening APP-100 again brings its first child (issue 10020) back at row 1: one row lower.
+  await app.keyboard.press("k");
   await app.keyboard.press("right");
   const name = app.layout("id:row-10020");
   const bar = app.layout("id:bar-10020");
@@ -57,17 +60,17 @@ test("the shared layers follow the list between whole rows", async () => {
 test("both approaches show the same rows, at the top and after scrolling", async () => {
   const app = await openProbe();
   expect(drawing(app)).toBe("views drawing");
-  const views = rowNames(app);
+  const views = namesInView(app);
   expect(views.length).toBeGreaterThan(5);
   await app.keyboard.press("v");
   expect(drawing(app)).toBe("canvas drawing");
-  expect(rowNames(app)).toEqual(views);
+  expect(namesInView(app)).toEqual(views);
   // The same rows after a vertical scroll: the canvas reads the same first row the list reports.
   await app.scroll("id:list", 720);
-  const scrolledViews = rowNames(app);
+  const scrolledViews = namesInView(app);
   expect(scrolledViews.length).toBeGreaterThan(5);
   expect(scrolledViews).not.toEqual(views);
   await app.keyboard.press("v");
   expect(drawing(app)).toBe("views drawing");
-  expect(rowNames(app)).toEqual(scrolledViews);
+  expect(namesInView(app)).toEqual(scrolledViews);
 });

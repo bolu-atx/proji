@@ -378,8 +378,18 @@ fn a_failed_result_save_is_unclear_and_nothing_is_ever_sent_again() {
         vec![PendingState::Sending],
         "the file still says Sending"
     );
-    // The next write recovers the orphan (nobody holds the lock) and is refused: it is unclear.
-    let second = change(engine, "10", "21");
+    // The SAME transition again: the first one is already the issue's status, so it is refused before any lock is taken. Nothing is sent
+    // and the row is never made sendable again (it stays `Sending`, or `Unclear` once something recovers it).
+    let same = change(engine, "10", "21");
+    assert_eq!(same.kind, AnswerKind::NotSent);
+    assert_eq!(wire.write_count(), 1, "the same change is never sent again");
+    assert!(matches!(
+        states(&w, engine).as_slice(),
+        [PendingState::Sending] | [PendingState::Unclear]
+    ));
+    // The next write recovers the orphan (nobody holds the lock) and is refused: it is unclear. It asks for another transition, so that
+    // it reaches the lock and the recovery.
+    let second = change(engine, "10", "31");
     assert_eq!(second.kind, AnswerKind::NotSent);
     assert_eq!(wire.write_count(), 1, "never sent again");
     assert_eq!(states(&w, engine), vec![PendingState::Unclear]);

@@ -37,7 +37,10 @@ test("a version with the same name in two projects is two choices, and each show
   const shown = ["WEB-1", "OPS-1020", "OPS-1001", "OPS-1002", "OPS-1003", "OPS-1010"];
   expectRows(app, [...ids(shown), ...ids(["APP-16", "APP-2", "OPS-1004"])], ids(shown));
   await app.press("id:filter-clear");
-  await app.waitFor("id:row:20016", { timeout: 30000 });
+  // Wait for the cleared count, not a row: row 20016 is below the fold in a small window (the list
+  // only builds the rows near the viewport). The match must be exact: "5 of 373 issues" contains
+  // "373 issues" too.
+  await app.waitUntil(() => app.texts().some((text) => text === "373 issues"), { timeout: 30000 });
   expectNoToken(app);
 });
 

@@ -3,7 +3,7 @@
 // real file or a Jira site. Every rule, check and sentence is Rust's (`ext/jira/src/writes_view.rs`,
 // `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls. Written, not run.
 
-import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, MoveAnswer, PeoplePage, WriteAnswer } from "jira";
 
 /** The members of `Session` that the change screens call. */
 export interface ChangesSession {
@@ -15,6 +15,10 @@ export interface ChangesSession {
   readChanges(issueId: string): Promise<ChangesRead>;
   allowedStatusChanges(issueId: string): Promise<AllowedChanges>;
   changeStatus(issueId: string, list: number, changeId: string): Promise<WriteAnswer>;
+  /** Moves or ranks issues on a board, for a local test server only (story 8.4). One answer with a result for each issue. */
+  moveIssues(request: IssueMoveRequest): Promise<MoveAnswer>;
+  /** The status changes that lead one issue into a board column. Send the chosen one with `changeStatus` and the same list number. */
+  columnMoves(issueId: string, statusIds: string[]): Promise<AllowedChanges>;
   searchPeople(issueId: string, query: string, startAt: number): Promise<PeoplePage>;
   assignIssue(issueId: string, accountId: string): Promise<WriteAnswer>;
   assignToMe(issueId: string): Promise<WriteAnswer>;

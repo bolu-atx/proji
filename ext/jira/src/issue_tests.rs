@@ -186,6 +186,21 @@ fn a_sparse_issue_still_maps() {
 }
 
 #[test]
+fn a_whole_number_id_is_text_and_a_fractional_one_is_a_bad_reply() {
+    // `id_of` (issue.rs): "an issue ID from a reply: text or a whole number".
+    let issue = parse_issue(&json!({"id": 1, "key": "P-1"}), None).unwrap();
+    assert_eq!(issue.id, "1");
+    assert_eq!(
+        parse_issue(&json!({"id": 1.5, "key": "P-1"}), None),
+        Err(ApiError::BadReply)
+    );
+    assert_eq!(
+        parse_issue(&json!({"id": "", "key": "P-1"}), None),
+        Err(ApiError::BadReply)
+    );
+}
+
+#[test]
 fn an_issue_without_an_id_or_key_is_a_bad_reply() {
     // Changed from ghit: ghit used the key as the only identity.
     assert_eq!(
@@ -197,7 +212,7 @@ fn an_issue_without_an_id_or_key_is_a_bad_reply() {
         Err(ApiError::BadReply)
     );
     assert_eq!(
-        parse_issue(&json!({"id": 1, "key": "P-1"}), None),
+        parse_issue(&json!({"id": 1.5, "key": "P-1"}), None),
         Err(ApiError::BadReply)
     );
 }

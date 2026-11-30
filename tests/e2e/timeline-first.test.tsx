@@ -9,7 +9,8 @@ test("sync a project with dates, epics and blockers, open the timeline and filte
   const app = await openReal();
   await app.waitFor("id:view-title", { timeout: 60000 });
   await app.keyboard.press("mod+4");
-  await app.waitFor("id:state:choose", { timeout: 120000 });
+  // The projects arrive with the first sync: wait for the button, not just the choose state.
+  await app.waitFor("id:choose:project:10001", { timeout: 120000 });
   await app.press("id:choose:project:10001"); // App Platform
   await app.waitFor("id:row:103", { timeout: 60000 });
   // The tree of the list: APP-1 > APP-2 > APP-3, then APP-4 under OPS-1 (a saved parent, dimmed), and APP-5.
@@ -28,6 +29,8 @@ test("sync a project with dates, epics and blockers, open the timeline and filte
   await app.waitFor("id:filter-types");
   await app.press("label:Epic");
   await app.waitFor("id:filter-choices");
+  // The choices arrive from Rust after the menu settles: wait for the row before pressing it.
+  await app.waitFor("label:APP-1 Faster sync, 3 issues", { timeout: 30000 });
   await app.press("label:APP-1 Faster sync, 3 issues");
   await app.waitUntil(() => !app.shows("id:row:105"), { timeout: 30000 });
   expect(app.shows("id:row:101") && app.shows("id:row:102") && app.shows("id:row:103")).toBe(true);

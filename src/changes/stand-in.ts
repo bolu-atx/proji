@@ -3,7 +3,7 @@
 // value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
 // as text: a call keeps only its length, so a test failure never prints it.
 
-import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, PersonRow, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, MoveAnswer, PeoplePage, PersonRow, WriteAnswer } from "jira";
 
 import type { ChangesSession } from "./session";
 
@@ -12,6 +12,8 @@ export type ChangesCall =
   | { name: "readChanges"; issueId: string }
   | { name: "allowedStatusChanges"; issueId: string }
   | { name: "changeStatus"; issueId: string; list: number; changeId: string }
+  | { name: "moveIssues"; issues: string[]; toPlace: string }
+  | { name: "columnMoves"; issueId: string; statusIds: string[] }
   | { name: "searchPeople"; issueId: string; query: string; startAt: number }
   | { name: "assignIssue"; issueId: string; accountId: string }
   | { name: "assignToMe"; issueId: string }
@@ -28,6 +30,8 @@ export interface ChangesScript {
   available?: ChangesAvailable;
   allowed?: (issueId: string) => AllowedChanges | Promise<AllowedChanges>;
   changeStatus?: (issueId: string, list: number, changeId: string) => WriteAnswer | Promise<WriteAnswer>;
+  moveIssues?: (request: IssueMoveRequest) => MoveAnswer | Promise<MoveAnswer>;
+  columnMoves?: (issueId: string, statusIds: string[]) => AllowedChanges | Promise<AllowedChanges>;
   people?: (issueId: string, query: string, startAt: number) => PeoplePage | Promise<PeoplePage>;
   assign?: (issueId: string, target: string) => WriteAnswer | Promise<WriteAnswer>;
   readDraft?: (issueId: string) => DraftRead | Promise<DraftRead>;
@@ -114,6 +118,42 @@ export function createChangesStandIn(script: ChangesScript = {}) {
       calls.push({ name: "changeStatus", issueId, list, changeId });
       return Promise.resolve(script.changeStatus === undefined ? answer(issueId, "done") : script.changeStatus(issueId, list, changeId));
     },
+    moveIssues(request) {
+      calls.push({ name: "moveIssues", issues: request.issues, toPlace: request.toPlace });
+      if (script.moveIssues !== undefined) return Promise.resolve(script.moveIssues(request));
+      return Promise.resolve({
+        outcome: "done" as const,
+        localId: null,
+        summary: "Issues moved",
+        title: "Issues moved",
+        whatToDo: "Every issue is where you sent it.",
+        screenName: "Issues moved",
+        issues: request.issues.map((issueId) => ({
+          issueId,
+          kind: "done" as const,
+          title: "Moved",
+          whatToDo: "The issue is where you sent it.",
+          screenName: "Issue moved",
+        })),
+        laterNotSent: false,
+        requestsSent: 1,
+        unavailable: false,
+      });
+    },
+    columnMoves(issueId, statusIds) {
+      calls.push({ name: "columnMoves", issueId, statusIds });
+      if (script.columnMoves !== undefined) return Promise.resolve(script.columnMoves(issueId, statusIds));
+      listNo++;
+      return Promise.resolve({
+        issueId,
+        list: listNo,
+        currentStatusId: "1",
+        text: null,
+        changes: [
+          { id: "21", name: "Start progress", toId: "2", toName: "In Progress", toCategory: "indeterminate", canChoose: true, openInJira: false, reason: null },
+        ],
+      });
+    },
     searchPeople(issueId, query, startAt) {
       calls.push({ name: "searchPeople", issueId, query, startAt });
       if (script.people !== undefined) return Promise.resolve(script.people(issueId, query, startAt));
@@ -133,11 +173,19 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     },
     saveDraft(issueId, text, editNo) {
       calls.push({ name: "saveDraft", issueId, length: text.length, editNo });
-      if (script.saveDraft !== undefined) return Promise.resolve(script.saveDraft(issueId, text.length, editNo));
+      // Rust (store/outbox/drafts.rs `save_draft`): a higher number replaces the draft. An equal number is `saved` only if the text is the same too, and
+      // keeps the old text; a lower one, or an equal one with other text, is `stale`.
       const kept = drafts.get(issueId);
-      // Rust: a lower edit number never replaces a higher one.
-      if (kept !== undefined && editNo < kept.editNo) return Promise.resolve({ issueId, saved: false, editNo: kept.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
-      drafts.set(issueId, { text, editNo });
+      const higher = kept === undefined || editNo > kept.editNo;
+      const same = kept !== undefined && kept.editNo === editNo && kept.text === text;
+      if (script.saveDraft !== undefined) {
+        return Promise.resolve(script.saveDraft(issueId, text.length, editNo)).then((saved) => {
+          if (saved.saved && higher) drafts.set(issueId, { text, editNo });
+          return saved;
+        });
+      }
+      if (!higher && !same) return Promise.resolve({ issueId, saved: false, editNo: kept!.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
+      if (higher) drafts.set(issueId, { text, editNo });
       return Promise.resolve({ issueId, saved: true, editNo, stale: false, tooLong: false, text: null });
     },
     readDraft(issueId) {
@@ -148,7 +196,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     },
     postComment(issueId, acceptUnchecked, acceptRepost) {
       calls.push({ name: "postComment", issueId, acceptUnchecked, acceptRepost });
-      if (script.postComment !== undefined) return Promise.resolve(script.postComment(issueId, acceptUnchecked, acceptRepost));
+      if (script.postComment !== undefined) {
+        // Rust deletes the draft in the commit that saves `Done`, only if its edit number is the posted one (docs/architecture.md, outbox rules).
+        const posted = drafts.get(issueId)?.editNo;
+        return Promise.resolve(script.postComment(issueId, acceptUnchecked, acceptRepost)).then((got) => {
+          if (got.kind === "done" && posted !== undefined && drafts.get(issueId)?.editNo === posted) drafts.delete(issueId);
+          return got;
+        });
+      }
       // Rust deletes a draft that was posted: its edit numbers then start again at 0.
       drafts.delete(issueId);
       return Promise.resolve(answer(issueId, "done", "The comment was posted", "Nothing more to do."));
@@ -174,6 +229,8 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     names: () => calls.map((call) => call.name),
     /** The draft that Rust would keep for an issue. */
     draft: (issueId: string) => drafts.get(issueId),
+    /** Every draft's text by issue ID (a test only: the calls never keep a text). */
+    allDrafts: () => Object.fromEntries([...drafts].map(([id, kept]) => [id, kept.text])),
     /** Puts a draft where `readDraft` finds it. */
     setDraft: (issueId: string, text: string, editNo: number) => void drafts.set(issueId, { text, editNo }),
     /** The open changes `readChanges` answers with. */

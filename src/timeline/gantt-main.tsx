@@ -15,6 +15,7 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { SETTINGS_CLOSED_ID } from "../settings/settings-actions";
 import { Button } from "../ui/button";
 import { FocusEnd } from "../ui/focus-end";
+import { TextTooltip } from "../ui/text-tooltip";
 import { Icon } from "../ui/icon";
 import { IconButton } from "../ui/icon-button";
 import { GanttBody } from "./gantt-list";
@@ -64,7 +65,9 @@ function NoticeRow(props: { timeline: Timeline; issues: Issues; shortcuts: Short
   const message = () => timeline.notice() ?? props.issues.notice();
   return (
     <View class="shrink-0 flex-row items-center gap-3 border-b border-border px-4" style={{ height: 24 }}>
-      <Text testID="closed-notice" class="text-xs text-muted-foreground">{timeline.read()?.notice ?? ""}</Text>
+      <View tooltip={<TextTooltip text={timeline.read()?.notice ?? ""} />} class="min-w-0 flex-1">
+        <Text testID="closed-notice" class="truncate text-xs text-muted-foreground">{timeline.read()?.notice ?? ""}</Text>
+      </View>
       <FocusEnd>
         <BaseButton
           testID="closed-notice-change"
@@ -76,8 +79,14 @@ function NoticeRow(props: { timeline: Timeline; issues: Issues; shortcuts: Short
           <Text class="text-xs font-medium text-primary underline">Change</Text>
         </BaseButton>
       </FocusEnd>
-      <View testID="notice" role="group" accessibilityLabel={message() ?? ""} accessibilityLiveRegion="polite" class="flex-1 items-end">
-        <If when={message()}>{(text) => <Text class="truncate text-xs text-muted-foreground">{text()}</Text>}</If>
+      <View testID="notice" role="group" accessibilityLabel={message() ?? ""} accessibilityLiveRegion="polite" class="min-w-0 flex-1 items-end">
+        <If when={message()}>
+          {(text) => (
+            <View tooltip={<TextTooltip text={text()} />} class="min-w-0 flex-1">
+              <Text class="truncate text-xs text-muted-foreground">{text()}</Text>
+            </View>
+          )}
+        </If>
       </View>
     </View>
   );
@@ -134,7 +143,7 @@ function ChooseProject(props: { timeline: Timeline; shortcuts: Shortcuts }) {
     <View testID="state:choose" class="flex-1 items-center justify-center gap-3 p-4">
       <Icon name="chart-gantt" tone="muted" />
       <Text class="text-center text-[13px] leading-5 text-foreground">
-        {timeline.read()?.found === false ? "This project is not saved. Choose another." : timeline.projects().length > 0 ? "Choose a project to see its timeline." : "No projects are saved yet. Run a sync to load them from Jira."}
+        {timeline.read()?.found === false && timeline.projects().length > 0 ? "This project is not saved. Choose another." : timeline.projects().length > 0 ? "Choose a project to see its timeline." : "No projects are saved yet. Run a sync to load them from Jira."}
       </Text>
       <View class="max-w-md flex-row flex-wrap items-center justify-center gap-2">
         <Each of={timeline.projects()} key={(item) => item.view}>

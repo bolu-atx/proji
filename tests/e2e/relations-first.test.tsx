@@ -31,9 +31,15 @@ test("APP-2 shows its parent, child, blocker and blocked issue, and the links le
   await app.keyboard.press("mod+[");
   await app.waitUntil(() => paneTitle(app) === "Store issues by ID", { timeout: 20000 });
   await app.waitFor("id:rel:children:103");
-  // Follow the child with the keyboard: r, then j to the child, then Enter.
+  // Follow the child with the keyboard: r, then j to the child, then Enter. The cursor stayed on
+  // the pressed blocker link across the back steps, so first go to the top (k clamps there), then down
+  // once: children:103 is below parents:101.
   await app.keyboard.press("r");
-  await app.keyboard.press("j"); // children:103 (parents:101 is first)
+  await app.keyboard.press("k");
+  await app.keyboard.press("k");
+  await app.keyboard.press("k");
+  await app.keyboard.press("k");
+  await app.keyboard.press("j");
   await app.keyboard.press("enter");
   await app.waitUntil(() => paneTitle(app) === "Test with reordered rows", { timeout: 20000 });
   await app.waitFor("id:rel:parents:102");

@@ -9,13 +9,16 @@
 // and the accessibility `selected` and `disabled` flags are guesses until they are.
 
 import { expect, test } from "nsh/test";
-import type { RelationsRead } from "jira";
 
 import { DWELL_MS } from "./relations-state";
 import { SAMPLES } from "./sample-data";
+import { sampleDetails } from "./sample-details";
 import { sampleRelations } from "./sample-relations";
-import { createStandIn } from "./stand-in";
-import { hold, openList, selected, type ListApp } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, selected, type ListApp, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
 const ORDER = ["100", "120", "142", "143", "144", "151", "110"];
@@ -26,7 +29,7 @@ const paneTitle = (app: ListApp) => app.accessibility("id:details:title")?.name;
 const last = <T,>(list: readonly T[]) => list[list.length - 1]!;
 
 test("the sections show in the documented order, empty ones are left out, and each entry has Rust's accessible name", async () => {
-  const { app } = await inAll();
+  const { app } = await inAll({ stand: createStandIn({ details: { "142": sampleDetails("142") } }) });
   await app.press("id:row:142");
   await app.waitFor(entry("parents:100"));
   const y = (id: string) => app.layout(id)!.y;
@@ -55,9 +58,9 @@ test("blockers, other links and an issue that is not saved are shown with Rust's
 });
 
 test("they show as soon as the selection does, also when the details were never fetched", async () => {
-  const gate = hold<RelationsRead>();
-  const stand = createStandIn({ readRelations: (id) => (id === "100" ? sampleRelations(id, SAMPLES) : gate.promise) });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
+  await stand.script("readRelations", { kind: "hold" });
   await app.waitFor(entry("children:120"));
   expect(stand.reads).toEqual(["100"]); // the details were asked for, and have none saved
   expect(app.shows("id:details:missing") || app.shows("id:details:progress")).toBe(true);
@@ -76,7 +79,8 @@ test("r moves the focus to the relationships, and the first entry gets the curso
 });
 
 test("r also works from the details pane, and does nothing for an issue with no relationships", async () => {
-  const { app } = await inAll();
+  // APP-110 is a leaf only in this fixture; the base samples give it APP-112 and APP-115.
+  const { app } = await inAll({ stand: createStandIn({ samples: SAMPLES.filter((sample) => !["112", "115"].includes(sample.id)) }) });
   await app.keyboard.press("enter"); // the focus is in the details
   await app.waitFor("id:hint:details.back");
   await app.keyboard.press("r");
@@ -228,7 +232,6 @@ test("Cmd+R, o and Cmd+Shift+C act on the shown issue when the details have the 
   await app.keyboard.press("j");
   await app.keyboard.press("enter"); // the pane shows 144, the list selects 142
   await app.waitUntil(() => paneTitle(app) === "Test with reordered rows");
-  stand.refreshes.length = 0;
   await app.keyboard.press("o");
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual(["https://example.test/browse/APP-144"]);
@@ -338,34 +341,28 @@ test("back to an issue that disappeared shows what is known and never jumps to a
   await app.keyboard.press("j"); // children:143
   await app.keyboard.press("enter");
   await app.waitUntil(() => paneTitle(app) === "Save the selected ID");
-  stand.change(SAMPLES.filter((sample) => sample.id !== "142")); // 142 is gone
+  await stand.change(SAMPLES.filter((sample) => sample.id !== "142")); // 142 is gone
   await app.keyboard.press("mod+[");
   await app.waitUntil(() => paneTitle(app) === "Title not known");
   expect(app.texts()).toContain("an issue that is not saved");
-  expect(app.texts()).not.toContain("Faster sync"); // no other issue took its place in the pane
+  // The list always has its own row "Faster sync" (APP-100 is the parent, and it is not gone): the pane must add no second one.
+  expect(app.texts().filter((text) => text === "Faster sync")).toHaveLength(1); // no other issue took its place in the pane
   expect(app.accessibility("id:details:open")?.disabled).toBe(true); // no key: no Open in Jira
 });
 
 test("a late answer for another issue never replaces the shown one, and an older revision is dropped", async () => {
-  const gates = new Map<string, ReturnType<typeof hold<RelationsRead>>>();
-  const stand = createStandIn({
-    readRelations: (id) => {
-      if (id === "100") return sampleRelations(id, SAMPLES);
-      const gate = hold<RelationsRead>();
-      gates.set(`${id}:${gates.size}`, gate);
-      return gate.promise;
-    },
-  });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
+  await stand.script("readRelations", { kind: "hold" });
+  const reads = stand.relationReads.length;
   await app.waitFor(entry("children:142"));
   await app.press("id:row:142"); // an answer that is held
-  await app.waitUntil(() => gates.size === 1);
+  await app.waitUntil(() => stand.relationReads.length === reads + 1);
   await app.press("id:row:143"); // a newer one
-  await app.waitUntil(() => gates.size === 2);
-  const [older, newer] = [...gates.values()];
-  newer!.resolve(sampleRelations("143", SAMPLES, 5));
+  await app.waitUntil(() => stand.relationReads.length === reads + 2);
+  await stand.release("readRelations", sampleRelations("143", SAMPLES, 5), 1);
   await app.waitFor(entry("parents:142"));
-  older!.resolve(sampleRelations("142", SAMPLES, 5)); // late
+  await stand.release("readRelations", sampleRelations("142", SAMPLES, 5)); // late
   await app.wait(150);
   expect(app.shows(entry("children:143"))).toBe(false); // 142's children are not on screen
   expect(app.shows(entry("parents:142"))).toBe(true);
@@ -375,7 +372,7 @@ test("a new revision reads the relationships again, and keeps what shows until t
   const { app, stand } = await inAll();
   await app.waitFor(entry("children:142"));
   const before = stand.relationReads.length;
-  stand.change(SAMPLES.map((sample) => (sample.id === "144" ? { ...sample, category: "done" as const, status: "Done" } : sample)));
+  await stand.change(SAMPLES.map((sample) => (sample.id === "144" ? { ...sample, category: "done" as const, status: "Done" } : sample)));
   await app.waitUntil(() => stand.relationReads.length > before);
   expect(app.shows(entry("children:142"))).toBe(true);
 });
@@ -399,14 +396,17 @@ test("the palette opens the parent, the first open blocker and the first child, 
   await app.waitUntil(() => paneTitle(app) === "Test with reordered rows");
   // 100 has no parent: the action is shown, and disabled.
   await app.press("id:row:100");
+  await app.waitFor(entry("children:120"));
   await app.keyboard.press("mod+k");
   await app.waitFor("label:Search actions");
   await app.type("label:Search actions", "the parent");
   await app.waitUntil(() => app.accessibility("label:Open the parent")?.disabled === true);
-  await app.keyboard.press("escape");
+  await app.keyboard.press("escape"); // clear the search first
+  await app.keyboard.press("escape"); // then close the palette
   await app.waitUntil(() => !app.shows("id:palette-command"));
   // 110 has children: the first one is APP-112.
   await app.press("id:row:110");
+  await app.waitFor(entry("children:112"));
   await app.keyboard.press("mod+k");
   await app.waitFor("label:Search actions");
   await app.type("label:Search actions", "first child");

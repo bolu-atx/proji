@@ -72,7 +72,7 @@ export function checkActions(actions: readonly Action[]): string[] {
 
   // Rule 6: a pane key replaces a global key only if the action says so. A dialog blocks the
   // global keys, so it needs no flag.
-  const global = inContext("global");
+  const global = inContext("global").filter((e) => e.action.layerOnly !== true);
   for (const action of actions) {
     const own = entries.filter((e) => e.action === action && e.context !== "global" && e.context !== "dialog");
     const replaced = own.filter((e) => global.some((g) => collide(e, g)));

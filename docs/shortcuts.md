@@ -57,7 +57,9 @@ Each action has:
   grants no `fs.read`.
 - An action can set `repeat` (only movement does), `overFocused` (its key beats a
   focused `Tree`), `forFocus` (a plain Space or Enter takes the key before a
-  focused control; off by default, so focused buttons keep these keys) and
+  focused control; off by default, so focused buttons keep these keys),
+  `when: "always"` (its key fires while a text input has the focus, even when the
+  input uses the keystroke itself; only for keystrokes that never type text) and
   `replacesGlobal`. `src/shortcuts/check.ts` checks the list, once for each context
   of an action.
 - `run(id)`, which the mouse and the palette use, runs an action only if it could
@@ -96,9 +98,12 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to All Issues | `g` `a` | Global |
 | Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global. Written, not run (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
 | Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons) |
+| Move Planning rows (story 8.4, written, not run) | `x` chooses the highlighted row, `m` (or its button) opens a menu with the four moves inside the group and the other groups, `Shift+↑` / `Shift+↓` move, `Shift+Home` / `Shift+End` go first or last | Planning only. `Esc` clears the choice first. With no choice the moves act on the highlighted row. One press sends at most one request. While a move is being sent, and until a board read that STARTED after its answer arrives, every move action is disabled (the keys, the buttons and the palette agree), and a failed read says why. `x`, `m` and the `Shift` combinations were free in Planning (`board-actions.test.ts` checks them with the rest) |
+| A move result: check its change again, close it without checking, dismiss it | none | Planning, only while a result of THIS board shows. The newest result is first, and a newer one never hides an unclear one. Each result has its own buttons. From the palette, `plan.resultCheck` and `plan.resultClose` act on the first result that can be checked, and `plan.resultDismiss` on the banner for an unknown result, else on the first result. `Esc` dismisses neither. Check and close act on the result's local change ID through `changes.check`/`changes.close`, so closing still asks Rust's warning first. No key is taken: a palette entry without a key is enough |
 | Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3, written and compiled, not run). `Cmd+1`, `g i` and `g a` go back to Issues |
 | Previous or next board column | `←` / `→` | Sprint |
 | Next or previous card | `j` / `k` or `↓` / `↑` | Sprint |
+| Move to column… (story 8.4, written, not run) | `m` | Sprint. First the column, then Rust's list, then the person's choice; `changeStatus` is the only call that sends. `m` was free in Sprint (`board-actions.test.ts` checks it) |
 | Scroll dates | `Shift+←` / `Shift+→` | Timeline |
 | Relationships (`r`, "Open the parent / first child / first open blocker") and `Cmd+[` / `Cmd+]` | as in the list | Also in the timeline, only while its details pane is open (it has its own history). While the pane is open over the dates, its relationships take `j`, `k`, `Enter` and `Esc` one step at a time (context `relations`) |
 | `o`, `Cmd+Shift+C`, the refresh of `Cmd+R` | as in the list | Act on the issue the pane shows while the details or relationships have the focus, else on the selected row, in both views |
@@ -141,8 +146,9 @@ text editing shortcuts. Users cannot change shortcuts in the first release.
    ones.
 3. While the user types, single keys and sequences do not run. Use
    `when: "notEditing"`. `Cmd` shortcuts still run unless the text field needs
-   them. The search field and palette handle their own arrow keys, `Enter` and
-   `Esc`.
+   them; when it does (Cmd+Enter in a multiline field), the action sets
+   `when: "always"`. The search field and palette handle their own arrow keys,
+   `Enter` and `Esc`.
 4. `Esc` does one thing at a time: cancel the sequence, close the top layer,
    clear the search, then go back.
 5. Two actions cannot use the same keys in the same context. A single-key
@@ -264,10 +270,13 @@ then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `fin
 ## The change screens (stories 8.1 to 8.3)
 
 **Status:** written and compiled, not run. `src/changes/`. The status menu, the assignee menu, the comment editor, the list of open changes and the
-"close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post"] }`, `changes-state.ts`), which
+"close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post", "changes.escape"] }`, `changes-state.ts`), which
 `IssuesApp` puts before the view's own layer in `AppLayout`'s `layer` prop (the palette and help come first). While one is open the pane and global keys
-are removed, so typing in a search field or in the comment only types. Esc is the dialog's own cancel: the status and assignee menus close, the editor
-saves the draft and closes, a question says no. The focus goes back to where it was when NSH closes the dialog (not run). The buttons in the details
+are removed, so typing in a search field or in the comment only types. A focused list
+(`Command`) has its own Esc: it clears its search text, then closes its menu. Everywhere else Esc is `changes.escape`, because a dialog never
+hears Esc while its text field has the focus. It does one step: a question says no, the editor saves the draft and closes, another screen closes.
+The action is `layerOnly` (it has no key without the layer, and the palette and the help leave it out) and `when: "always"`. While an input
+method composes text, macOS gives it every key, so its own Esc never closes anything. A press on the backdrop is one cancel. The focus goes back to where it was when NSH closes the dialog (not run). The buttons in the details
 pane (`Change the status`, `Change the assignee`, `Write a comment`) run the same actions by ID.
 
 ## The layer of the sort and filter menus (story 4.3)

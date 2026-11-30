@@ -37,6 +37,11 @@ test("Cmd+F is a global action named Find an issue, and the rest are dialog acti
   // Typing letters never runs one of them: none is a plain key.
   for (const action of rest) expect(action.keys[0]).toMatch(/^(mod|ctrl)\+/);
   expect(rest.map((action) => action.keys[0])).toEqual(["ctrl+n", "ctrl+p", "mod+enter", "mod+o", "mod+shift+c"]);
+  // "Search Jira" (Cmd+Enter) and "Copy the key" (Shift+Cmd+C) run while the search field has the focus, which is always: the field takes both keys
+  // itself otherwise (found by jira-search.test.tsx: without `when: "always"` Shift+Cmd+C copied nothing). Neither types text.
+  const always = ["find.searchJira", "find.copyKey"];
+  for (const id of always) expect(rest.find((action) => action.id === id)?.when).toBe("always");
+  for (const action of rest.filter((action) => !always.includes(action.id))) expect(action.when).toBeUndefined();
 });
 
 test("the list has no key problem with the app's other actions", () => {

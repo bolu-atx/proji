@@ -76,7 +76,12 @@ export function FilterMenu(props: { issues: FilterHost; shortcuts: Shortcuts }) 
 
   // The menu closed (Escape, a press outside, the button): the next opening starts at the types.
   effect(() => {
-    if (!filter().filterOpen()) untracked(toTypes);
+    if (!filter().filterOpen()) untracked(() => {
+      toTypes();
+      // A retained CommandRef keeps the detached native Command and its typeahead bindings alive.
+      // Release it before the queued focusTypes call can target the closed menu.
+      typesRef = undefined;
+    });
   });
 
   /** Escape: clear the search text, else go back to the types, else close. */

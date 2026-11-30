@@ -20,7 +20,8 @@ export const ROWS = 656;
 
 /** Opens the test app and waits until it shows the store. */
 export async function openSync(): Promise<SyncApp> {
-  const app = await open("./Sync.tsx", { platform: "macos", width: 900, height: 700 });
+  // `app.texts()` holds only what is inside the window, so the window is tall enough for a row for every saved issue.
+  const app = await open("./Sync.tsx", { platform: "macos", width: 900, height: 40000 });
   await app.waitUntil(() => app.texts().includes("Ready"), { timeout: 60000 });
   return app;
 }

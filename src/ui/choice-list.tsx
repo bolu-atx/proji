@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { Command, type CommandRef } from "nsh/base";
 
 import { Icon } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** One row of a [`ChoiceList`]. `label` is what screen readers say (it does not say that the row is
  * checked: NSH adds that from `checked`). `text`, `detail` and `end` are what the row draws. */
@@ -46,7 +47,7 @@ export function ChoiceList(props: {
   return (
     <Command
       testID={props.testID}
-      ref={props.ref}
+      ref={forwardRef(props)}
       accessibilityLabel={props.label}
       searchAccessibilityLabel={props.placeholder ?? props.label}
       items={props.items.map((item) => ({ id: item.id, label: item.label, disabled: item.disabled === true, checked: item.checked }))}
@@ -60,11 +61,11 @@ export function ChoiceList(props: {
       searchBarClass="border-b border-border px-2"
       searchClass="h-8 text-[13px] text-foreground placeholder:text-muted-foreground"
       listClass="max-h-64 p-1"
-      itemClass="group h-8 flex-row items-center gap-2 rounded-sm px-2 focus:bg-accent disabled:opacity-50"
+      itemClass="group h-8 justify-center rounded-sm px-2 focus:bg-accent disabled:opacity-50"
       renderItem={(entry) => (
-        <View class="flex-1 flex-row items-center gap-2">
+        <View class="w-full flex-row items-center gap-2">
           <If when={props.marks === "box"}>
-            <View class="size-4 items-center justify-center rounded border border-input bg-background group-checked:border-primary group-checked:bg-primary">
+            <View class="size-4 shrink-0 items-center justify-center rounded border border-input bg-background group-checked:border-primary group-checked:bg-primary">
               <View class="opacity-0 group-checked:opacity-100">
                 <Icon name="check" tone="primary" small />
               </View>
@@ -77,9 +78,10 @@ export function ChoiceList(props: {
               </View>
             </View>
           </If>
-          <Text class="flex-1 truncate text-[13px] text-foreground">{find(entry.id)?.text ?? entry.label}</Text>
-          <If when={find(entry.id)?.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
-          <If when={find(entry.id)?.end}>{(end) => <Text class="text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
+          <Text class="min-w-0 shrink grow truncate text-[13px] text-foreground">{find(entry.id)?.text ?? entry.label}</Text>
+          {/* Without enough room, the detail gets shorter first, then the name. The count never does. */}
+          <If when={find(entry.id)?.detail}>{(detail) => <Text class="min-w-0 truncate text-xs text-muted-foreground" style={{ flexShrink: 100 }}>{detail()}</Text>}</If>
+          <If when={find(entry.id)?.end}>{(end) => <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
         </View>
       )}
       onSelect={(event) => props.onSelect(event.id)}

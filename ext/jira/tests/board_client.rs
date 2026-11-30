@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use jira::api::{ApiError, Client, Timeouts};
@@ -163,11 +165,12 @@ fn boards_paging_follows_total_and_is_last() {
     let boards: BoardList = avail(block_on(client_for(&server).boards_for_project("APP")));
     assert_eq!(boards.boards.len(), 1);
     assert_eq!(server.requests().len(), 1);
-    let mut pages = vec![String::new(); 52];
+    // Pages serve in request order: the full first page, one more issue, then the empty end.
+    let mut pages = vec![String::new(); 3];
     let all: Vec<Value> = (1..=50).map(|id| board(id, "scrum")).collect();
     pages[0] = json!({"values": all}).to_string();
-    pages[50] = json!({"values": [board(51, "scrum")]}).to_string();
-    pages[51] = r#"{"values": []}"#.to_string();
+    pages[1] = json!({"values": [board(51, "scrum")]}).to_string();
+    pages[2] = r#"{"values": []}"#.to_string();
     let server = script_server(pages);
     let boards: BoardList = avail(block_on(client_for(&server).boards_for_project("APP")));
     assert_eq!(boards.boards.len(), 51);
@@ -182,15 +185,17 @@ fn boards_paging_follows_total_and_is_last() {
 fn agile_failure_on_page_two_fails_the_whole_list() {
     let board_page = agile_page(vec![board(1, "scrum")], Some(false), Some(2));
     let sprint_page = agile_page(vec![sprint(1, "closed")], Some(false), Some(2));
-    let failure = Reply::json(500, "{}").body;
-    let server = script_server(vec![
-        board_page,
-        failure.clone(),
-        sprint_page.clone(),
-        failure.clone(),
-        sprint_page,
-        failure,
-    ]);
+    // A real 500 on the second page of each list: odd requests fail, even ones serve a page.
+    let pages = [board_page, sprint_page.clone(), sprint_page];
+    let at = Arc::new(AtomicUsize::new(0));
+    let server = Server::start(move |_| {
+        let n = at.fetch_add(1, Ordering::SeqCst);
+        if n.is_multiple_of(2) {
+            Reply::ok(&pages[n / 2])
+        } else {
+            Reply::json(500, "{}")
+        }
+    });
     let client = client_for(&server);
     assert!(
         is_status(block_on(client.boards_for_project("APP")), 500),
@@ -275,7 +280,9 @@ fn config_lenient_shapes_are_kept() {
     assert!(matches!(got.estimation.kind, EstimationType::Other(_)));
     let bare = json!({"id": 7, "name": "B", "columnConfig": {"columns": []}});
     for estimation in [json!({"type": "none"}), Value::Null] {
-        let reply = poke(bare.clone(), "/estimation", estimation);
+        // `poke` cannot add a missing entry, so the key is set directly.
+        let mut reply = bare.clone();
+        reply["estimation"] = estimation;
         let server = script_server(vec![reply.to_string()]);
         let got: BoardConfig = avail(block_on(client_for(&server).board_configuration(7)));
         assert!(matches!(got.estimation.kind, EstimationType::None));
@@ -461,7 +468,9 @@ fn board_issues_request_fields_follow_the_token_and_parse_estimates() {
 
 #[test]
 fn sprint_and_backlog_issues_use_their_paths() {
-    let server = script_server(vec![software_page(vec![], true, None)]);
+    // One empty last page for each of the two lists.
+    let page = software_page(vec![], true, None);
+    let server = script_server(vec![page.clone(), page]);
     let client = client_for(&server);
     let sprint: IssueList = avail(block_on(client.sprint_issues(7, 9, None)));
     let backlog: IssueList = avail(block_on(client.backlog_issues(7, None)));
@@ -500,8 +509,16 @@ fn unsafe_estimate_ids_are_never_requested() {
 #[test]
 fn issue_failure_on_page_two_fails_each_list() {
     let first = software_page(vec![issue(1, None)], false, Some("t1"));
-    let failure = Reply::json(500, "{}").body;
-    let server = script_server([first, failure].iter().cycle().take(6).cloned().collect());
+    // A real 500 on the second page of each list: odd requests fail, even ones serve the first page.
+    let at = Arc::new(AtomicUsize::new(0));
+    let server = Server::start(move |_| {
+        let n = at.fetch_add(1, Ordering::SeqCst);
+        if n.is_multiple_of(2) {
+            Reply::ok(&first)
+        } else {
+            Reply::json(500, "{}")
+        }
+    });
     let client = client_for(&server);
     assert!(
         is_status(block_on(client.board_issues(7, None)), 500),

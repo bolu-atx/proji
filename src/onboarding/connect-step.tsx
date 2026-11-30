@@ -16,7 +16,7 @@ export function ConnectStep(props: { onboarding: Onboarding }) {
   // An error is shown after a problem from Rust, or after the person pressed Continue.
   const fieldError = (field: Field): string | null => {
     const problem = state.problem();
-    if (problem !== null && state.problemField() === field) return problem.fix;
+    if (problem !== null && state.problemField() === field) return `${problem.title}. ${problem.fix}`; // the title says what went wrong
     if (!state.submitted()) return null;
     const form = state.form();
     if (field === "site") return form.site.ok ? null : form.site.text;

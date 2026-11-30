@@ -182,8 +182,14 @@ fn a_loop_of_parents_stops_before_it_repeats_and_says_so() {
     let v = view(&store, "1");
     assert_eq!(
         shape(&v),
-        ["S:Parents", "parents:3", "parents:2"],
-        "each issue once, never the issue itself"
+        [
+            "S:Parents",
+            "parents:3",
+            "parents:2",
+            "S:Children",
+            "children:3"
+        ],
+        "the path stops before it repeats, and the real child still shows in its own section"
     );
     assert!(
         section(&v, "parents")
@@ -196,6 +202,40 @@ fn a_loop_of_parents_stops_before_it_repeats_and_says_so() {
     save_all(&store, &[mk("9", "APP-9", 9).parent("9", "APP-9")]);
     let own = view(&store, "9");
     assert!(own.rows.is_empty() || section(&own, "parents").note.is_some());
+}
+
+#[test]
+fn an_issue_that_is_its_own_parent_is_never_its_own_child_and_its_real_children_stay() {
+    let (_d, store) = new_store();
+    // APP-9 names itself as its parent (Jira should not allow it, but saved data is not trusted); APP-10 is a real child of APP-9.
+    save_all(
+        &store,
+        &[
+            mk("9", "APP-9", 9).parent("9", "APP-9"),
+            mk("10", "APP-10", 10).parent("9", "APP-9"),
+        ],
+    );
+    let own = view(&store, "9");
+    let children: Vec<String> = shape(&own)
+        .into_iter()
+        .filter(|id| id.starts_with("children:"))
+        .collect();
+    assert_eq!(
+        children,
+        ["children:10"],
+        "not itself, and the real child stays: {:?}",
+        shape(&own)
+    );
+    // Alone, it has no children at all.
+    save_all(&store, &[mk("11", "APP-11", 11).parent("11", "APP-11")]);
+    let alone = view(&store, "11");
+    assert!(
+        !shape(&alone)
+            .iter()
+            .any(|id| id.starts_with("children:") || id == "S:Children"),
+        "{:?}",
+        shape(&alone)
+    );
 }
 
 #[test]

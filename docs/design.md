@@ -9,8 +9,8 @@ assets.
 the app layout (`src/layout/`), the shared components in `src/ui/` (button, icon
 button, icon, rail item, pane group, title bar, empty state, `Kbd`), the setup screen (`src/setup/`), the first-run onboarding screen (`src/onboarding/`, shown by `src/start/start-app.tsx`) and Inter.
 No visual check has been done yet: the coordinator and the user do it in a real
-window. The issue list, the sidebar and a details summary exist since stories 2.5 and 2.6 (`src/issues/`, with our own
-status icons in `src/ui/status-icons/`); `native/screenshots.test.tsx` takes pictures of every main state. The full
+window. The issue list, the sidebar and a details summary exist since stories 2.5 and 2.6 (`src/issues/`, with Lucide
+status icons in `src/ui/status-icon.tsx`); `native/screenshots.test.tsx` takes pictures of every main state. The full
 details and the other views do not exist yet.
 
 ## Principles
@@ -101,7 +101,7 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 | Sidebar item, property row or button | 28 high |
 | Hint bar | 28 high |
 | Label | 20 high, fully rounded |
-| Icons | 14 in rows, 16 elsewhere |
+| Icons | 14 in rows, 20 in the app rail, 16 elsewhere |
 
 - Use 2, 4, 8, 12, 16, 24 and 32 for spacing. View content has 16 on each side.
   The sidebar has 8.
@@ -128,10 +128,12 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   icon before the key. Indent by 20 for each level.
 - In the status layout, each row shows the key, status icon, title, parent key,
   labels and date, in that order. Both layouts can show child counts or blocker
-  markers after the title. The key and date have fixed widths. The title uses the remaining space. Hide
+  markers after the title. In the list, the markers sit between the labels and the
+  date, so that they line up from row to row. The key and date have fixed widths. The title uses the remaining space. Hide
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
-  window buttons. The probe in `probes/packaged` does this with
+  window buttons. Never put a padding class on it: that replaces the room. Put
+  the padding on a view inside it. `native/title-bar.test.tsx` checks this. The probe in `probes/packaged` does this with
   `titleBar={{ style: "hidden", height: 36 }}`. The user reported on 2026-11-29
   that story 1.3 is okay. There are no notes for each step (dragging, window
   buttons and full screen are on its checklist). The app uses the same title bar

@@ -79,7 +79,7 @@ fn only_letters_digits_and_hyphens_are_allowed_in_a_name() {
         "аcme",
         "acme\u{ff0e}atlassian\u{ff0e}net",
         "acme\n.evil.com",
-        "acme\t",
+        "ac\tme",
         "\u{0}",
         &"a".repeat(64),
     ] {
@@ -94,6 +94,8 @@ fn only_letters_digits_and_hyphens_are_allowed_in_a_name() {
     }
     assert_eq!(resolve("").unwrap_err(), SiteError::Empty);
     assert_eq!(resolve("   ").unwrap_err(), SiteError::Empty);
+    // Space or a tab around the name is trimmed (site.rs `input.trim()`); only one inside the name is bad.
+    assert!(resolve("  acme\t").is_ok());
     assert!(resolve(&"a".repeat(63)).is_ok());
 }
 

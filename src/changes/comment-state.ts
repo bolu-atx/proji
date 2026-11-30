@@ -29,7 +29,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { DraftSaved, WriteAnswer } from "jira";
 
-import { failure, type MenuContext, NOT_OPEN, type Subject } from "./menu-context";
+import { answeredLate, failure, type MenuContext, NOT_OPEN, sentence, type Subject, unknownAnswer } from "./menu-context";
 
 /** How long the person must stop typing before the draft is saved. */
 export const SAVE_PAUSE_MS = 700;
@@ -287,6 +287,9 @@ export function createComposer(ctx: MenuContext) {
 
   /** Gives one answer to its own object. Only the object on screen draws; any other answer only tells the window. */
   function answerArrived(editor: Editor, answer: WriteAnswer, sentVersion: number) {
+    // The editor that was reopened for this issue while its post ran waits for exactly this answer: it also shows a refusal, so a post that
+    // sent nothing is never silent. It is not the question's object, so it never gets a question, and `done` needs no words (the draft is gone).
+    const waiting = !isCurrent(editor) && current !== null && current.id === editor.id && untracked(phase) === "posting";
     runEnded(editor);
     const mine = isCurrent(editor);
     if (answer.unavailable) {
@@ -294,7 +297,8 @@ export function createComposer(ctx: MenuContext) {
         notAvailable.set(`${answer.title}. ${answer.whatToDo}`);
         result.set(answer);
       });
-      ctx.answered(answer);
+      if (mine) ctx.answered(answer);
+      else answeredLate(ctx, answer);
       return;
     }
     if (answer.kind === "needsConfirmation" && answer.question !== null && answer.question !== undefined) {
@@ -310,7 +314,7 @@ export function createComposer(ctx: MenuContext) {
         });
         return;
       }
-      ctx.answered(answer);
+      answeredLate(ctx, answer);
       return;
     }
     if (answer.kind === "done") {
@@ -338,7 +342,9 @@ export function createComposer(ctx: MenuContext) {
       result.set(answer);
       markUnsaved(editor);
     });
-    ctx.answered(answer);
+    else if (waiting) result.set(answer);
+    if (mine || waiting) ctx.answered(answer);
+    else answeredLate(ctx, answer); // no editor shows it
   }
 
   async function send(editor: Editor) {
@@ -355,18 +361,18 @@ export function createComposer(ctx: MenuContext) {
       answer = await session.postComment(editor.id, editor.attempt.unchecked, editor.attempt.repost);
     } catch (error) {
       if (postRun !== null && postRun.editor === editor) {
+        // The error may come after the request was sent: the result is not known.
+        const unknown = unknownAnswer(editor.id, error);
         runEnded(editor);
-        if (isCurrent(editor)) batch(() => {
-          result.set(null);
-          saveProblem.set(failure(error));
-        });
-        ctx.answered({ kind: "notSent", issueId: editor.id, title: "The request did not finish", whatToDo: failure(error), screenName: "The request did not finish", unavailable: false, question: null, localId: null });
+        if (isCurrent(editor)) result.set(unknown);
+        else ctx.say(sentence(unknown));
+        ctx.answered(unknown);
       }
       return;
     }
     if (postRun === null || postRun.editor !== editor) {
       // The editor was replaced between the answer and here: the answer still goes to the general path.
-      ctx.answered(answer);
+      answeredLate(ctx, answer);
       return;
     }
     answerArrived(editor, answer, sentVersion);

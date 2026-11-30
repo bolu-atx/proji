@@ -4,7 +4,7 @@
 
 import type { FrameRequest } from "jira";
 
-import { createStandIn } from "../issues/stand-in";
+import { createStandInClient, type StandInClient } from "../issues/bridge-client";
 import { openList, type ListApp } from "../issues/test-driver";
 
 export type { ListApp };
@@ -12,7 +12,7 @@ export type { ListApp };
 /** Opens the app and goes to the timeline of project 1 (`gantt.project` is saved). It waits for the rows. */
 export async function openGantt(
   options: {
-    stand?: ReturnType<typeof createStandIn>;
+    stand?: StandInClient;
     width?: number;
     height?: number;
     colorScheme?: "light" | "dark";
@@ -22,7 +22,7 @@ export async function openGantt(
   } = {},
 ) {
   const { wait, ...rest } = options;
-  const opened = await openList({ ...rest, wait: "none", storage: { "gantt.project": "1", ...options.storage } });
+  const opened = await openList({ ...rest, stand: options.stand ?? createStandInClient(), wait: "none", storage: { "gantt.project": "1", ...options.storage } });
   await opened.app.waitFor("id:view-header"); // the Issues view mounts at once, with or without issues
   await opened.app.keyboard.press("mod+4");
   if (wait === "none") return opened;
@@ -36,7 +36,7 @@ export async function openGantt(
 }
 
 /** The last frame that the stand-in was asked for. */
-export function lastFrame(stand: ReturnType<typeof createStandIn>): FrameRequest {
+export function lastFrame(stand: StandInClient): FrameRequest {
   const frames = stand.timeline.frames;
   return frames[frames.length - 1]!;
 }

@@ -18,7 +18,10 @@ const PREFIX = "sidebar.";
 
 /** The sidebar's choice for the current view. `viewKey` is the current view's key, read again when
  * it changes. `known` are the keys of every view, with `NO_VIEW`. Call it in a component. */
-export function createSidebarChoice(viewKey: () => string, known: readonly string[], hiddenByDefault: (view: string) => boolean = () => false) {
+export function createSidebarChoice(viewKey: () => string, known: readonly string[], hiddenByDefault: (view: string) => boolean = () => false,
+  /** Reads one saved value. A test gives a slow one, because a stand-in for `Storage.getItem` is awaited by `open`. */
+  readItem: (key: string) => Promise<string | null> = (key) => Storage.getItem(key),
+) {
   /** The views whose sidebar is hidden. Others show it. */
   const hiddenViews = signal<Record<string, boolean>>({});
   /** The views whose choice a person made. A saved value never replaces it. */
@@ -43,7 +46,7 @@ export function createSidebarChoice(viewKey: () => string, known: readonly strin
   // the sidebar hidden in a small window). A saved "shown" or "hidden" wins over the default.
   const reads = known.map((key) =>
     Promise.resolve()
-      .then(() => Storage.getItem(PREFIX + key))
+      .then(() => readItem(PREFIX + key))
       .then((value): [string, boolean | null] => [key, value === "hidden" ? true : value === "shown" ? false : null])
       .catch((): [string, boolean | null] => [key, null]),
   );

@@ -80,7 +80,7 @@ fn a_key_shaped_word_matches_the_key_or_the_text() {
     let query = prepare(7, "app-142", &projects).unwrap();
     assert_eq!(
         query.jql(),
-        "project IN (\"APP\", \"OPS\") AND (key = \"APP-142\" OR text ~ \"app-142\") \
+        "project IN (\"APP\", \"OPS\") AND (key = \"APP-142\" OR text ~ \"app\\\\-142\") \
          ORDER BY updated DESC, key DESC"
     );
     assert_eq!(query.key(), Some("APP-142"));

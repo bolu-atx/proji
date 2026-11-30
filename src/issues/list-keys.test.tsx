@@ -3,11 +3,14 @@
 // tests). NONE OF THESE TESTS HAS BEEN RUN.
 
 import { expect, test } from "nsh/test";
-import type { ViewQuery, ViewRead } from "jira";
+import type { ViewQuery } from "jira";
 
 import { listQuery, SAMPLES, sampleRead } from "./sample-data";
-import { createStandIn } from "./stand-in";
-import { hold, openList, selected, shownIds } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, selected, shownIds, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const ALL_TREE: ViewQuery = listQuery("all", "tree");
 const ids = (query: ViewQuery) => sampleRead(query).rows.map((row) => row.id);
@@ -19,10 +22,9 @@ const inAll = (extra: Parameters<typeof openList>[0] = {}) =>
 
 test("j and k, and the down and up arrows, move the selection and never wait for Rust", async () => {
   // After the first read, every read hangs: a key that waited for Rust would do nothing.
-  const gate = hold<ViewRead>();
-  let reads = 0;
-  const stand = createStandIn({ read: (query) => (reads++ === 0 ? sampleRead(query) : gate.promise) });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
+  await stand.script("read", { kind: "hold" });
   const order = ids(ALL_TREE);
   expect(order[0]).toBe("100");
   expect(selected(app, order)).toBe("100"); // nothing was selected: the first row that is not a dimmed parent
@@ -190,39 +192,32 @@ test("the keys work after the list gets the focus with F6 and with a click on a 
 });
 
 test("a failed or late read changes nothing on screen, and only the newest answer shows", async () => {
-  const gates = [hold<ViewRead>(), hold<ViewRead>()];
-  let reads = 0;
-  const stand = createStandIn({
-    read: (query) => {
-      const n = reads++;
-      return n === 0 ? sampleRead(query) : gates[n - 1]!.promise;
-    },
-  });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
+  await stand.script("read", { kind: "hold" });
   // Two changes in a row: the second read must win, the first is dropped when it answers late.
   await app.keyboard.press("t"); // read 2 (status layout)
   await app.waitUntil(() => stand.queries.length === 2);
   expect(app.shows("id:arrow:142")).toBe(true); // the old rows stay while it waits
   await app.press("id:sidebar:project:2"); // read 3 asked while read 2 runs
-  gates[0]!.resolve(sampleRead({ ...ALL_TREE, layout: "status" })); // late: dropped
+  await stand.release("read", sampleRead({ ...ALL_TREE, layout: "status" })); // late: dropped
   await app.waitUntil(() => stand.queries.length === 3);
   expect(app.shows("id:row:status:new:To Do")).toBe(false);
-  gates[1]!.resolve(sampleRead(listQuery("project:2", "tree")));
+  await stand.release("read", sampleRead(listQuery("project:2", "tree")));
   await app.waitFor("id:row:30");
   expect(app.texts()).toContain("Operations");
   expect(app.shows("id:row:status:new:To Do")).toBe(false);
 });
 
 test("a failed read keeps the old rows and shows Rust's error with a way to read again", async () => {
-  let fail = false;
-  const stand = createStandIn({ read: (query) => (fail ? Promise.reject(new Error("the saved issues cannot be read")) : sampleRead(query)) });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
-  fail = true;
-  stand.change(SAMPLES);
+  await stand.script("read", { kind: "fail", message: "the saved issues cannot be read" });
+  await stand.change(SAMPLES);
   await app.waitFor("id:read-error");
   expect(app.texts()).toContain("the saved issues cannot be read");
   expect(app.shows("id:row:100")).toBe(true);
-  fail = false;
+  await stand.script("read", null);
   await app.press("id:read-error:action");
   await app.waitUntil(() => !app.shows("id:read-error"));
   expect(app.shows("id:row:100")).toBe(true);

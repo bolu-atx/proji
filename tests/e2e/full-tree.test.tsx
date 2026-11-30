@@ -39,10 +39,15 @@ test("lj-tree-a: a closed parent, a parent in another project, a parent that is 
   expect(app.shows("id:blocked:20046")).toBe(false);
   expect(app.shows("id:blocking:20048")).toBe(false);
   expect(app.shows("id:blocking:20040")).toBe(false);
-  // The closed epic APP-5 says that one issue below it is blocked. The open parents (APP-1, WEB-1) say nothing.
+  // The closed epic APP-5 says that one issue below it is blocked once it is closed: an open parent
+  // says nothing (list-blockers.test.tsx). The open parents (APP-1, WEB-1) never say so.
+  await app.press("id:arrow:20005");
+  await app.waitUntil(() => !app.shows("id:row:20040"), { timeout: 30000 });
   expect(app.shows("id:below:20005")).toBe(true);
   expect(app.shows("id:below:20001")).toBe(false);
   expect(app.shows("id:below:40001")).toBe(false);
+  await app.press("id:arrow:20005");
+  await app.waitFor("id:row:20040", { timeout: 30000 });
   // Counts are the saved children that are in the view: APP-1 has APP-5 (done), APP-5 has APP-40, WEB-1 has two.
   for (const count of ["1/1", "0/1", "0/2"]) expect(app.texts()).toContain(count);
   expectNoToken(app);
@@ -63,7 +68,9 @@ test("lj-tree-b: a deep tree, a parent closed long ago, and a loop of parents th
   for (const [key, expected] of Object.entries(levels)) expect(level(app, key)).toBe(expected);
   expect(app.accessibility("id:row:20014")?.label).toContain("Parent loop");
   // Each parent here has one match below it: APP-1, 2, 16, 18, 19, 20, APP-10 and APP-14 (8 rows) say "0/1".
-  expect(app.texts().filter((text) => text === "0/1").length).toBe(8);
+  // Count the rows, not the texts: the details pane shows its own "0/1" for the shown issue.
+  const counted = shown.filter((key) => app.accessibility(`id:row:${ids([key])[0]}`)?.name?.includes("0/1 done") === true);
+  expect(counted.sort()).toEqual(["APP-1", "APP-10", "APP-14", "APP-16", "APP-18", "APP-19", "APP-2", "APP-20"]);
   expectNoToken(app);
 });
 

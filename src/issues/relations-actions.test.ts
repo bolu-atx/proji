@@ -52,7 +52,7 @@ test("the cursor's keys exist only in the relations context, so the pane keeps i
   expect(byId("relations.previous").keys).toEqual(["k", "up"]);
   expect(byId("relations.open").keys).toEqual(["enter"]);
   expect(byId("relations.leave").keys).toEqual(["escape"]);
-  expect(byId("details.back").contexts).toEqual(["details", "timeline"]); // the next Esc, one step further out
+  expect(byId("details.back").contexts).toEqual(["details", "timeline", "planning", "sprint"]); // the next Esc, one step further out
   expect(byId("relations.next").repeat).toBe(true);
   expect(byId("relations.open").repeat).not.toBe(true);
 });

@@ -7,15 +7,19 @@
 
 import { expect, test } from "nsh/test";
 
-import { SAMPLES, sampleRead, type Sample } from "../issues/sample-data";
-import { createStandIn } from "../issues/stand-in";
-import { FIELD, findRows, highlightedName, hold, inAll, openFind, openList, rowNames, selected, typeFind } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "../issues/bridge-client";
+import { SAMPLES, type Sample } from "../issues/sample-data";
+import { openList as openDriver, type ListOptions } from "../issues/test-driver";
+import { FIELD, findRows, highlightedName, holdFinds, inAll, openFind, rowNames, selected, typeFind } from "./test-driver";
+
+/** The app with a stand-in that lives in the app, as the other tests of this file use it. */
+const openList = (options: Omit<ListOptions, "stand"> & { stand?: StandInClient } = {}) => openDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const last = <T,>(list: readonly T[]) => list[list.length - 1]!;
 const NAME_143 = "APP-143, Save the selected ID. Status: Done. Parent: APP-142. Project: APP.";
 
 test("Cmd+F opens the window in the list, the Gantt and the palette, and Cmd+F again closes it", async () => {
-  const { app, stand } = await inAll();
+  const { app, stand } = await inAll({ storage: { "gantt.project": "1" } });
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find-command");
   // Empty text: what Rust gives for no text (the open issues).
@@ -57,47 +61,38 @@ test("typing never runs an action, and typing starts a search at once", async ()
 });
 
 test("only the answer to the newest text shows", async () => {
-  const gates = new Map<string, ReturnType<typeof hold<void>>>();
-  const stand = createStandIn({
-    find: {
-      hold: (text) => {
-        if (text === "") return null;
-        const gate = hold<void>();
-        gates.set(text, gate);
-        return gate.promise;
-      },
-    },
-  });
-  const { app } = await inAll({ stand });
+  const { app, stand } = await inAll();
   await openFind(app);
+  await app.waitUntil(() => findRows(app).length > 0);
+  const finds = await holdFinds(stand);
   await typeFind(app, "retry");
-  await app.waitUntil(() => gates.has("retry"));
+  await app.waitUntil(() => finds.texts().includes("retry"));
   await typeFind(app, "keep");
-  await app.waitUntil(() => gates.has("keep"));
-  gates.get("keep")!.resolve();
+  await app.waitUntil(() => finds.texts().includes("keep"));
+  await finds.answer("keep");
   await app.waitUntil(() => rowNames(app).some((name) => name.startsWith("APP-142")));
-  gates.get("retry")!.resolve(); // the old text answers late
-  await app.waitUntil(() => stand.find.calls.finds.length >= 3);
+  await finds.answer("retry"); // the old text answers late
+  await app.wait(100);
   expect(rowNames(app).some((name) => name.startsWith("APP-151"))).toBe(false);
   expect(rowNames(app).some((name) => name.startsWith("APP-142"))).toBe(true);
 });
 
 test("the states: loading, a failed read with a way to try again, no match and no saved issues", async () => {
-  let failing = true;
-  const gate = hold<void>();
-  const stand = createStandIn({ find: { hold: () => gate.promise, fail: () => failing } });
+  const stand = createStandIn();
   const { app } = await inAll({ stand });
+  const finds = await holdFinds(stand);
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find-loading");
-  gate.resolve();
+  await app.waitUntil(() => finds.texts().includes(""));
+  await finds.fail("");
   await app.waitFor("id:find-error");
-  failing = false;
+  await finds.stop();
   await app.press("id:find-retry");
   await app.waitUntil(() => !app.shows("id:find-error") && findRows(app).length > 0);
   await typeFind(app, "zzzzzz");
   await app.waitFor("id:find-empty-text");
   expect(app.texts()).toContain('No issues match "zzzzzz".');
-  const empty = await inAll({ stand: createStandIn({ samples: [] }) });
+  const empty = await inAll({ stand: createStandIn({ samples: [] }), wait: "id:view-header" }); // no issues: the list shows its empty state
   await openFind(empty.app);
   await empty.app.waitFor("id:find-empty");
   expect(empty.app.texts()).toContain("No issues are saved yet. They appear after the first sync.");
@@ -149,7 +144,7 @@ test("Escape clears the text first and then closes, and the focus goes back to t
   await openFind(app);
   await typeFind(app, "retry");
   await app.keyboard.press("escape");
-  await app.waitUntil(() => app.accessibility(FIELD)?.value === "");
+  await app.waitUntil(() => app.value(FIELD) === "");
   expect(app.shows("id:find-command")).toBe(true);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:find-command"));
@@ -181,38 +176,36 @@ test("a new revision updates the open results and keeps the highlighted row by I
   await app.keyboard.press("down");
   const chosen = highlightedName(app);
   const asked = stand.find.calls.finds.length;
-  stand.change([...SAMPLES, { id: "199", key: "APP-149", title: "A new issue", status: "To Do", category: "new", project: "1", day: 25 }]);
+  await stand.change([...SAMPLES, { id: "199", key: "APP-149", title: "A new issue", status: "To Do", category: "new", project: "1", day: 25 }]);
   await app.waitUntil(() => stand.find.calls.finds.length > asked && rowNames(app).some((name) => name.startsWith("APP-149")));
   expect(highlightedName(app)).toBe(chosen);
 });
 
 test("an answer from an older revision never replaces a newer one", async () => {
-  const gate = hold<void>();
-  let hold143 = false;
-  const stand = createStandIn({ find: { hold: (text) => (hold143 && text === "APP-143" ? gate.promise : null) } });
-  const { app } = await inAll({ stand });
+  const { app, stand } = await inAll();
   await openFind(app);
   await typeFind(app, "APP-143");
   await app.waitUntil(() => rowNames(app).includes(NAME_143));
-  hold143 = true;
-  stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 5); // revision 5 removes it
-  await app.waitUntil(() => stand.find.calls.finds.length >= 3);
-  hold143 = false;
-  stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 6);
+  const finds = await holdFinds(stand);
+  await stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 5); // revision 5 removes it
+  await app.waitUntil(() => finds.texts().includes("APP-143"));
+  await finds.stop();
+  await stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 6);
   await app.waitUntil(() => !rowNames(app).includes(NAME_143));
-  gate.resolve(); // the answer held from revision 5 is not older than what shows, and the old rows never come back
+  await finds.answer("APP-143"); // the answer held from revision 5 is not older than what shows, and the old rows never come back
+  await app.wait(100);
   expect(rowNames(app).includes(NAME_143)).toBe(false);
 });
 
 test("saved data that starts again with older revisions shows, and the window never asks forever", async () => {
   const stand = createStandIn();
   const { app } = await inAll({ stand });
-  stand.change(SAMPLES, 50);
+  await stand.change(SAMPLES, 50);
   await openFind(app);
   await typeFind(app, "APP-143");
   await app.waitUntil(() => rowNames(app).includes(NAME_143));
   const asked = stand.find.calls.finds.length;
-  stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 2);
+  await stand.change(SAMPLES.filter((sample) => sample.id !== "143"), 2);
   await app.waitUntil(() => !rowNames(app).includes(NAME_143));
   expect(stand.find.calls.finds.length - asked).toBe(2);
 });
@@ -267,13 +260,8 @@ test("when the filters of All Issues hide it, only that view's filters are clear
 });
 
 test("nothing changes until a read proves the row will show: an issue no list shows opens only in the pane", async () => {
-  const stand = createStandIn({
-    read: (query) => {
-      // Every list hides issue 142, as if nothing could show it.
-      const result = sampleRead(query);
-      return { ...result, rows: result.rows.filter((row) => row.id !== "142") };
-    },
-  });
+  // Every list hides issue 142, as if nothing could show it.
+  const stand = createStandIn({ scripts: { read: { kind: "without", ids: ["142"] } } });
   const { app } = await inAll({ stand });
   const before = { view: app.storage()["issues.view"], filters: app.storage()["issues.filters.all"] };
   await openFind(app);
@@ -299,24 +287,19 @@ test("in the timeline a result whose row shows there is selected and opens the p
 });
 
 test("a late answer never switches the view after the person did something else", async () => {
-  const gate = hold<void>();
-  let held = false;
-  const stand = createStandIn({
-    read: (query) => {
-      const read = sampleRead(query);
-      return held && query.view === "all" && query.layout === "tree" ? gate.promise.then(() => read) : read;
-    },
-  });
-  const { app } = await openList({ stand, storage: { "issues.view": "mine", "issues.layout.mine": "status" } });
+  const stand = createStandIn();
+  const { app } = await openList({ stand, storage: { "issues.view": "mine", "issues.layout.mine": "status", "gantt.project": "1" } });
   await openFind(app);
   await typeFind(app, "APP-160");
   await app.waitUntil(() => rowNames(app).some((name) => name.startsWith("APP-160")));
-  held = true;
+  await stand.script("read", { kind: "hold", match: { view: "all", layout: "tree" } });
   await app.keyboard.press("enter"); // the trial read of All Issues is held
+  await app.waitUntil(() => stand.queries.some((query) => query.view === "all" && query.layout === "tree"));
   await app.keyboard.press("mod+4"); // the person goes to the timeline meanwhile
   await app.waitFor("id:gantt-body");
-  gate.resolve();
-  await app.waitUntil(() => app.shows("id:gantt-body"));
+  await stand.release("read");
+  await app.wait(200);
+  expect(app.shows("id:gantt-body")).toBe(true);
   expect(app.storage()["issues.view"]).toBe("mine"); // nothing was switched
 });
 
@@ -328,4 +311,29 @@ test("Cmd+F, Escape and the palette leave no work behind: closing cancels the Ji
   await app.keyboard.press("mod+f");
   await app.waitUntil(() => !app.shows("id:find-command"));
   expect(stand.find.calls.starts).toEqual([]); // nothing asked Jira
+});
+
+test("after the find window closed, Esc works in the view behind it", async () => {
+  const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": "tree" }, width: 1600 });
+  await app.press("id:row:143");
+  await app.keyboard.press("enter"); // the details have the focus
+  await app.waitFor("id:hint:details.back");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-command");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:find-command"));
+  await app.keyboard.press("escape"); // back to the list
+  await app.waitUntil(() => !app.shows("id:hint:details.back"));
+});
+
+test("every result starts at the same place at the left of the window", async () => {
+  const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": "tree" } });
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-command");
+  await app.type("label:Find an issue", "retry");
+  await app.waitUntil(() => app.texts().includes("APP-171"));
+  const box = app.layout("id:find-command")!;
+  const starts = ["APP-151", "APP-170", "APP-171"].map((key) => Math.round(app.layout(`id:find-command >> text:${key}`)!.x));
+  expect(new Set(starts).size).toBe(1);
+  expect(starts[0]! - box.x).toBeLessThan(60);
 });

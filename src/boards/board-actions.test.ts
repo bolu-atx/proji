@@ -5,7 +5,7 @@ import { appActions } from "../app-actions";
 import { issueActions, type IssueControls } from "../issues/issue-actions";
 import { checkActions } from "../shortcuts/check";
 import { timelineActions } from "../timeline/timeline-actions";
-import { boardActions, type BoardControls } from "./board-actions";
+import { boardActions, columnActions, moveActions, type BoardControls, type ColumnControls, type MoveControls } from "./board-actions";
 
 const calls: string[] = [];
 const note = (name: string) => () => void calls.push(name);
@@ -23,7 +23,14 @@ const boards: BoardControls = {
 const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const timeline = { panEarlier() {}, panLater() {}, zoomIn() {}, zoomOut() {}, today() {}, toSelected() {}, toggleBlockers() {}, toggleNoDates() {}, nameWider() {}, nameNarrower() {}, hasIssue: () => true };
-const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...timelineActions(timeline)];
+const moves: MoveControls = {
+  toggleSelect: note("select"), canToggleSelect: () => true, openMoveTo: note("moveTo"), canMoveTo: () => true,
+  moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true,
+  canResultCheck: () => true, canResultClose: () => true, canResultDismiss: () => true,
+  resultCheck: note("resultCheck"), resultClose: note("resultClose"), resultDismiss: note("resultDismiss"),
+};
+const columns: ColumnControls = { openColumn: note("column"), canColumn: () => true };
+const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...columnActions(columns), ...timelineActions(timeline)];
 
 test("the list with Planning and Sprint passes every check: no duplicate IDs, valid keys, no key used twice in one context", () => {
   expect(checkActions(all())).toEqual([]);
@@ -55,4 +62,58 @@ test("each action runs its control", () => {
   calls.length = 0;
   for (const a of boardActions(boards)) a.run();
   expect(calls).toEqual(["planning", "sprint", "board", "project", "refresh", "step1", "step-1"]);
+});
+
+test("the column move has its key, only in Sprint, and runs its control", () => {
+  const list = new Map(all().map((a) => [a.id, a]));
+  expect(list.get("sprint.column")?.keys).toEqual(["m"]);
+  expect(list.get("sprint.column")?.contexts).toEqual(["sprint"]);
+  calls.length = 0;
+  for (const a of columnActions(columns)) a.run();
+  expect(calls).toEqual(["column"]);
+});
+
+test("no move action repeats: holding a key must never send again", () => {
+  // `plan.ts` only repeats an action with `repeat: true` (the key binding gets `repeat: false`
+  // otherwise, so holding the key fires once). Every action that can send a move is listed here.
+  for (const a of [...moveActions(moves), ...columnActions(columns)]) {
+    expect(a.repeat ?? false).toBe(false);
+  }
+});
+
+test("the move result's check, close and dismiss are actions, with no key, only in Planning, and run their control", () => {
+  const list = new Map(all().map((a) => [a.id, a]));
+  for (const id of ["plan.resultCheck", "plan.resultClose", "plan.resultDismiss"]) {
+    expect(list.get(id)?.keys).toEqual([]); // the palette and the banner's buttons: no key is taken
+    expect(list.get(id)?.contexts).toEqual(["planning"]);
+  }
+  calls.length = 0;
+  list.get("plan.resultCheck")!.run();
+  list.get("plan.resultClose")!.run();
+  list.get("plan.resultDismiss")!.run();
+  expect(calls).toEqual(["resultCheck", "resultClose", "resultDismiss"]);
+});
+
+test("the move result's actions are disabled while a change works on that ID, and without a result", () => {
+  const off = { canResultCheck: () => false, canResultClose: () => false, canResultDismiss: () => false };
+  const list = new Map(moveActions({ ...moves, ...off }).map((a) => [a.id, a]));
+  for (const id of ["plan.resultCheck", "plan.resultClose", "plan.resultDismiss"]) {
+    expect(list.get(id)?.enabled?.()).toBe(false);
+  }
+});
+
+test("the move actions have their keys, only in Planning, and run their control", () => {
+  const list = new Map(all().map((a) => [a.id, a]));
+  expect(list.get("plan.select")?.keys).toEqual(["x"]);
+  expect(list.get("plan.moveTo")?.keys).toEqual(["m"]);
+  expect(list.get("plan.moveUp")?.keys).toEqual(["shift+up"]);
+  expect(list.get("plan.moveDown")?.keys).toEqual(["shift+down"]);
+  expect(list.get("plan.moveFirst")?.keys).toEqual(["shift+home"]);
+  expect(list.get("plan.moveLast")?.keys).toEqual(["shift+end"]);
+  for (const id of ["plan.select", "plan.moveTo", "plan.moveUp", "plan.moveDown", "plan.moveFirst", "plan.moveLast", "plan.resultCheck", "plan.resultClose", "plan.resultDismiss"]) {
+    expect(list.get(id)?.contexts).toEqual(["planning"]);
+  }
+  calls.length = 0;
+  for (const a of moveActions(moves)) a.run();
+  expect(calls).toEqual(["select", "moveTo", "up", "down", "first", "last", "resultCheck", "resultClose", "resultDismiss"]);
 });

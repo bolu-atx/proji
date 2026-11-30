@@ -6,6 +6,13 @@
   "nsh": "=0.7.2",
   "appearance": "system",
   "theme": "../../theme.json",
+  "capabilities": {
+    "process": { "env": ["PROJI_E2E"] },
+    "windows": true,
+    "application": true,
+    "clipboard": true,
+    "openUrl": true
+  },
   "dependencies": {
     "jira": { "path": "../../ext/jira" }
   }

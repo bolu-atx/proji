@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::agile::{AgileIssue, Assignee, BoardSettings};
+use crate::agile::{AgileIssue, Assignee, BoardSettings, MoveWaiting};
 use crate::blockers::{BlockerIndex, IssueInput, LinkInput, end_state_of, is_blocker_type};
 use crate::boards::issues::Estimate;
 use crate::boards::{BoardColumn, ConstraintType, Estimation, EstimationType, Sprint, SprintState};
@@ -36,6 +36,9 @@ pub struct Assembled {
     pub issues: Vec<AgileIssue>,
     /// The account ID of the assignee of each issue (by issue ID), for the assignee filter.
     pub assignee_ids: HashMap<String, String>,
+    /// The open moves of this board, for the safety rule of `planning_move`. It covers the members
+    /// that are not saved too, which `issues` leaves out.
+    pub move_waiting: MoveWaiting,
 }
 
 fn sprint_state(text: &str) -> SprintState {
@@ -205,6 +208,9 @@ impl Assembled {
                 blockers: blocks[place].clone(),
                 status_note: None,
                 assignee_note: None,
+                move_note: None,
+                move_waiting: false,
+                move_waiting_to: Vec::new(),
             });
         }
         let mut assembled = Assembled {
@@ -214,10 +220,26 @@ impl Assembled {
             backlog,
             issues,
             assignee_ids,
+            move_waiting: crate::agile::MoveWaiting::default(),
         };
-        // Open changes: words and the assignee filter only. Lanes, limits and totals keep synced values.
+        // Open changes: words and the assignee filter only. Lanes, limits, groups, totals and
+        // the order keep synced values. `board_started` is from the same snapshot as the rows, so a
+        // failed or partial read (which never moves `synced_at`) or another board's read can never
+        // end a `Done` move's words.
         if let Some(overlay) = &data.overlay {
-            crate::agile::pending::apply(&mut assembled, overlay);
+            let board = data.raw.board.as_ref().map_or(u32::MAX, |board| board.id);
+            let board_started = data
+                .raw
+                .board
+                .as_ref()
+                .and_then(|board| board.synced_at.as_deref())
+                .and_then(crate::sync::clock::parse_stamp)
+                .and_then(|at| {
+                    at.duration_since(std::time::UNIX_EPOCH)
+                        .ok()
+                        .and_then(|d| i64::try_from(d.as_secs()).ok())
+                });
+            crate::agile::pending::apply(&mut assembled, overlay, board, board_started);
         }
         assembled
     }

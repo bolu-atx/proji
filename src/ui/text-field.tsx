@@ -4,6 +4,7 @@ import type { InputRef, ViewRef } from "nsh/types";
 
 import { FocusEnd } from "./focus-end";
 import { Icon } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** A labelled text field with help text and an error line, 32 points high. The error is linked to
  * the field for screen readers (the field reads it after its name, else the help text), and it has
@@ -35,7 +36,7 @@ export function TextField(props: {
       <FocusEnd>
         <Input
           testID={props.testID}
-          ref={props.ref}
+          ref={forwardRef(props)}
           value={props.value}
           placeholder={props.placeholder}
           masked={props.masked}

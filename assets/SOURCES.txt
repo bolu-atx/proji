@@ -31,7 +31,6 @@ edc561e007cfab9b6b45301a8cb02711fd7c901e53e30ee29c5491b74dbe6bcc).
 
 Added with onboarding, from the same Lucide 1.84.0 archive (zip and file SHA-256 checked): check.svg, external-link.svg (SHA-256 in the order:
 7f33acc9a77a61659531044525fc008edebe215bf4dcf1c789c8674ad3277db0, 3891241b8c3bfc3a8a930078f26ffc5a7e9763da6d0162ace2050b28d4c1d1fe).
-The status icons (src/ui/status-icons/) are our own drawings, not Lucide.
 
 Added with sort and filter (story 4.3), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above):
 arrow-up-down.svg, list-filter.svg, x.svg (SHA-256 in the order: d15411438095bac7cab0cf91f18cadfbde2ca752284c06b4b3642c4695b1774e,
@@ -49,3 +48,12 @@ only into a scratchpad folder): octagon-x.svg (blocked), arrow-right-to-line.svg
 corner-down-right.svg (a closed parent with blocked issues below). SHA-256 in the order: 6ca17c136a1a8ae4c62449cfaf36b432f49f43c57d3f25b8ac61cfc60673c116,
 afcf1bab89107f5c96bd4deb2261e108b2638693b9fcb90bd9ecde2676077ede, 8cfdf0cbb7a743e2fa0efe5d7f90c31729dc071057d7f95f2363bfb773997f7e,
 f98c133c2b934e75566c00f9c012cb84c5ce57d83bf3a595fd7abe653d0d1fde.
+
+Added for the statuses and Settings, from the same Lucide 1.84.0 archive (zip SHA-256 checked before use, as above): circle.svg (to do),
+contrast.svg (in progress), circle-dashed.svg (unknown), settings.svg. Done uses circle-check.svg, above. They replace our own status
+drawings. SHA-256 in the order: 3a991bd47beaf9874fba6fdf87bbba442970a89b5e6aa391558bc8b0a00a0513,
+a9f1a6166c479cd3e546625b09686a7e97322c850a9b146f270f912e886c395c, 9b964be491a821be8ffd714baf3b94ca2d70af789bddcfc1bda6bde250d89187,
+0ae27fd0f81999229e3127ac96c5b32edfea448e291d509e76212b917551d66b.
+
+Added for the title bar, from the same Lucide 1.84.0 archive (zip SHA-256 checked, as above): user.svg
+(SHA-256: eae3b3b2400031ddd5ec869327d127a96014e5f63aa6e06658dd5d4e90661aa8).

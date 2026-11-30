@@ -14,6 +14,9 @@ import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
 /** The names of the scenarios. */
 export const SCENARIOS = [
   "list",
+  "list-filter",
+  "full-tree",
+  "full-timeline",
   "loading",
   "syncing",
   "empty-store",
@@ -168,6 +171,16 @@ function findStandIn(name: string) {
 /** What opens the window's session in a scenario. */
 export function scenarioOpen(name: string): () => Promise<SessionLike> {
   switch (name) {
+    case "full-timeline": {
+      const base = SAMPLES.find((sample) => sample.id === "142")!;
+      const stand = createStandIn({ samples: [
+        { ...SAMPLES[0]!, labels: ["lj-time"] },
+        { ...base, id: "20025", key: "APP-25", category: "done", parent: "100", start: "2026-11-10", due: "2026-11-14", labels: [] },
+        { ...base, id: "20026", key: "APP-26", parent: "100", start: undefined, due: "2026-11-20", labels: ["lj-time"] },
+        { ...base, id: "20034", key: "APP-34", parent: "100", start: "2026-12-03", due: "2026-12-03", labels: [] },
+      ] });
+      return () => Promise.resolve(stand.session);
+    }
     case "loading":
       return () => new Promise(() => {}); // never answers: the screen shows "Loading"
     case "syncing":

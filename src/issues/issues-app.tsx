@@ -30,7 +30,7 @@ import { settingsActions, SETTINGS_OPEN_ID } from "../settings/settings-actions"
 import { SettingsMain } from "../settings/settings-screen";
 import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
-import { boardActions, type BoardControls } from "../boards/board-actions";
+import { boardActions, columnActions, moveActions, type BoardControls } from "../boards/board-actions";
 import { createBoardChoice } from "../boards/board-state";
 import { createPlanning } from "../boards/planning-state";
 import { PlanningMain } from "../boards/planning-main";
@@ -64,7 +64,7 @@ const VIEW_IDS = VIEWS.map((view) => view.id);
 const QUIT_SAVE_MS = 150;
 const QUIT_CLOSE_MS = 40;
 /** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
-const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
+const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "settings", actionId: SETTINGS_OPEN_ID }];
 
 /** The whole window. `open` makes the window's session (`Library.open()` in the app). `check` is
  * `Setup.check()`. The rest is for the start code (`src/start/start-app.tsx`); a test app leaves it out:
@@ -171,6 +171,17 @@ export function IssuesApp(props: {
     return now === "gantt" ? onGantt() : now === "planning" ? onPlanning_() : now === "sprint" ? onSprint_() : onIssues();
   };
   const none = () => {};
+  /** The project of the view on screen, for the title bar. Behind Settings, it is the project of the view it opened over. */
+  const projectName = computed<string | null>(() => {
+    const projects = issues.read()?.projects ?? [];
+    const named = (id: string) => projects.find((item) => item.view === id)?.title ?? null;
+    const ofBoard = () => choice.picker()?.projects.find((item) => item.key === choice.project())?.name ?? null;
+    const ofIssues = () => {
+      if (issues.view().startsWith("project:")) return named(issues.view());
+      return projects.length > 1 ? "All projects" : (projects[0]?.title ?? null);
+    };
+    return pick(ofIssues, () => named(`project:${timeline.project()}`), ofBoard, ofBoard);
+  });
   /** The find window (stories 6.1 and 6.2). Opening a saved result shows it in the view that shows, if its row or card is
    * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
   let opening = 0;
@@ -287,7 +298,7 @@ export function IssuesApp(props: {
     showSprint: () => showBoard("sprint"),
     chooseBoard: choice.controls.openBoardMenu,
     chooseProject: choice.controls.openProjectMenu,
-    refreshBoard: () => void choice.controls.refresh(),
+    refreshBoard: () => void choice.controls.refresh().then(() => onPlanning() && planning.controls.reread()),
     hasBoard: choice.canRefresh,
     hasProjects: () => (choice.picker()?.projects.length ?? 0) > 0,
     stepSprint(by) {
@@ -323,10 +334,35 @@ export function IssuesApp(props: {
     openFirstBlocker: () => shownOf().openFirstBlocker(),
     canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
   };
+  const relationActions = relationsActions(relations);
+  // Only the focused relationships' own actions (Enter, Esc) come first: the hint bar shows five, and "Open in Jira" must not push them out.
+  const inRelations = (action: { contexts: readonly string[] }) => action.contexts.every((context) => context === "relations");
   const actions = [
+    ...relationActions.filter(inRelations),
     ...issueActions(controls),
     ...boardActions(boards),
-    ...relationsActions(relations),
+    ...moveActions({
+      toggleSelect: planning.toggleSelect,
+      canToggleSelect: planning.canToggleSelect,
+      openMoveTo: planning.controls.openMoveTo,
+      canMoveTo: planning.canMoveTo,
+      moveUp: planning.controls.moveUp,
+      moveDown: planning.controls.moveDown,
+      moveFirst: planning.controls.moveFirst,
+      moveLast: planning.controls.moveLast,
+      canMove: planning.canMove,
+      canResultCheck: planning.canResultCheck,
+      canResultClose: planning.canResultClose,
+      canResultDismiss: planning.canResultDismiss,
+      resultCheck: () => planning.controls.resultCheck(),
+      resultClose: () => planning.controls.resultClose(),
+      resultDismiss: () => planning.controls.resultDismiss(),
+    }),
+    ...columnActions({
+      openColumn: sprint.controls.openColumn,
+      canColumn: sprint.canColumn,
+    }),
+    ...relationActions.filter((action) => !inRelations(action)),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
     ...settingsActions(settings, { leaveTo: () => {} }),
     ...changeActions({
@@ -338,6 +374,8 @@ export function IssuesApp(props: {
       commentOpen: () => changes.menu() === "comment",
       canPost: changes.comment.canPost,
       post: changes.comment.post,
+      screenOpen: () => changes.menu() !== null || changes.closing() !== null,
+      escape: () => changes.controls.escape(),
       check: () => changes.controls.check(),
       askClose: () => changes.controls.askClose(),
       dismiss: () => changes.controls.dismiss(),
@@ -360,6 +398,8 @@ export function IssuesApp(props: {
         planning.focus.context = context;
         sprint.focus.context = context;
       }}
+      projectName={projectName}
+      accountName={() => issues.status()?.accountName ?? null}
       actions={actions}
       layer={() => changes.layer() ?? pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}

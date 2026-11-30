@@ -36,6 +36,9 @@ test("the real Rust builds the address of an issue from the site in the settings
   const app = await openAllIssues();
   await app.waitFor("id:row:101", { timeout: 60000 });
   await app.press("id:row:101");
+  // The pane's own button is enabled exactly when the shown issue has a key: the keyboard action
+  // below acts on the same issue.
+  expect(app.enabled("id:details:open")).toBe(true);
   // Every address fails to open, so that no browser can open even if the test window did open one. The
   // test window records the address.
   await app.failOpenUrls("*");

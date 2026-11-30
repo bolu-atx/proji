@@ -22,11 +22,13 @@ use super::Engine;
 use super::writes::{Ready, Scope, on_outbox, take_lock};
 use crate::pending::moves::check_unclear;
 use crate::pending::words::{self, Words};
-use crate::pending::{ChangeKind, FieldCheck, PendingChange, apply_field_check, move_words};
+use crate::pending::{
+    ChangeKind, FieldCheck, PendingChange, PendingState, apply_field_check, move_words,
+};
 use crate::store::outbox::{Message, Row, WriteStep};
 use crate::writes_view::{AnswerKind, WriteAnswer, say};
 
-/// How many unclear issues a check settled.
+/// The outcomes in the row saved under the write lock.
 #[derive(Default)]
 struct Counts {
     done: usize,
@@ -181,14 +183,17 @@ impl Engine {
 }
 
 /// Applies each verdict to the part that it is for, if that part is still unclear. Returns the new
-/// change, how many issues each verdict settled, and the message to keep (if any).
+/// change, the counts of the row that is really saved, and the message to keep (if any). The
+/// counts come from the saved row's parts, not from the verdicts this check settled: two checks
+/// of one change at the same time answer the same counts, and a check that settles nothing
+/// (another check settled every part first) answers what the row says instead of `0 moved,
+/// 0 not made, 0 still not known`.
 fn settle(
     change: &PendingChange,
     verdicts: &[crate::pending::moves::MoveVerdict],
     started: i64,
 ) -> (PendingChange, Counts, Option<Message>) {
     let mut next = change.clone();
-    let mut counts = Counts::default();
     let mut message: Option<Words> = None;
     for verdict in verdicts {
         // `StillUnclear` returns the change as it is. A part that is not unclear is refused: skip.
@@ -198,20 +203,32 @@ fn settle(
         next = applied;
         match &verdict.check {
             FieldCheck::Done => {
-                counts.done += 1;
                 if verdict.order_unproved && message.is_none() {
                     message = Some(move_words::order_not_proved());
                 }
             }
             FieldCheck::NotMade => {
-                counts.not_made += 1;
                 message = Some(words::not_made());
             }
             FieldCheck::ChangedElsewhere { .. } => {
-                counts.unclear += 1;
                 message = Some(words::changed_elsewhere());
             }
-            FieldCheck::StillUnclear => counts.unclear += 1,
+            FieldCheck::StillUnclear => {}
+        }
+    }
+    let mut counts = Counts::default();
+    for part in next.parts() {
+        match part.state {
+            PendingState::Done => counts.done += 1,
+            // Jira clearly said no, or the request never went out: it is known that it did not move.
+            PendingState::NotMade | PendingState::Rejected | PendingState::NotSent => {
+                counts.not_made += 1;
+            }
+            PendingState::Unclear
+            | PendingState::ClosedUnknown
+            | PendingState::Saved
+            | PendingState::Sending
+            | PendingState::Partial => counts.unclear += 1,
         }
     }
     (next, counts, message.map(Message::of))
@@ -274,7 +291,50 @@ mod tests {
         );
         assert_eq!(next.parts()[0], first.parts()[0]);
         assert_eq!(next.parts()[1].state, PendingState::Done);
-        assert_eq!(counts.done, 1);
+        // The counts say what the saved row holds (both parts done), not what this check settled.
+        assert_eq!((counts.done, counts.not_made, counts.unclear), (2, 0, 0));
+    }
+
+    #[test]
+    fn an_issue_that_was_not_sent_is_known_and_never_counts_as_unclear() {
+        // The first issue is unclear, and the second was never sent because of that.
+        let change = moved("m", &["10001", "10002"], "sprint-1");
+        let sending = mark_sending(&change, 0..1).unwrap();
+        let unclear = mark_unclear(&sending, 0..1, 100).unwrap();
+        let mixed = crate::pending::transitions::mark_not_sent(&unclear, 1..2).unwrap();
+        let (_, counts, _) = settle(&mixed, &[verdict(0, FieldCheck::Done)], 500);
+        assert_eq!((counts.done, counts.not_made, counts.unclear), (1, 1, 0));
+        // Not all of them moved, and every result is known.
+        assert_eq!(answer_of("l", "1", &counts).kind, AnswerKind::NotMade);
+    }
+
+    #[test]
+    fn two_checks_of_one_change_answer_the_counts_of_the_saved_row() {
+        // Two checks read the same unclear move; the first settles every part. The second settles
+        // nothing, but its answer still says what the saved row says, never `0 moved, 0 not made,
+        // 0 still not known`.
+        let change = unclear(&["10001", "10002"]);
+        let verdicts = [verdict(0, FieldCheck::Done), verdict(1, FieldCheck::Done)];
+        let (first, first_counts, _) = settle(&change, &verdicts, 500);
+        let (second, second_counts, _) = settle(&first, &verdicts, 600);
+        assert_eq!(second, first);
+        assert_eq!(
+            (
+                first_counts.done,
+                first_counts.not_made,
+                first_counts.unclear
+            ),
+            (2, 0, 0)
+        );
+        assert_eq!(
+            (
+                second_counts.done,
+                second_counts.not_made,
+                second_counts.unclear
+            ),
+            (2, 0, 0)
+        );
+        assert_eq!(answer_of("l", "1", &second_counts).kind, AnswerKind::Done);
     }
 
     #[test]

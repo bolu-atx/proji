@@ -1,15 +1,24 @@
 // The timeline's layout and scrolling with a stand-in for Rust: the name column stays while the dates scroll,
-// rows and bars line up, the layers in front and behind follow the List's exact offset (also between whole
-// rows), a scroll event asks for a new frame only when the viewport leaves what the last frame covers, and
-// both themes and both sizes draw. NONE OF THESE TESTS HAS BEEN RUN. The layers are moved with `translate`,
-// and `app.layout` reports where layout placed a view, so these tests also tell whether the headless driver
-// includes a transform: if a test here fails on a 0 offset, check that first.
+// rows and bars line up, a scroll event asks for a new frame only when the viewport leaves what the last frame covers, and
+// both themes and both sizes draw. The layers in front and behind follow the List with `transform`.
+// `app.layout` says where layout PLACED a view and leaves transforms out, so no headless test can see them follow: the
+// screenshots of native/gantt-scroll.test.tsx check that. Here, the placed position must be right before the scroll,
+// and a scroll must never change it (a layer that layout moved too would move twice).
 
 import { expect, test } from "nsh/test";
 
 import { SAMPLES, type Sample } from "../issues/sample-data";
-import { createStandIn } from "../issues/stand-in";
-import { lastFrame, openGantt } from "./test-driver";
+import type { FrameRequest } from "jira";
+import { createStandInClient as createStandIn, type StandInClient } from "../issues/bridge-client";
+import { openList, type ListOptions } from "../issues/test-driver";
+const openGantt = async (options: Omit<ListOptions, "stand" | "check" | "wait"> & { stand?: StandInClient } = {}) => {
+  const opened = await openList({ ...options, stand: options.stand ?? createStandIn(), wait: "id:view-header", storage: { "gantt.project": "1", ...options.storage } });
+  await opened.app.keyboard.press("mod+4");
+  await opened.app.waitFor("id:gantt-body");
+  await opened.app.waitFor("id:row:100");
+  return opened;
+};
+const lastFrame = (stand: StandInClient): FrameRequest => stand.timeline.frames.at(-1)!;
 
 /** Many dated issues, so that the List scrolls. */
 function many(count: number): readonly Sample[] {
@@ -48,7 +57,7 @@ test("the names stay where they are while the dates scroll sideways, and every b
   expect(heights[0]).toBe(36);
 });
 
-test("names and bars scroll up and down together, also by a part of a row, and the layers follow the List's offset", async () => {
+test("names and bars scroll up and down together, also by a part of a row, and layout never moves the layers", async () => {
   const stand = createStandIn({ samples: many(120) });
   const { app } = await openGantt({ stand, height: 500 });
   await app.press("id:row:151"); // selected: its band and its blocker lines are in the layers
@@ -61,8 +70,8 @@ test("names and bars scroll up and down together, also by a part of a row, and t
   await app.wait(100);
   const moved = (before.row ?? 0) - (app.layout("id:row:151")?.y ?? 0);
   expect(near(moved, 18, 1)).toBe(true);
-  // The selected row's band is one view moved by the same offset: it stays level with its row.
-  expect(near(app.layout("id:lane-selected")?.y, app.layout("id:row:151")?.y, 1)).toBe(true);
+  // The selected row's band is one view that only its transform moves.
+  expect(app.layout("id:lane-selected")?.y).toBe(before.band);
   // Today's line is full height and moves only sideways.
   expect(app.layout("id:today-line")?.x).toBe(before.today);
   expect(before.band).toBeDefined();
@@ -74,7 +83,7 @@ test("names and bars scroll up and down together, also by a part of a row, and t
   if (names !== null) expect(near(app.layout("id:bar:151")?.y, names.y + 10, 1.5)).toBe(true);
 });
 
-test("a blocker line follows the same offset as the rows, also after a part of a row", async () => {
+test("a conflict icon is placed in its row, and layout does not move it when the rows scroll by a part of a row", async () => {
   const { app } = await openGantt({ height: 500 });
   await app.press("id:row:151");
   await app.waitFor("id:line:APP-144:APP-151");
@@ -85,7 +94,8 @@ test("a blocker line follows the same offset as the rows, also after a part of a
   await app.wait(100);
   const rowAfter = app.layout("id:row:151")?.y ?? 0;
   const conflictAfter = app.layout("id:conflict:APP-151")?.y ?? 0;
-  expect(near(conflictAfter - rowAfter, conflictY - rowY, 1)).toBe(true); // still level with its row
+  expect(near(rowAfter, rowY - 10, 1)).toBe(true); // the row moved
+  expect(conflictAfter).toBe(conflictY); // only the layer's transform moves the icon
 });
 
 test("a scroll event asks for a new frame only when the viewport leaves what the last frame covers", async () => {

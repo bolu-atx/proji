@@ -177,6 +177,11 @@ pub enum ItemKind {
 pub struct BoardGroup {
     /// The group ID.
     pub id: String,
+    /// The place for `moveIssues`: `backlog` or `sprint-<ID>`. The group ID uses a colon
+    /// (`sprint:<ID>`); this is the exact place text, so TSX builds `from_places` and `to_place`
+    /// with no conversion. Every Planning group (active sprints, future sprints, the backlog) can
+    /// be a target: closed sprints are never groups.
+    pub place: String,
     /// What it is.
     pub kind: GroupWire,
     /// The sprint name, or `Backlog`.
@@ -216,7 +221,9 @@ pub struct BoardRow {
     pub points: Option<String>,
     /// True for an issue that is not saved.
     pub unavailable: bool,
-    /// The name a screen reader says.
+    /// The move words, if an open move shows on this row. The row stays in its synced group.
+    pub move_note: Option<String>,
+    /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
 }
 
@@ -396,6 +403,10 @@ pub struct BoardLane {
     pub kind: LaneKind,
     /// The group ID, or the column's number.
     pub id: String,
+    /// The status IDs of this lane, for `columnMoves`. Empty for the unmapped, unknown and
+    /// not-saved lanes, which hold no column: TSX sends these IDs with the issue to
+    /// `columnMoves`, which answers the allowed status changes into them.
+    pub status_ids: Vec<String>,
     /// The title.
     pub title: String,
     /// Why a group exists.
@@ -445,11 +456,13 @@ pub struct BoardCard {
     pub assignee: String,
     /// True for an issue that is not saved.
     pub unavailable: bool,
+    /// The move words, if an open move shows on this card. The card stays in its synced lane.
+    pub move_note: Option<String>,
     /// The lane number.
     pub lane: u32,
     /// The place in the lane.
     pub place: u32,
-    /// The name a screen reader says.
+    /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
 }
 
@@ -524,4 +537,52 @@ pub struct BoardChoicesQuery {
     pub selected: Vec<String>,
     /// The search text.
     pub text: String,
+}
+
+/// What to do with the selected rows of one Planning group (story 8.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PlanningMoveKind {
+    /// Past the next VISIBLE issue above. Hidden issues stay where they are.
+    Up,
+    /// Past the next VISIBLE issue below. Hidden issues stay where they are.
+    Down,
+    /// To the top of the group, past every hidden issue too: the anchor can be hidden.
+    First,
+    /// To the bottom of the group, past every hidden issue too: the anchor can be hidden.
+    Last,
+    /// To another group of the same board.
+    Place,
+}
+
+/// What TSX asks `planning_move` for: the prepared Planning answer this selection was seen on,
+/// the selected row IDs (`<group>/<issue>`) and what to do. For `Place`, `to_place` holds the
+/// target place (`backlog` or `sprint-<ID>`); otherwise it is `None`.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PlanningMoveRequest {
+    /// The prepared number.
+    pub prepared: u32,
+    /// The revision of the saved data that the rows were seen on.
+    pub revision: u32,
+    /// The selected row IDs, in any order.
+    pub rows: Vec<String>,
+    /// What to do.
+    pub kind: PlanningMoveKind,
+    /// The target place, for `Place` only.
+    pub to_place: Option<String>,
+}
+
+/// The answer of `planning_move`: either a request for `moveIssues`, or ready words that say why
+/// not. TSX sends `request` with `moveIssues`, or shows the words. Nothing is sent by this call.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PlanningMove {
+    /// The prepared data is old: read again. The words say so.
+    pub stale: bool,
+    /// The request for `moveIssues`, if one was built.
+    pub request: Option<crate::moves_view::IssueMoveRequest>,
+    /// A short title.
+    pub title: String,
+    /// What to do next.
+    pub what_to_do: String,
+    /// The name for screen readers.
+    pub screen_name: String,
 }

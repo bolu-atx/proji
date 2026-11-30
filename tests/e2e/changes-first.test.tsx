@@ -26,6 +26,8 @@ test("s changes the status, a assigns, c posts a comment: each one goes out once
   await app.keyboard.press("c");
   await app.waitFor("id:comment-text", { timeout: 20000 });
   await app.type("id:comment-text", "Checked on the mock server.");
+  // The key posts only while posting is allowed: wait until the Post button is enabled, then press it.
+  await app.waitUntil(() => app.enabled("id:comment-post"), { timeout: 30000 });
   await app.keyboard.press("mod+enter");
   await app.waitUntil(() => !app.shows("id:comment-editor"), { timeout: 30000 });
 });

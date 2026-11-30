@@ -102,13 +102,14 @@ const ISSUE: &str =
 const TARGET: &str = "SELECT key, summary, status_name, status_category, fetched_at
                       FROM link_targets WHERE id = ?1";
 
-/// The children of one issue, with the counts of their own children. Public so a test can read its plan.
+/// The children of one issue, with the counts of their own children. An issue that names itself as its parent is not its own child.
+/// (So no child counts itself either: that would need a self-parent child.) Public so a test can read its plan.
 pub const CHILDREN_SQL: &str = "
 SELECT c.id, c.key, c.summary, c.status_name, c.status_category, c.is_context, c.created,
        (SELECT count(*) FROM issues g WHERE g.parent_id = c.id AND g.is_context = 0),
        (SELECT count(*) FROM issues g WHERE g.parent_id = c.id AND g.is_context = 0
                                         AND g.status_category = 'done')
-FROM issues c WHERE c.parent_id = ?1";
+FROM issues c WHERE c.parent_id = ?1 AND c.id <> ?1";
 
 /// The links of one issue: those it is the source of, then those it is the target of. Each branch
 /// uses one index. The other end comes from `issues` or else from `link_targets`, never a mix: a

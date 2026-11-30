@@ -202,7 +202,11 @@ fn a_link_of_another_type_is_never_a_blocker_and_the_name_check_ignores_case() {
         ],
     );
     let r = read(&store, &query(Layout::Tree));
-    assert!(bare(row(&r, "1")) && bare(row(&r, "2")) && bare(row(&r, "3")));
+    assert!(bare(row(&r, "1")) && bare(row(&r, "3")));
+    assert!(
+        row(&r, "2").blocked.is_none() && row(&r, "2").blocked_unknown.is_none(),
+        "row 2 is only blocking, never blocked"
+    );
     assert_eq!(
         tip(&row(&r, "4").blocked),
         "1 open blocker. Blocked by APP-2"

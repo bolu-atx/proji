@@ -44,7 +44,8 @@ for (const [size, width, height] of SIZES) {
     test(`screenshots: onboarding, the whole flow, ${tag}`, async () => {
       const window = await start({}, width, height, colorScheme);
       await shot(window, "1-welcome", tag);
-      await window.press("id:onboarding-next"); // disabled: the reason shows
+      expect(window.enabled("id:onboarding-next")).toBe(false); // and the reason shows
+      expect(window.shows("id:onboarding-reason")).toBe(true);
       await window.type("id:onboarding-site", "acme");
       await window.keyboard.press("enter"); // errors on the other fields
       await shot(window, "2-errors", tag);

@@ -1,5 +1,5 @@
 // The Settings view, headless, with the stand-in of `sample-settings.ts` (made-up data, a fake token that is
-// only a length). NONE OF THESE TESTS HAVE BEEN RUN. They check that TSX draws Rust's text, handles input,
+// only a length). They check that TSX draws Rust's text, handles input,
 // focus, Esc, unsaved changes, double presses, late answers, the confirmations and the way back to onboarding.
 // The real Rust rules are tested in ext/jira/src/settings/ and ext/jira/tests/settings_*.rs.
 
@@ -25,10 +25,12 @@ async function launch(params: Record<string, unknown> = {}, options: { width?: n
 }
 
 const has = (app: App, part: string) => app.texts().some((text) => text.includes(part));
-/** What the stand-in was asked (the test app draws it in a hidden text). */
+/** What the stand-in was asked: only the record's own text, because the page has words such as "disconnect" too. */
 async function record(app: App): Promise<string> {
   await app.wait(120);
-  return app.texts().join("\n");
+  const calls = app.accessibility("id:record")?.name ?? "";
+  expect(calls).toContain("readSettings"); // the record works, so "it never ran" means something
+  return calls;
 }
 const count = (text: string, part: string) => text.split(part).length - 1;
 
@@ -93,8 +95,13 @@ test("Check shows what will change, Save writes it once, and a double press of t
 
 test("a failed check shows Rust's problem and leaves Save disabled", async () => {
   const app = await launch({ review: "fail" });
-  await checked(app);
+  await app.clear("id:settings-days");
+  await app.type("id:settings-days", "30");
+  await app.press("id:settings-check");
+  await app.waitFor("id:settings-problem");
+  expect(has(app, "Project NOPE was not found")).toBe(true);
   expect(app.shows("id:settings-review")).toBe(false);
+  expect(app.enabled("id:settings-save")).toBe(false);
 });
 
 test("a check that finds nothing changed offers no save", async () => {
@@ -213,7 +220,7 @@ test("a failed token check clears the field and says how to connect another acco
 });
 
 test("saving the token needs the yes to plain text, and a double press saves once", async () => {
-  const app = await launch();
+  const app = await launch({ saveToken: "slow", ms: 400 });
   await app.type("id:settings-token", FAKE_TOKEN);
   await app.press("id:settings-token-check");
   await app.waitFor("id:settings-token-save");
@@ -222,7 +229,8 @@ test("saving the token needs the yes to plain text, and a double press saves onc
   await app.press("id:settings-token-plain");
   expect(app.enabled("id:settings-token-save")).toBe(true);
   await app.press("id:settings-token-save");
-  await app.press("id:settings-token-save");
+  expect(app.enabled("id:settings-token-save")).toBe(false); // a second press while it runs does nothing
+  await app.keyboard.press("enter");
   await app.waitUntil(() => has(app, "The new token is saved"));
   const calls = await record(app);
   expect(count(calls, "saveToken true")).toBe(1);
@@ -269,7 +277,8 @@ test("confirming Disconnect runs it once and hands the window back to onboarding
   await app.press("id:settings-disconnect");
   await app.waitFor("id:settings-disconnect-confirm");
   await app.press("id:settings-disconnect-confirm");
-  await app.press("id:settings-disconnect-confirm");
+  expect(app.enabled("id:settings-disconnect-confirm")).toBe(false); // a second press while it runs does nothing
+  await app.keyboard.press("enter");
   await app.waitUntil(() => app.texts().includes("disconnected"));
   const calls = await record(app);
   expect(count(calls, "disconnect fp-none")).toBe(1);

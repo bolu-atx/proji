@@ -27,6 +27,8 @@ import arrowLeftToLine from "../../assets/icons/arrow-left-to-line.svg";
 import arrowRightToLine from "../../assets/icons/arrow-right-to-line.svg";
 import chevronLeft from "../../assets/icons/chevron-left.svg";
 import listTree from "../../assets/icons/list-tree.svg";
+import settings from "../../assets/icons/settings.svg";
+import user from "../../assets/icons/user.svg";
 import refreshCw from "../../assets/icons/refresh-cw.svg";
 import circleQuestionMark from "../../assets/icons/circle-question-mark.svg";
 import cornerDownRight from "../../assets/icons/corner-down-right.svg";
@@ -41,6 +43,9 @@ const ICONS = {
   "calendar-range": calendarRange,
   kanban,
   "chart-gantt": chartGantt,
+  settings,
+  // The title bar: the person who is signed in.
+  user,
   // The setup check: passed, problem, not checked, checking.
   "circle-check": circleCheck,
   "circle-x": circleX,
@@ -93,14 +98,14 @@ const TONES = {
 /** The color token of an icon (default `foreground`). */
 export type IconTone = keyof typeof TONES;
 
-/** A Lucide icon, colored with a theme token. It is 16 points, or 14 with `small` (rows). It is
- * hidden from screen readers: the control around it carries the name. */
-export function Icon(props: { name: IconName; tone?: IconTone; small?: boolean }) {
+/** A Lucide icon, colored with a theme token. It is 16 points, 14 with `small` (rows) or 20 with
+ * `large` (the app rail). It is hidden from screen readers: the control around it carries the name. */
+export function Icon(props: { name: IconName; tone?: IconTone; small?: boolean; large?: boolean }) {
   return (
     <Image
       src={ICONS[props.name]}
       accessibilityElementsHidden
-      class={`${props.small ? "size-3.5" : "size-4"} ${TONES[props.tone ?? "foreground"]}`}
+      class={`${props.large ? "size-5" : props.small ? "size-3.5" : "size-4"} ${TONES[props.tone ?? "foreground"]}`}
     />
   );
 }

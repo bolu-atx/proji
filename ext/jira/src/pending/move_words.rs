@@ -68,6 +68,28 @@ pub fn account_changed() -> Words {
     }
 }
 
+/// A move of these issues is still open: wait for the next sync.
+pub fn wait_for_sync() -> Words {
+    Words {
+        title: "Wait for the next sync",
+        what_to_do: "A move of these issues is still open. Wait for the next sync, then try again. Nothing was sent.",
+        screen_name: "Wait for the next sync, nothing sent",
+    }
+}
+
+/// A move of these issues has an unclear result: check or close that change first.
+///
+/// Used when what keeps the order unknown is an `Unclear` (or `Partial`) part, not a move that
+/// waits for a sync: a sync never ends an unclear part, so telling the person to wait would be
+/// wrong. A check or a close does end it (`check_change`, `close_unclear_change`).
+pub fn move_unclear() -> Words {
+    Words {
+        title: "A move here has an unclear result",
+        what_to_do: "One of these issues has an open move whose result is not known. Check or close that change from the issue's changes or from the open changes, then try again. Nothing was sent.",
+        screen_name: "Unclear move, nothing sent",
+    }
+}
+
 /// A move or rank that asks for nothing or cannot be sent.
 pub fn bad_move() -> Words {
     Words {
@@ -155,6 +177,8 @@ mod tests {
             nothing_to_move(),
             no_column_change(),
             unreadable_move(),
+            move_unclear(),
+            wait_for_sync(),
         ] {
             assert!(
                 !words.title.is_empty() && words.title.len() <= 60,
@@ -172,9 +196,14 @@ mod tests {
             bad_move(),
             nothing_to_move(),
             unreadable_move(),
+            move_unclear(),
         ] {
             assert!(words.what_to_do.contains("Nothing was sent"), "{words:?}");
         }
+        // The two waiting words name different ways out: a check or a close, or a sync.
+        assert!(move_unclear().what_to_do.contains("Check or close"));
+        assert!(!move_unclear().what_to_do.contains("next sync"));
+        assert!(wait_for_sync().what_to_do.contains("next sync"));
         assert!(not_read().what_to_do.contains("sent nothing"));
     }
 

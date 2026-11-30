@@ -43,7 +43,7 @@ export function SortMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
         footer={info()?.text}
         onSelect={(id) => {
           props.shortcuts.run(id === "reverse" ? "list.sort.reverse" : `list.sort.${id}`);
-          if (id !== "reverse") close();
+          close();
         }}
         onCancel={close}
       />

@@ -25,7 +25,6 @@ import { OnboardingScreen } from "../onboarding/screen";
 import { createOnboarding } from "../onboarding/state";
 import { bindShortcuts } from "../shortcuts/bind";
 import { AppTitleBar } from "../ui/title-bar";
-import { inOrder } from "./library-gate";
 
 type Phase = "checking" | "onboarding" | "issues";
 
@@ -91,7 +90,8 @@ function OnboardingBody(props: {
 }
 
 /** The app's root. `status` is `Onboarding.status`, `openOnboarding` is `async () => Onboarding.open()`, `copy` is
- * `Onboarding.copy`, `openLibrary` is `Library.open` and `check` is `Setup.check`. */
+ * `Onboarding.copy`, `openLibrary` is `Library.open` behind
+ * `inOrder` (`app-window.tsx`) and `check` is `Setup.check`. */
 export function StartApp(props: {
   status: () => Promise<Status>;
   openOnboarding: () => Promise<OnboardingControls>;
@@ -100,7 +100,6 @@ export function StartApp(props: {
   check: () => Promise<Report>;
 }) {
   const phase = signal<Phase>("checking");
-  const openLibrary = inOrder(props.openLibrary);
   // Plain values, read when a phase mounts. A phase never reads them again.
   let known: Status | null = null;
   let initial: Initial = fromStatus(null);
@@ -179,7 +178,7 @@ export function StartApp(props: {
         />
       </If>
       <If when={phase() === "issues"}>
-        <IssuesApp open={openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} onDisconnected={disconnected} />
+        <IssuesApp open={props.openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} onDisconnected={disconnected} />
       </If>
       <If when={phase() === "checking"}>
         <View testID="root" class="flex-1 bg-background" />

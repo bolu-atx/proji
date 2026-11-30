@@ -29,7 +29,7 @@ async function launch(
 
 const texts = (app: App) => app.texts();
 const has = (app: App, part: string) => texts(app).some((text) => text.includes(part));
-/** The calls that the stand-in recorded (the test app draws them in a hidden text). */
+/** The calls that the stand-in recorded (the test app draws them in a text that is 1 point high). */
 async function calls(app: App): Promise<string> {
   await app.wait(100);
   return texts(app).join("\n");
@@ -286,7 +286,10 @@ test("a sign-in that ends after the person went back is dropped", async () => {
   const app = await launch({ firstConnectMs: 5000, firstConnect: "unauthorized", connect: "ok" });
   await toConfirm(app);
   await app.press("id:onboarding-next"); // the slow one
-  await app.keyboard.press("escape"); // back while it runs: the answer will be old
+  await app.keyboard.press("escape"); // one step (docs/shortcuts.md, rule 4): it stops the sign-in, so its answer will be old
+  expect(app.shows("id:onboarding-address")).toBe(true);
+  expect(app.shows("id:onboarding-progress")).toBe(false);
+  await app.keyboard.press("escape"); // the next step: back to the form
   await app.waitFor("id:onboarding-site");
   await app.press("id:onboarding-next");
   await app.waitFor("id:onboarding-address");
@@ -312,7 +315,9 @@ test("the project list: filter by Rust, many rows, no match, none at all, a cut-
   expect(texts(app)).toContain("No project matches the filter.");
 
   const none = await launch({ list: "none" });
-  await toProjects(none);
+  await toConfirm(none);
+  await none.press("id:onboarding-next");
+  await none.waitFor("id:onboarding-empty"); // the list itself is empty, so it has no height
   expect(has(none, "This account can see no projects")).toBe(true);
   expect(none.enabled("id:onboarding-next")).toBe(false);
 
@@ -323,7 +328,8 @@ test("the project list: filter by Rust, many rows, no match, none at all, a cut-
   const failed = await launch({ list: "fail" });
   await toConfirm(failed);
   await failed.press("id:onboarding-next");
-  await failed.waitFor("id:onboarding-problem");
+  await failed.waitFor("id:onboarding-site-error"); // Rust ties this problem to the site, so it is on that field
+  expect(has(failed, "Jira gave an unexpected answer. Try again.")).toBe(true);
   expect(failed.shows("id:onboarding-site")).toBe(true);
 });
 
@@ -445,5 +451,18 @@ test("the screen works in both themes, with the same text and the theme's colors
     await fill(app);
     expect(app.viewStyle("id:onboarding-next")?.backgroundColor).toBe(fills[colorScheme]);
     expect(app.viewStyle("id:onboarding-screen")?.backgroundColor).not.toBeNull();
+  }
+});
+
+test("an error on a field is in view, with the main button, also in the smallest window", async () => {
+  for (const [width, height] of [[1000, 640], [1280, 800]] as const) {
+    const app = await launch({ connect: "unauthorized" }, { width, height });
+    await toConfirm(app);
+    await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-token-error");
+    await app.wait(200);
+    expect(app.layout("id:onboarding-token-error")?.clipped).toBe(false);
+    expect(app.layout("id:onboarding-token")?.clipped).toBe(false);
+    expect(app.layout("id:onboarding-next")?.clipped).toBe(false);
   }
 });

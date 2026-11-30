@@ -1,14 +1,13 @@
 import { Image } from "nsh";
 
-import done from "./status-icons/done.svg";
-import progress from "./status-icons/progress.svg";
-import todo from "./status-icons/todo.svg";
-import unknown from "./status-icons/unknown.svg";
+import done from "../../assets/icons/circle-check.svg";
+import progress from "../../assets/icons/contrast.svg";
+import todo from "../../assets/icons/circle.svg";
+import unknown from "../../assets/icons/circle-dashed.svg";
 
-// Our own status icons (src/ui/status-icons/), drawn in one color and tinted with the status
-// tokens. The shape tells the category too, so color is not the only sign: an empty ring, a ring
-// half full, a ring with a check, a dashed ring. Class names are written out so that `nsh build`
-// can check them.
+// Lucide icons (assets/icons/), tinted with the status tokens. The shape tells the category too, so
+// color is not the only sign: an empty circle, a circle with a half circle inside, a circle with a
+// check, a dashed circle. Class names are written out so that `nsh build` can check them.
 const LOOK = {
   todo: { src: todo, tint: "tint-status-todo" },
   progress: { src: progress, tint: "tint-status-progress" },

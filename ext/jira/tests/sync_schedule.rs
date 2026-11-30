@@ -351,11 +351,19 @@ fn a_long_retry_after_holds_every_request_and_a_manual_sync_waits_in_the_queue()
     advance(&moving, &w.fake, 119);
     assert_eq!(step(engine), Decision::Wait(secs(1)));
     assert_eq!(w.server.requests().len(), requests);
-    // The hold ends: the queued full sync runs, as a manual one.
-    advance(&moving, &w.fake, 1);
+    // The hold ends: the queued full sync runs, once. Asking for it started the real schedule thread too, and that
+    // thread can see the end of the hold before this step does. So this test checks what happens, whoever starts it.
+    // That the queued sync runs at the exact end of the hold is checked without threads:
+    // `a_hold_blocks_everything_and_a_queued_sync_runs_when_it_ends` (schedule.rs).
     let before = full_jqls(&w);
-    assert_eq!(step(engine), Decision::Run(Origin::Queued));
-    assert_eq!(full_jqls(&w) - before, 1, "one full sync");
+    advance(&moving, &w.fake, 1);
+    step(engine);
+    wait_for("the queued sync to end", || {
+        let status = engine.status();
+        !status.queued && status.state == SyncState::Idle && full_jqls(&w) > before
+    });
+    step(engine);
+    assert_eq!(full_jqls(&w) - before, 1, "one full sync, never two");
     assert!(!engine.status().queued);
     assert!(engine.status().last_failure.is_none());
     finish(engine);

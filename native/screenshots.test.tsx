@@ -19,6 +19,9 @@
 
 import { expect, open, test } from "nsh/test";
 
+// Each of these takes many pictures of a real window, which is slow. Every wait inside keeps its own limit.
+const MANY_PICTURES_MS = 180_000;
+
 const SIZES = [
   ["1280x800", 1280, 800],
   ["1000x640", 1000, 640],
@@ -105,7 +108,7 @@ for (const [name, width, height] of SIZES) {
         await window.waitUntil(() => ["state:loading", "state:syncing", "state:empty", "state:error", "setup-summary", "banner", "list"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
         await window.screenshot(`.nsh/shots/state-${scenario}-${name}-${colorScheme}.png`);
       }
-    });
+    }, MANY_PICTURES_MS);
 
     test(`screenshot: details pane, every state, ${name}, ${colorScheme}`, async () => {
       for (const scenario of DETAIL_STATES) {
@@ -207,7 +210,7 @@ for (const [name, width, height] of SIZES) {
       });
       await menu.setViewport(width, height);
       await menu.setColorScheme(colorScheme);
-      await menu.waitFor("id:list");
+      await menu.waitFor("id:state:empty"); // no issue has both
       await menu.keyboard.press("f");
       await menu.waitFor("id:filter-types");
       await menu.screenshot(`.nsh/shots/filter-types-${name}-${colorScheme}.png`);
@@ -230,7 +233,7 @@ for (const [name, width, height] of SIZES) {
       await menu.press("id:sort-button");
       await menu.waitFor("id:sort-menu");
       await menu.screenshot(`.nsh/shots/sort-menu-${name}-${colorScheme}.png`);
-    });
+    }, MANY_PICTURES_MS);
 
     // Stories 5.1 to 5.3: the project timeline (Gantt), at both sizes and in both themes, with made-up data that has a
     // bar, a diamond (due only), a start marker, a start after its due day, a done issue, a late issue, parents with no
@@ -271,7 +274,7 @@ for (const [name, width, height] of SIZES) {
         for (const key of keys) await window.keyboard.press(key);
         await window.screenshot(`.nsh/shots/gantt-${label}-${name}-${colorScheme}.png`);
       }
-    });
+    }, MANY_PICTURES_MS);
 
     // The find window (stories 6.1 and 6.2): Cmd+F with no text, with text, and each state of src/issues/scenarios.ts that starts
     // with "find". The Jira states press Cmd+Enter, as a person would. Look for: the rows (status icon, key, title, the words
@@ -296,7 +299,7 @@ for (const [name, width, height] of SIZES) {
         const window = await open("../src/issues/test-app.tsx", { host: { params: { scenario } }, storage: { "issues.view": "all", "issues.layout.all": "tree" } });
         await window.setViewport(width, height);
         await window.setColorScheme(colorScheme);
-        await window.waitFor("id:list");
+        await window.waitUntil(() => window.shows("id:list") || window.shows("id:state:empty"), { timeout: 10000 }); // "find-empty" has no list
         await window.keyboard.press("mod+f");
         await window.waitFor("id:find-command");
         if (text !== "") await window.type("label:Find an issue", text);
@@ -304,7 +307,7 @@ for (const [name, width, height] of SIZES) {
         await window.waitUntil(() => ["find-loading", "find-error", "find-empty", "find-footer"].some((id) => window.shows(`id:${id}`)), { timeout: 10000 });
         await window.screenshot(`.nsh/shots/find-${label}-${name}-${colorScheme}.png`);
       }
-    });
+    }, MANY_PICTURES_MS);
 
     test(`screenshot: setup screen, every state, ${name}, ${colorScheme}`, async () => {
       const window = await open("../src/setup/test-app.tsx");

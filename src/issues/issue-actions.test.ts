@@ -84,7 +84,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "go:mine", "go:all", "move:1", "move:-1", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "details", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "back",
   ]);
 });
 

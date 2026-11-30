@@ -25,6 +25,15 @@ themselves are not built yet. Story 7.1 saves the board data they need (Rust onl
 made-up data and only show the look. They do not show exact behavior. If a
 mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
+## Title bar
+
+- After the sidebar button, the title bar shows the project of the view on screen. My Issues and All Issues show "All
+  projects", or the name of the project if only one is saved. Planning and Sprint show the project of the board. With no
+  project, it shows nothing.
+- At the right, it shows the name of the account of the saved issues (`SyncStatus.accountName`). It needs no request, so it
+  works offline. Before the first sync, it shows nothing.
+- Both are plain text, so a press on them still moves the window. Long names are cut off with "…".
+
 ## Rail
 
 - The rail is 64 points wide. Each view has an icon and a label. Settings is at
@@ -46,10 +55,15 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 ## Planning and Sprint
 
-**Open changes (story 8, written, not run).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). A card never moves to another lane for it: the lanes, limits, totals, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
+**Open changes (story 8, written, not run).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). An open move or rank is only words too (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. A card never moves to another lane or group for it: the lanes, limits, totals, counts, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
 
 These views are read-only at first and come after the first release. Story 8.4
-adds moving issues, after the other write features.
+adds moving Planning rows (written, not run): `x` chooses the highlighted row, `Esc` clears the choice,
+`Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
+card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result
+belongs to the board it was sent from: another board never shows it, and it stays until dismissed. While a
+move is being sent, and until a board read that started after its answer arrives, the move actions are
+disabled; a failed read says why, and "Refresh this board" tries again.
 
 ### Jira data
 
@@ -124,7 +138,23 @@ sent (paging follows `isLast`, then `total`).
 - Show active sprints first, then future sprints, then the backlog. Keep Jira's
   order. There can be more than one active sprint.
 - Each group can be collapsed. Its header shows its dates, issue count and
-  points. Each row shows the status, key, title, blockers, epic and points.
+  points. Each row shows the status, key, title, blockers, epic and points. An
+  open move shows its words on the row, in the same text (never color only).
+- `x` adds the highlighted row to the move choice, or removes it (a checkbox
+  before the row does the same with the mouse; an unavailable row is refused).
+  `Esc` clears the choice first. Gone rows drop out of the choice on a refresh
+  and are never replaced. With no choice, the moves act on the highlighted row.
+  A chosen row that cannot move refuses the whole move with words: nothing is
+  sent for the rest. `Shift+↑`/`Shift+↓` move past the next shown issue,
+  `Shift+Home`/`Shift+End` go first or last, `m` moves to another group. The
+  menu sends the rows it opened with, even if the choice changed behind it.
+  One press sends at most one request; a move that is still open blocks the
+  next one until the next sync. When the move is not all done, Rust's summary
+  and each issue's key, words and what to do stay until dismissed, with "Check
+  again", "Close without checking" (Rust's warning and a yes, never skipped)
+  and "Dismiss" on the change's local ID — found from any of its issues and
+  from the list of open changes. A thrown error after a send stays as a banner
+  until dismissed (`Esc` does not dismiss it): its result is not known, and it is never sent again.
 - The sidebar lists epics with their progress. Choosing one filters the view.
 
 ### Sprint
@@ -141,7 +171,11 @@ sent (paging follows `isLast`, then `total`).
   column limits, and warn when one is broken.
 - Each card shows the status, key, title, blockers, epic, points and assignee.
   `←`/`→` move between columns, and `j`/`k` move between cards. `Enter` opens
-  the details.
+  the details. `m` moves one card to another column: first the column (never
+  its own lane, never a lane without statuses), then Rust's list from
+  `columnMoves`, then the person's choice, sent with `changeStatus` and the
+  list number. Even a single allowed change needs the choice; a late answer
+  never changes another menu.
 
 ### Not included
 

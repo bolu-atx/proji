@@ -107,7 +107,6 @@ function IssueRow(props: RowProps) {
           </View>
         )}
       </If>
-      <Markers row={props.row} />
       <If when={props.issues.labelsShown()}>
         <View class="shrink-0 flex-row items-center gap-1">
           <Each of={props.row().labels} key={(label) => label}>
@@ -115,6 +114,7 @@ function IssueRow(props: RowProps) {
           </Each>
         </View>
       </If>
+      <Markers row={props.row} />
       <Text class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
     </View>
   );

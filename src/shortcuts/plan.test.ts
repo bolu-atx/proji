@@ -32,8 +32,11 @@ const LIST: Action[] = [
   action("card", ["j"], { contexts: ["sprint"], repeat: true }),
   action("pane.go", ["g x"], { contexts: ["list"] }),
   action("jira", ["o"], { contexts: ["list", "details"] }),
+  action("post", ["mod+enter"], { contexts: ["global"], overFocused: true, when: "always" }),
+  action("noisy", ["n"], { contexts: ["list"], when: "always" }),
   action("pick", ["shift+enter"], { contexts: ["list"], forFocus: true }),
   action("ok", ["y"], { contexts: ["dialog"] }),
+  action("leave", ["escape"], { when: "always", layerOnly: true }),
 ];
 
 const keys = (context: Parameters<typeof planBindings>[1], layer: Layer | null = null) => planBindings(LIST, context, layer).map((b) => b.keystroke);
@@ -86,6 +89,15 @@ test("plain keys do not run while typing, Cmd keys do", () => {
   expect(at("mod+\\", "global")?.options.when).toBeUndefined();
 });
 
+test("when: always fires while typing, even for a keystroke the input uses, but never for a typing key", () => {
+  // Cmd+Enter edits text in a focused input (NSH stays out of the way), so the default binding never
+  // fires there: "always" is what posts a comment or searches Jira from the field.
+  expect(at("mod+enter", "global")?.options.when).toBe("always");
+  expect(at("mod+enter", "global")?.options.overFocused).toBe(true);
+  // A plain key with "always" stays "notEditing": it must never run while the person types.
+  expect(at("n", "list")?.options.when).toBe("notEditing");
+});
+
 test("a focused control keeps Space and Return, unless the action asks for them", async () => {
   expect(at("enter", "list")?.options.forFocus).toBeUndefined();
   expect(at("space", "list")?.options.forFocus).toBeUndefined();
@@ -102,6 +114,19 @@ test("an action in two contexts is bound in both, and is one hint", async () => 
   expect(keys("global")).not.toContain("o");
 });
 
+test("an action that the layer allows wins over another dialog's action with the same key", () => {
+  // The comment editor allows "post". Another dialog, which is not open, has the same key and is disabled.
+  const post = action("post", ["mod+enter"], { contexts: ["global"] });
+  const search = action("search.other", ["mod+enter"], { contexts: ["dialog"], enabled: () => false });
+  for (const list of [[post, search], [search, post]]) {
+    const layer = { id: "changes", allow: ["post"] };
+    expect(planBindings(list, "list", layer).map((one) => one.entry.single?.id)).toEqual(["post"]);
+    expect(hints(list, "list", layer).map((one) => one.action.id)).toEqual(["post"]);
+    // A layer that does not allow it keeps the dialog's own action.
+    expect(planBindings(list, "list", { id: "find" }).map((one) => one.entry.single?.id)).toEqual(["search.other"]);
+  }
+});
+
 test("a layer removes every binding except its own actions and the ones it allows", () => {
   expect(keys("list", { id: "dialog" })).toEqual(["y"]);
   expect(keys("list", { id: "dialog", allow: ["help", "layout"] }).sort()).toEqual(["shift+/", "t", "y"]);
@@ -110,7 +135,7 @@ test("a layer removes every binding except its own actions and the ones it allow
 
 test("the hints are the enabled actions with a key, the pane's first, and leave out replaced keys", () => {
   const ids = (context: Parameters<typeof hints>[1]) => hints(LIST, context, null).map((h) => h.action.id);
-  expect(ids("global")).toEqual(["go.mine", "go.all", "palette", "search", "help", "theme", "sidebar", "issues"]);
+  expect(ids("global")).toEqual(["go.mine", "go.all", "palette", "search", "help", "theme", "sidebar", "issues", "post"]);
   expect(ids("list").slice(0, 5)).toEqual(["layout", "next", "open", "toggle", "pane.go"]);
   expect(ids("list")).toContain("jira");
   expect(ids("list")).not.toContain("theme"); // its only key is replaced
@@ -130,4 +155,18 @@ test("an action without a key is not a hint and has no binding", () => {
   const list = [action("a", [])];
   expect(hints(list, "global", null)).toEqual([]);
   expect(planBindings(list, "global", null)).toEqual([]);
+});
+
+test("a layer-only action has its key only in a layer that allows it", () => {
+  expect(at("escape", "global")).toBe(undefined);
+  expect(at("escape", "list")).toBe(undefined);
+  expect(at("escape", "list", { id: "other" })).toBe(undefined);
+  expect(at("escape", "list", { id: "own", allow: ["leave"] })?.entry.single?.id).toBe("leave");
+});
+
+test("Esc with `always` works in a text field, and never beats a focused component", () => {
+  const options = at("escape", "list", { id: "own", allow: ["leave"] })?.options;
+  expect(options?.when).toBe("always");
+  expect(options?.overFocused).toBe(false);
+  expect(at("n", "list")?.options.when).toBe("notEditing"); // a letter never does
 });

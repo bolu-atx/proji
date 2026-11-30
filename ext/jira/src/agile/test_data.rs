@@ -39,6 +39,9 @@ pub(crate) fn issue(id: &str) -> AgileIssue {
         blockers: Block::default(),
         status_note: None,
         assignee_note: None,
+        move_note: None,
+        move_waiting: false,
+        move_waiting_to: Vec::new(),
     }
 }
 

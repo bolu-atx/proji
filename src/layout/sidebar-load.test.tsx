@@ -13,22 +13,18 @@ const AFTER_LIMIT = 350;
 
 type Mode = "slow" | "fast" | "fail";
 
-/** Opens the test app with a stand-in for `Storage.getItem`. A slow read waits until `release()`. */
+/** Opens the test app. A fast or failing read is a stand-in for `Storage.getItem`; a slow one waits until `release()`. */
 async function openWith(mode: Mode, saved: Record<string, string>) {
-  const waiting: (() => void)[] = [];
-  const getItem = (key: string): Promise<string | null> => {
-    const value = saved[key] ?? null;
-    if (mode === "fail") return Promise.reject(new Error("storage is broken"));
-    if (mode === "fast") return Promise.resolve(value);
-    return new Promise((resolve) => waiting.push(() => resolve(value)));
-  };
+  const getItem = (key: string): Promise<string | null> =>
+    mode === "fail" ? Promise.reject(new Error("storage is broken")) : Promise.resolve(saved[key] ?? null);
+  // A slow read waits inside the app (`host.params.slowRead`): `open` awaits a stand-in's answer, so a held one never lets it return.
   const app = await open("./test-app.tsx", {
     ...LARGE,
     clock: {},
-    modules: { nsh: { "Storage.getItem": getItem } } as never,
+    ...(mode === "slow" ? { host: { params: { slowRead: saved } } } : { modules: { nsh: { "Storage.getItem": getItem } } as never }),
   });
   await app.waitFor("id:hint-bar");
-  return { app, release: () => waiting.splice(0).forEach((resolve) => resolve()) };
+  return { app, release: () => app.host.send("storage.release", {}) };
 }
 
 test("while the read is slow the sidebar does not show, and a saved hidden choice never shows it", async () => {
@@ -36,7 +32,7 @@ test("while the read is slow the sidebar does not show, and a saved hidden choic
   expect(paneShows(app, "sidebar")).toBe(false);
   await app.clock!.runFor(100);
   expect(paneShows(app, "sidebar")).toBe(false);
-  release();
+  await release();
   await app.clock!.runFor(50);
   expect(paneShows(app, "sidebar")).toBe(false);
   await app.clock!.runFor(AFTER_LIMIT);
@@ -46,7 +42,7 @@ test("while the read is slow the sidebar does not show, and a saved hidden choic
 test("a slow read that finds no hidden choice shows the sidebar when it ends", async () => {
   const { app, release } = await openWith("slow", {});
   expect(paneShows(app, "sidebar")).toBe(false);
-  release();
+  await release();
   await app.waitUntil(() => paneShows(app, "sidebar"));
 });
 
@@ -61,7 +57,7 @@ test("a read that ends after the limit changes nothing, and does not move the fo
   expect(paneShows(app, "sidebar")).toBe(true); // the limit showed it by default
   await app.keyboard.press("shift+f6");
   expect(where(app)).toBe("sidebar");
-  release(); // the late read says "hidden"
+  await release(); // the late read says "hidden"
   await app.clock!.runFor(100);
   expect(paneShows(app, "sidebar")).toBe(true);
   expect(where(app)).toBe("sidebar");
@@ -72,7 +68,7 @@ test("a toggle during the read wins over the saved value", async () => {
   expect(paneShows(app, "sidebar")).toBe(false);
   await app.keyboard.press("mod+\\");
   await app.waitUntil(() => paneShows(app, "sidebar"));
-  release();
+  await release();
   await app.clock!.runFor(100);
   expect(paneShows(app, "sidebar")).toBe(true);
   expect(app.storage()).toEqual({ "sidebar.none": "shown" });
@@ -80,7 +76,7 @@ test("a toggle during the read wins over the saved value", async () => {
 
 test("a read that ends in time hides the sidebar without moving the focus", async () => {
   const { app, release } = await openWith("slow", { "sidebar.none": "hidden" });
-  release();
+  await release();
   await app.clock!.runFor(50);
   expect(paneShows(app, "sidebar")).toBe(false);
   expect(where(app)).toBe("global"); // the main area, with no view

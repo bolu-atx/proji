@@ -220,11 +220,11 @@ export function createChanges(options: ChangesOptions) {
       else comment.open(target);
     },
     close: closeMenu,
-    /** Esc in the editor goes through the draft (save first). */
+    /** Esc, one step: a question says no, the editor saves its draft and then closes, another screen closes. */
     escape() {
       const kind = untracked(menu);
-      if (kind === "comment") void comment.requestClose();
-      else if (untracked(closing) !== null) controls.cancelClose();
+      if (untracked(closing) !== null) controls.cancelClose();
+      else if (kind === "comment") void comment.requestClose(); // with its question open, a "no" to the question
       else closeMenu();
     },
     /** "Check again": asks Jira about an unclear change. For the action: the first change of the shown issue that can be checked. */
@@ -271,7 +271,7 @@ export function createChanges(options: ChangesOptions) {
   };
 
   /** The layer that an open screen makes. While it is open, no action key works below it. */
-  const layer = computed<Layer | null>(() => (menu() === null && closing() === null ? null : { id: CHANGES_LAYER, allow: ["changes.post"] }));
+  const layer = computed<Layer | null>(() => (menu() === null && closing() === null ? null : { id: CHANGES_LAYER, allow: ["changes.post", "changes.escape"] }));
 
   return {
     controls,

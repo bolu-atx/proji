@@ -27,6 +27,8 @@ const controls: ChangeControls = {
   commentOpen: () => on.comment,
   canPost: () => on.post,
   post: () => calls.push("post"),
+  screenOpen: () => true,
+  escape: () => calls.push("escape"),
   check: () => calls.push("check"),
   askClose: () => calls.push("close"),
   dismiss: () => calls.push("dismiss"),
@@ -65,6 +67,8 @@ test("Cmd+Enter posts: a global action that the change layer allows, enabled onl
   const post = changeActions(controls).find((a) => a.id === "changes.post")!;
   expect(post.keys).toEqual(["mod+enter"]);
   expect(post.contexts).toEqual(["global"]);
+  // The key is pressed while the editor's text field has the focus: it fires while typing.
+  expect(post.when).toBe("always");
   const layer: Layer = { id: "changes", allow: ["changes.post"] };
   expect(canRunNow(post, "global", layer)).toBe(true);
   on.post = false;
@@ -110,5 +114,5 @@ test("every action runs its control, and no label says Retry", () => {
     action.run();
     expect(action.label).not.toMatch(/retry/i);
   }
-  expect(calls).toEqual(["status", "assignee", "comment", "list", "post", "check", "close", "dismiss"]);
+  expect(calls).toEqual(["status", "assignee", "comment", "list", "post", "escape", "check", "close", "dismiss"]);
 });

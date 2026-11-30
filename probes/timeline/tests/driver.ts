@@ -6,9 +6,11 @@ import { open, type App } from "nsh/test";
 /** The window every probe test uses. Without it NSH tests run as a 390x844 phone. */
 export const WINDOW = { platform: "macos", width: 1280, height: 800 } as const;
 
-/** Opens the probe. */
+/** Opens the probe, and waits for its data: Rust makes it in the background (`Timeline.open`). */
 export async function openProbe(): Promise<App> {
-  return open("../App.tsx", WINDOW);
+  const app = await open("../App.tsx", WINDOW);
+  await app.waitFor("id:list");
+  return app;
 }
 
 /** The status line: `5000 rows, 21 visible, month zoom, offset 480, selected APP-120`. */
@@ -64,6 +66,11 @@ export function rowNodes(app: App): Node[] {
 /** The accessible names of the rows, in order. */
 export function rowNames(app: App): string[] {
   return rowNodes(app).map((node) => node.name);
+}
+
+/** The accessible names of the rows in view, in order. The list also makes some rows out of view, and how many changes. */
+export function namesInView(app: App): string[] {
+  return rowNames(app).filter((name) => app.layout(`text:${name.split(" ")[0]}`)?.clipped === false);
 }
 
 /** The selected row's node. */

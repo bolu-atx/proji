@@ -5,6 +5,7 @@ import { keyDescription } from "../shortcuts/labels";
 import { ActionTooltip, type TooltipSide } from "./action-tooltip";
 import { FocusEnd } from "./focus-end";
 import { Icon, type IconName } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** A button with only an icon, 28 points square. It has an accessible name and a tooltip with the
  * name and the shortcut (`keys` is the action's key, from `Shortcuts.keyOf`). `selected` is a toggle
@@ -25,7 +26,7 @@ export function IconButton(props: {
     <FocusEnd>
       <BaseButton
         testID={props.testID}
-        ref={props.ref}
+        ref={forwardRef(props)}
         accessibilityLabel={props.label}
         accessibilityHint={props.keys === undefined ? undefined : `Shortcut ${keyDescription(props.keys)}`}
         selected={props.selected}

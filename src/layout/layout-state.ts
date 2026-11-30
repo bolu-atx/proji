@@ -27,6 +27,8 @@ export function createLayout(options: {
   detailsShown?: () => boolean;
   /** Whether a view starts with its sidebar hidden, given the width of the panes together (a person's choice wins). */
   sidebarHiddenAtStart?: (view: string, groupWidth: number) => boolean;
+  /** How the saved sidebar choices are read (default: NSH `Storage`). Only a test gives it. */
+  readItem?: (key: string) => Promise<string | null>;
 }) {
   const focused = signal<FocusPlace>("main");
   const refs: Partial<Record<PaneId, ViewRef>> = {};
@@ -37,7 +39,7 @@ export function createLayout(options: {
     const width = groupWidth(); // read here, so that the choice is made again when the first width comes
     if (startWidth === 0) startWidth = width;
     return options.sidebarHiddenAtStart?.(view, startWidth) ?? false;
-  });
+  }, options.readItem);
   const detailsShown = () => options.detailsShown?.() ?? true;
   // The widths the person chose. They are kept, and what shows is `fitted`.
   const wantedSidebar = signal(SIDEBAR.initial);

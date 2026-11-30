@@ -3,9 +3,12 @@
 
 import type { AccessibilityNode } from "nsh/test";
 
-import { frame, LARGE, lastRun, ready, SMALL, viewName, where, type TestApp } from "../layout/test-driver";
+import { frame, LARGE, lastRun, ready as readyAt, SMALL, viewName, where, type TestApp } from "../layout/test-driver";
 
-export { frame, LARGE, lastRun, ready, SMALL, viewName, where, type TestApp };
+export { frame, LARGE, lastRun, SMALL, viewName, where, type TestApp };
+
+/** Opens the layout test app. `open` takes its path relative to the test file, which sits in this folder. */
+export const ready = (options: Parameters<typeof readyAt>[0] = {}) => readyAt({ path: "../layout/test-app.tsx", ...options });
 
 /** The words the search fields are called by (their `searchAccessibilityLabel`). */
 export const SEARCH = {

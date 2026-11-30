@@ -149,3 +149,78 @@ test("a real site shows Rust's words and offers nothing", async () => {
   menu.setQuery("a");
   expect(stand.calls).toEqual([]);
 });
+
+test("typing while a choice is being sent never leaves the choices disabled, and the answer still shows", async () => {
+  const gate = hold<WriteAnswer>();
+  const { stand, ctx, record } = fixture({ assign: () => gate.promise });
+  const menu = createAssigneeMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const first = menu.chooseMe();
+  menu.setQuery("bo");
+  await settleAll();
+  void menu.chooseMe(); // still being sent: nothing
+  gate.resolve(answer("142", "rejected", "Jira said no", "Nothing changed."));
+  await first;
+  expect(menu.choosing()).toBe(false);
+  expect(menu.result()?.kind).toBe("rejected");
+  expect(record.said).toEqual([]);
+  expect(stand.calls.filter((c) => c.name === "assignToMe").length).toBe(1);
+});
+
+test("an answer or an error after the menu closed is said, and never touches a menu opened later", async () => {
+  for (const kind of ["unclear", "rejected", "notSent"] as const) {
+    const gate = hold<WriteAnswer>();
+    const { ctx, record } = fixture({ assign: () => gate.promise });
+    const menu = createAssigneeMenu(ctx);
+    menu.open(subject);
+    await settleAll();
+    const first = menu.chooseMe();
+    menu.closed();
+    menu.open({ id: "143", key: "APP-143" });
+    await settleAll();
+    gate.resolve(answer("142", kind, "A title", "What to do."));
+    await first;
+    expect(record.said).toEqual([kind === "unclear" ? "A title. What to do. “Show the open changes” has this change." : "A title. What to do."]);
+    expect(record.answers.length).toBe(1); // the views read again
+    expect(menu.result()).toBe(null);
+  }
+  const gate = hold<WriteAnswer>();
+  const { ctx, record } = fixture({ assign: () => gate.promise });
+  const menu = createAssigneeMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const first = menu.chooseMe();
+  menu.closed();
+  gate.reject(new Error("the test server broke"));
+  await first;
+  expect(record.said.length).toBe(1);
+  expect(record.said[0]).toContain("The result is not known");
+});
+
+test("with no open session nothing is sent, and the words never say that the result is not known", async () => {
+  const { ctx } = fixture();
+  let here = true;
+  const menu = createAssigneeMenu({ ...ctx, session: () => (here ? ctx.session() : null) });
+  menu.open(subject);
+  await settleAll();
+  here = false;
+  await menu.chooseMe();
+  expect(menu.text()).toBe("The saved issues are not open.");
+  expect(menu.choosing()).toBe(false);
+});
+
+test("the words for an unknown result stay when the person types again", async () => {
+  const gate = hold<WriteAnswer>();
+  const { ctx } = fixture({ assign: () => gate.promise });
+  const menu = createAssigneeMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const first = menu.chooseMe();
+  gate.reject(new Error("The test server broke."));
+  await first;
+  menu.setQuery("bo");
+  await settleAll();
+  expect(menu.result()?.kind).toBe("unclear");
+  expect(menu.result()?.whatToDo).toContain("The result is not known");
+});

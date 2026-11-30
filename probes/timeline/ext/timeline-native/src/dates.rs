@@ -185,23 +185,8 @@ fn force_every_kind(
 pub fn displays(issues: &[Issue], children: &[Vec<usize>], dates: &[Dates]) -> Vec<Display> {
     let count = issues.len();
     let own: Vec<Option<(Day, Day)>> = dates.iter().map(own_range).collect();
-    let mut calculated = vec![None; count];
-    let mut effective = own.clone();
-    // `effective` of every child is ready before its parent: children come later in the fixture.
-    for index in (0..count).rev() {
-        if own[index].is_some() {
-            continue;
-        }
-        let mut range: Option<(Day, Day)> = None;
-        for child in &children[index] {
-            if let Some((begin, end)) = effective[*child] {
-                range = Some(union(range, (begin, end)));
-            }
-        }
-        calculated[index] = range;
-        effective[index] = range;
-    }
-    // Every own date in each issue's subtree, and whether one lies outside the issue's own dates.
+    // Every own date in each issue's subtree, and whether one lies outside the issue's own dates. An issue with none of
+    // its own gets the range of all its descendants (docs/timeline.md). Children come later in the fixture.
     let mut subtree = vec![None; count];
     let mut children_outside = vec![false; count];
     for index in (0..count).rev() {
@@ -223,7 +208,11 @@ pub fn displays(issues: &[Issue], children: &[Vec<usize>], dates: &[Dates]) -> V
         .map(|index| Display {
             start: dates[index].start,
             due: dates[index].due,
-            calculated: calculated[index],
+            calculated: if own[index].is_none() {
+                subtree[index]
+            } else {
+                None
+            },
             children_outside: children_outside[index],
         })
         .collect()

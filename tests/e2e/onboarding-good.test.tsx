@@ -35,6 +35,9 @@ test("a short name becomes the address, and the whole flow ends at the test's 'n
   await app.waitFor("id:onboarding-saved");
   expect(app.texts()).toContain("Nothing was saved");
   await app.press("id:onboarding-finish");
+  // The outcome shows as a line of its own in the test app (a hidden view has no accessibility
+  // entry and is not in the texts).
+  expect(app.accessibility("id:outcome")?.name).toContain("done: Nothing was saved");
   expect(app.texts()).toContain("done: Nothing was saved");
   expectNoToken(app);
 });

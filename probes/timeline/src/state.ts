@@ -64,6 +64,23 @@ export const rowById = computed(() => {
   return map;
 });
 
+/** A frame with nothing in it, before the data loads. */
+const EMPTY_FRAME: Frame = {
+  rows: [],
+  headings: [],
+  grid: [],
+  weekends: [],
+  todayX: null,
+  blocks: [],
+  markers: [],
+  contentWidth: 0,
+  firstRow: 0,
+  rowCount: 0,
+  selectedRow: null,
+  zoom: "month",
+  summary: "no data",
+};
+
 /** What to draw now. Rust builds it from the visible rows only. */
 export const frame = computed<Frame>(() => {
   const data = timeline();
@@ -87,23 +104,6 @@ export const drawById = computed(() => {
   for (const row of frame().rows) map.set(row.id, row);
   return map;
 });
-
-/** A frame with nothing in it, before the data loads. */
-const EMPTY_FRAME: Frame = {
-  rows: [],
-  headings: [],
-  grid: [],
-  weekends: [],
-  todayX: null,
-  blocks: [],
-  markers: [],
-  contentWidth: 0,
-  firstRow: 0,
-  rowCount: 0,
-  selectedRow: null,
-  zoom: "month",
-  summary: "no data",
-};
 
 /** Loads the probe's data from Rust. Every parent starts open, and the first row is selected. */
 export function load() {

@@ -1,12 +1,12 @@
-// Planning (story 7.2) in the real app with a stand-in session and made-up data (`stand-in.ts`). The rules are Rust's and have Rust
-// tests (`ext/jira/src/agile/`, `agile_view/tests.rs`): these tests check what TSX does with Rust's answers: the keys, the mouse, the
-// palette, the saved choices, the states, the focus, the selection after an update and the details rules.
-// NONE OF THESE TESTS HAS BEEN RUN.
+// Planning (story 7.2) in the test app with a stand-in session that lives in the app (the bridge) and made-up data (`stand-in.ts`). The rules
+// are Rust's and have Rust tests (`ext/jira/src/agile/`, `agile_view/tests.rs`): these tests check what TSX does with Rust's answers: the
+// keys, the mouse, the palette, the saved choices, the states, the focus, the selection after an update and the details rules.
 
 import { expect, test } from "nsh/test";
 
 import { openFind, rowNames, typeFind } from "../find/test-driver";
-import { createStandIn, openBoardState, openPlanning, selectedItem, viaPalette } from "./boards-driver";
+import { createStandIn, openBoardState, openList, openPlanning, selectedItem, viaPalette } from "./bridge-driver";
+import { sampleWorld } from "./stand-in";
 
 test("the groups show in Rust's order, an issue in two groups is two rows, and selecting one never selects the other", async () => {
   const { app } = await openPlanning();
@@ -78,10 +78,11 @@ test("the epic sidebar filters by the epic, saves the choice for the board, show
 test("the filter menu opens with f, offers epic, label and assignee, and Esc closes it without running the app's keys", async () => {
   const { app } = await openPlanning();
   await app.keyboard.press("f");
-  await app.waitFor("id:filter-menu");
+  await app.waitFor("id:filter-types"); // the menu's list of types (filter-menu.tsx:156)
+  for (const name of ["Epic", "Label", "Assignee"]) expect(app.shows(`label:${name}`)).toBe(true);
   await app.keyboard.press("j"); // typed into the menu, not a move
   await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("id:filter-menu"));
+  await app.waitUntil(() => !app.shows("id:filter-types"));
   expect(selectedItem(app)).toBe("sprint:1");
 });
 
@@ -120,7 +121,7 @@ test("a board never read shows its waiting sentence, and the first read shows Ru
 });
 
 test("with no saved project the view says so with Rust's sentence, and with several projects it asks which one", async () => {
-  const none = createStandIn({ boards: { world: { ...(await import("./stand-in")).sampleWorld(), projects: [] } } });
+  const none = createStandIn({ boards: { world: { ...sampleWorld(), projects: [] } } });
   const { app } = await openBoardState("mod+2", { stand: none });
   await app.waitFor("id:state:noProject");
   expect(app.texts().some((text) => text.includes("No project is saved yet"))).toBe(true);
@@ -186,8 +187,7 @@ test("an issue that only the board holds shows the board's data and Rust's sente
 test("a new revision keeps the selection by ID, and a gone item gives a neighbour", async () => {
   const { app, stand } = await openPlanning();
   await app.press("id:row:sprint:1/2");
-  stand.boards.bump();
-  stand.change([], stand.boards.revision());
+  await stand.bump();
   await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
   expect(selectedItem(app)).toBe("sprint:1/2");
 });
@@ -204,11 +204,7 @@ test("a hidden Planning reads and prepares nothing, a view switch starts no sync
   expect(stand.boards.calls.planning.length).toBe(0); // Planning was never on screen
 });
 
-async function openList2() {
-  const { openList } = await import("../issues/test-driver");
-  const opened = await openList({ storage: { "boards.project": "APP", "boards.board.APP": "7" } });
-  return opened;
-}
+const openList2 = () => openList({ storage: { "boards.project": "APP", "boards.board.APP": "7" } });
 
 test("the rail shows Planning and Sprint in the order of docs/views.md, with their keys", async () => {
   const { app } = await openPlanning();
@@ -237,4 +233,51 @@ test("a found issue that the board does not have opens in the Issues list", asyn
   await app.keyboard.press("enter");
   await app.waitUntil(() => !app.shows("id:row:sprint:1"));
   expect(app.storage()["app.view"]).toContain("issues");
+});
+
+test("in the smallest window every row shows its title, and every button of the bar is inside the pane", async () => {
+  const { app } = await openPlanning({ width: 1000, height: 640 });
+  const pane = app.layout("id:pane:main")!;
+  const right = pane.x + pane.width;
+  const title = app.layout("id:title:sprint:1/1");
+  expect(title?.width ?? 0).toBeGreaterThan(100);
+  expect(app.layout("id:estimate:sprint:1/4")!.x + app.layout("id:estimate:sprint:1/4")!.width).toBeLessThanOrEqual(right);
+  for (const id of ["close-all", "open-all", "move-button", "filter-button", "board-refresh"]) {
+    const button = app.layout(`id:${id}`)!;
+    expect(button.width).toBeGreaterThan(20);
+    expect(button.x + button.width).toBeLessThanOrEqual(right);
+  }
+  const wide = await openPlanning();
+  expect(wide.app.texts()).toContain("Faster sync"); // the epic column shows in a wide pane
+});
+
+test("in the smallest window the bar still says how old its data is, and shows the board's whole name", async () => {
+  const { app } = await openPlanning({ width: 1000, height: 640 });
+  const bar = app.layout("id:view-header")!;
+  for (const id of ["view-title", "view-count", "board-age"]) {
+    const text = app.layout(`id:${id}`)!;
+    expect(text.width).toBeGreaterThan(40);
+    expect(text.clipped).toBe(false);
+    expect(text.y).toBeGreaterThanOrEqual(bar.y);
+    expect(text.y + text.height).toBeLessThanOrEqual(bar.y + bar.height);
+  }
+  expect(app.layout("id:board-age")!.width).toBeGreaterThan(100); // "Saved data from 10:00"
+  const refresh = app.layout("id:board-refresh")!;
+  const pane = app.layout("id:pane:main")!;
+  expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
+});
+
+test("a long board name gets shorter in a wide window too: the age and every button stay whole", async () => {
+  const world = sampleWorld();
+  const long = "A board with a name that goes on and on, far past the width of any window that a person has";
+  world.boards = world.boards.map((board) => (board.id === 7 ? { ...board, name: long } : board));
+  const { app } = await openPlanning({ stand: createStandIn({ boards: { world } }) });
+  await app.waitUntil(() => app.texts().includes(long));
+  const pane = app.layout("id:pane:main")!;
+  const age = app.layout("id:board-age")!;
+  expect(age.width).toBeGreaterThan(100);
+  expect(age.x + age.width).toBeLessThanOrEqual(app.layout("id:close-all")!.x);
+  expect(app.layout("id:view-title")!.width).toBeGreaterThan(50);
+  const refresh = app.layout("id:board-refresh")!;
+  expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
 });

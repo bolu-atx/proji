@@ -408,7 +408,8 @@ test("stale offers both choices: the saved draft replaces the text, or this text
   let stale = true;
   const f = make({
     saveDraft: (issueId, length, editNo) =>
-      stale ? { issueId, saved: false, editNo: 40, stale: true, tooLong: false, text: "A newer draft is saved." } : { issueId, saved: true, editNo, stale: false, tooLong: false },
+      // Rust says stale only if the sent number is not above its own (store/outbox/drafts.rs: `excluded.edit_no > drafts.edit_no`): we sent 41, so Rust has 41 or more.
+      stale ? { issueId, saved: false, editNo: 41, stale: true, tooLong: false, text: "A newer draft is saved." } : { issueId, saved: true, editNo, stale: false, tooLong: false },
   });
   f.stand.setDraft("142", "saved by another window", 40);
   f.composer.open(subject);
@@ -427,7 +428,7 @@ test("stale offers both choices: the saved draft replaces the text, or this text
   expect(saves(f.stand).length).toBe(1);
   f.composer.setText("mine again");
   await f.composer.flush();
-  expect(saves(f.stand).at(-1)!.editNo).toBe(41);
+  expect(saves(f.stand).at(-1)!.editNo).toBe(42); // above Rust's 41, and 41 is never sent twice
   expect(f.stand.draft("142")?.text).toBe("mine again");
 });
 
@@ -629,10 +630,10 @@ test("a reopened editor whose post ended as refused leaves posting, unlocks, and
 
 test("a stale save, then a failed 'Use the saved draft': nothing is saved, and reading again works", async () => {
   let stale = true;
-  let readFails = true;
+  let readFails = false;
   const f = make({
     saveDraft: (issueId, _length, editNo) =>
-      stale ? { issueId, saved: false, editNo: 40, stale: true, tooLong: false, text: "A newer draft is saved." } : { issueId, saved: true, editNo, stale: false, tooLong: false },
+      stale ? { issueId, saved: false, editNo: 41, stale: true, tooLong: false, text: "A newer draft is saved." } : { issueId, saved: true, editNo, stale: false, tooLong: false },
     readDraft: (issueId) => (readFails ? { issueId, text: "", editNo: 0, problem: "The draft cannot be read." } : { issueId, text: "saved by another window", editNo: 40, problem: null }),
   });
   f.composer.open(subject);
@@ -640,6 +641,7 @@ test("a stale save, then a failed 'Use the saved draft': nothing is saved, and r
   f.composer.setText("mine");
   expect(await f.composer.flush()).toBe(false);
   expect(f.composer.stale()).toBe(true);
+  readFails = true;
   // "Use the saved draft": the read fails. `stale` stays on, so nothing may save the old text.
   f.composer.useSavedDraft();
   await settleAll();
@@ -663,6 +665,47 @@ test("a stale save, then a failed 'Use the saved draft': nothing is saved, and r
   stale = false;
   f.composer.setText("after the read");
   expect(await f.composer.flush()).toBe(true);
-  expect(saves(f.stand).at(-1)!.editNo).toBe(41);
+  expect(saves(f.stand).at(-1)!.editNo).toBe(42); // the read said 40, we sent 41 (stale, Rust has 41), so the next is above both
   expect(f.stand.draft("142")?.text).toBe("after the read");
+});
+
+test("an error after the post was sent never says that nothing was sent, on screen or after the editor closed", async () => {
+  const f = make({ postComment: () => { throw new Error("The test server broke."); } });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("text");
+  f.composer.post();
+  await settleAll();
+  expect(f.composer.result()?.kind).toBe("unclear");
+  expect(f.composer.result()?.whatToDo).toContain("The result is not known");
+  expect(f.record.answers.map((one) => one.kind)).toEqual(["unclear"]);
+  const gate = hold<WriteAnswer>();
+  const late = make({ postComment: () => gate.promise });
+  late.composer.open(subject);
+  await settleAll();
+  late.composer.setText("text");
+  late.composer.post();
+  await settleAll();
+  late.composer.closed();
+  gate.reject(new Error("The test server broke."));
+  await settleAll();
+  expect(late.record.said.length).toBe(1);
+  expect(late.record.said[0]).toContain("The result is not known");
+});
+
+test("an answer that comes after the editor closed is said, whatever its kind", async () => {
+  for (const kind of ["unclear", "rejected", "notSent", "needsConfirmation"] as const) {
+    const gate = hold<WriteAnswer>();
+    const f = make({ postComment: () => gate.promise });
+    f.composer.open(subject);
+    await settleAll();
+    f.composer.setText("text");
+    f.composer.post();
+    await settleAll();
+    f.composer.closed();
+    gate.resolve(answer("142", kind, "A title", "What to do.", kind === "needsConfirmation" ? { question: "repost" } : {}));
+    await settleAll();
+    expect(f.record.said).toEqual([kind === "unclear" ? "A title. What to do. “Show the open changes” has this change." : "A title. What to do."]);
+    expect(posts(f.stand).length).toBe(1);
+  }
 });

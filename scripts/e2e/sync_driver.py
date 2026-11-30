@@ -21,7 +21,8 @@ import urllib.error
 import urllib.request
 
 base = sys.argv[1]
-folder = pathlib.Path(sys.argv[0]).resolve().parent
+# `client.py` passes its own folder: `runpy.run_path` sets `sys.argv[0]` to this file, not to the client.
+folder = pathlib.Path(globals()["SCENARIO"])
 repo = folder.parents[3]
 steps = json.loads((folder / "steps.json").read_text())
 
