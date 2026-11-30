@@ -185,7 +185,9 @@ export function createChanges(options: ChangesOptions) {
     try {
       const answer = await call(session);
       remember(localId, answer);
-      if (answer.kind === "needsConfirmation") {
+      // Rust's typed question: ONLY the warning before closing without a check asks here. Any other refusal is
+      // a plain answer, shown in its own words; a word is never compared.
+      if (answer.kind === "needsConfirmation" && answer.question === "close") {
         closing.set({ localId, title: answer.title, whatToDo: answer.whatToDo });
       }
     } catch (error) {
@@ -235,7 +237,7 @@ export function createChanges(options: ChangesOptions) {
       const id = localId ?? firstOf(untracked(pane), canCloseOf)?.localId;
       if (id !== undefined) void run(id, (session) => session.closeUnclearChange(id, false));
     },
-    /** The yes to the warning. */
+    /** The yes to the warning. A question that is not about closing asks nothing here. */
     confirmClose() {
       const now = untracked(closing);
       if (now === null) return;

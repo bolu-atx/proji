@@ -5,9 +5,8 @@
 // Selection moves with the rows TSX already has, so j and k never wait for Rust. Everything that
 // needs data (a view, a layout, a closed row) asks for a new read. One read runs at a time, and the
 // old rows stay on screen until the new ones arrive (`read-loop.ts`).
-
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
-import { Application } from "nsh/desktop";
+
 import { Find, Views } from "jira";
 import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
@@ -301,10 +300,13 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     reader.close();
     clearTimeout(noticeTimer);
     stops.splice(0).forEach((stop) => stop());
-    void session?.close().catch(() => {});
+    // THE ORDER: the comment draft is saved first, by the change screens that hold it, and the session closes after
+    // it. A cleanup's promise is not awaited by NSH (`cleanup` takes `() => void`), so this only orders the two calls.
+    // The quit listener in `issues-app.tsx` does the same with a time limit: NSH runs every quit listener at once, so
+    // this must not close the session there too.
+    const draft = untracked(changesSlot)?.flush() ?? Promise.resolve(true);
+    void draft.catch(() => true).then(() => session?.close().catch(() => {}));
   });
-  // Quitting the app does not always close the window first. Stop the sync here too.
-  cleanup(Application.on("quit", () => session?.close().catch(() => {})));
   void start();
 
   // While a filter is on, Rust ignores the saved closed rows and shows every match. A row that a

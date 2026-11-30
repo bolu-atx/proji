@@ -26,6 +26,7 @@ export function createStatusMenu(ctx: MenuContext) {
   const result = signal<WriteAnswer | null>(null);
   const choosing = signal(false);
   let seq = 0; // counts opens and reads: a late answer is dropped
+  let choice = 0; // counts choices, opens and closes: only the newest choice may turn `choosing` off
 
   async function load(id: string) {
     const session = ctx.session();
@@ -57,6 +58,7 @@ export function createStatusMenu(ctx: MenuContext) {
 
   function open(target: Subject) {
     seq++;
+    choice++;
     batch(() => {
       subject.set(target);
       list.set(null);
@@ -78,6 +80,7 @@ export function createStatusMenu(ctx: MenuContext) {
 
   function closed() {
     seq++;
+    choice++;
     batch(() => {
       subject.set(null);
       list.set(null);
@@ -100,21 +103,25 @@ export function createStatusMenu(ctx: MenuContext) {
     if (!row.canChoose) return;
     choosing.set(true);
     const mine = seq;
+    const own = ++choice;
     let answer: WriteAnswer;
     try {
       answer = await session.changeStatus(target.id, now.list, changeId);
     } catch (error) {
+      if (own === choice) choosing.set(false);
       if (mine === seq) {
         batch(() => {
-          choosing.set(false);
           text.set(failure(error));
           phase.set("failed");
         });
       }
       return;
     }
-    // The menu may have closed meanwhile. The change is real: the views read again, and the notice says it.
+    // The menu may have closed meanwhile, or another read (a reload) took its place. The change is real: the views
+    // read again, and the notice says it. A reload must never leave every choice disabled, and a late answer of a closed
+    // menu must never let a second press through in the menu that is open now.
     if (mine !== seq) {
+      if (own === choice) choosing.set(false);
       ctx.answered(answer);
       return;
     }
@@ -132,7 +139,9 @@ export function createStatusMenu(ctx: MenuContext) {
       ctx.answered(answer);
       ctx.close();
     } else if (answer.kind === "notSent") {
-      // Nothing was sent. The list may be old: read it again, so that a new choice uses a new number. The person chooses.
+      // Nothing was sent. The list may be old: read it again, so that a new choice uses a new number. The person
+      // chooses. `result` keeps Rust's words for why nothing was sent, and `load` never clears them, so they still
+      // show under the new list.
       void load(target.id);
     }
   }

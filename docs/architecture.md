@@ -991,10 +991,12 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
   plus 1, then +1 for each save, `max(loaded, kept for the issue)` after a post (Rust deletes a posted draft and reads it back as 0, ours keep growing), and a `stale` save moves
   the counter to Rust's number. Saves go out one at a time and in order after 700 ms of no typing, on close, when the view changes, when the window closes and before a
   post. A post waits for the newest text to be saved (also edits made meanwhile); a failed, `stale` or `tooLong` save posts nothing and shows Rust's words.
-- **Post.** A second press is ignored. `needsConfirmation` asks Rust's question: a yes is for that one post (`attempt`), never kept, and `acceptUnchecked` and `acceptRepost`
-  are two questions. Only a `done` answer clears the editor, and only if the text was not edited since it was sent. **Gap in the write engine:** the "post again" warning
-  (`post_again_needs_warning`) comes back as `notSent`, not `needsConfirmation` (`refuse_if_open` in `pending/refuse.rs` goes through `refused()` in `writes.rs`), so TSX cannot
-  tell it from another refusal by the answer alone. It asks the question only when the answer is `notSent` and `readChanges(issue)` has an unclear comment change.
+- **Post.** A second press is ignored. A `needsConfirmation` answer carries Rust's typed `question` (`QuestionKind`: `unchecked`, `repost`, `close`), and TSX asks only that
+  question: a yes sets that one flag of that editor object and that post (`attempt`), never kept; the words are never compared. Every other answer has `question: null` and is a
+  plain refusal. Only a `done` answer clears the editor, and only if the text was not edited since it was sent.
+- **Quit and close.** The quit listeners all start at the same moment (nsh-core 0.7.2 `Core::start_quit`), and the engine allows 200 ms for all of them (`quit.rs`
+  `QUIT_TIMEOUT`); a window's `cleanup` promise is not awaited and may not run on quit. So ONE quit listener in `issues-app.tsx` saves the draft and then closes the session, each
+  step limited to 90 ms, and `issues-state.ts` does the same order in its cleanup (flush, then close). A second listener that closed would race the flush.
 - **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
@@ -1062,6 +1064,10 @@ nothing. A check or a close takes the same lock for its save.
 - After `Done`, the engine refreshes that issue by ID with the safe details code. If that fails the change is
   still `Done`. The details save does not write the status or assignee of the `issues` row: the next sync does
   (a delta every 30 seconds). Until then the pane and rows say "changed in Jira, waiting for the next sync".
+- The changes event is sent only when something a screen shows changed: the engine keeps the local IDs of the
+  `Done` changes that still wait for a newer read (`overlay::needed_for_display`) in its write state (`State.shown`),
+  seeded when the outbox opens, recorded after a `Done` write, and compared after each good sync (`check_due`). A
+  row that ended long ago no longer makes every check send one.
 
 ### Checks of unclear changes (`sync/engine/writes_check.rs`)
 

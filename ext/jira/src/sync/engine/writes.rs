@@ -189,6 +189,8 @@ impl Engine {
         }
         let outbox = Arc::new(outbox);
         self.prune_outbox(&outbox);
+        // What the screens show of the changes now, so the first check after this start can tell what changed.
+        self.seed_shown(&outbox);
         // Every reader of this store now shows the open changes (see `overlay.rs`).
         self.store
             .set_overlay(crate::overlay::source(outbox.clone(), self.db_name.clone()));
@@ -379,6 +381,13 @@ impl Engine {
             // the change is still done.
             let _ = self.refresh_details(issue_id, Mode::Explicit).await;
             self.changes_updated();
+            // This `Done` may still wait for a newer read (the refresh failed, or the clock went back). Record what
+            // the screens show, so that the next sync's check only tells them when it changes.
+            let (site, account) = (scope.site.clone(), scope.account.clone());
+            let loaded = on_outbox(&scope.outbox, move |outbox| outbox.load(&site, &account)).await;
+            if let Ok(loaded) = loaded {
+                self.remember_shown(&loaded);
+            }
         }
         answer
     }

@@ -59,6 +59,9 @@ const VIEWS: readonly RailView[] = [
   { id: "gantt", label: "Gantt", icon: "chart-gantt", actionId: "view.gantt" },
 ];
 const VIEW_IDS = VIEWS.map((view) => view.id);
+
+/** Half of NSH's 200 ms for all quit listeners together, so that the flush and the close both fit. */
+const QUIT_STEP_MS = 90;
 /** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
 const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
 
@@ -230,10 +233,16 @@ export function IssuesApp(props: {
     settings.open();
     untracked(() => void changes.flush());
   });
-  cleanup(() => void changes.flush());
+  // ONE place saves the draft and then closes the session, in that order, with a time limit. NSH starts every quit
+  // listener's work at the same moment (nsh-core 0.7.2 `Core::start_quit` spawns each future, then waits for all of
+  // them), so a second listener that closes would race the flush instead of following it. The engine allows 200 ms for
+  // all of them (`quit.rs` `QUIT_TIMEOUT`), so each step gets half of it and quitting never hangs. The window's
+  // `cleanup` is not awaited by NSH and may not run on quit at all; `issues-state.ts` does the same order there.
+  const within = (work: Promise<unknown>) => Promise.race([work.catch(() => undefined), new Promise<void>((done) => setTimeout(done, QUIT_STEP_MS))]);
   cleanup(
     Application.on("quit", async () => {
-      await changes.flush();
+      await within(changes.flush());
+      await within(issues.session()?.close() ?? Promise.resolve());
     }),
   );
   const controls: IssueControls = {

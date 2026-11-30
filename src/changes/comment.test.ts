@@ -536,3 +536,133 @@ test("the stand-in never keeps comment text: a recorded call has only its length
   await f.composer.flush();
   expect(JSON.stringify(f.stand.calls)).not.toContain("secret");
 });
+
+// ---- a post that outlives its editor: the one-post rule, and the reopened editor --------------------------------------------
+
+test("a post that ended while its editor was closed clears the one-post rule: B can post", async () => {
+  const gate = hold<WriteAnswer>();
+  const f = make({ postComment: (issueId) => (issueId === "142" ? gate.promise : answer(issueId, "done")) });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("A's text");
+  f.composer.post();
+  await settleAll();
+  f.composer.closed();
+  f.composer.open(other);
+  await settleAll();
+  f.composer.setText("B's text");
+  expect(f.composer.canPost()).toBe(false); // still one post, for any issue
+  gate.resolve(answer("142", "done"));
+  await settleAll();
+  expect(f.composer.postBusy()).toBeNull(); // the answer ended the run, though its editor was gone
+  expect(f.composer.canPost()).toBe(true);
+  f.composer.post();
+  await settleAll();
+  expect(posts(f.stand).map((c) => c.issueId)).toEqual(["142", "143"]);
+  expect(f.composer.text()).toBe(""); // B's own done: only B's editor is cleared
+});
+
+test("a post that failed while its editor was closed clears the one-post rule too", async () => {
+  const gate = hold<WriteAnswer>();
+  const f = make({ postComment: (issueId) => (issueId === "142" ? gate.promise : answer(issueId, "done")) });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("A's text");
+  f.composer.post();
+  await settleAll();
+  f.composer.closed();
+  f.composer.open(other);
+  await settleAll();
+  f.composer.setText("B's text");
+  gate.reject(new Error("The request did not finish."));
+  await settleAll();
+  expect(f.composer.postBusy()).toBeNull();
+  expect(f.composer.canPost()).toBe(true);
+  expect(f.composer.saveProblem()).toBeNull(); // the failure belonged to A
+  f.composer.post();
+  await settleAll();
+  expect(posts(f.stand).map((c) => c.issueId)).toEqual(["142", "143"]);
+});
+
+test("closing the editor of an open question is a NO, and it clears the one-post rule", async () => {
+  const f = make({ postComment: (issueId) => (issueId === "142" ? answer(issueId, "needsConfirmation", "Post anyway?", "An earlier post is unclear.", { question: "unchecked" }) : answer(issueId, "done")) });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("A's text");
+  f.composer.post();
+  await settleAll();
+  expect(f.composer.question()?.kind).toBe("unchecked");
+  expect(f.composer.postBusy()).toContain("being posted");
+  f.composer.closed(); // the question goes with its editor: nothing is sent
+  expect(f.composer.postBusy()).toBeNull();
+  f.composer.open(other);
+  await settleAll();
+  f.composer.setText("B's text");
+  expect(f.composer.canPost()).toBe(true);
+  f.composer.post();
+  await settleAll();
+  expect(posts(f.stand).map((c) => [c.issueId, c.acceptUnchecked])).toEqual([["142", false], ["143", false]]);
+});
+
+test("a reopened editor whose post ended as refused leaves posting, unlocks, and shows Rust's draft", async () => {
+  const gate = hold<WriteAnswer>();
+  const f = make({ postComment: () => gate.promise });
+  f.stand.setDraft("142", "A's text", 1);
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("A's text");
+  f.composer.post();
+  await settleAll();
+  f.composer.closed();
+  f.composer.open(subject); // reopened while the post runs
+  expect(f.composer.phase()).toBe("posting");
+  expect(f.composer.locked()).toBe(true);
+  gate.resolve(answer("142", "notSent", "Not sent", "Another change is being sent."));
+  await settleAll();
+  expect(f.composer.phase()).toBe("ready"); // it left posting
+  expect(f.composer.locked()).toBe(false);
+  expect(f.composer.text()).toBe("A's text"); // read again from Rust, nothing assumed from memory
+  expect(f.composer.result()?.title).toBe("Not sent");
+});
+
+// ---- a stale save whose new read fails -----------------------------------------------------------------------------------
+
+test("a stale save, then a failed 'Use the saved draft': nothing is saved, and reading again works", async () => {
+  let stale = true;
+  let readFails = true;
+  const f = make({
+    saveDraft: (issueId, _length, editNo) =>
+      stale ? { issueId, saved: false, editNo: 40, stale: true, tooLong: false, text: "A newer draft is saved." } : { issueId, saved: true, editNo, stale: false, tooLong: false },
+    readDraft: (issueId) => (readFails ? { issueId, text: "", editNo: 0, problem: "The draft cannot be read." } : { issueId, text: "saved by another window", editNo: 40, problem: null }),
+  });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("mine");
+  expect(await f.composer.flush()).toBe(false);
+  expect(f.composer.stale()).toBe(true);
+  // "Use the saved draft": the read fails. `stale` stays on, so nothing may save the old text.
+  f.composer.useSavedDraft();
+  await settleAll();
+  expect(f.composer.phase()).toBe("failed");
+  expect(f.composer.readProblem()).toBe("The draft cannot be read.");
+  expect(await f.composer.flush()).toBe(false);
+  await new Promise((done) => setTimeout(done, 900)); // the typing timer would have fired by now
+  expect(saves(f.stand).length).toBe(1); // the stale one only: the flush and the timer saved nothing
+  await f.composer.requestClose();
+  expect(f.record.closes).toBe(1); // a failed read closes without saving
+  expect(saves(f.stand).length).toBe(1);
+  // "Read again" works: the saved draft replaces the text, `stale` goes, and saving works again.
+  f.composer.open(subject);
+  await settleAll();
+  readFails = false;
+  f.composer.retryRead();
+  await settleAll();
+  expect(f.composer.phase()).toBe("ready");
+  expect(f.composer.stale()).toBe(false);
+  expect(f.composer.text()).toBe("saved by another window");
+  stale = false;
+  f.composer.setText("after the read");
+  expect(await f.composer.flush()).toBe(true);
+  expect(saves(f.stand).at(-1)!.editNo).toBe(41);
+  expect(f.stand.draft("142")?.text).toBe("after the read");
+});

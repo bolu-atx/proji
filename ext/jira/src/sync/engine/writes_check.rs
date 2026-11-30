@@ -421,11 +421,11 @@ impl Engine {
         else {
             return 0;
         };
-        // The sync may have confirmed a `Done` change without a new revision (someone changed the value
-        // back, so the saved values are the same). The screens must still read again.
-        if !loaded.rows.is_empty() {
-            self.changes_updated();
-        }
+        // A sync can confirm a `Done` change (it waited for a newer read) without a new revision: the saved values
+        // are the same. The screens must read again then, and only then: the event goes when the `Done` changes that
+        // still wait for a newer read differ from what the screens were last told, never for a row that ended long
+        // ago. It is sent before the checks below, so a check that runs never loses it.
+        self.shown_after_sync(&loaded);
         let (boot, now) = (self.writes().boot.clone(), self.now_secs());
         let mut checked = 0;
         for row in loaded.rows {

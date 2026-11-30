@@ -163,7 +163,7 @@ test("Close without checking asks Rust's warning first with Cancel in focus, Can
         close: (_id, accepted) =>
           accepted
             ? { kind: "closed", issueId: "143", title: "Closed", whatToDo: "The result was never known.", screenName: "Closed", unavailable: false }
-            : { kind: "needsConfirmation", issueId: "143", title: "Close without checking?", whatToDo: "Jira may have made this change.", screenName: "Close?", unavailable: false },
+            : { kind: "needsConfirmation", issueId: "143", title: "Close without checking?", whatToDo: "Jira may have made this change.", screenName: "Close?", unavailable: false, question: "close" },
       },
     }),
   });
@@ -182,6 +182,26 @@ test("Close without checking asks Rust's warning first with Cancel in focus, Can
   await app.press("id:close-question-yes");
   await app.waitUntil(() => call(stand, "closeUnclearChange").length === 3);
   expect(call(stand, "closeUnclearChange")[2]).toMatchObject({ warningAccepted: true });
+});
+
+test("only Rust's `close` question asks before closing: any other confirmation is a plain answer with no question", async () => {
+  for (const question of [null, "unchecked", "repost"] as const) {
+    const { app, stand } = await inAll({
+      stand: createStandIn({
+        changes: {
+          close: () => ({ kind: "needsConfirmation", issueId: "143", title: "Another change is being sent", whatToDo: "Nothing was sent.", screenName: "Not sent", unavailable: false, question }),
+        },
+      }),
+    });
+    stand.changes.open.push(change("l1", "143", "status", "unclear"));
+    await app.press("id:row:143");
+    stand.changes.fire();
+    await app.waitFor("id:change:l1:close");
+    await app.press("id:change:l1:close");
+    await app.waitUntil(() => call(stand, "closeUnclearChange").length === 1);
+    // Not the close question: no dialog, and no yes could be sent from it.
+    expect(app.shows("id:close-question")).toBe(false);
+  }
 });
 
 test("the list of open changes is an action, shows every open change, and finds an issue that is not on screen", async () => {

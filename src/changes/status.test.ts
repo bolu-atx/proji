@@ -69,6 +69,9 @@ test("an old list answer says so in Rust's words, the list loads again, and no c
   await menu.choose("21");
   await settleAll();
   expect(menu.result()?.title).toBe("The list of changes is out of date");
+  // Rust's words for why nothing was sent still show after the reload.
+  expect(menu.result()?.whatToDo).toBe("Open the list again and choose again. Nothing was sent.");
+  expect(menu.choosing()).toBe(false);
   expect(stand.calls.filter((c) => c.name === "allowedStatusChanges").length).toBe(2); // read again
   expect(menu.list()?.list).toBe(2); // the new number
   expect(stand.calls.filter((c) => c.name === "changeStatus").length).toBe(1); // never a second choice by itself
@@ -127,4 +130,42 @@ test("a failed read is a state with the problem, and reading again is a read, ne
   await settleAll();
   expect(menu.phase()).toBe("ready");
   expect(stand.names()).not.toContain("changeStatus");
+});
+
+test("a reload while a choice runs never leaves the menu choosing forever", async () => {
+  const gate = hold<WriteAnswer>();
+  const { stand, ctx } = fixture({
+    allowed: (issueId) => ({ issueId, list: 1, currentStatusId: "1", text: null, changes: [{ id: "21", name: "Start", toId: "2", toName: "In Progress", canChoose: true, openInJira: false }] }),
+    changeStatus: () => gate.promise,
+  });
+  const menu = createStatusMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const choosing = menu.choose("21");
+  expect(menu.choosing()).toBe(true);
+  menu.reload(); // a new read takes the number the choice worked with
+  gate.resolve(answer("142", "done"));
+  await choosing;
+  await settleAll();
+  expect(menu.choosing()).toBe(false); // no choice is stuck disabled
+  expect(menu.phase()).toBe("ready"); // the reloaded list is on screen, with no second choice sent
+  expect(stand.calls.filter((c) => c.name === "changeStatus").length).toBe(1);
+  expect(stand.calls.filter((c) => c.name === "allowedStatusChanges").length).toBe(2);
+});
+
+test("after a choice raced by a reload, the window still hears the answer", async () => {
+  const gate = hold<WriteAnswer>();
+  const { ctx, record } = fixture({
+    allowed: (issueId) => ({ issueId, list: 1, currentStatusId: "1", text: null, changes: [{ id: "21", name: "Start", toId: "2", toName: "In Progress", canChoose: true, openInJira: false }] }),
+    changeStatus: () => gate.promise,
+  });
+  const menu = createStatusMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const choosing = menu.choose("21");
+  menu.reload();
+  gate.resolve(answer("142", "done", "The status changed", "Nothing more."));
+  await choosing;
+  expect(record.answers.length).toBe(1);
+  expect(record.answers[0]?.kind).toBe("done");
 });
