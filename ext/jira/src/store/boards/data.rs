@@ -24,7 +24,7 @@ use rusqlite::{OptionalExtension, Transaction};
 use super::{BoardHook, BoardMark, BoardSaved, BoardStep, check_account, tidy_pool};
 use crate::boards::issues::{BoardIssue, Estimate};
 use crate::boards::{BoardConfig, ConstraintType, EstimationType, Sprint, SprintState};
-use crate::issue::{Direction, Field, Issue, IssueRef, Link};
+use crate::issue::{Direction, Field, Issue, IssueRef, Link, unknown};
 use crate::store::save::{POOL_UPSERT, upsert_with};
 use crate::store::{Store, StoreError};
 
@@ -288,8 +288,9 @@ fn save_parent(
         // A later reply can know more. Only a partial row is filled in, and unknown data never
         // replaces known data. A status changes as a whole: its name, category and ID stay together.
         "INSERT INTO board_issues (id, key, summary, status_name, status_category,
-             status_id, type_id, type_name, type_level, type_subtask, fetched_at, partial)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1)
+             status_id, type_id, type_name, type_level, type_subtask, fetched_at, partial,
+             unknown_fields)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 1, ?13)
          ON CONFLICT (id) DO UPDATE SET
              key = excluded.key,
              summary = COALESCE(excluded.summary, summary),
@@ -315,6 +316,8 @@ fn save_parent(
             kind.and_then(|k| k.subtask),
             fetched_at,
             status.is_some(),
+            // A child names no assignee, labels or due date: none of them is "none".
+            unknown::ASSIGNEE | unknown::LABELS | unknown::DUE,
         ],
     )?;
     Ok(())

@@ -82,6 +82,41 @@ fn a_reply_without_the_due_date_keeps_the_saved_one_and_what_is_known_about_it()
 }
 
 #[test]
+fn after_migration_6_an_empty_saved_field_is_not_known_until_a_reply_says_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let name = "v5.sqlite";
+    let old = Store::open_with(dir.path(), name, &schema::MIGRATIONS[..5], &mut |_| {}).unwrap();
+    old.write(|tx| {
+        for table in ["issues", "board_issues"] {
+            tx.execute(
+                &format!(
+                    "INSERT INTO {table} (id, key, fetched_at, labels, assignee_account_id,
+                         assignee_name, due_date)
+                     VALUES ('1', 'APP-1', ?1, '[]', NULL, NULL, NULL),
+                            ('2', 'APP-2', ?1, '[\"a\"]', 'acc-2', 'Other Person', '2027-02-01')"
+                ),
+                [T1],
+            )?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    drop(old);
+    let store = Store::open_with(dir.path(), name, &schema::MIGRATIONS[..6], &mut |_| {}).unwrap();
+    for table in ["issues", "board_issues"] {
+        let bits: Vec<u8> = store
+            .read(|tx| {
+                let mut read =
+                    tx.prepare(&format!("SELECT unknown_fields FROM {table} ORDER BY id"))?;
+                let rows = read.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<rusqlite::Result<Vec<u8>>>()?)
+            })
+            .unwrap();
+        assert_eq!(bits, [ALL, 0], "{table}");
+    }
+}
+
+#[test]
 fn migration_6_keeps_every_row_and_asks_for_a_full_sync() {
     let dir = tempfile::tempdir().unwrap();
     let name = "v5.sqlite";
@@ -97,7 +132,7 @@ fn migration_6_keeps_every_row_and_asks_for_a_full_sync() {
     .unwrap();
     drop(old);
     let store = Store::open_with(dir.path(), name, &schema::MIGRATIONS[..6], &mut |_| {}).unwrap();
-    assert_eq!(flags(&store, "1"), (0, None));
+    assert_eq!(flags(&store, "1"), (ALL, None));
     let scope: Option<String> = store
         .read(|tx| Ok(tx.query_row("SELECT full_projects FROM sync_state", [], |row| row.get(0))?))
         .unwrap();

@@ -215,6 +215,14 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     clearText: "Clear filters",
   });
 
+  /** The words of the fields that a person can show, as `agile/fields.rs` writes them. The made-up issues have no due date. */
+  function fieldsOf(iss: BoardIssue | undefined): BoardRow["fields"] {
+    if (iss === undefined || iss.column === "unavailable") return { assignee: "", assigneeSpoken: "", due: "", dueSpoken: "", labels: "", labelsSpoken: "" };
+    const assignee = iss.assignee?.name ?? "Unassigned";
+    const labels = (iss.labels ?? []).join(", ");
+    return { assignee, assigneeSpoken: `Assignee: ${assignee}.`, due: "", dueSpoken: "No due date.", labels, labelsSpoken: labels === "" ? "No labels." : `Labels: ${labels}.` };
+  }
+
   function rowOf(group: string, id: string): BoardRow {
     const iss = world.issues[id];
     const unavailable = iss === undefined || iss.column === "unavailable";
@@ -224,6 +232,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       statusKind: iss?.kind ?? "unknown",
       key: unavailable ? "" : iss!.key,
       title: unavailable ? "Not available" : iss!.title,
+      fields: fieldsOf(iss),
       blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null,
       blockedUnknown: null,
       blocking: null,
@@ -373,7 +382,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       lane.cards.forEach((id, place) => {
         const iss = world.issues[id];
         const unavailable = iss === undefined || iss.column === "unavailable";
-        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", unavailable, moveNote: null, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
+        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", fields: fieldsOf(iss), unavailable, moveNote: null, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
       });
     }
     const first = lanes.find((lane) => lane.cards.length > 0)?.cards[0] ?? null;

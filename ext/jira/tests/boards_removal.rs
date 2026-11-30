@@ -94,6 +94,59 @@ fn an_issue_that_leaves_the_scope_but_a_board_needs_becomes_a_board_issue() {
     );
 }
 
+/// Story 7.4: what is not known stays not known when the issue becomes a board issue.
+#[test]
+fn a_moved_issue_keeps_which_of_its_fields_are_not_known() {
+    let (_dir, store) = store();
+    let mut value = json_issue("2", "APP-2");
+    let fields = value["fields"].as_object_mut().unwrap();
+    for name in ["assignee", "labels", "duedate"] {
+        fields.remove(name);
+    }
+    synced(&store, vec![issue("1", "APP-1"), parse(&value, None)]);
+    on_board(&store, vec![member("2", "APP-2")]);
+    commit(&store, &full(T2, vec![issue("1", "APP-1")], &["2"]));
+    assert_eq!(pool_ids(&store), ["2"]);
+    assert_eq!(
+        n(
+            &store,
+            "SELECT unknown_fields FROM board_issues WHERE id = '2'"
+        ),
+        7
+    );
+}
+
+/// Story 7.4: a parent that a child named has no assignee, labels or due date saved. A later reply
+/// that does not give the due date does not make it "no due date".
+#[test]
+fn a_parent_that_a_child_named_has_no_field_that_counts_as_none() {
+    let (_dir, store) = store();
+    on_board(
+        &store,
+        vec![entry(child("2", "APP-2", "5", "APP-5"), Estimate::Absent)],
+    );
+    let flags = "SELECT unknown_fields FROM board_issues WHERE id = '5'";
+    assert_eq!(n(&store, flags), 7);
+    let mut value = json_issue("5", "APP-5");
+    value["fields"].as_object_mut().unwrap().remove("duedate");
+    value["fields"]["assignee"] = Value::Null;
+    value["fields"]["labels"] = json!([]);
+    put(
+        &store,
+        &data(
+            1,
+            None,
+            vec![
+                entry(child("2", "APP-2", "5", "APP-5"), Estimate::Absent),
+                entry(parse(&value, None), Estimate::Absent),
+            ],
+            vec![],
+            T2,
+        ),
+    );
+    assert_eq!(n(&store, flags), 4, "only the due date");
+}
+
 #[test]
 fn an_issue_that_leaves_the_scope_and_no_board_needs_is_removed_as_before() {
     let (_dir, store) = store();

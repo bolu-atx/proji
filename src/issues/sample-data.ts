@@ -138,6 +138,10 @@ function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>):
     statusKind: kindOf(sample.category),
     statusName: sample.status,
     labels: (sample.labels ?? []).slice(0, 2),
+    labelsNote: "",
+    assigneeText: sample.assignee?.name ?? "Unassigned",
+    assigneeSpoken: sample.assignee === undefined ? "Unassigned." : `Assignee: ${sample.assignee.name}.`,
+    dueSpoken: "No due date.",
     labelsText: (sample.labels ?? []).join(", "),
     dateText: dateText(sample.day),
     updatedText: dateText(sample.day),
@@ -223,7 +227,7 @@ function statusRows(samples: readonly Sample[], query: ViewQuery, marks: Map<str
     const first = members[0]!;
     const open = !closed.has(id);
     rows.push({
-      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
+      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", assigneeText: "", assigneeSpoken: "", dueSpoken: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
       firstChild: open ? first.id : null,
       countText: String(members.length),
       name: `${first.status}, ${members.length} issues, ${open ? "expanded" : "collapsed"}`,
