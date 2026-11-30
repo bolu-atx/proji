@@ -302,3 +302,34 @@ test("the menus and the chips are drawn in the light and the dark theme", async 
     app.dispose();
   }
 });
+
+test("a filter choice never cuts off its name or its count", async () => {
+  const { app } = await inAll();
+  await app.keyboard.press("f");
+  await app.waitFor("id:filter-types");
+  await app.press("label:Blocked");
+  await app.waitFor("id:filter-choices");
+  await app.waitUntil(() => app.texts().includes("Blocked state is not known"));
+  const list = app.layout("id:filter-choices")!;
+  const inMenu = (text: string) => app.layout(`id:filter-choices >> text:${text}`)!;
+  for (const text of ["Unknown", "1 issue"]) {
+    const box = inMenu(text);
+    expect(box.clipped).toBe(false);
+    expect(box.width).toBeGreaterThan(30);
+    expect(box.x + box.width).toBeLessThanOrEqual(list.x + list.width);
+  }
+});
+
+test("a very long filter choice is cut short itself, and its count stays in the menu", async () => {
+  const long = "a-label-that-is-far-too-long-for-the-menu-and-keeps-going-and-going";
+  const { app } = await inAll({}, { stand: createStandIn({ samples: [...SAMPLES, { ...SAMPLES[0]!, id: "999", key: "APP-999", parent: undefined, labels: [long] }] }) });
+  await app.keyboard.press("f");
+  await app.waitFor("id:filter-types");
+  await app.press("label:Label");
+  await app.waitFor("id:filter-choices");
+  await app.waitUntil(() => app.texts().includes(long));
+  const list = app.layout("id:filter-choices")!;
+  const name = app.layout(`id:filter-choices >> text:${long}`)!;
+  expect(name.width).toBeGreaterThan(50);
+  expect(name.x + name.width).toBeLessThan(list.x + list.width - 30); // room for the count after it
+});
