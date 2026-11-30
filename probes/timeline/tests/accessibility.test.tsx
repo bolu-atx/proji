@@ -3,7 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { openProbe, rowNodes, rowNames, selectedRow } from "./driver";
+import { namesInView, openProbe, rowNodes, rowNames, selectedRow } from "./driver";
 
 test("a row's name is the one Rust built for it", async () => {
   const app = await openProbe();
@@ -44,11 +44,12 @@ test("every row's name says its dates or its display type", async () => {
 
 test("both approaches give the same accessible names", async () => {
   const app = await openProbe();
-  const views = rowNames(app);
+  const views = namesInView(app);
+  expect(views.length).toBeGreaterThan(5);
   await app.keyboard.press("v");
-  expect(rowNames(app)).toEqual(views);
+  expect(namesInView(app)).toEqual(views);
   await app.keyboard.press("v");
-  expect(rowNames(app)).toEqual(views);
+  expect(namesInView(app)).toEqual(views);
 });
 
 test("the list is a tree with a name", async () => {

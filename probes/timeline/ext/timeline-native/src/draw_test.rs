@@ -235,10 +235,11 @@ fn one_visible_end_gets_a_marker_and_no_line() {
 fn neither_end_visible_draws_nothing() {
     let known = fixture();
     let drawn = known.frame(Zoom::Month, 0, 1, None, true);
-    // 0 blocks 1: only 0 is visible, so a marker. The other two links have no visible end.
+    // 0 blocks 1: only 0 is visible, so a marker with the key of 1. The other two links have no visible end.
     assert_eq!(drawn.blocks.len(), 0);
     assert_eq!(drawn.markers.len(), 1);
-    assert_eq!(drawn.markers[0].key, "APP-2");
+    assert_eq!(drawn.markers[0].row, 0);
+    assert_eq!(drawn.markers[0].key, "APP-1");
     let none = Fixture {
         links: links::from_pairs(vec![(2, 3)], 4),
         ..known

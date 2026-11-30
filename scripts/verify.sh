@@ -107,7 +107,7 @@ done <<<"$root_tests"
 for file in probes/list/tests/*.test.tsx; do
   nsh test "$file"
 done
-# probes/timeline's tests are written but have not been run. The gate runs them like probes/list's.
+# The gate runs probes/timeline's tests like probes/list's.
 for file in probes/timeline/tests/*.test.tsx; do
   nsh test "$file"
 done
