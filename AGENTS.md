@@ -13,7 +13,10 @@ Rust (the schedule, the delta sync, retries and `Retry-After`, removal, the queu
 written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). Story 4.3 adds sort and filter
 (Rust and TSX, written, not run; migration 3 asks for a full sync). Story 7.1 adds board sync in Rust only
 (boards, sprints, their order and board issues; written, not run; migration 5 asks for a full sync; no screen reads it yet,
-see [docs/architecture.md](docs/architecture.md#boards-and-sprints-story-71)). All of this
+see [docs/architecture.md](docs/architecture.md#boards-and-sprints-story-71)). Story 8.4 adds moving and ranking issues in
+Rust only (the send protocol in groups of up to 50, the checks before sending and after an unclear move; written,
+not run; no screen reads it yet, see
+[docs/architecture.md](docs/architecture.md#moving-and-ranking-issues-story-84-rust-half)). All of this
 compiles, but **its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
@@ -85,7 +88,7 @@ seconds.
 | `src/settings/` | The Settings view (story 6.3): state, actions, screen, stand-in and test app. Rust: `ext/jira/src/settings/`, called as `Session` members |
 | `src/boards/` | Planning and Sprint (stories 7.2 and 7.3, written, not run): the shared board choice, the two states, the lists, lanes, cards, the sidebars, the actions and a stand-in. Rust side: `ext/jira/src/agile/` (rules), `ext/jira/src/agile_view/` (what crosses), `ext/jira/src/store/boards/view.rs` (the one read) |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
-| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `writes_view.rs`, `library/changes.rs` | Changes to Jira (stories 8.1 to 8.3, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words. See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
+| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `sync/engine/moves*.rs`, `pending/moves.rs`, `moves_view.rs`, `writes_view.rs`, `library/changes.rs`, `library/moves.rs` | Changes to Jira (stories 8.1 to 8.4, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words, and moving/ranking issues in groups of 50 (no screen yet). See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

@@ -187,6 +187,39 @@ pub fn close_unclear(
     })
 }
 
+/// A person closes every `Unclear` part of a change, and leaves the parts in other states as they
+/// are (a move can hold done, rejected and unclear issues at once). The unclear parts become
+/// `ClosedUnknown`, never `Done` and never `NotSent`. Refused unless the warning was accepted, and
+/// refused if no part is unclear.
+pub fn close_all_unclear(
+    change: &PendingChange,
+    warning_accepted: bool,
+) -> Result<PendingChange, PendingError> {
+    if !warning_accepted {
+        return Err(PendingError::with_reason(
+            words::close_needs_warning(),
+            super::RefuseReason::CloseWarning,
+        ));
+    }
+    if !change
+        .parts()
+        .iter()
+        .any(|part| part.state == PendingState::Unclear)
+    {
+        return Err(wrong_state());
+    }
+    edit(change, change.all_parts(), |_, part| {
+        Some(match part.state {
+            PendingState::Unclear => Part {
+                state: PendingState::ClosedUnknown,
+                request_ended: part.request_ended,
+                fresh_from: None,
+            },
+            _ => *part,
+        })
+    })
+}
+
 /// Maps the whole change over a restart at `restart_at` (seconds). `Sending`
 /// parts become `Unclear` (the request may have gone out) and the restart time
 /// is their earliest end: a read that started after it is after the request.
@@ -386,5 +419,106 @@ mod tests {
         let settled = settle_group(&change, 0..2, &results, 9).unwrap();
         assert_eq!(settled.state(), PendingState::Partial);
         assert!(!settled.is_open());
+    }
+
+    #[test]
+    fn closing_a_move_closes_only_its_unclear_issues() {
+        let change = moved("m", &["10001", "10002", "10003"], "sprint-1");
+        let change = mark_sending(&change, 0..3).unwrap();
+        let settled = settle_group(
+            &change,
+            0..3,
+            &[
+                IssueResult::Done,
+                IssueResult::Unclear,
+                IssueResult::Rejected,
+            ],
+            90,
+        )
+        .unwrap();
+        // The step for a range refuses, because one part in the range is not unclear.
+        assert!(close_unclear(&settled, 0..3, true).is_err());
+        let refused = close_all_unclear(&settled, false).unwrap_err();
+        assert_eq!(refused.reason, crate::pending::RefuseReason::CloseWarning);
+        assert_eq!(refused.title, words::close_needs_warning().title);
+        let closed = close_all_unclear(&settled, true).unwrap();
+        let states: Vec<_> = closed.parts().iter().map(|part| part.state).collect();
+        assert_eq!(
+            states,
+            [
+                PendingState::Done,
+                PendingState::ClosedUnknown,
+                PendingState::Rejected
+            ]
+        );
+        assert_eq!(closed.parts()[1].request_ended, Some(90));
+        assert!(!closed.is_open());
+        // Nothing unclear: refused. One part that is unclear: closed, as `close_unclear` does.
+        assert!(close_all_unclear(&closed, true).is_err());
+        assert!(close_all_unclear(&saved(), true).is_err());
+        let unclear = mark_unclear(&sending(), 0..1, 100).unwrap();
+        assert_eq!(
+            close_all_unclear(&unclear, true).unwrap(),
+            close_unclear(&unclear, 0..1, true).unwrap()
+        );
+    }
+
+    #[test]
+    fn a_crash_between_groups_leaves_exactly_the_right_states() {
+        let change = crate::pending::change::fixtures::moved_many("m", 120);
+        let at = |change: &PendingChange| -> Vec<PendingState> {
+            let restarted = after_restart(change, 500);
+            [0, 50, 100]
+                .iter()
+                .map(|i| restarted.parts()[*i].state)
+                .collect()
+        };
+        // Before any group is marked: all three never went out.
+        assert_eq!(at(&change), [PendingState::NotSent; 3]);
+        // Group 1 is sending: its parts are unclear, the others never went out.
+        let g1 = mark_sending(&change, 0..50).unwrap();
+        assert_eq!(
+            at(&g1),
+            [
+                PendingState::Unclear,
+                PendingState::NotSent,
+                PendingState::NotSent
+            ]
+        );
+        // Group 1 done, group 2 not marked yet: done stays done.
+        let done1 = settle_group(&g1, 0..50, &[IssueResult::Done; 50], 10).unwrap();
+        assert_eq!(
+            at(&done1),
+            [
+                PendingState::Done,
+                PendingState::NotSent,
+                PendingState::NotSent
+            ]
+        );
+        // Group 2 is sending.
+        let g2 = mark_sending(&done1, 50..100).unwrap();
+        assert_eq!(
+            at(&g2),
+            [
+                PendingState::Done,
+                PendingState::Unclear,
+                PendingState::NotSent
+            ]
+        );
+        let restarted = after_restart(&g2, 500);
+        assert_eq!(restarted.parts()[0], done1.parts()[0], "done is untouched");
+        assert_eq!(restarted.parts()[50].request_ended, Some(500));
+        assert_eq!(restarted.state(), PendingState::Unclear);
+        // Group 2 done and group 3 not sent: the move is final and mixed.
+        let done2 = settle_group(
+            &mark_sending(&done1, 50..100).unwrap(),
+            50..100,
+            &[IssueResult::Done; 50],
+            20,
+        )
+        .unwrap();
+        let end = after_restart(&done2, 500);
+        assert_eq!(end.state(), PendingState::Partial);
+        assert!(!end.is_open());
     }
 }

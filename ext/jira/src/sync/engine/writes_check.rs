@@ -27,10 +27,11 @@ use super::Engine;
 use super::details::Mode;
 use super::writes::{answer, on_outbox, text_answer};
 use crate::detail::Doc;
+use crate::pending::moves::unclear_end;
 use crate::pending::{
     ChangeField, ChangeKind, CommentCheck, CommentCheckInput, CommentFact, FieldCheck,
     PendingState, RefuseReason, apply_comment_check, apply_field_check, check_comment, check_field,
-    close_unclear,
+    close_all_unclear,
     words::{self},
 };
 use crate::store::outbox::{CommentDone, Message, Row, WriteStep};
@@ -88,6 +89,11 @@ impl Engine {
         })
         .await;
         let started = self.now_secs();
+        // A move has several parts and its own read (the lists of its places). It never goes down
+        // the path below, which settles part 0 only.
+        if matches!(row.change.kind(), ChangeKind::Move(_)) {
+            return self.check_move(&scope, &ready, row, started).await;
+        }
         let check = match row.change.kind() {
             ChangeKind::Comment(comment) => {
                 let found = ready.client.all_comments(&issue_id).await;
@@ -337,7 +343,8 @@ impl Engine {
             return answer(AnswerKind::NotSent, None, "", say::no_such_change(), false);
         };
         let issue_id = row.change.issue_id().to_owned();
-        let next = match close_unclear(&row.change, row.change.all_parts(), warning_accepted) {
+        // Every unclear part closes; a move may also hold done and rejected issues, which stay.
+        let next = match close_all_unclear(&row.change, warning_accepted) {
             Ok(next) => next,
             Err(error) => {
                 drop(held);
@@ -429,7 +436,7 @@ impl Engine {
         let (boot, now) = (self.writes().boot.clone(), self.now_secs());
         let mut checked = 0;
         for row in loaded.rows {
-            let ended = row.change.parts().first().and_then(|p| p.request_ended);
+            let ended = unclear_end(&row.change);
             let due = row.change.state() == PendingState::Unclear
                 && row.auto_boot.as_deref() != Some(boot.as_str())
                 && ended.is_some_and(|ended| now >= ended.saturating_add(AUTO_CHECK_AFTER));
