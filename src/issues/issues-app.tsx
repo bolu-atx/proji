@@ -360,6 +360,8 @@ export function IssuesApp(props: {
       commentOpen: () => changes.menu() === "comment",
       canPost: changes.comment.canPost,
       post: changes.comment.post,
+      screenOpen: () => changes.menu() !== null || changes.closing() !== null,
+      escape: () => changes.controls.escape(),
       check: () => changes.controls.check(),
       askClose: () => changes.controls.askClose(),
       dismiss: () => changes.controls.dismiss(),

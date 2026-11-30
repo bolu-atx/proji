@@ -223,8 +223,10 @@ export function createChanges(options: ChangesOptions) {
     /** Esc in the editor goes through the draft (save first). */
     escape() {
       const kind = untracked(menu);
-      if (kind === "comment") void comment.requestClose();
-      else if (untracked(closing) !== null) controls.cancelClose();
+      if (untracked(closing) !== null) controls.cancelClose();
+      else if (untracked(comment.question) !== null) comment.cancelQuestion();
+      else if (kind === "comment") void comment.requestClose();
+      else if (kind === "assignee" && untracked(assignee.query) !== "") assignee.setQuery(""); // the search text first, as the list's own Esc does
       else closeMenu();
     },
     /** "Check again": asks Jira about an unclear change. For the action: the first change of the shown issue that can be checked. */
@@ -271,7 +273,7 @@ export function createChanges(options: ChangesOptions) {
   };
 
   /** The layer that an open screen makes. While it is open, no action key works below it. */
-  const layer = computed<Layer | null>(() => (menu() === null && closing() === null ? null : { id: CHANGES_LAYER, allow: ["changes.post"] }));
+  const layer = computed<Layer | null>(() => (menu() === null && closing() === null ? null : { id: CHANGES_LAYER, allow: ["changes.post", "changes.escape"] }));
 
   return {
     controls,

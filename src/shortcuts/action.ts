@@ -40,6 +40,9 @@ export interface Action {
    * (they hold `mod`, `ctrl` or `alt`): a plain key must never run while the person types. Default:
    * no, so a binding stays out of the way of text. */
   readonly when?: "always";
+  /** The action is bound only while a layer that allows it is open, never with no layer. It is for an action of a layer itself (Esc of the change
+   * screens). It cannot collide with a pane's key, because no pane has the focus then. Default: no. */
+  readonly layerOnly?: boolean;
 }
 
 /** A layer, such as a dialog, that is open above the panes. It blocks every action except the

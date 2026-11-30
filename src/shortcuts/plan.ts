@@ -24,7 +24,7 @@ export interface Binding {
  * the focused pane's. With a layer, `low` is the actions that it allows by ID and `high` every
  * `dialog` action, also those of dialogs that are not open. `ranked` decides which one wins. */
 export function candidates(actions: readonly Action[], context: Context, layer: Layer | null): { low: Action[]; high: Action[] } {
-  const low = (a: Action) => (layer === null ? a.contexts.includes("global") : !a.contexts.includes("dialog") && layer.allow?.includes(a.id) === true);
+  const low = (a: Action) => (layer === null ? a.contexts.includes("global") && a.layerOnly !== true : !a.contexts.includes("dialog") && layer.allow?.includes(a.id) === true);
   const high = (a: Action) => (layer === null ? !a.contexts.includes("global") && a.contexts.includes(context) : a.contexts.includes("dialog"));
   return { low: actions.filter(low), high: actions.filter((a) => !low(a) && high(a)) };
 }
@@ -96,8 +96,8 @@ export function planBindings(actions: readonly Action[], context: Context, layer
   return [...entries(ranked(candidates(actions, context, layer), layer))].map(([keystroke, entry]) => {
     // `when: "always"` fires while a text input has the focus, even when the input uses the
     // keystroke itself (NSH's `When::Auto` stays out of the way of such keys). It is only honored
-    // for keystrokes that never type text: a plain key must never run while the person types.
-    const always = entry.single?.when === "always" && !typesText(keystroke);
+    // for keystrokes that never type text: a plain key must never run while the person types. Escape types nothing, so it may.
+    const always = entry.single?.when === "always" && (!typesText(keystroke) || keystroke === "escape");
     const options: KeyBindingOptions = {
       // A sequence starts with a plain key. A key that a focused `Tree` takes for typeahead must
       // still start it.

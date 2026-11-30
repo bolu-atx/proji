@@ -2,6 +2,7 @@
 // question before an unclear change is closed. Each is a layer (`changes-state.ts`). The layout draws this over everything, like the find window.
 
 import { Text, View } from "nsh";
+import type { ViewRef } from "nsh/types";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -15,14 +16,15 @@ import { StatusMenu } from "./status-menu";
 /** The warning before an unclear change is closed without a check. The words are Rust's. Cancel has the focus. */
 function CloseWarning(props: { changes: Changes }) {
   const question = () => props.changes.closing();
+  let cancel: ViewRef | undefined;
   return (
-    <ChangeDialog testID="close-question" name="Close without checking?" title="Close without checking?" open={question() !== null} onCancel={props.changes.controls.cancelClose} question width={420}>
+    <ChangeDialog testID="close-question" name="Close without checking?" title="Close without checking?" open={question() !== null} onCancel={props.changes.controls.cancelClose} initialFocus={() => cancel} question width={420}>
       <View class="gap-1 px-3 py-3">
         <Text testID="close-question-title" class="text-[13px] font-medium leading-5 text-popover-foreground">{question()?.title ?? ""}</Text>
         <Text testID="close-question-text" class="text-xs leading-4 text-muted-foreground">{question()?.whatToDo ?? ""}</Text>
       </View>
       <View class="flex-row items-center justify-end gap-2 px-3 pb-3">
-        <Button testID="close-question-cancel" label="Cancel" variant="primary" onPress={props.changes.controls.cancelClose} ref={(node) => setTimeout(() => node.focus(), 0)} />
+        <Button testID="close-question-cancel" label="Cancel" variant="primary" onPress={props.changes.controls.cancelClose} ref={(node) => { cancel = node; }} />
         <Button testID="close-question-yes" label="Close without checking" variant="destructive" onPress={props.changes.controls.confirmClose} />
       </View>
     </ChangeDialog>
