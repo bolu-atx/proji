@@ -378,8 +378,10 @@ fn a_failed_result_save_is_unclear_and_nothing_is_ever_sent_again() {
         vec![PendingState::Sending],
         "the file still says Sending"
     );
-    // The next write recovers the orphan (nobody holds the lock) and is refused: it is unclear.
-    let second = change(engine, "10", "21");
+    // The next write recovers the orphan (nobody holds the lock) and is refused: it is unclear. It asks for
+    // another transition: the first one is already the issue's status, so asking for it again is refused
+    // before any lock is taken and would never reach the orphan.
+    let second = change(engine, "10", "31");
     assert_eq!(second.kind, AnswerKind::NotSent);
     assert_eq!(wire.write_count(), 1, "never sent again");
     assert_eq!(states(&w, engine), vec![PendingState::Unclear]);

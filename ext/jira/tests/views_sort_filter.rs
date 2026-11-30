@@ -752,11 +752,11 @@ fn the_choice_search_matches_text_and_the_project_and_a_long_list_is_cut() {
         Some("Showing 300 of 401. Type to narrow the list.")
     );
     // A chosen value is never cut, so that it can be removed.
-    let kept = choices(&store, FilterKind::Label, &["label:400"], "");
+    let kept = choices(&store, FilterKind::Label, &["label:label-400"], "");
     assert!(
         kept.choices
             .iter()
-            .any(|c| c.id == "label:400" && c.selected && !c.missing)
+            .any(|c| c.id == "label:label-400" && c.selected && !c.missing)
     );
     let found = choices(&store, FilterKind::Label, &[], "LABEL-39");
     assert_eq!(
@@ -839,7 +839,13 @@ fn a_chosen_value_that_no_longer_exists_is_listed_marked_and_matches_nothing() {
         .collect();
     assert_eq!(
         kinds,
-        [("Status", 1), ("Assignee", 1), ("Label", 1), ("Version", 1)]
+        [
+            ("Status", 1),
+            ("Assignee", 1),
+            ("Label", 1),
+            ("Version", 1),
+            ("Blocked", 0)
+        ]
     );
 }
 

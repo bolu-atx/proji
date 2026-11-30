@@ -310,11 +310,21 @@ fn parent_rows(raw: &Raw, shown: &Shown) -> Vec<RelRow> {
 }
 
 fn child_rows(raw: &Raw, shown: &Shown) -> Vec<RelRow> {
-    if raw.children.is_empty() {
+    // A child that the parents path already shows (a loop) is not shown again: each issue appears
+    // once, and the loop note on the parents says where the path stops.
+    let mut children: Vec<&Child> = raw
+        .children
+        .iter()
+        .filter(|child| {
+            !raw.parents
+                .iter()
+                .any(|parent| parent.known.id == child.known.id)
+        })
+        .collect();
+    if children.is_empty() {
         return Vec::new();
     }
     // The order of the list's default sort: oldest first, no date last, then by ID.
-    let mut children: Vec<&Child> = raw.children.iter().collect();
     children.sort_by(|a, b| {
         a.created
             .is_none()
