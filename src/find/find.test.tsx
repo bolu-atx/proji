@@ -312,3 +312,16 @@ test("Cmd+F, Escape and the palette leave no work behind: closing cancels the Ji
   await app.waitUntil(() => !app.shows("id:find-command"));
   expect(stand.find.calls.starts).toEqual([]); // nothing asked Jira
 });
+
+test("after the find window closed, Esc works in the view behind it", async () => {
+  const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": "tree" }, width: 1600 });
+  await app.press("id:row:143");
+  await app.keyboard.press("enter"); // the details have the focus
+  await app.waitFor("id:hint:details.back");
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-command");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:find-command"));
+  await app.keyboard.press("escape"); // back to the list
+  await app.waitUntil(() => !app.shows("id:hint:details.back"));
+});

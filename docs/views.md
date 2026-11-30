@@ -145,7 +145,7 @@ sent (paging follows `isLast`, then `total`).
   again", "Close without checking" (Rust's warning and a yes, never skipped)
   and "Dismiss" on the change's local ID — found from any of its issues and
   from the list of open changes. A thrown error after a send stays as a banner
-  until dismissed: its result is not known, and it is never sent again.
+  until dismissed (`Esc` does not dismiss it): its result is not known, and it is never sent again.
 - The sidebar lists epics with their progress. Choosing one filters the view.
 
 ### Sprint

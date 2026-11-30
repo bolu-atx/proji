@@ -668,3 +668,44 @@ test("a stale save, then a failed 'Use the saved draft': nothing is saved, and r
   expect(saves(f.stand).at(-1)!.editNo).toBe(42); // the read said 40, we sent 41 (stale, Rust has 41), so the next is above both
   expect(f.stand.draft("142")?.text).toBe("after the read");
 });
+
+test("an error after the post was sent never says that nothing was sent, on screen or after the editor closed", async () => {
+  const f = make({ postComment: () => { throw new Error("The test server broke."); } });
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("text");
+  f.composer.post();
+  await settleAll();
+  expect(f.composer.result()?.kind).toBe("unclear");
+  expect(f.composer.result()?.whatToDo).toContain("The result is not known");
+  expect(f.record.answers.map((one) => one.kind)).toEqual(["unclear"]);
+  const gate = hold<WriteAnswer>();
+  const late = make({ postComment: () => gate.promise });
+  late.composer.open(subject);
+  await settleAll();
+  late.composer.setText("text");
+  late.composer.post();
+  await settleAll();
+  late.composer.closed();
+  gate.reject(new Error("The test server broke."));
+  await settleAll();
+  expect(late.record.said.length).toBe(1);
+  expect(late.record.said[0]).toContain("The result is not known");
+});
+
+test("an answer that comes after the editor closed is said, whatever its kind", async () => {
+  for (const kind of ["unclear", "rejected", "notSent", "needsConfirmation"] as const) {
+    const gate = hold<WriteAnswer>();
+    const f = make({ postComment: () => gate.promise });
+    f.composer.open(subject);
+    await settleAll();
+    f.composer.setText("text");
+    f.composer.post();
+    await settleAll();
+    f.composer.closed();
+    gate.resolve(answer("142", kind, "A title", "What to do.", kind === "needsConfirmation" ? { question: "repost" } : {}));
+    await settleAll();
+    expect(f.record.said).toEqual([kind === "unclear" ? "A title. What to do. “Show the open changes” has this change." : "A title. What to do."]);
+    expect(posts(f.stand).length).toBe(1);
+  }
+});

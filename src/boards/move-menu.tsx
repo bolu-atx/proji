@@ -2,28 +2,36 @@
 // place text and titles. Choosing one moves the rows there at once. The state (`planning-state.ts`)
 // keeps what the menu opened with — the row IDs, their group, the board ID and the list of targets —
 // and the choice sends exactly those rows: a refresh, a highlight, a filter or a board change behind
-// the menu never changes what moves. This menu only shows those saved targets; the choice uses them.
+// the menu never changes what moves. The four moves inside the group come first, with the same saved rows:
+// they are how the mouse runs them. This menu only shows those saved targets; the choice uses them.
 
 import { computed } from "nsh";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { PopupMenu } from "../ui/popup-menu";
-import type { Planning } from "./planning-state";
+import type { Planning, RankKind } from "./planning-state";
+
+/** The moves inside the group, with the action whose name each one shows. */
+const RANKS: readonly (readonly [RankKind, string])[] = [
+  ["up", "plan.moveUp"],
+  ["down", "plan.moveDown"],
+  ["first", "plan.moveFirst"],
+  ["last", "plan.moveLast"],
+];
+const RANK = "rank:"; // a place is "backlog" or "sprint-<ID>", so it never starts with this
 
 export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
   const planning = () => props.planning;
-  const items = computed<ChoiceItem[]>(() =>
-    planning()
-      .moveTargets()
-      .map((target) => ({
-        id: target.place,
-        label: target.title,
-        text: target.title,
-        detail: null,
-        checked: false,
-      })),
-  );
+  const item = (id: string, text: string): ChoiceItem => ({ id, label: text, text, detail: null, checked: false });
+  const items = computed<ChoiceItem[]>(() => [
+    ...RANKS.map(([kind, action]) => item(`${RANK}${kind}`, props.shortcuts.labelOf(action))),
+    ...planning().moveTargets().map((target) => item(target.place, target.title)),
+  ]);
+  const choose = (id: string) => {
+    if (id.startsWith(RANK)) planning().controls.moveInGroup(id.slice(RANK.length) as RankKind);
+    else planning().controls.moveToPlace(id);
+  };
   const close = () => planning().controls.closeMoveTo();
   return (
     <PopupMenu
@@ -39,11 +47,11 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
       }}
       onCancel={close}
       // The button is off while moves are locked or being sent (the same state that disables the
-      // key and the palette row), and when there is no other group. The saved targets keep the
-      // menu open while it is: a read behind it never disables it.
-      disabled={items().length === 0 || planning().movesLocked()}
+      // key and the palette row), and when no row can move. It stays on while the menu is open: a
+      // read behind it never disables it.
+      disabled={planning().movesLocked() || !(planning().moveMenu() || planning().canMoveTo())}
     >
-      <ChoiceList testID="move-menu" label="Move to another group" items={items()} marks="none" autoFocus empty="There is no other group to move to." onSelect={(id) => planning().controls.moveToPlace(id)} onCancel={close} />
+      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" autoFocus empty="There is nowhere to move the rows." onSelect={choose} onCancel={close} />
     </PopupMenu>
   );
 }

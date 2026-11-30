@@ -93,7 +93,7 @@ export function columnActions(controls: ColumnControls): Action[] {
 export function moveActions(controls: MoveControls): Action[] {
   return [
     { id: "plan.select", label: "Select or unselect the row for a move", group: "Boards", keys: ["x"], contexts: ["planning"], enabled: () => controls.canToggleSelect(), run: () => controls.toggleSelect() },
-    { id: "plan.moveTo", label: "Move to another group", group: "Boards", keys: ["m"], contexts: ["planning"], enabled: () => controls.canMoveTo(), run: () => controls.openMoveTo() },
+    { id: "plan.moveTo", label: "Move the rows", group: "Boards", keys: ["m"], contexts: ["planning"], enabled: () => controls.canMoveTo(), run: () => controls.openMoveTo() },
     { id: "plan.moveUp", label: "Move the rows up", group: "Boards", keys: ["shift+up"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveUp() },
     { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveDown() },
     { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },

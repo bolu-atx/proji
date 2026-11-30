@@ -209,3 +209,18 @@ test("with no open session nothing is sent, and the words never say that the res
   expect(menu.text()).toBe("The saved issues are not open.");
   expect(menu.choosing()).toBe(false);
 });
+
+test("the words for an unknown result stay when the person types again", async () => {
+  const gate = hold<WriteAnswer>();
+  const { ctx } = fixture({ assign: () => gate.promise });
+  const menu = createAssigneeMenu(ctx);
+  menu.open(subject);
+  await settleAll();
+  const first = menu.chooseMe();
+  gate.reject(new Error("The test server broke."));
+  await first;
+  menu.setQuery("bo");
+  await settleAll();
+  expect(menu.result()?.kind).toBe("unclear");
+  expect(menu.result()?.whatToDo).toContain("The result is not known");
+});

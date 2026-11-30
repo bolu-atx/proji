@@ -350,6 +350,7 @@ export function createFind(options: {
     closed() {
       seq++;
       waiting = null;
+      command = null; // a kept ref keeps the closed `Command` and its Escape binding alive (docs/nsh.md). The next opening gives a new one.
       batch(() => {
         open.set(false);
         loading.set(false);

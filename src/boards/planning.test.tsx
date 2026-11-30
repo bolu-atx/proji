@@ -686,3 +686,47 @@ test("a newer result never hides an older unclear one: each has its own check, c
   await app.waitUntil(() => !app.shows("id:move-result:move-1"));
   expect(app.shows("id:move-result:move-2")).toBe(true);
 });
+
+test("the Move menu has the four moves inside the group too, and each sends once with the rows it opened with", async () => {
+  for (const [label, kind] of [["Move the rows up", "before"], ["Move the rows to the bottom", "after"]] as const) {
+    const { app, stand } = await openPlanning();
+    await app.keyboard.press("j");
+    await app.keyboard.press(kind === "before" ? "j" : "home");
+    if (kind === "after") await app.press("id:row:sprint:1/1");
+    await app.press("id:move-button");
+    await app.waitFor("id:move-menu");
+    for (const one of ["Move the rows up", "Move the rows down", "Move the rows to the top", "Move the rows to the bottom"]) expect(app.shows(`label:${one}`)).toBe(true);
+    await app.press(`label:${label}`);
+    await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+    expect(stand.changes.calls.flatMap((call) => (call.name === "moveIssues" ? [call.issues] : []))).toEqual([[kind === "before" ? "2" : "1"]]);
+    expect(app.shows("id:move-menu")).toBe(false);
+  }
+});
+
+test("Esc never removes the words for an unknown move result: only Dismiss does, also from the palette", async () => {
+  const { app } = await openPlanning({ stand: createStandIn({ scripts: { moveIssues: { kind: "fail", message: "the test server broke" } } }) });
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+up");
+  await app.waitFor("id:move-error");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  await app.wait(200);
+  expect(app.shows("id:move-error")).toBe(true);
+  await viaPalette(app, "Dismiss the move result");
+  await app.waitUntil(() => !app.shows("id:move-error"));
+});
+
+test("Refresh this board reads again by itself, so moves unlock also when no change event comes", async () => {
+  const { app, stand } = await openPlanning();
+  await stand.gate({ fail: true });
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("shift+up");
+  await app.waitFor("id:read-problem");
+  await stand.gate({ fail: false });
+  await app.press("id:read-problem-action"); // no bump: no change event
+  await app.waitUntil(() => !app.shows("id:read-problem"));
+  await app.keyboard.press("shift+down");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 2);
+});

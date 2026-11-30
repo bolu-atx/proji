@@ -25,6 +25,9 @@ import { createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
 import { addMoveResult, canClearMoveResult, isUnclear } from "./move-result";
+
+/** A move inside the rows' own group. */
+export type RankKind = Exclude<PlanningMoveKind, "place">;
 import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -449,7 +452,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const canMoveTo = (): boolean => {
     if (moving()) return false;
     const rows = moveCandidates();
-    return rows.length > 0 && rows.every(isMoveRow) && candidateGroup() !== null && moveTargets().length > 0;
+    return rows.length > 0 && rows.every(isMoveRow) && candidateGroup() !== null; // also with no other group: the menu has the moves inside the group
   };
 
   /** Whether a result's change can be checked or closed now: it is unclear and nothing works on it. */
@@ -460,7 +463,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   /** The result that the check and close actions act on: the first one on screen that can be. */
   const readyResult = (): MoveAnswer | undefined => results().find(resultReady);
   /** A result to dismiss: the banner shows one for this board (also one with no change). */
-  const canResultDismiss = (): boolean => results().length > 0;
+  const canResultDismiss = (): boolean => moveError() !== null || results().length > 0;
 
   /** Where an issue's row is among the rows that show now: its item ID, or `null`. */
   const locate = (issue: string): string | null => stepRequest("locate", issue)?.select ?? null;
@@ -584,12 +587,8 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       shown.record();
       focus.details();
     },
-    /** Esc dismisses the thrown-error message first, then clears the move selection, before it goes back to the list. */
+    /** Esc clears the move selection first, then goes back to the list. It never dismisses the words for an unknown result. */
     closeDetails() {
-      if (untracked(moveError) !== null) {
-        controls.dismissMoveError();
-        return;
-      }
       if (untracked(selection).length > 0) {
         selection.set([]);
         return;
@@ -602,6 +601,16 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     moveDown: () => void runMove("down"),
     moveFirst: () => void runMove("first"),
     moveLast: () => void runMove("last"),
+    /** The four moves inside the group, from the menu: with the rows that it opened with, like a choice of a group. */
+    moveInGroup(kind: RankKind) {
+      const snap = moveSnapshot;
+      moveMenu.set(false);
+      moveSnapshot = null;
+      if (snap === null || snap.board !== untracked(board)) return;
+      void runMove(kind, undefined, snap.rows);
+    },
+    /** Reads the board's rows again (after "Refresh this board": it may bring no change event). */
+    reread: () => void request(),
     /** Opens the "Move to…" menu. It saves the row IDs, their group, the board ID and the list
      * of targets: the choice sends exactly these rows, even if the highlight, the filters, the
      * board or the data changed behind the menu. */
@@ -647,7 +656,9 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     },
     /** Dismisses a result and the message of its change (for the action: the first on screen). Only this and a
      * settled change remove an unclear result: no read does. */
-    resultDismiss(result = untracked(results)[0]) {
+    resultDismiss(one?: MoveAnswer) {
+      if (one === undefined && untracked(moveError) !== null) return controls.dismissMoveError(); // it is above the results
+      const result = one ?? untracked(results)[0];
       const id = untracked(board);
       if (id === null || result === undefined) return;
       if (result.localId != null) issues.changes()?.controls.dismiss(result.localId);

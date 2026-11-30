@@ -13,7 +13,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { PersonRow, WriteAnswer } from "jira";
 
-import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
+import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
 import type { ChangesSession } from "./session";
 
 /** The fixed rows that come before the people. */
@@ -131,7 +131,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
       if (mine === opening) {
         batch(() => {
           choosing.set(false);
-          text.set(unknownResult(error));
+          result.set(unknownAnswer(target.id, error)); // not `text`: the next search clears that
         });
       } else ctx.say(unknownResult(error));
       return;

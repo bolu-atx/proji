@@ -287,7 +287,7 @@ export function IssuesApp(props: {
     showSprint: () => showBoard("sprint"),
     chooseBoard: choice.controls.openBoardMenu,
     chooseProject: choice.controls.openProjectMenu,
-    refreshBoard: () => void choice.controls.refresh(),
+    refreshBoard: () => void choice.controls.refresh().then(() => onPlanning() && planning.controls.reread()),
     hasBoard: choice.canRefresh,
     hasProjects: () => (choice.picker()?.projects.length ?? 0) > 0,
     stepSprint(by) {

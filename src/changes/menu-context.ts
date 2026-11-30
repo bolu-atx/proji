@@ -38,6 +38,18 @@ export const sentence = (answer: Pick<WriteAnswer, "title" | "whatToDo">): strin
 /** A thrown error from a call that sends. It may come after the request was sent, so the result is not known. */
 export const unknownResult = (error: unknown): string => `${failure(error)}. The result is not known: the request may have reached Jira, and proji will not send it again.`;
 
+/** The same, as an answer that a screen can show. It is never `notSent`: the request may have been sent. */
+export const unknownAnswer = (issueId: string, error: unknown): WriteAnswer => ({
+  kind: "unclear",
+  issueId,
+  title: "The request did not finish",
+  whatToDo: unknownResult(error),
+  screenName: "The request did not finish. The result is not known",
+  unavailable: false,
+  question: null,
+  localId: null,
+});
+
 /** An answer that came after its menu closed, so no screen shows it: every kind is said. An unclear
  * change stays open, so the words say where it is (`changes.list`). */
 export function answeredLate(ctx: Pick<MenuContext, "answered" | "say">, answer: WriteAnswer) {
