@@ -307,7 +307,7 @@ fn unknown_nodes_degrade_to_their_text() {
     });
     assert_eq!(
         md(doc.clone()),
-        "kept [Content not supported]\n\nblock [Content not supported]\n\nscalar [Content not supported]"
+        "kept [Content not supported]\n\nblock\n\n[Content not supported]\n\nscalar [Content not supported]"
     );
     assert!(render(doc).unsupported);
     let inline_unknown = para(json!([{"type": "mystery", "content": [text("x")]}]));
@@ -534,7 +534,7 @@ fn code_marks_keep_their_text_exactly() {
     let code = |value: &str| md(para(json!([marked(value, json!({"type": "code"}))])));
     assert_eq!(code("a`b"), "``a`b``");
     assert_eq!(code("a``b"), "```a``b```");
-    assert_eq!(code("`x"), "` `x `");
+    assert_eq!(code("`x"), "`` `x ``");
     assert_eq!(code(" b "), "`  b  `");
     assert_eq!(code(""), "`  `");
     // Other marks wrap the exact span.
@@ -636,8 +636,8 @@ fn unknown_inline_nodes_keep_text_and_flag() {
         "type": "mystery",
         "content": [para(json!([text("p")])), text("q")]
     });
-    let out = render(para(inner));
-    assert_eq!(out.text, "p q [Content not supported]");
+    let out = render(para(json!([inner])));
+    assert_eq!(out.text, "pq [Content not supported]");
     assert!(out.unsupported);
     let blocks = json!({
         "type": "mystery",

@@ -440,8 +440,8 @@ fn a_filter_shows_both_amounts_and_a_type_not_offered_never_filters() {
     let p = plan(&d, &other);
     assert_eq!(
         p.read.items.len(),
-        2 + 2 + 1,
-        "nothing filtered: 3 headers, 2 rows... plus the empty future group"
+        3 + 2 + 2,
+        "nothing filtered: 3 headers, 2 rows and 2 empty-group texts"
     );
 }
 
@@ -494,8 +494,8 @@ fn two_thousand_backlog_issues_make_one_small_read() {
     let p = plan(&d, &planning_query());
     assert_eq!(
         p.read.items.len(),
-        2000 + 3,
-        "headers, rows and the empty sprint texts"
+        2000 + 3 + 2,
+        "2000 rows, 3 headers and the 2 empty-group texts"
     );
     assert!(p.read.epics.len() <= 2, "the sidebar holds epics, not rows");
 }

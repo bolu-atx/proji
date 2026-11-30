@@ -342,7 +342,9 @@ fn a_done_change_confirmed_with_the_same_values_sends_exactly_one_event() {
     assert_eq!(state_of(&w, engine, "10"), PendingState::Done);
     drain(&mut opened.wakes);
     // The next sync reads the issue with the change's own values: the same values as before, no new revision, and
-    // the change stops waiting for a read. Exactly one event says so.
+    // the change stops waiting for a read. Exactly one event says so. The sync must start after the
+    // request ended: a read from the same second is not newer than the change, so the clock moves on.
+    advance(&moving, &w.fake, 1);
     sync(&opened.engine);
     let wakes = drain(&mut opened.wakes);
     assert_eq!(change_events(&wakes), 1, "{wakes:?}");

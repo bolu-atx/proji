@@ -226,7 +226,7 @@ fn a_board_that_jira_stops_listing_is_marked_and_kept_then_deleted_after_seven_d
     later.delete_before = CUT9.to_owned();
     save_list(&store, &later, &mut hook()).unwrap();
     assert_eq!(
-        texts(&store, "SELECT id FROM boards ORDER BY id"),
+        texts(&store, "SELECT CAST(id AS TEXT) FROM boards ORDER BY id"),
         ["1", "2"]
     );
     assert_eq!(
@@ -337,7 +337,7 @@ fn a_project_that_left_the_settings_is_handled_like_a_board_that_jira_stopped_li
     assert_eq!(
         texts(
             &store,
-            "SELECT id FROM boards WHERE not_listed_since IS NOT NULL"
+            "SELECT CAST(id AS TEXT) FROM boards WHERE not_listed_since IS NOT NULL"
         ),
         ["2"]
     );

@@ -220,9 +220,15 @@ fn a_board_that_jira_stops_listing_is_kept_with_its_data_and_deleted_after_seven
         .map(|b| b.id)
         .collect();
     assert_eq!(ids, [1, 3]);
+    // Board 2 is gone, so its row is gone too: everything else is unchanged.
+    let kept: String = clean
+        .lines()
+        .filter(|line| *line != "2:-")
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_eq!(
         data_dump(engine.store()),
-        clean,
+        kept,
         "the wanted board keeps everything"
     );
     // Not wanted any more: the next complete list without it deletes it, with its board issues.

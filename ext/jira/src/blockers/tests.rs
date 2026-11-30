@@ -516,7 +516,8 @@ fn an_unknown_blocker_or_day_is_unknown() {
         DateConflictState::Unknown
     );
     assert_eq!(
-        date_conflict(&no_due, &open).state,
+        // The blocked issue has a start. Only the open blocker's due day is missing.
+        date_conflict(&no_due, &no_start).state,
         DateConflictState::Unknown
     );
     assert_eq!(

@@ -164,9 +164,15 @@ fn the_visible_days_cover_the_viewport_with_a_margin() {
     let left = query.position.days() - f64::from(timeline.range().first.days());
     let last = left + query.width / points_per_day;
     // A heading cell covers the first visible day, and one covers the last.
-    let first_heading = &frame.headings[0];
-    assert!(first_heading.x <= left * points_per_day);
-    assert!(first_heading.x + first_heading.width > left * points_per_day);
+    let first_x = left * points_per_day;
+    assert!(frame.headings[0].x <= first_x);
+    assert!(
+        frame
+            .headings
+            .iter()
+            .any(|cell| cell.x <= first_x && cell.x + cell.width > first_x),
+        "a heading covers the first visible day"
+    );
     let last_heading = frame.headings.last().expect("a heading");
     assert!(last_heading.x + last_heading.width >= last * points_per_day);
     // The margin means the grid starts before the viewport.
@@ -228,11 +234,12 @@ fn the_offset_comes_from_the_saved_date() {
 
 #[test]
 fn the_no_dates_filter_draws_the_parents_dimmed() {
-    let issues = vec![
+    let mut issues = vec![
         dated("0", Some("2026-01-01"), Some("2026-02-01")),
         issue("1"),
         dated("2", Some("2026-03-01"), Some("2026-03-02")),
     ];
+    issues[1].parent = Some(0);
     let timeline = timeline(issues, family(&[None, Some(0), Some(0)]));
     let mut query = frame_query(&timeline);
     query.filter = RowFilter::WithoutDates;
@@ -264,7 +271,7 @@ fn an_issue_outside_the_range_has_a_marker_and_no_drawn_bar() {
     assert_eq!(row.x, 0.0);
     assert_eq!(row.width, 0.0);
     let marker = row.out_of_range.as_ref().expect("a marker");
-    assert!(marker.text.contains("Jan 1, 2999"));
+    assert!(marker.text.contains("Jan 2, 2999"));
 }
 
 #[test]

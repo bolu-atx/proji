@@ -265,24 +265,28 @@ fn entry_row(entry: RelEntry) -> RelRow {
 }
 
 fn parent_rows(raw: &Raw, shown: &Shown) -> Vec<RelRow> {
-    if raw.parents.is_empty() {
+    // A loop back to the issue itself leaves no parent to show, but the
+    // section still says where the path stops.
+    if raw.parents.is_empty() && !raw.looped {
         return Vec::new();
     }
     let mut head = section("parents", "Parents");
     // The root first: `APP-100 > APP-142`.
     let ordered: Vec<&Parent> = raw.parents.iter().rev().collect();
-    head.summary = Some(
-        ordered
-            .iter()
-            .map(|p| {
-                p.known
-                    .key
-                    .clone()
-                    .unwrap_or_else(|| UNSAVED_ISSUE.to_owned())
-            })
-            .collect::<Vec<_>>()
-            .join(" > "),
-    );
+    if !ordered.is_empty() {
+        head.summary = Some(
+            ordered
+                .iter()
+                .map(|p| {
+                    p.known
+                        .key
+                        .clone()
+                        .unwrap_or_else(|| UNSAVED_ISSUE.to_owned())
+                })
+                .collect::<Vec<_>>()
+                .join(" > "),
+        );
+    }
     head.note = if raw.looped {
         Some("The parents form a loop, so the path stops before it repeats.".to_owned())
     } else if raw.too_deep {
@@ -310,6 +314,9 @@ fn parent_rows(raw: &Raw, shown: &Shown) -> Vec<RelRow> {
 }
 
 fn child_rows(raw: &Raw, shown: &Shown) -> Vec<RelRow> {
+    // Every saved child shows, also one that the parents path shows (a
+    // loop): hiding it would lose a real child, and an issue can be in
+    // two sections (docs/relationships.md).
     if raw.children.is_empty() {
         return Vec::new();
     }

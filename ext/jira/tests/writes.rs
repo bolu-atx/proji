@@ -169,8 +169,10 @@ fn assign_sets_clears_and_refuses_shortcuts() {
     assert_eq!(seen[0].path, "/rest/api/3/issue/10001/assignee");
     assert_eq!(seen[0].body, r#"{"accountId":"5b10ac8d82e05b22cc7d4ef5"}"#);
     assert_eq!(seen[1].body, r#"{"accountId":null}"#);
-    // Never -1 or a name: refused before anything is sent.
-    for bad in [Some("-1"), Some("Bob"), Some(""), Some("a\nb")] {
+    // Never -1, empty or with control characters: refused before anything is sent. A name the
+    // account-ID shape cannot tell from an ID (like "Bob", shaped like "abc" which must be
+    // sent) is Jira's to reject, not the client's to guess.
+    for bad in [Some("-1"), Some(""), Some("a\nb")] {
         let before = server.requests().len();
         let result = block_on(writer.assign_issue("10001", bad));
         assert_eq!(result.outcome, WriteOutcome::NotSent, "{bad:?}");

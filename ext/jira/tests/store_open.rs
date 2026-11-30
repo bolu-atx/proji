@@ -326,9 +326,10 @@ fn the_file_name_is_stable_safe_and_different_for_each_site_and_test_server() {
         for b in &names[i + 1..] {
             assert_ne!(a, b);
         }
+        // `_` marks test-server files (a real site's name never has one).
         assert!(
             a.chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-".contains(c)),
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || ".-_".contains(c)),
             "{a}"
         );
         assert!(!a.starts_with('.') && a.ends_with(".sqlite"));

@@ -500,7 +500,14 @@ mod tests {
         assert_eq!(failure.at, stamp(at(NOW - 86_400)));
         assert_eq!(failure.at_text, "Jan 14, 10:00");
         assert!(status.summary.contains("at 09:58."), "{}", status.summary);
-        assert!(!status.summary.contains('T'), "no raw UTC in the words");
+        assert!(
+            !status.summary.contains(success.started_at.as_str()),
+            "no raw UTC in the words"
+        );
+        assert!(
+            !status.summary.contains(failure.at.as_str()),
+            "no raw UTC in the words"
+        );
     }
 
     #[test]

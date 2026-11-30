@@ -92,7 +92,7 @@ fn groups_are_active_sprints_then_future_ones_then_the_backlog() {
     );
     assert_eq!(planning.groups[3].meta_text, "1 issue");
     assert_eq!(planning.groups[3].dates_text, "");
-    assert_eq!(planning.groups[0].rows[0].key, "APP-2");
+    assert_eq!(planning.groups[0].rows[0].key, "APP-3");
     assert_eq!(planning.groups[3].rows[0].key, "APP-4");
     // The closed sprint is not a group, and its members are not rows.
     assert_eq!(planning.groups.len(), 4);

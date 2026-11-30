@@ -126,9 +126,13 @@ fn a_simple_board_is_read_and_one_with_no_sprints_says_so_and_keeps_its_data() {
 
 #[test]
 fn a_401_in_a_board_step_pauses_every_automatic_request_until_a_manual_sync_works() {
-    let (w, moving, opened, clean) = read_once();
+    let (w, moving, opened, _) = read_once();
     let engine = &opened.engine;
     engine.enable_schedule();
+    // Run the overdue delta sync first: while a sync is overdue the board step gives way, so the
+    // 401 below would never be seen. The board is read again with the same data, under a new time.
+    step(engine);
+    let clean = data_dump(engine.store());
     w.fake.with(|s| {
         s.boards
             .fail

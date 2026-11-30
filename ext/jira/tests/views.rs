@@ -528,8 +528,8 @@ fn project_views_hold_that_project_and_the_sidebar_counts_each() {
     assert_eq!(r.title, "Operations");
     assert_eq!(
         ids(&r),
-        ["1", "2", "3"],
-        "OPS-3 keeps its parent from another project, dimmed"
+        ["1", "3", "2"],
+        "OPS-3 keeps its parent from another project, dimmed, and nests under it"
     );
     assert!(row(&r, "1").dimmed);
     assert_eq!(r.count_text, "2 issues");

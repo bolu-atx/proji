@@ -91,12 +91,9 @@ fn an_existing_folder_keeps_its_permissions_unless_it_is_the_normal_folder_with_
     // A folder chosen by PROJI_CONFIG_DIR is never changed. 0755 is fine and stays 0755.
     let dir = tempfile::tempdir().unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(primed(dir.path(), &[], &["APP"]).review(NEW_SITE, EMAIL).ok);
-    assert!(
-        primed(dir.path(), &[], &["APP"])
-            .save(NEW_SITE, EMAIL, false)
-            .ok
-    );
+    let session = primed(dir.path(), &[], &["APP"]);
+    assert!(session.review(NEW_SITE, EMAIL).ok);
+    assert!(session.save(NEW_SITE, EMAIL, false).ok);
     assert_eq!(mode_of(dir.path()), 0o755);
     // A chosen folder that others can write to is refused with the credentials text, and unchanged.
     let open = tempfile::tempdir().unwrap();
@@ -428,10 +425,7 @@ fn a_folder_that_is_a_link_is_refused() {
     let session = primed(&link, &[], &["APP"]);
     let review = session.review(NEW_SITE, EMAIL);
     assert!(!review.ok);
-    assert_eq!(
-        review.problem.unwrap().title,
-        "The config folder is a symbolic link"
-    );
+    assert_eq!(review.problem.unwrap().title, "The config folder is a link");
     assert!(names(real.path()).is_empty());
 }
 

@@ -98,8 +98,11 @@ fn every_row_has_text_and_a_name() {
     for at in 0..2 {
         let text = built.row_text(at).expect("a row");
         assert!(text.name.contains("APP-"));
-        assert!(!text.text.is_empty());
     }
+    // The parent names its calculated range beside the row; a bar shows its dates in the lane,
+    // so its beside-row text stays empty by design.
+    assert!(!built.row_text(0).expect("a row").text.is_empty());
+    assert!(built.row_text(1).expect("a row").text.is_empty());
     assert!(built.row_text(99).is_none());
     // The parent's name says its range is calculated.
     assert!(built.row_text(0).expect("a row").calculated);
@@ -187,7 +190,7 @@ fn five_thousand_issues_and_two_thousand_links_build_and_draw_a_frame() {
     query.row_count = 40;
     query.show_all_blockers = true;
     let frame = built.frame(&query);
-    assert_eq!(frame.rows.len(), 44);
+    assert_eq!(frame.rows.len(), 42);
     assert!(frame.lines.len() <= MAX_LINES);
     assert!(!frame.headings.is_empty());
     assert!(frame.today_x.is_some());

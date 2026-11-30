@@ -235,10 +235,12 @@ fn a_delta_that_changes_a_link_a_link_target_or_a_status_changes_the_list_after_
         "the link target is done now"
     );
     // 3. The status of a saved issue changes: APP-5 is done, then open again.
+    // A real delta still lists the link: its absence would mean the link was
+    // deleted (step 1 shows what that does).
     delta(
         &store,
         "2027-01-15T13:00:00Z",
-        &[mk("5", "APP-5", 5).done()],
+        &[mk("5", "APP-5", 5).done().blocks("L3", "4", "APP-4", None)],
     );
     let r3 = read(&store, &query(Layout::Tree));
     assert!(r3.revision > r2.revision);
@@ -246,7 +248,11 @@ fn a_delta_that_changes_a_link_a_link_target_or_a_status_changes_the_list_after_
         row(&r3, "4").blocked.is_none() && row(&r3, "4").blocked_unknown.is_none(),
         "a done blocker"
     );
-    delta(&store, "2027-01-15T14:00:00Z", &[mk("5", "APP-5", 5)]);
+    delta(
+        &store,
+        "2027-01-15T14:00:00Z",
+        &[mk("5", "APP-5", 5).blocks("L3", "4", "APP-4", None)],
+    );
     assert!(
         row(&read(&store, &query(Layout::Tree)), "4")
             .blocked
@@ -254,7 +260,11 @@ fn a_delta_that_changes_a_link_a_link_target_or_a_status_changes_the_list_after_
     );
     // 4. A delta that changes nothing keeps the revision.
     let steady = read(&store, &query(Layout::Tree)).revision;
-    delta(&store, "2027-01-15T15:00:00Z", &[mk("5", "APP-5", 5)]);
+    delta(
+        &store,
+        "2027-01-15T15:00:00Z",
+        &[mk("5", "APP-5", 5).blocks("L3", "4", "APP-4", None)],
+    );
     assert_eq!(read(&store, &query(Layout::Tree)).revision, steady);
 }
 

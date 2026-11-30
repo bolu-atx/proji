@@ -213,7 +213,9 @@ fn marked_text(node: &Value, state: &mut State) -> String {
 fn wrap_marks(text: &str, strong: bool, em: bool, strike: bool) -> String {
     let leading = text.len() - text.trim_start_matches(' ').len();
     let trailing = text.len() - text.trim_end_matches(' ').len();
-    let core = &text[leading..text.len() - trailing];
+    let core = text
+        .get(leading..text.len().saturating_sub(trailing))
+        .unwrap_or("");
     if core.is_empty() {
         return text.to_string();
     }

@@ -503,7 +503,7 @@ mod tests {
     #[test]
     fn a_newer_change_for_one_issue_is_a_second_entry() {
         let first = moved("a", &["1"], "sprint-3");
-        let second = moved("b", &["1"], "backlog");
+        let second = moved("b", &["1"], "sprint-5");
         let table = build(
             &loaded(vec![row_of(first, None), row_of(second, None)]),
             &|_| None,

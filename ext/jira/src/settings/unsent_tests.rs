@@ -14,7 +14,7 @@ use crate::store::outbox::{self, Extra, Outbox};
 use crate::sync::lock;
 
 use super::disconnect::{Hook, UnsentCheck, fingerprint, plan, refusal, run};
-use super::tests::{Dirs, SITE, connect, ctx, dirs, names, write};
+use super::tests::{Dirs, SITE, bytes, connect, ctx, dirs, names, write};
 use super::unsent::unsent_work;
 
 const DRAFT_TEXT: &str = "SECRET-DRAFT-TEXT-91c4";
@@ -293,11 +293,42 @@ fn warnings_that_change_between_the_plan_and_the_yes_remove_nothing_and_show_the
             .unwrap();
     });
     let before = (names(&d.config), names(&d.data));
+    let before_bytes: Vec<(String, Vec<u8>)> = before
+        .1
+        .iter()
+        .map(|name| (name.clone(), bytes(&d.data.join(name))))
+        .collect();
+    let before_unsent = unsent_work(&changes_path(&d));
     let outcome = run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook);
     assert!(!outcome.done && outcome.removed.is_empty(), "{outcome:?}");
     let problem = outcome.problem.clone().unwrap();
     assert!(problem.title.contains("warnings changed"), "{problem:?}");
-    assert_eq!(before, (names(&d.config), names(&d.data)));
+    // A refused disconnect removes nothing. SQLite's own -shm and -wal
+    // files are not data: opening the file, even only to read, can make
+    // them, and closing the last connection removes them. So the names may
+    // gain those, but every file a person has stays byte for byte, and the
+    // drafts and changes in the file are the same.
+    let plain = |found: &[String]| {
+        found
+            .iter()
+            .filter(|name| !name.ends_with("-shm") && !name.ends_with("-wal"))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let after = (names(&d.config), names(&d.data));
+    assert_eq!(
+        (plain(&before.0), plain(&before.1)),
+        (plain(&after.0), plain(&after.1)),
+        "only SQLite's own files may differ"
+    );
+    for (name, body) in &before_bytes {
+        assert_eq!(&bytes(&d.data.join(name)), body, "{name} changed");
+    }
+    assert_eq!(
+        unsent_work(&changes_path(&d)),
+        before_unsent,
+        "the drafts and changes are the same"
+    );
     let new = outcome.plan.clone().expect("the new plan comes back");
     assert!(all(&new.warnings).contains("2 comment drafts"));
     assert_ne!(new.fingerprint, shown.fingerprint);
