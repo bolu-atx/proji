@@ -6,6 +6,7 @@ mod common;
 use jira::issue::unknown::{ASSIGNEE, DUE, LABELS};
 use jira::store::Store;
 use jira::store::schema;
+use jira::views::Layout;
 use serde_json::{Value, json};
 
 use common::blocker_data::*;
@@ -101,4 +102,28 @@ fn migration_6_keeps_every_row_and_asks_for_a_full_sync() {
         .read(|tx| Ok(tx.query_row("SELECT full_projects FROM sync_state", [], |row| row.get(0))?))
         .unwrap();
     assert_eq!(scope, None, "the next sync is a full one");
+}
+
+#[test]
+fn the_assignee_column_says_unassigned_or_a_name_and_never_empty_for_not_known() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path(), "jira-_test-u.sqlite").unwrap();
+    let named = json!({"accountId": "acc-2", "displayName": "Other Person"});
+    save_all(
+        &store,
+        &[
+            with("1", Value::Null, json!([]), Value::Null),
+            with("2", named, json!([]), Value::Null),
+            bare("3"),
+        ],
+    );
+    let shown = read(&store, &query(Layout::Tree));
+    assert_eq!(row(&shown, "1").assignee_text, "Unassigned");
+    assert_eq!(row(&shown, "2").assignee_text, "Other Person");
+    assert_eq!(row(&shown, "2").assignee_spoken, "Assignee: Other Person.");
+    assert_eq!(row(&shown, "3").assignee_text, "Unknown");
+    assert_eq!(row(&shown, "3").due_text, "Unknown");
+    assert_eq!(row(&shown, "3").labels_text, "Unknown");
+    assert_eq!(row(&shown, "3").labels_note, "Labels unknown");
+    assert!(row(&shown, "3").name.contains("Labels not known."));
 }

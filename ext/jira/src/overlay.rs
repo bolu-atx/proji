@@ -430,6 +430,10 @@ impl Overlay {
         for node in &mut loaded.nodes {
             self.status_for(&node.id, &mut node.status_name, &mut node.status_category);
             self.assignee_for(&node.id, &mut node.assignee_id, &mut node.assignee_name);
+            // A pending assignee is known. A list of labels that is not known stays not known.
+            if self.assignee.contains_key(&node.id) {
+                node.unknown &= !crate::issue::unknown::ASSIGNEE;
+            }
             self.labels_for(&node.id, &mut node.labels);
             node.pending = self.notes.get(&node.id).cloned();
         }
