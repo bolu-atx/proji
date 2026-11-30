@@ -282,7 +282,7 @@ In the label menu a checked row is on the issue and choosing it removes that lab
 is sent at once, one label each time.
 
 **After a send that did not end done** (refused, not sent, unclear or a failed call), the status, assignee, label
-and column menus send nothing more until they are opened again, and say so. NSH puts the highlight back on the first
+and column menus send nothing more until they are opened again (also when the answer comes late), and say so. NSH puts the highlight back on the first
 row, so a second `Return` would otherwise choose another change (`second-return.test.tsx`).
 
 **Focus in a list with no search field.** `ChoiceList` gives such a list the focus itself when `autoFocus` is set:

@@ -50,9 +50,11 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
   const choosing = signal(false);
   const spent = signal(false); // a send did not end `done`: see `OPEN_AGAIN`. Going back to the columns does not clear it.
   let seq = 0; // counts opens, columns and closes: a late answer is dropped
+  let opening = 0; // counts opens and closes only: an answer locks the menu of the opening that sent it, also after "back"
 
   function open(target: Subject, lanes: ColumnTarget[]) {
     seq++;
+    opening++;
     batch(() => {
       subject.set(target);
       board.set(boardOf());
@@ -75,6 +77,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
 
   function closed() {
     seq++;
+    opening++;
     batch(() => {
       subject.set(null);
       board.set(null);
@@ -169,17 +172,18 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     }
     const row = now.changes.find((one) => one.id === changeId);
     if (row === undefined) return;
+    if (untracked(spent)) {
+      ctx.say(OPEN_AGAIN); // the row stays pressable, and says why this press does nothing
+      return;
+    }
     if (row.openInJira) {
       ctx.openInJira(target.key);
       return;
     }
     if (!row.canChoose) return;
-    if (untracked(spent)) {
-      ctx.say(OPEN_AGAIN); // the row stays pressable, and says why this press sends nothing
-      return;
-    }
     choosing.set(true);
     const mine = seq;
+    const sentIn = opening;
     let answer: WriteAnswer;
     try {
       answer = await session.changeStatus(target.id, now.list, changeId);
@@ -187,7 +191,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       // The error may come after the request was sent: the result is not known.
       const words = unknownResult(error);
       choosing.set(false);
-      if (untracked(subject)?.id === target.id) spent.set(true);
+      if (sentIn === opening) spent.set(true);
       if (mine === seq) {
         batch(() => {
           text.set(words);
@@ -201,6 +205,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     // in the menu that is open now.
     if (mine !== seq) {
       choosing.set(false);
+      if (sentIn === opening) spent.set(answer.kind !== "done");
       answeredLate(ctx, answer);
       return;
     }

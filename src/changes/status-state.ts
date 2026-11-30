@@ -97,12 +97,12 @@ export function createStatusMenu(ctx: MenuContext) {
     const target = untracked(subject);
     if (session === null || now === null || target === null || untracked(choosing) || untracked(phase) !== "ready") return;
     const row = now.changes.find((one) => one.id === changeId);
-    if (row === undefined) return;
+    if (row === undefined || untracked(spent)) return;
     if (row.openInJira) {
       ctx.openInJira(target.key);
       return;
     }
-    if (!row.canChoose || untracked(spent)) return;
+    if (!row.canChoose) return;
     choosing.set(true);
     const mine = seq;
     const own = ++choice;
@@ -124,7 +124,10 @@ export function createStatusMenu(ctx: MenuContext) {
     // read again, and the notice says it. A reload must never leave every choice disabled, and a late answer of a closed
     // menu must never let a second press through in the menu that is open now.
     if (mine !== seq) {
-      if (own === choice) choosing.set(false);
+      if (own === choice) {
+        choosing.set(false);
+        spent.set(answer.kind !== "done");
+      }
       answeredLate(ctx, answer);
       return;
     }

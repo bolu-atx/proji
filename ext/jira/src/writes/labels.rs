@@ -35,9 +35,10 @@ pub fn label_problem(label: &str) -> Option<LabelProblem> {
     }
 }
 
-/// Characters that draw nothing or turn the text round: soft hyphen, zero-width and direction marks.
+/// Common characters that draw nothing or turn the text round: soft hyphen, zero-width space and direction marks. The zero-width joiners
+/// stay allowed, because emoji and some scripts need them. This is not every invisible character.
 fn is_invisible(c: char) -> bool {
-    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}' | '\u{200e}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
 }
 
 /// The reason why a change of `label` cannot be sent. The rules are for a label that is added. A
@@ -69,6 +70,13 @@ mod tests {
             assert_eq!(label_problem(label), None, "{label:?}");
         }
         assert_eq!(label_problem(&"a".repeat(MAX_LABEL)), None);
+    }
+
+    #[test]
+    fn joiners_that_a_script_or_an_emoji_needs_are_allowed() {
+        for label in ["\u{1F469}\u{200d}\u{1F4BB}", "می\u{200c}شود"] {
+            assert_eq!(label_problem(label), None, "{label:?}");
+        }
     }
 
     #[test]

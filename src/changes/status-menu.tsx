@@ -22,7 +22,7 @@ export function StatusMenu(props: { changes: Changes; shortcuts: Shortcuts }) {
       end: row.openInJira ? "Open in Jira" : row.toName,
       checked: false,
       // A change that proji cannot make and that is not an "Open in Jira" row cannot be chosen. A press while a choice runs does nothing.
-      disabled: status.choosing() || (!row.openInJira && (!row.canChoose || status.spent())),
+      disabled: status.choosing() || status.spent() || (!row.canChoose && !row.openInJira),
     })),
   );
   const title = () => {
@@ -57,7 +57,7 @@ export function StatusMenu(props: { changes: Changes; shortcuts: Shortcuts }) {
           <Button testID="status-reload" label="Read the changes again" onPress={status.reload} />
         </View>
       </If>
-      <If when={status.spent()}>
+      <If when={status.spent() && status.phase() !== "unavailable"}>
         <NoteLine testID="status-open-again" text={OPEN_AGAIN} />
       </If>
       <If when={status.result()}>{(answer) => <AnswerLine testID="status-result" answer={answer()} />}</If>

@@ -95,10 +95,13 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
 
   const controls = {
     chooseProject(key: string) {
+      const fromMenu = untracked(projectMenu);
       batch(() => {
         project.set(key);
         projectMenu.set(false);
       });
+      // A choice in the menu gives the focus back to the view, or Return on the menu's button would open it again.
+      if (fromMenu) focus.main();
       saveProject(key);
       request();
     },

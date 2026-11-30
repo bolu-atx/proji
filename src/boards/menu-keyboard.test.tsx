@@ -40,6 +40,7 @@ test("the move menu of Planning: Down and Return choose a place", async () => {
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent(stand, "moveIssues").length > 0);
   expect(sent(stand, "moveIssues").length).toBe(1);
+  expect(sent(stand, "moveIssues")[0]).not.toMatchObject({ toPlace: "sprint-1" }); // an order stays in the row's own sprint
 });
 
 test("the board menu and the project menu: Return chooses", async () => {
@@ -52,4 +53,8 @@ test("the board menu and the project menu: Return chooses", async () => {
   await app.waitFor("id:project-menu");
   await app.keyboard.press("enter");
   await app.waitUntil(() => !app.shows("id:project-menu"));
+  // The focus is back on the view, not on the button that opened the menu: a second Return does not open it again.
+  await app.keyboard.press("enter");
+  await app.keyboard.press("tab"); // one more round trip, so the app has handled the Return
+  expect(app.shows("id:project-menu")).toBe(false);
 });
