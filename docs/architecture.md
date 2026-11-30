@@ -996,7 +996,7 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
   plain refusal. Only a `done` answer clears the editor, and only if the text was not edited since it was sent.
 - **Quit and close.** The quit listeners all start at the same moment (nsh-core 0.7.2 `Core::start_quit`), and the engine allows 200 ms for all of them (`quit.rs`
   `QUIT_TIMEOUT`); a window's `cleanup` promise is not awaited and may not run on quit. So ONE quit listener in `issues-app.tsx` saves the draft and then closes the session, each
-  step limited to 90 ms, and `issues-state.ts` does the same order in its cleanup (flush, then close). A second listener that closed would race the flush.
+  step with its own limit (150 ms to save the draft, 40 ms to close), and `issues-state.ts` does the same order in its cleanup (flush, then close). A second listener that closed would race the flush.
 - **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card

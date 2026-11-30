@@ -60,8 +60,9 @@ const VIEWS: readonly RailView[] = [
 ];
 const VIEW_IDS = VIEWS.map((view) => view.id);
 
-/** Half of NSH's 200 ms for all quit listeners together, so that the flush and the close both fit. */
-const QUIT_STEP_MS = 90;
+/** Shares of NSH's 200 ms for all quit listeners together. The draft gets most of it: closing only stops a sync, and a sync that stops saves nothing. */
+const QUIT_SAVE_MS = 150;
+const QUIT_CLOSE_MS = 40;
 /** Settings is at the bottom of the rail. It is not a saved view: the view behind it stays as it was. */
 const FOOTER: readonly RailView[] = [{ id: "settings", label: "Settings", icon: "list-filter", actionId: SETTINGS_OPEN_ID }];
 
@@ -236,13 +237,13 @@ export function IssuesApp(props: {
   // ONE place saves the draft and then closes the session, in that order, with a time limit. NSH starts every quit
   // listener's work at the same moment (nsh-core 0.7.2 `Core::start_quit` spawns each future, then waits for all of
   // them), so a second listener that closes would race the flush instead of following it. The engine allows 200 ms for
-  // all of them (`quit.rs` `QUIT_TIMEOUT`), so each step gets half of it and quitting never hangs. The window's
+  // all of them (`quit.rs` `QUIT_TIMEOUT`), so each step has its own limit and quitting never hangs. The window's
   // `cleanup` is not awaited by NSH and may not run on quit at all; `issues-state.ts` does the same order there.
-  const within = (work: Promise<unknown>) => Promise.race([work.catch(() => undefined), new Promise<void>((done) => setTimeout(done, QUIT_STEP_MS))]);
+  const within = (work: Promise<unknown>, limit: number) => Promise.race([work.catch(() => undefined), new Promise<void>((done) => setTimeout(done, limit))]);
   cleanup(
     Application.on("quit", async () => {
-      await within(changes.flush());
-      await within(issues.session()?.close() ?? Promise.resolve());
+      await within(changes.flush(), QUIT_SAVE_MS);
+      await within(issues.session()?.close() ?? Promise.resolve(), QUIT_CLOSE_MS);
     }),
   );
   const controls: IssueControls = {
