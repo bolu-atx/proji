@@ -3,7 +3,7 @@
 // value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
 // as text: a call keeps only its length, so a test failure never prints it.
 
-import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, MoveAnswer, PeoplePage, PersonRow, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, LabelRow, MoveAnswer, PeoplePage, PersonRow, WriteAnswer } from "jira";
 
 import type { ChangesSession } from "./session";
 
@@ -18,6 +18,8 @@ export type ChangesCall =
   | { name: "assignIssue"; issueId: string; accountId: string }
   | { name: "assignToMe"; issueId: string }
   | { name: "unassignIssue"; issueId: string }
+  | { name: "labelChoices"; issueId: string; query: string }
+  | { name: "changeLabel"; issueId: string; label: string; add: boolean }
   | { name: "saveDraft"; issueId: string; length: number; editNo: number }
   | { name: "readDraft"; issueId: string }
   | { name: "postComment"; issueId: string; acceptUnchecked: boolean; acceptRepost: boolean }
@@ -34,6 +36,8 @@ export interface ChangesScript {
   columnMoves?: (issueId: string, statusIds: string[]) => AllowedChanges | Promise<AllowedChanges>;
   people?: (issueId: string, query: string, startAt: number) => PeoplePage | Promise<PeoplePage>;
   assign?: (issueId: string, target: string) => WriteAnswer | Promise<WriteAnswer>;
+  labels?: (issueId: string, query: string) => LabelChoices | Promise<LabelChoices>;
+  changeLabel?: (issueId: string, label: string, add: boolean) => WriteAnswer | Promise<WriteAnswer>;
   readDraft?: (issueId: string) => DraftRead | Promise<DraftRead>;
   saveDraft?: (issueId: string, length: number, editNo: number) => DraftSaved | Promise<DraftSaved>;
   postComment?: (issueId: string, acceptUnchecked: boolean, acceptRepost: boolean) => WriteAnswer | Promise<WriteAnswer>;
@@ -55,6 +59,22 @@ export const answer = (issueId: string, kind: WriteAnswer["kind"], title = "Done
 });
 
 export const person = (accountId: string, label: string, more: Partial<PersonRow> = {}): PersonRow => ({ accountId, label, screenName: label, selectable: true, sameName: false, ...more });
+
+export const labelRow = (label: string, on = false, more: Partial<LabelRow> = {}): LabelRow => {
+  const action = on ? "Remove" : more.new === true ? "Add as a new label" : "Add";
+  return { label, on, new: false, action, screenName: `${action} the label ${label}`, ...more };
+};
+
+/** Two labels on the issue and two more saved ones. The real order and rules are Rust's (`writes_labels.rs`): this keeps only what a screen test needs. */
+function sampleLabels(issueId: string, query: string): LabelChoices {
+  const typed = query.trim();
+  const found = (label: string) => label.toLowerCase().includes(typed.toLowerCase());
+  const on = ["backend", "frontend"].filter(found).map((label) => labelRow(label, true));
+  const off = ["front-page", "urgent"].filter(found).map((label) => labelRow(label));
+  const made = typed !== "" && !["backend", "frontend", "front-page", "urgent"].includes(typed) ? [labelRow(typed, false, { new: true })] : [];
+  const rows = typed === "" ? [...on, ...off] : [...off, ...made, ...on];
+  return { issueId, query, rows, more: false, newProblem: null, text: null };
+}
 
 const stateText = (state: ChangeInfo["state"]): string => {
   if (state === "unclear") return "Unclear: not known whether Jira made this change";
@@ -170,6 +190,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     unassignIssue(issueId) {
       calls.push({ name: "unassignIssue", issueId });
       return Promise.resolve(script.assign === undefined ? answer(issueId, "done") : script.assign(issueId, "nobody"));
+    },
+    labelChoices(issueId, query) {
+      calls.push({ name: "labelChoices", issueId, query });
+      return Promise.resolve(script.labels === undefined ? sampleLabels(issueId, query) : script.labels(issueId, query));
+    },
+    changeLabel(issueId, label, add) {
+      calls.push({ name: "changeLabel", issueId, label, add });
+      return Promise.resolve(script.changeLabel === undefined ? answer(issueId, "done") : script.changeLabel(issueId, label, add));
     },
     saveDraft(issueId, text, editNo) {
       calls.push({ name: "saveDraft", issueId, length: text.length, editNo });

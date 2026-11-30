@@ -76,6 +76,7 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
           <View testID="details:changes-buttons" class="flex-row flex-wrap gap-2">
             <Button testID="details:status" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
             <Button testID="details:assignee" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
+            <Button testID="details:labels" label={props.shortcuts.labelOf("changes.labels")} keys={keys("changes.labels")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.labels")} />
             <Button testID="details:comment" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
           </View>
         )}

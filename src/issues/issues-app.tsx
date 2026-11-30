@@ -368,6 +368,7 @@ export function IssuesApp(props: {
     ...changeActions({
       openStatus: () => changes.controls.open("status"),
       openAssignee: () => changes.controls.open("assignee"),
+      openLabels: () => changes.controls.open("labels"),
       openComment: () => changes.controls.open("comment"),
       openList: () => changes.controls.open("list"),
       hasTarget: changes.hasTarget,

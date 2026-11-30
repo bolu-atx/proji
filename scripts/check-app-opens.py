@@ -121,6 +121,8 @@ CHANGE_MEMBERS = (
     "assignIssue",
     "assignToMe",
     "unassignIssue",
+    "labelChoices",
+    "changeLabel",
     "saveDraft",
     "readDraft",
     "postComment",

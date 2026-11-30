@@ -1,5 +1,5 @@
 // The change actions in the one action list (stories 8.1 to 8.3), as plain data: the list passes the checks with every other action, the keys are
-// free in every context where they work, and each action is enabled only when there is something to do. NONE OF THESE TESTS HAS BEEN RUN.
+// free in every context where they work, and each action is enabled only when there is something to do.
 
 import { expect, test } from "nsh/test";
 
@@ -21,6 +21,7 @@ const on = { post: true, target: true, check: true, close: true, dismiss: true, 
 const controls: ChangeControls = {
   openStatus: () => calls.push("status"),
   openAssignee: () => calls.push("assignee"),
+  openLabels: () => calls.push("labels"),
   openComment: () => calls.push("comment"),
   openList: () => calls.push("list"),
   hasTarget: () => on.target,
@@ -52,15 +53,15 @@ test("the whole action list passes every check with the change actions in it", (
   expect(checkActions(everything())).toEqual([]);
 });
 
-test("s, a and c are single keys in the list, planning, sprint, timeline, details and relations, and nothing else uses them there", () => {
+test("s, a, l and c are single keys in the list, planning, sprint, timeline, details and relations, and nothing else uses them there", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
-  for (const [id, key] of [["changes.status", "s"], ["changes.assignee", "a"], ["changes.comment", "c"]] as const) {
+  for (const [id, key] of [["changes.status", "s"], ["changes.assignee", "a"], ["changes.labels", "l"], ["changes.comment", "c"]] as const) {
     expect(list.get(id)?.keys).toEqual([key]);
     expect(list.get(id)?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   }
   // No other action has the plain key in one of those contexts. `g a` and `g s` are sequences that start with `g`: they do not collide.
   const others = everything().filter((a) => !a.id.startsWith("changes."));
-  for (const key of ["s", "a", "c"]) expect(others.filter((a) => a.keys.includes(key)).map((a) => a.id)).toEqual([]);
+  for (const key of ["s", "a", "l", "c"]) expect(others.filter((a) => a.keys.includes(key)).map((a) => a.id)).toEqual([]);
 });
 
 test("Cmd+Enter posts: a global action that the change layer allows, enabled only while a post can start", () => {
@@ -82,18 +83,18 @@ test("Cmd+Enter posts: a global action that the change layer allows, enabled onl
 test("an action key does not run below an open change screen", () => {
   const layer: Layer = { id: "changes", allow: ["changes.post"] };
   const list = changeActions(controls);
-  for (const id of ["changes.status", "changes.assignee", "changes.comment", "changes.list", "changes.check", "changes.close", "changes.dismiss"]) {
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment", "changes.list", "changes.check", "changes.close", "changes.dismiss"]) {
     expect(canRunNow(list.find((a) => a.id === id)!, "list", layer)).toBe(false);
   }
 });
 
-test("the status, assignee and comment actions need a target issue, and the list of open changes needs none", () => {
+test("the status, assignee, label and comment actions need a target issue, and the list of open changes needs none", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
   on.target = false;
-  for (const id of ["changes.status", "changes.assignee", "changes.comment"]) expect(canRunNow(list.get(id)!, "list", null)).toBe(false);
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment"]) expect(canRunNow(list.get(id)!, "list", null)).toBe(false);
   expect(canRunNow(list.get("changes.list")!, "global", null)).toBe(true);
   on.target = true;
-  for (const id of ["changes.status", "changes.assignee", "changes.comment"]) expect(canRunNow(list.get(id)!, "details", null)).toBe(true);
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment"]) expect(canRunNow(list.get(id)!, "details", null)).toBe(true);
 });
 
 test("check again, close without checking and dismiss have no key, work in every issue context, and follow Rust's flags", () => {
@@ -114,5 +115,5 @@ test("every action runs its control, and no label says Retry", () => {
     action.run();
     expect(action.label).not.toMatch(/retry/i);
   }
-  expect(calls).toEqual(["status", "assignee", "comment", "list", "post", "escape", "check", "close", "dismiss"]);
+  expect(calls).toEqual(["status", "assignee", "labels", "comment", "list", "post", "escape", "check", "close", "dismiss"]);
 });
