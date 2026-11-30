@@ -120,9 +120,18 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
     // A still-open move keeps the saved order and places old until this board syncs: no new move
     // builds on them. `pending/moves.rs` already refuses the contradictions it can see (an issue
     // that left its place, a missing anchor, an order that already holds); this refuses the ones
-    // whose order is still unknown.
-    let wait = || refused(false, None, move_words::wait_for_sync());
-    let (waiting_ids, waiting_targets) = open_moves(prepared);
+    // whose order is still unknown. An UNCLEAR or PARTIAL part is never ended by a sync, only by a
+    // check or a close, so those two cases say so (`move_words::move_unclear`). Unclear wins when
+    // both kinds block: the person must act on the unclear change either way.
+    let wait = |unclear: bool| {
+        let words = if unclear {
+            move_words::move_unclear()
+        } else {
+            move_words::wait_for_sync()
+        };
+        refused(false, None, words)
+    };
+    let open = open_moves(prepared);
     if request.kind == PlanningMoveKind::Place {
         let Some(to_place) = request.to_place.as_deref() else {
             return bad();
@@ -131,11 +140,11 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
         if to_place == from_place || !places_ok(prepared, to_place) {
             return bad();
         }
-        if issues
-            .iter()
-            .any(|issue| waiting_ids.contains(issue.as_str()))
-        {
-            return wait();
+        if issues.iter().any(|issue| open.ids.contains(issue.as_str())) {
+            let unclear = issues
+                .iter()
+                .any(|issue| open.unclear.contains(issue.as_str()));
+            return wait(unclear);
         }
         return place_request(prepared, group, &full, &issues, to_place);
     }
@@ -143,12 +152,15 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
         return bad();
     }
     let place = group_place(group);
-    if full
-        .iter()
-        .any(|issue| waiting_ids.contains(issue.as_str()))
-        || waiting_targets.contains(place.as_str())
+    if full.iter().any(|issue| open.ids.contains(issue.as_str()))
+        || open.targets.contains(place.as_str())
     {
-        return wait();
+        // An unclear issue is always an open one (the set is a subset): no extra test is needed.
+        let unclear = full
+            .iter()
+            .any(|issue| open.unclear.contains(issue.as_str()))
+            || open.unclear_targets.contains(place.as_str());
+        return wait(unclear);
     }
     let direction = match request.kind {
         PlanningMoveKind::Up => MoveDirection::Up,
@@ -160,18 +172,11 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
     rank_request(prepared, group, &full, &visible, &issues, direction)
 }
 
-/// The issues with a still-open move on this board, and the places those moves go to (from
-/// `AgileIssue::move_waiting`, set in `agile/pending.rs` from the same entries as the words).
-fn open_moves(prepared: &PreparedPlanning) -> (HashSet<&str>, HashSet<&str>) {
-    let mut ids: HashSet<&str> = HashSet::new();
-    let mut targets: HashSet<&str> = HashSet::new();
-    for issue in &prepared.assembled.issues {
-        if issue.move_waiting {
-            ids.insert(issue.id.as_str());
-            targets.extend(issue.move_waiting_to.iter().map(String::as_str));
-        }
-    }
-    (ids, targets)
+/// The issues with a still-open move on this board, and the places those moves go to: from
+/// `Assembled::move_waiting`, which `agile/pending.rs` fills from the same overlay entries as the
+/// words. It covers members that are not saved too (see `MoveWaiting`).
+fn open_moves(prepared: &PreparedPlanning) -> &crate::agile::MoveWaiting {
+    &prepared.assembled.move_waiting
 }
 
 /// The full synced order of a group, INCLUDING hidden rows. `None` for an unknown group.

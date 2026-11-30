@@ -50,8 +50,11 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 These views are read-only at first and come after the first release. Story 8.4
 adds moving Planning rows (written, not run): `x` chooses the highlighted row, `Esc` clears the choice,
-`Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. The Sprint
-column move is not built yet.
+`Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
+card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result
+belongs to the board it was sent from: another board never shows it, and it stays until dismissed. While a
+move is being sent, and until a board read that started after its answer arrives, the move actions are
+disabled; a failed read says why, and "Refresh this board" tries again.
 
 ### Jira data
 

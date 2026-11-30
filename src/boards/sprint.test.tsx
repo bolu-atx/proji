@@ -139,15 +139,17 @@ test("m opens the other columns, and a choice sends the change with the list num
   expect(selectedCard(app)).toBe("1"); // lane 0, "To do"
   await app.keyboard.press("m");
   await app.waitFor("id:column-menu");
-  expect(app.shows("id:choose-1")).toBe(true); // "Doing"
-  expect(app.shows("id:choose-2")).toBe(true); // "Done"
-  expect(app.shows("id:choose-0")).toBe(false); // never its own lane
-  expect(app.shows("id:choose-3")).toBe(false); // the unmapped lane holds no column
-  await app.press("id:choose-1");
+  // The rows are found by their accessible names, as the change tests do: a Command row has no
+  // test ID. "Move to …" keeps them apart from the lane behind the menu.
+  expect(app.shows("label:Move to Doing")).toBe(true);
+  expect(app.shows("label:Move to Done")).toBe(true);
+  expect(app.shows("label:Move to To do")).toBe(false); // never its own lane
+  expect(app.shows("label:Move to Not in a column")).toBe(false); // the unmapped lane holds no column
+  await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
   const moves = stand.changes.calls.filter((call) => call.name === "columnMoves");
   expect(moves).toEqual([{ name: "columnMoves", issueId: "1", statusIds: ["c2"] }]);
-  await app.press("id:choose-21");
+  await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
   const sent = stand.changes.calls.filter((call) => call.name === "changeStatus");
   expect(sent).toEqual([{ name: "changeStatus", issueId: "1", list: 7, changeId: "21" }]); // the number columnMoves returned
@@ -160,11 +162,11 @@ test("even a single allowed change needs the person's choice: opening the menu s
   await app.keyboard.press("m");
   await app.waitFor("id:column-columns");
   expect(stand.changes.calls.filter((call) => call.name === "columnMoves").length).toBe(0);
-  await app.press("id:choose-1");
+  await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
   await app.wait(300);
   expect(stand.changes.calls.some((call) => call.name === "changeStatus")).toBe(false);
-  await app.press("id:choose-21");
+  await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
 });
 
@@ -182,13 +184,14 @@ test("a second press while a choice runs sends nothing more", async () => {
   });
   await app.keyboard.press("m");
   await app.waitFor("id:column-menu");
-  await app.press("id:choose-1");
+  await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
-  await app.press("id:choose-21");
+  await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
-  await app.press("id:choose-21"); // blocked: the first choice still runs
+  await app.press("label:Start progress"); // blocked: the first choice still runs, and says so
   await app.wait(300);
   expect(stand.changes.calls.filter((call) => call.name === "changeStatus").length).toBe(1);
+  expect(app.texts().some((text) => text.includes("A change is being sent"))).toBe(true);
   release({ kind: "done", issueId: "1", title: "Done", whatToDo: "The change was made.", screenName: "Done", unavailable: false });
 });
 
@@ -206,7 +209,7 @@ test("a late answer after going back to the columns never shows its list", async
   });
   await app.keyboard.press("m");
   await app.waitFor("id:column-menu");
-  await app.press("id:choose-1"); // the load starts and is held
+  await app.press("label:Move to Doing"); // the load starts and is held
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "columnMoves"));
   await app.keyboard.press("escape"); // back to the columns: the pending load is dropped
   await app.waitFor("id:column-columns");

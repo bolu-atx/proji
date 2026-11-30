@@ -22,9 +22,12 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { failure, type MenuContext, type Subject } from "../changes/menu-context";
+import { failure, NOT_OPEN, type MenuContext, type Subject } from "../changes/menu-context";
 
 export type ColumnPhase = "columns" | "loading" | "ready" | "failed" | "unavailable";
+
+/** Said when a press cannot send because an earlier choice is still being sent. */
+export const ALREADY_SENDING = "A change is being sent. Wait for its answer, then choose again.";
 
 /** A lane the card can go to: everything `columnMoves` needs, saved when the menu opens. */
 export interface ColumnTarget {
@@ -85,7 +88,18 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     const session = ctx.session();
     const target = untracked(subject);
     const lane = untracked(column);
-    if (session === null || target === null || lane === null) return;
+    if (session === null) {
+      // The window's session is not open: say so, instead of showing the column list again with no
+      // explanation (the same words as the other change screens).
+      if (target !== null && lane !== null) {
+        batch(() => {
+          text.set(NOT_OPEN);
+          phase.set("failed");
+        });
+      }
+      return;
+    }
+    if (target === null || lane === null) return;
     const available = session.changesAvailable();
     if (!available.available) {
       batch(() => {
@@ -139,7 +153,13 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     const session = ctx.session();
     const now = untracked(list);
     const target = untracked(subject);
-    if (session === null || now === null || target === null || untracked(choosing) || untracked(phase) !== "ready") return;
+    if (untracked(choosing)) {
+      // The row stays pressable while a choice runs (so the keyboard, the mouse and the palette
+      // agree) and says why this press sends nothing.
+      ctx.say(ALREADY_SENDING);
+      return;
+    }
+    if (session === null || now === null || target === null || untracked(phase) !== "ready") return;
     if (untracked(board) !== boardOf()) {
       ctx.close();
       return;

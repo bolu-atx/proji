@@ -34,6 +34,7 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
         }
       />
       <BoardBanner screen={() => read()?.screen ?? null} />
+      <ReadProblem planning={planning} shortcuts={shortcuts} />
       <MoveError planning={planning} />
       <MoveResult planning={planning} shortcuts={shortcuts} />
       <BoardChips host={planning} shortcuts={shortcuts} />
@@ -55,19 +56,15 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
 /** A move answer that was not all done (story 8.4, point B2): Rust's summary and each issue's
  * key, title and what to do, in Rust's words, until the person dismisses them. The change itself
  * is one open change with its local ID: "Check again" and "Close without checking" (with Rust's
- * warning and a yes, never skipped) and "Dismiss" act on it through the existing change actions,
- * from any of its issues and from the list of open changes. Text, never color only. */
+ * warning and a yes, never skipped) and "Dismiss" are the ONE action list's actions
+ * (`plan.resultCheck`, `plan.resultClose`, `plan.resultDismiss`), so the keyboard, the mouse and
+ * the palette run the same code. They act through the existing change actions by that local ID,
+ * from any of the move's issues and from the list of open changes. Text, never color only. The
+ * result belongs to the board it was sent from: another board never shows it. */
 function MoveResult(props: { planning: Planning; shortcuts: Shortcuts }) {
   const answer = () => props.planning.moveResult();
-  const changes = () => props.planning.changes();
-  const localId = () => answer()?.localId ?? null;
-  const uncertain = () => (answer()?.issues ?? []).some((issue) => issue.kind === "unclear");
+  const result = () => props.planning.resultLocalId();
   const keyOf = (issueId: string) => props.planning.rowOf(issueId)?.key ?? issueId;
-  const dismiss = () => {
-    const id = localId();
-    if (id !== null) changes()?.controls.dismiss(id);
-    props.planning.dismissMoveResult();
-  };
   return (
     <If when={answer()}>
       {(now) => (
@@ -77,14 +74,32 @@ function MoveResult(props: { planning: Planning; shortcuts: Shortcuts }) {
             <Text testID={`move-result-${issue.issueId}`} class="text-xs leading-4 text-muted-foreground">{`${keyOf(issue.issueId)}: ${issue.title}. ${issue.whatToDo}`}</Text>
           ))}
           <View class="flex-row items-center justify-end gap-2">
-            <If when={localId() !== null && changes() !== null && uncertain()}>
-              <Button testID="move-result-check" label={props.shortcuts.labelOf("changes.check")} disabled={changes()?.busy().includes(localId()!) === true} onPress={() => changes()?.controls.check(localId()!)} />
+            <If when={result() !== null && props.planning.resultUncertain()}>
+              <Button testID="move-result-check" label={props.shortcuts.labelOf("plan.resultCheck")} disabled={!props.planning.canResultCheck()} onPress={() => props.shortcuts.run("plan.resultCheck")} />
             </If>
-            <If when={localId() !== null && changes() !== null && uncertain()}>
-              <Button testID="move-result-close" label={props.shortcuts.labelOf("changes.close")} disabled={changes()?.busy().includes(localId()!) === true} onPress={() => changes()?.controls.askClose(localId()!)} />
+            <If when={result() !== null && props.planning.resultUncertain()}>
+              <Button testID="move-result-close" label={props.shortcuts.labelOf("plan.resultClose")} disabled={!props.planning.canResultClose()} onPress={() => props.shortcuts.run("plan.resultClose")} />
             </If>
-            <Button testID="move-result-dismiss" label={props.shortcuts.labelOf("changes.dismiss")} onPress={dismiss} />
+            <Button testID="move-result-dismiss" label={props.shortcuts.labelOf("plan.resultDismiss")} onPress={() => props.shortcuts.run("plan.resultDismiss")} />
           </View>
+        </View>
+      )}
+    </If>
+  );
+}
+
+/** A failed read above saved data (story 8.4, point 4): the old rows stay, a move that waits for a
+ * newer read stays locked, and the person sees why and which action reads again. Only a good,
+ * newer read unlocks moves. */
+function ReadProblem(props: { planning: Planning; shortcuts: Shortcuts }) {
+  const text = () => (props.planning.read() === null ? null : props.planning.readError());
+  return (
+    <If when={text()}>
+      {(words) => (
+        <View testID="read-problem" role="alert" class="shrink-0 flex-row items-center gap-3 border-b border-border bg-muted px-4 py-2">
+          <Icon name="triangle-alert" tone="warning" />
+          <Text class="flex-1 text-xs leading-4 text-muted-foreground">{words()}</Text>
+          <Button testID="read-problem-action" label={props.shortcuts.labelOf("board.refresh")} onPress={() => props.shortcuts.run("board.refresh")} />
         </View>
       )}
     </If>

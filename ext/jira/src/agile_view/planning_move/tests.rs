@@ -346,8 +346,10 @@ fn several_non_adjacent_issues_move_as_one_block() {
 
 #[test]
 fn up_with_a_filter_uses_the_next_visible_anchor() {
-    // Full order [1, 2, 3]: only 1 and 3 show. Moving 3 up anchors before 1, so the full
-    // order becomes [3, 1, 2]: hidden 2 stays where it was, last.
+    // Full order [1, 2, 3]: only 1 and 3 show. Moving 3 up anchors before 1, so the block
+    // lands before 1 and hidden 2 shifts one place down: the full order becomes [3, 1, 2] and
+    // 2 ends last. (The hidden issue is not moved by the request; it only keeps its place in the
+    // list while the block is put in front of it.)
     let prepared = plan(
         &["1", "2", "3"],
         &[],
@@ -365,8 +367,8 @@ fn up_with_a_filter_uses_the_next_visible_anchor() {
 
 #[test]
 fn down_with_a_filter_lands_after_the_next_visible_issue() {
-    // Full order [1, 2, 3]: only 1 and 3 show. Moving 1 down anchors after 3, so the full
-    // order becomes [2, 3, 1]: hidden 2 stays where it was, first.
+    // Full order [1, 2, 3]: only 1 and 3 show. Moving 1 down anchors after 3, so the block
+    // lands after 3 and hidden 2 shifts from second to first: the full order becomes [2, 3, 1].
     let prepared = plan(
         &["1", "2", "3"],
         &[],
@@ -461,23 +463,6 @@ fn a_rank_is_refused_while_an_issue_of_the_group_waits() {
     let got = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Down, None);
     assert!(got.request.is_none(), "nothing is sent");
     assert!(!got.stale);
-    assert_eq!(got.title, "Wait for the next sync");
-}
-
-#[test]
-fn a_rank_is_refused_while_a_waiting_move_targets_the_group() {
-    // Issue 9 waits in the backlog with an unclear move TO sprint 1: that group's order is unknown.
-    let prepared = plan_moves(
-        &["1", "2"],
-        &[],
-        &["9"],
-        &[(
-            "9",
-            move_entry("7", "backlog", "sprint-1", PendingState::Unclear, None),
-        )],
-    );
-    let got = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Down, None);
-    assert!(got.request.is_none(), "nothing is sent");
     assert_eq!(got.title, "Wait for the next sync");
 }
 
@@ -699,3 +684,6 @@ fn more_than_a_thousand_issues_are_refused() {
     assert!(got.request.is_none());
     assert_eq!(got.title, "Cannot send this move");
 }
+
+#[path = "tests/waiting.rs"]
+mod waiting;

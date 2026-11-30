@@ -12,7 +12,7 @@
 use std::collections::HashMap;
 
 use crate::agile::assemble::Assembled;
-use crate::agile::{AgileIssue, Assignee};
+use crate::agile::{AgileIssue, Assignee, MoveWaiting};
 use crate::overlay::{MoveOver, Overlay, move_still_showing};
 use crate::pending::PendingState;
 use crate::pending::place::Place;
@@ -54,14 +54,41 @@ pub(crate) fn apply(
         }
     }
     let names = sprint_names(assembled);
+    // The safety rule of `planning_move` needs EVERY issue the overlay names for this board, not
+    // only the saved ones: an unavailable member still has a move, and its group's order is then
+    // unknown (`Assembled::move_waiting`). The per-issue flags below stay for the words.
+    let mut moves = MoveWaiting::default();
+    for (id, entries) in &overlay.moves {
+        let found = waiting(entries, board, board_started);
+        if found.open {
+            moves.ids.insert(id.clone());
+        }
+        if found.unclear {
+            moves.unclear.insert(id.clone());
+        }
+        moves.targets.extend(found.to);
+        moves.unclear_targets.extend(found.unclear_to);
+    }
+    // The same entries give each SAVED issue its words and its per-issue flags.
     for issue in &mut assembled.issues {
         if let Some(entries) = overlay.moves.get(&issue.id) {
             issue.move_note = pick(entries, board, board_started, &names);
-            let (waiting, to) = waiting(entries, board, board_started);
-            issue.move_waiting = waiting;
-            issue.move_waiting_to = to;
+            let found = waiting(entries, board, board_started);
+            issue.move_waiting = found.open;
+            issue.move_waiting_to = found.to;
         }
     }
+    assembled.move_waiting = moves;
+}
+
+/// What one issue's open moves on this board say about the order: `open` for any move that is
+/// still open, `unclear` when one of them has an unclear result, and the places they go to.
+#[derive(Default)]
+struct Waiting {
+    open: bool,
+    unclear: bool,
+    to: Vec<String>,
+    unclear_to: Vec<String>,
 }
 
 /// Whether ANY move of the issue on this board is still open, and where those moves go. True for
@@ -69,9 +96,9 @@ pub(crate) fn apply(
 /// board read started before the request ended). Ended parts (`Rejected`, `NotSent`, `NotMade`,
 /// closed) never count. Set apart from the words that `pick` chooses: it guards the order, not
 /// the sentence.
-fn waiting(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> (bool, Vec<String>) {
+fn waiting(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> Waiting {
     let wanted = board.to_string();
-    let mut to: Vec<String> = Vec::new();
+    let mut got = Waiting::default();
     for entry in entries {
         if entry.board != wanted {
             continue;
@@ -87,11 +114,21 @@ fn waiting(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> (boo
             | PendingState::NotMade
             | PendingState::ClosedUnknown => false,
         };
-        if open && !to.contains(&entry.to_place) {
-            to.push(entry.to_place.clone());
+        if !open {
+            continue;
+        }
+        got.open = true;
+        // `Partial` is shown with the unclear words (`words_of`): its result is not known either.
+        let unclear = matches!(entry.state, PendingState::Unclear | PendingState::Partial);
+        got.unclear |= unclear;
+        if !got.to.contains(&entry.to_place) {
+            got.to.push(entry.to_place.clone());
+        }
+        if unclear && !got.unclear_to.contains(&entry.to_place) {
+            got.unclear_to.push(entry.to_place.clone());
         }
     }
-    (!to.is_empty(), to)
+    got
 }
 
 /// The sprint names of one board read, by sprint ID. Unknown sprints are not in the map: the
@@ -240,6 +277,7 @@ mod tests {
             backlog: Vec::new(),
             issues,
             assignee_ids: HashMap::new(),
+            move_waiting: crate::agile::MoveWaiting::default(),
         }
     }
 

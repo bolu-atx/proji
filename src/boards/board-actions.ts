@@ -55,6 +55,17 @@ export interface MoveControls {
   moveLast(): void;
   /** Whether a rank move can start on the rows. */
   canMove(): boolean;
+  /** The local change of this board's move result, or `null`. */
+  resultLocalId(): string | null;
+  /** Whether the result's change can be checked (or closed): it is unclear and nothing works on it. */
+  canResultCheck(): boolean;
+  canResultClose(): boolean;
+  /** Whether there is a move result to dismiss. */
+  canResultDismiss(): boolean;
+  /** Checks the result's change again, closes it (Rust's warning first), or dismisses the result. */
+  resultCheck(): void;
+  resultClose(): void;
+  resultDismiss(): void;
 }
 
 /** What the Sprint column move needs. `issues-app.tsx` makes it from the Sprint state. */
@@ -78,7 +89,9 @@ export function columnActions(controls: ColumnControls): Action[] {
  * context: `x` and `m` are unused single keys, and no `shift` combination with an arrow,
  * `home` or `end` is taken there. "Move to…" opens a menu of the other groups. No move
  * action repeats: holding the key must never send again (`plan.ts` only repeats an action
- * with `repeat: true`, and a second press while a move runs is blocked by the state). */
+ * with `repeat: true`, and a second press while a move runs is blocked by the state).
+ * While a move is locked or being sent the state disables every move action (and the same
+ * functions disable the banner's buttons), so the keyboard, the mouse and the palette agree. */
 export function moveActions(controls: MoveControls): Action[] {
   return [
     { id: "plan.select", label: "Select or unselect the row for a move", group: "Boards", keys: ["x"], contexts: ["planning"], enabled: () => controls.canToggleSelect(), run: () => controls.toggleSelect() },
@@ -87,5 +100,12 @@ export function moveActions(controls: MoveControls): Action[] {
     { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveDown() },
     { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },
     { id: "plan.moveLast", label: "Move the rows to the bottom", group: "Boards", keys: ["shift+end"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveLast() },
+    // The move result's own actions (point 7): the banner's buttons, the keyboard (the palette) and
+    // the palette run these. No key is taken: a palette entry without a key is enough. Check and
+    // close act on the result's local change ID through the existing change actions, and closing
+    // still asks Rust's warning first (never skipped).
+    { id: "plan.resultCheck", label: "Check the move's change again", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canResultCheck(), run: () => controls.resultCheck() },
+    { id: "plan.resultClose", label: "Close the move's change without checking", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canResultClose(), run: () => controls.resultClose() },
+    { id: "plan.resultDismiss", label: "Dismiss the move result", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canResultDismiss(), run: () => controls.resultDismiss() },
   ];
 }

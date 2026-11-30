@@ -38,7 +38,10 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
         else close();
       }}
       onCancel={close}
-      disabled={items().length === 0}
+      // The button is off while moves are locked or being sent (the same state that disables the
+      // key and the palette row), and when there is no other group. The saved targets keep the
+      // menu open while it is: a read behind it never disables it.
+      disabled={items().length === 0 || planning().movesLocked()}
     >
       <ChoiceList testID="move-menu" label="Move to another group" items={items()} marks="none" autoFocus empty="There is no other group to move to." onSelect={(id) => planning().controls.moveToPlace(id)} onCancel={close} />
     </PopupMenu>
