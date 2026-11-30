@@ -223,11 +223,13 @@ fn dotted_capital_i_matches_plain_i_and_maps_ranges() {
 }
 
 #[test]
-fn sharp_s_matches_double_s_with_char_ranges() {
+fn sharp_s_matches_itself_with_char_ranges_and_never_double_s() {
     let index = FindIndex::build(&[issue("1", "APP-1", "Straße fest")]);
     let out = index.search("STRAßE", 10);
     assert_eq!(out.total, 1);
     assert_eq!(out.results[0].title_ranges, [(0, 6)]);
+    // Only lower-casing, no folding (`find.rs`): "ss" is not "ß".
+    assert_eq!(index.search("STRASSE", 10).total, 0);
 }
 
 #[test]
