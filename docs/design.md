@@ -128,7 +128,8 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   icon before the key. Indent by 20 for each level.
 - In the status layout, each row shows the key, status icon, title, parent key,
   labels and date, in that order. Both layouts can show child counts or blocker
-  markers after the title. The key and date have fixed widths. The title uses the remaining space. Hide
+  markers after the title. In the list, the markers sit between the labels and the
+  date, so that they line up from row to row. The key and date have fixed widths. The title uses the remaining space. Hide
   labels before the title becomes too short to read.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. The probe in `probes/packaged` does this with

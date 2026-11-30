@@ -45,7 +45,8 @@ test("the palette lists every action that is not for a dialog alone, also one wi
     await app.clear(SEARCH.palette);
     await app.type(SEARCH.palette, label);
     await app.waitUntil(() => app.shows("id:palette-empty"));
-    expect(app.texts()).not.toContain(label);
+    // The hint bar still shows "Open command palette" (the layer allows it) and the stand-in dialog's action: not rows of the palette.
+    expect(row(app, label)).toBeUndefined();
   }
   // The search matches the group as well as the name.
   await app.clear(SEARCH.palette);

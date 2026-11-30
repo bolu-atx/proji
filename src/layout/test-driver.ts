@@ -67,5 +67,6 @@ export function where(app: TestApp): "list" | "planning" | "sprint" | "timeline"
   for (const pane of ["list", "planning", "sprint", "timeline", "details"] as const) {
     if (app.shows(`id:hint:${pane}.next`)) return pane;
   }
-  return app.shows("id:hint:pane.wider") ? "sidebar" : "global";
+  // The hint of the sidebar can be clipped by the hint bar in a narrow window: the test app also says where the focus is.
+  return app.texts().includes("focus: sidebar") || app.shows("id:hint:pane.wider") ? "sidebar" : "global";
 }

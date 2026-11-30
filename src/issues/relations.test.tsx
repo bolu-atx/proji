@@ -345,7 +345,8 @@ test("back to an issue that disappeared shows what is known and never jumps to a
   await app.keyboard.press("mod+[");
   await app.waitUntil(() => paneTitle(app) === "Title not known");
   expect(app.texts()).toContain("an issue that is not saved");
-  expect(app.texts()).not.toContain("Faster sync"); // no other issue took its place in the pane
+  // The list always has its own row "Faster sync" (APP-100 is the parent, and it is not gone): the pane must add no second one.
+  expect(app.texts().filter((text) => text === "Faster sync")).toHaveLength(1); // no other issue took its place in the pane
   expect(app.accessibility("id:details:open")?.disabled).toBe(true); // no key: no Open in Jira
 });
 

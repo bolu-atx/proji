@@ -15,6 +15,7 @@ import { IconButton } from "../ui/icon-button";
 import { RailItem } from "../ui/rail-item";
 import { MIN_WINDOW } from "./sizes";
 import { AppLayout } from "./app-layout";
+import type { Layout } from "./layout-state";
 import type { RailView } from "./rail";
 import "../ui/fonts";
 
@@ -84,9 +85,11 @@ const mainContext = (): Context => VIEWS.find((view) => view.id === current())?.
 
 const VARIANTS: readonly ButtonVariant[] = ["primary", "outline", "ghost", "destructive"];
 
-function Sidebar() {
+function Sidebar(props: { layout: Layout }) {
   return (
     <View class="gap-2 p-2">
+      {/* The place of the keyboard focus, as the layout knows it: a hint can be clipped in a narrow window, so a test reads this. */}
+      <Text testID="focus-place" class="text-xs text-foreground">{`focus: ${props.layout.focused()}`}</Text>
       <Each of={VARIANTS} key={(variant) => variant}>
         {(variant) => <Button testID={`button:${variant()}`} variant={variant()} label={`Button ${variant()}`} onPress={record(`button.${variant()}`)} />}
       </Each>
@@ -107,9 +110,19 @@ function Sidebar() {
   );
 }
 
+/** A slow read of the saved sidebar choices (`host.params.slowRead`: the saved values). Each read waits until the test
+ * sends `storage.release`: a stand-in for `Storage.getItem` in the test cannot wait, because `open` awaits it. */
+const slowRead = host.params["slowRead"];
+const held: (() => void)[] = [];
+host.on("storage.release", () => held.splice(0).forEach((release) => release()));
+const readItem =
+  typeof slowRead === "object" && slowRead !== null
+    ? (key: string) => new Promise<string | null>((resolve) => held.push(() => resolve((slowRead as Record<string, string>)[key] ?? null)))
+    : undefined;
+
 function Screen() {
   return (
-    <AppLayout views={VIEWS} currentView={current} mainContext={mainContext} actions={ACTIONS} sidebar={<Sidebar />}>
+    <AppLayout readItem={readItem} views={VIEWS} currentView={current} mainContext={mainContext} actions={ACTIONS} sidebarOf={(_shortcuts, _focusMain, layout) => <Sidebar layout={layout} />}>
       <View class="flex-1 items-center justify-center gap-2">
         <Text testID="view-name" class="text-sm text-foreground">{`view: ${current() ?? "none"}`}</Text>
         <Text testID="last-run" class="text-xs text-foreground">{`last: ${last()}`}</Text>
