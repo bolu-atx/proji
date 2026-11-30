@@ -70,12 +70,15 @@ test("the buttons of the details pane and the palette run the same actions", asy
 });
 
 test("the same keys work in Planning, Sprint and the timeline, on the selected issue of that view", async () => {
-  const plan = await openPlanning();
+  // The made-up board's issues must also be saved issues: one that is not saved cannot be changed (target.ts).
+  const saved = ["1", "2"].map((id) => ({ ...SAMPLES[0]!, id, key: `APP-${id}`, parent: undefined }));
+  const withSaved = () => createStandIn({ samples: [...SAMPLES, ...saved] });
+  const plan = await openPlanning({ stand: withSaved() });
   await plan.app.press("id:row:sprint:1/1");
   await plan.app.keyboard.press("s");
   await plan.app.waitFor("id:status-menu");
   expect(call(plan.stand, "allowedStatusChanges")).toEqual([{ name: "allowedStatusChanges", issueId: "1" }]);
-  const sprint = await openSprint();
+  const sprint = await openSprint({ stand: withSaved() });
   await sprint.app.press("id:card:2");
   expect(selectedCard(sprint.app)).toBe("2");
   await sprint.app.keyboard.press("a");
