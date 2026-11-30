@@ -18,6 +18,11 @@ async function openApp() {
   await app.waitFor("id:choose:project:10001", { timeout: 120000 });
   await app.press("id:choose:project:10001"); // App Platform
   await app.waitFor("id:row:20001", { timeout: 60000 });
+  // `shows` and `layout` leave transforms out (nsh-testing `screen.rs`, `LayoutNode`), and the dates move
+  // sideways with one. So they look for a bar where it is BEFORE that move, and a bar that a person sees
+  // can be past the edge of a narrow window there. A wide window holds both places. Every check stays.
+  await app.setViewport(2600, 900);
+  await app.waitFor("id:today-line");
   return app;
 }
 
