@@ -91,7 +91,10 @@ done
 # UI tests. A bare `nsh test` also finds the test files under probes/ and runs them in the root
 # app's runner, which has no probe crates, so run the root's files and the probes' files
 # separately, each in its own runner.
-root_tests="$(find . \( -path ./probes -o -path ./tests/e2e -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
+# `native/` holds macOS-only screenshot scripts. They are `.test.` files so that
+# `nsh test --target macos` runs them, but the gate skips them here: they need a
+# real window and never run headless.
+root_tests="$(find . \( -path ./probes -o -path ./tests/e2e -o -path ./native -o -path ./.nsh -o -path ./.worktrees -o -name node_modules -o -name target \) -prune -o \
   \( -name '*.test.ts' -o -name '*.test.tsx' \) -print)"
 if [ -z "$root_tests" ]; then
   echo "error: found no UI test files outside probes/" >&2
