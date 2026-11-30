@@ -91,7 +91,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Settings (story 6.3) | `Cmd+,` opens it from every view, `Esc` closes a panel and then leaves (it asks first if something is not saved; so does every other way out: `Cmd+1` to `Cmd+4`, the rail, the palette, `g i`, `g a` and a result of the find window), `Cmd+S` saves the checked settings, `Cmd+Enter` checks them | `settings` actions in the main area. The others (load lists, check or save the token, disconnect, confirm, keep editing, discard) have no key and run from the buttons and the palette. Every key has a modifier or is Esc: typing never runs an action. `settings.confirmDisconnect` is enabled only while the Disconnect panel is open |
 | In the find window (stories 6.1 and 6.2) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
 | Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. |
-| Change the status, the assignee; write a comment (stories 8.1 to 8.3) | `s`, `a`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes.test.ts` checks it) |
+| Change the status, the assignee; write a comment (stories 8.1 to 8.3) | `s`, `a`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes-actions.test.ts` checks it) |
 | Post the comment (story 8.3) | `Cmd+Enter` | While the comment editor is open. It is a GLOBAL action that the `changes` layer allows (`allow: ["changes.post"]`), enabled only while the editor is open and a post can start. It is not a `dialog` action because `find.searchJira` already has `Cmd+Enter` as one, and the checks refuse two actions with one key in one context. A plain `Return` types a new line. `Esc` saves the draft and closes the editor |
 | Show the open changes, check a change again, close it without checking, dismiss its message (stories 8.1 to 8.3) | none | `changes.list` is global (every open or unclear change, so one whose issue is not on screen can be found). `changes.check`, `changes.close` and `changes.dismiss` work in the issue contexts and act on the first change of the shown issue that has that button; each change's own buttons act on that change. Nothing is called "Retry". "Close without checking" asks Rust's warning first, with Cancel in focus |
 | Go to My Issues | `g` `i` | Global |
@@ -128,10 +128,10 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
-| Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search, and none of the last two exist yet) |
+| Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |
 
-Save `s` (status), `a` (assignee) and `c` (comment) for the later write
-features. Do not use these as single keys for anything else. `a` can still be
+`s` (status), `a` (assignee) and `c` (comment) belong to the change screens.
+Do not use these as single keys for anything else. `a` can still be
 the second key in `g` `a`.
 
 Do not use shortcuts that macOS reserves. NSH rejects `Cmd+Q`, `Cmd+H`,
@@ -318,8 +318,7 @@ are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` 
 
 ## Tests
 
-These tests exist for what is built. NONE OF THEM HAVE BEEN RUN. Menu cases wait
-for menus:
+These tests exist for what is built, and they run in the gate:
 
 | Area | Cases |
 | --- | --- |

@@ -292,7 +292,7 @@ ops: `board_order`, `sprint_membership` and `sprint_state`, each checked like th
 future and 6 closed sprints (the newest closed one is not last in Jira's order), a sprint with no dates, a
 board-only issue from a project that is not in the config, five columns with one that has no statuses, an
 unmapped status, an exceeded column limit, every estimate shape and epics with stories. Issue replies now carry a
-`status.id` in every fixture, which no parser reads yet and boards will need.
+`status.id` in every fixture. Boards need it.
 **Story 7.1 reads these routes.** After every successful full sync the app asks for the boards of each configured
 project (one request each). A fixture without `boards` answers 404 for it, which the app saves as "the list is not
 available" and never as a failure, so the existing scenarios only see one more known request and no change of a
@@ -302,8 +302,7 @@ data and show the reason (`board-fail.test.tsx`), then the mock is shut down and
 (`board-restart.test.tsx`). For this the backlog of board 11 in the fixture is now `8006, 8007, 8001` (it was
 `8003, 8005, 8006`, which made the backlog and two open sprints list the same issues, a contradiction that the app
 refuses). The test app `tests/e2e/Sync.tsx` has the buttons "Want board" and "Refresh board" and the lines `Board list`,
-`Board 11`, `Board 11 lists`, `Board 11 estimates`, `Board 11 issues` and `Board 11 sprints`. **None of this has been
-run.**
+`Board 11`, `Board 11 lists`, `Board 11 estimates`, `Board 11 issues` and `Board 11 sprints`.
 
 **Board tests in Rust (story 7.1).** The fake Jira has the board routes
 (`ext/jira/tests/common/fake_boards.rs`: failures at the nth request, a hook between requests, a page that repeats an
@@ -368,8 +367,7 @@ memory with `GET /__e2e/writes` (test control, no sign-in): `seq`, `method`, `pa
 `status`, `applied`, `dropped`, `issues`, `applied_issues`, `body_len` and `body_sha256`. It never holds
 the Authorization header, the token, an email, a name or any body text, so a scenario can check that
 each write was sent exactly once. Its unit tests are `scripts/e2e/mock_writes_test.py` (not in the gate).
-**No scenario uses these routes yet:** the app sends no write before story 8.1. **None of this has been
-run.**
+The `changes` and `boards-moves` scenarios use these routes.
 
 **Checks that must fail.** None of these run in the gate. Each command must exit with a non-zero
 code, and its output must hold the text in the last column. They are in `scripts/e2e/must-fail/`.
@@ -530,13 +528,14 @@ Scenarios on this fixture (the real app code; each folder is in `scripts/e2e/sce
 | `full-timeline` | Bars, diamonds, a start marker, a warning for start after due, "No dates", a calculated bracket, a child outside its parent's dates, overdue, a blocker line with a date conflict |
 | `full-simple-board` | Board 31 of TEAM (type `simple`): sprints 41 (active, TEAM-4 and TEAM-7) and 42 (future, empty), the backlog of TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15, the estimates (TEAM-5, 9 and 14 null), and board 32 of LAB saving the problem code `no_sprints` for a 400 sprint request |
 
-**Scenarios still to add** (keys and results are from the fixture):
+**Scenario ideas** (keys and results are from the fixture). The `boards-views`, `find` and `changes` scenarios may
+cover some of them. Nobody has compared them:
 
 | Story | Scenario to add |
 | --- | --- |
-| Planning and Sprint screens | Planning: sprints 23 and 24 first, then 25 and 26, then the backlog of 16. Sprint 23: "In Progress" holds 7 cards (max 3: broken), "In Review" holds 2 (limit 1 to 2: met), "Staging" is empty, APP-41 and APP-45 are unmapped, the points total of the estimates. Needs those screens in main |
-| Quick find | "Rotate" finds OPS-1002 only. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. Needs the quick find in main |
-| Writes | The `writes` section is ready: a status change of APP-23, an assignment to acc-e2e-0001, a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. Needs a TSX that sends them |
+| Planning and Sprint screens | Planning: sprints 23 and 24 first, then 25 and 26, then the backlog of 16. Sprint 23: "In Progress" holds 7 cards (max 3: broken), "In Review" holds 2 (limit 1 to 2: met), "Staging" is empty, APP-41 and APP-45 are unmapped, the points total of the estimates. |
+| Quick find | "Rotate" finds OPS-1002 only. WEB-1 (context) and APP-12, APP-74, OPS-1017 (not synced) are never found. |
+| Writes | The `writes` section is ready: a status change of APP-23, an assignment to acc-e2e-0001, a comment on OPS-1012, a move of APP-30 from the backlog to sprint 25. |
 
 ## Live Jira
 

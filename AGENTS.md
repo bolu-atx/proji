@@ -8,7 +8,9 @@ app ever uses the keychain again) can depend on it.
 **Status:** all the planned screens are built: onboarding, Issues, Planning, Sprint, the project timeline (Gantt), issue
 details and relationships, sort and filter, the find window, the command palette, Settings, and the change screens. Rust
 syncs issues and boards in the background. Moving and ranking issues works in Planning and Sprint, but dragging is not
-built (story 8.4, #34). Their Rust, headless UI and end-to-end tests run in the gate. They use made-up data and a mock Jira.
+built (story 8.4, #34). Their Rust and headless UI
+tests run in the gate, and so do the end-to-end scenarios, which do not cover every screen. The tests use made-up data and
+a mock Jira.
 **Changes to Jira can be sent only to a local test server.** Not done: the speed checks (#27 and story 1.2), the release
 checklist (#20) and most checks by a person in a real window. The local Jira launcher has not been run. No results from
 a real Jira site have been recorded. The docs describe the target unless they say that something works today.

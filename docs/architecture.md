@@ -434,7 +434,7 @@ Jira site.
   `detailsContext` prop; `onFocusOut` of the pane ends it.
 - **Not checked:** all of the above against a real Jira site; that a `List` of variable-height `TextView` rows scrolls well with
   hundreds of comments (the pane was chosen on the source and the docs, not measured); that Jira's `orderBy=created`
-  gives oldest first on every site; the look of the pane (screenshots are written, not taken).
+  gives oldest first on every site; the look of the pane in a real window (no check is recorded).
 
 ## Quick find and Jira search (stories 6.1 and 6.2)
 
@@ -916,7 +916,8 @@ extra page of a list adds one. The board-wide issue list (`/board/{id}/issue`) i
 board are in its sprints and its backlog. The list of boards costs one request for each configured project (and page),
 after every successful full sync. A step that follows no sync costs one more (`/myself`).
 
-**API for TSX** (`library.rs`, none of it used by TSX yet, so `library-gate.ts` and `SessionLike` are unchanged):
+**API for TSX** (`library.rs`; TSX calls `setBoardWanted` and `refreshBoard`, and the screens read through the view
+reads, such as `preparePlanning`, not through `listBoards` or `readBoard`):
 `listBoards(project)` (the boards of one project with the state of the list and of each board, and a sentence for each),
 `setBoardWanted(board, wanted)`, `refreshBoard(board)` (answers at once: `started` or `queued`; the result is saved and
 the status and change events follow) and `readBoard(board)` (the raw saved structure in one read transaction: settings,
