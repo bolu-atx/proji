@@ -24,6 +24,9 @@ test("a refused label change keeps the old labels with the reason, and a lost an
   await app.waitFor("label:Add the new label lost-label", { timeout: 20000 });
   await app.press("label:Add the new label lost-label");
   await app.waitUntil(() => showsText(app, "Not known"), { timeout: 30000 });
+  // With text in the search field, the first Esc clears it and the second closes the menu.
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => app.value("label:Search or type a new label") === "", { timeout: 20000 });
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:labels-menu"), { timeout: 20000 });
   await app.waitUntil(() => showsText(app, "Unclear: not known whether Jira made this change"), { timeout: 30000 });

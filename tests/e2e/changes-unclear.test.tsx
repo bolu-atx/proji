@@ -13,8 +13,9 @@ test("a lost answer is unclear, is shown with its buttons, and is not sent again
   await app.waitUntil(() => showsText(app, "Unclear") || showsText(app, "Not known"), { timeout: 30000 });
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:assignee-menu"), { timeout: 20000 });
-  await app.waitUntil(() => showsText(app, "Unclear: not known whether Jira made this change"), { timeout: 30000 });
-  expect(showsText(app, "Check again")).toBe(true);
+  // The pane of THIS issue: the row of the label change from step 4 says "Unclear" too, so wait for the button.
+  await app.waitUntil(() => showsText(app, "Check again"), { timeout: 30000 });
+  expect(showsText(app, "Unclear: not known whether Jira made this change")).toBe(true);
   expect(showsText(app, "Close without checking")).toBe(true);
   expect(app.texts().some((text) => /retry/i.test(text))).toBe(false);
 });
