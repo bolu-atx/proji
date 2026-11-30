@@ -1,9 +1,9 @@
 // A test-only app that shows the Settings view with the stand-in of `sample-settings.ts` (made-up data, no
 // Rust, no file, no token, no network). `App.tsx` never imports it. `host.params` pick what the stand-in does:
 // `view` ok | test | env | broken; `review` ok | fail | slow | same; `choices` ok | fail; `checkToken` ok |
-// fail | slow; `save` ok | fail | slow; `saveToken` ok | fail; `disconnect` ok | fail | slow; `ms` the delay of
+// fail | slow; `save` ok | fail | slow; `saveToken` ok | fail | slow; `disconnect` ok | fail | slow; `ms` the delay of
 // a slow answer; `plan` ok | warn | changed (warnings in the Disconnect panel; `changed`: the warnings are other ones when it is
-// confirmed); `place` closed | projects | token (where Settings opens). The hidden texts say what the
+// confirmed); `place` closed | projects | token (where Settings opens). The tiny texts say what the
 // app was told (`outcome`, `opened`) and what the stand-in was asked (`record`: a token is only its length).
 
 import { host, mount, signal, Text, View } from "nsh";
@@ -41,6 +41,7 @@ function script(): SettingsScript {
   if (token === "slow") out.checkToken = () => later(() => ({ stale: false, ok: true, problem: null, text: "Jira accepted the token for Ada Lovelace. It is not saved yet." })) as never;
   if (param("save") === "fail") out.save = () => failed("config.toml changed after you agreed", "Check the settings again.", "config.toml");
   if (param("save") === "slow") out.save = () => later(() => ({ stale: false, ok: true, problem: null, text: "Saved. The next sync is a full one." })) as never;
+  if (param("saveToken") === "slow") out.saveToken = () => later(() => ({ stale: false, ok: true, problem: null, text: "The new token is saved. proji uses it for the next request." })) as never;
   if (param("saveToken") === "fail") out.saveToken = () => failed("credentials.json changed after you agreed", "Check the token again.", "credentials.json");
   if (param("disconnect") === "fail") out.disconnect = () => ({ done: false, problem: { code: "saveFailed", title: "Disconnect stopped part way", fix: "The saved issues could not be removed.", setting: null, project: null }, removed: [{ what: "The saved token (credentials.json)", path: "/made-up/credentials.json" }], left: [{ what: "The settings (config.toml)", path: "/made-up/config.toml" }], text: "Disconnect did not finish.", notes: [], plan: null });
   if (param("disconnect") === "slow") out.disconnect = () => later(() => ({ done: true, problem: null, removed: [], left: [], text: "The connection is removed.", notes: [], plan: null })) as never;
@@ -80,10 +81,11 @@ function Screen() {
       <If when={settings.open()}>
         <SettingsMain settings={settings} shortcuts={shortcuts} />
       </If>
-      <View class="h-0 overflow-hidden">
-        <Text testID="outcome">{outcome()}</Text>
-        <Text testID="opened">{opened()}</Text>
-        <Text testID="record">{record()}</Text>
+      {/* 1 point high, not 0: a view with no height is not in the texts, and then "it never ran" passes always. */}
+      <View class="h-px flex-row overflow-hidden">
+        <Text testID="outcome" class="text-[1px] leading-[1px]">{outcome()}</Text>
+        <Text testID="opened" class="text-[1px] leading-[1px]">{opened()}</Text>
+        <Text testID="record" class="text-[1px] leading-[1px]">{record()}</Text>
       </View>
     </View>
   );
