@@ -289,20 +289,21 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const isSelected = (id: string): boolean => selection().includes(id);
   /** The rows a move acts on: the selection, or the highlighted row. IDs only, never positions.
    * Nothing is filtered out here: a chosen row that cannot move refuses the whole request with
-   * ready words, so a move never sends fewer rows than were chosen. */
+   * ready words, so a move never sends fewer rows than were chosen. This, `isMoveRow`, `canMove`, `canMoveTo`,
+   * `canToggleSelect` and `moveTargets` read signals WITH tracking: the button and the hints follow them. */
   function moveCandidates(): string[] {
-    const now = untracked(read);
+    const now = read();
     if (now === null) return [];
     const kept = new Set(now.items);
-    const highlighted = untracked(selectedId);
-    const use = untracked(selection).filter((id) => kept.has(id));
+    const highlighted = selectedId();
+    const use = selection().filter((id) => kept.has(id));
     const rows = use.length > 0 ? use : highlighted === null ? [] : [highlighted];
     return rows.filter((id) => kept.has(id));
   }
   /** True for an issue row (not a group header or an empty sentence). An unavailable row counts:
    * choosing it refuses with words instead of sending without it. */
   const isMoveRow = (id: string): boolean => {
-    const item = untracked(session)?.planningItem(id);
+    const item = session()?.planningItem(id);
     return item?.row !== null && item?.row !== undefined;
   };
   /** The group of the chosen rows, or `null` when they hold more than one or none. */
@@ -332,8 +333,8 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   }
   const canToggleSelect = (): boolean => {
     if (moving()) return false;
-    const id = untracked(selectedId);
-    const open = untracked(session);
+    const id = selectedId();
+    const open = session();
     if (id === null || open === null) return false;
     const row = open.planningItem(id)?.row;
     return row !== null && row !== undefined && !row.unavailable;
@@ -413,11 +414,11 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
    * group (active sprints, future sprints, the backlog) can be a target: none is a closed sprint.
    * While the menu is open the targets it opened with show, even if the board changed behind it. */
   function moveTargets(): { place: string; title: string }[] {
-    const now = untracked(read);
-    const open = untracked(session);
+    const now = read();
+    const open = session();
     if (now === null || open === null) return [];
     const snap = moveSnapshot;
-    if (moveMenu() && snap !== null && snap.board === untracked(board)) return snap.targets;
+    if (moveMenu() && snap !== null && snap.board === board()) return snap.targets;
     const here = candidateGroup();
     const targets: { place: string; title: string }[] = [];
     for (const id of now.groups) {

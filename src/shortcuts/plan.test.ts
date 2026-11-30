@@ -113,6 +113,19 @@ test("an action in two contexts is bound in both, and is one hint", async () => 
   expect(keys("global")).not.toContain("o");
 });
 
+test("an action that the layer allows wins over another dialog's action with the same key", () => {
+  // The comment editor allows "post". Another dialog, which is not open, has the same key and is disabled.
+  const post = action("post", ["mod+enter"], { contexts: ["global"] });
+  const search = action("search.other", ["mod+enter"], { contexts: ["dialog"], enabled: () => false });
+  for (const list of [[post, search], [search, post]]) {
+    const layer = { id: "changes", allow: ["post"] };
+    expect(planBindings(list, "list", layer).map((one) => one.entry.single?.id)).toEqual(["post"]);
+    expect(hints(list, "list", layer).map((one) => one.action.id)).toEqual(["post"]);
+    // A layer that does not allow it keeps the dialog's own action.
+    expect(planBindings(list, "list", { id: "find" }).map((one) => one.entry.single?.id)).toEqual(["search.other"]);
+  }
+});
+
 test("a layer removes every binding except its own actions and the ones it allows", () => {
   expect(keys("list", { id: "dialog" })).toEqual(["y"]);
   expect(keys("list", { id: "dialog", allow: ["help", "layout"] }).sort()).toEqual(["shift+/", "t", "y"]);

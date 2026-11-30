@@ -256,16 +256,16 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   }
   /** The other columns with status IDs, for "Move to…": never the card's own lane. */
   function columnTargets(): ColumnTarget[] {
-    const now = untracked(read);
-    const open = untracked(session);
-    const id = untracked(selectedId);
+    const now = read();
+    const open = session();
+    const id = selectedId();
     if (now === null || open === null || id === null) return [];
     const lane = open.sprintCard(id)?.lane ?? null;
     return now.lanes
       .filter((one) => one.lane !== lane && one.statusIds.length > 0)
       .map((one) => ({ lane: one.lane, title: one.title, statusIds: [...one.statusIds] }));
   }
-  const canColumn = (): boolean => untracked(selectedIssue) !== null && columnTargets().length > 0;
+  const canColumn = (): boolean => selectedIssue() !== null && columnTargets().length > 0;
 
   const filterControls = {
     toggle(kind: FilterKind, id: string) {

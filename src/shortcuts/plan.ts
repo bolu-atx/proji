@@ -20,13 +20,21 @@ export interface Binding {
   readonly options: KeyBindingOptions;
 }
 
-/** The actions that can run now, in two ranks: `high` replaces `low`. With no layer, `low` is the
- * global actions and `high` the focused pane's. With a layer, `low` is the actions that it allows
- * and `high` its own (`dialog`) actions. */
+/** The actions that can run now, in two groups. With no layer, `low` is the global actions and `high`
+ * the focused pane's. With a layer, `low` is the actions that it allows by ID and `high` every
+ * `dialog` action, also those of dialogs that are not open. `ranked` decides which one wins. */
 export function candidates(actions: readonly Action[], context: Context, layer: Layer | null): { low: Action[]; high: Action[] } {
   const low = (a: Action) => (layer === null ? a.contexts.includes("global") : !a.contexts.includes("dialog") && layer.allow?.includes(a.id) === true);
   const high = (a: Action) => (layer === null ? !a.contexts.includes("global") && a.contexts.includes(context) : a.contexts.includes("dialog"));
   return { low: actions.filter(low), high: actions.filter((a) => !low(a) && high(a)) };
+}
+
+/** The same actions, where a later one replaces an earlier one with the same key. With no layer, the
+ * pane's action wins over a global one. With a layer, an action that the layer ALLOWS wins over a
+ * `dialog` action: that one can belong to another dialog that is not open ("Search Jira" must never
+ * take Cmd+Enter from "Post the comment" in the comment editor). */
+function ranked({ low, high }: { low: Action[]; high: Action[] }, layer: Layer | null): Action[] {
+  return layer === null ? [...low, ...high] : [...high, ...low];
 }
 
 /** Whether `action` could run now: it works in the focused pane or globally (or in the open layer, or
@@ -69,7 +77,7 @@ export interface Hint {
  * bar offers. The pane's come first. A global action whose keys a pane replaced is left out. */
 export function hints(actions: readonly Action[], context: Context, layer: Layer | null): Hint[] {
   const { low, high } = candidates(actions, context, layer);
-  const map = entries([...low, ...high]);
+  const map = entries(ranked({ low, high }, layer));
   const runs = (action: Action, key: string) => {
     const parsed = parseKey(key);
     if ("error" in parsed) return false;
@@ -85,8 +93,7 @@ export function hints(actions: readonly Action[], context: Context, layer: Layer
 
 /** The permanent bindings for the actions that can run now. */
 export function planBindings(actions: readonly Action[], context: Context, layer: Layer | null): Binding[] {
-  const { low, high } = candidates(actions, context, layer);
-  return [...entries([...low, ...high])].map(([keystroke, entry]) => {
+  return [...entries(ranked(candidates(actions, context, layer), layer))].map(([keystroke, entry]) => {
     // `when: "always"` fires while a text input has the focus, even when the input uses the
     // keystroke itself (NSH's `When::Auto` stays out of the way of such keys). It is only honored
     // for keystrokes that never type text: a plain key must never run while the person types.
