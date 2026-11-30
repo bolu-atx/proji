@@ -11,10 +11,13 @@ test("Cmd+F finds a saved issue by key and by title, and Enter shows it in the t
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find-command", { timeout: 20000 });
   await app.type("label:Find an issue", "APP-2");
-  await app.waitUntil(() => showsText(app, "Store issues by ID"), { timeout: 20000 });
+  await app.waitFor('label:Search Jira for "APP-2"', { timeout: 20000 });
+  expect(showsText(app, "Store issues by ID")).toBe(true);
   await app.clear("label:Find an issue");
   await app.type("label:Find an issue", "reordered"); // a word of APP-3's title
-  await app.waitUntil(() => showsText(app, "Test with reordered rows"), { timeout: 20000 });
+  // "Test with reordered rows" is already in the unfiltered list, so waiting for it proves
+  // nothing arrived: the row that only the filtered answer has does.
+  await app.waitFor('label:Search Jira for "reordered"', { timeout: 20000 });
   // The Jira row is there, and nothing asked Jira.
   expect(showsText(app, 'Search Jira for "reordered"')).toBe(true);
   await app.keyboard.press("enter");

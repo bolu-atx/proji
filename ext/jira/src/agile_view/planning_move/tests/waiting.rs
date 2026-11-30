@@ -111,6 +111,25 @@ fn a_rank_is_refused_while_a_waiting_move_targets_the_group() {
 }
 
 #[test]
+fn a_saved_move_to_the_group_blocks_a_rank_of_its_other_issues() {
+    // A `Saved` move of issue 9 targets sprint 1. None of sprint 1's own order (issues 1 and 2)
+    // is waiting, but the group's order is still unknown until the board syncs, so a rank of
+    // issues 1 and 2 is refused with the wait words, not the unclear ones.
+    let prepared = plan_moves(
+        &["1", "2"],
+        &[],
+        &["9"],
+        &[(
+            "9",
+            move_entry("7", "backlog", "sprint-1", PendingState::Saved, None),
+        )],
+    );
+    let got = ask(&prepared, &["sprint:1/1"], PlanningMoveKind::Down, None);
+    assert!(got.request.is_none(), "nothing is sent");
+    assert_eq!(got.title, crate::pending::move_words::wait_for_sync().title);
+}
+
+#[test]
 fn an_unclear_move_of_the_group_says_to_check_or_close_it() {
     // Issue 2's move ended unclear: its group's order is unknown, and nothing but a check or a
     // close ends that. The words must not send the person to a sync that can never help.

@@ -24,6 +24,7 @@ import { createScrollHooks } from "../issues/scroll-hooks";
 import { createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
+import { canClearMoveResult } from "./move-result";
 import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -44,9 +45,9 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
    * move belongs to the board it was built for: its error never shows as another board's. */
   const moveErrors = signal<Record<number, string>>({});
   /** The last move answer that was not all done, for the BOARD it was sent from: Rust's summary and
-   * each issue's words, until the person dismisses them. A `done` answer clears that board's entry
-   * and only says its summary. A board switch keeps it (the newest one for each board), and it
-   * shows only on its own board. */
+   * each issue's words, until the person dismisses them. A `done` answer clears that board's entry,
+   * unless an older banner is still about an unclear change, and only says its summary. A board
+   * switch keeps it (the newest one for each board), and it shows only on its own board. */
   const moveResults = signal<Record<number, MoveAnswer>>({});
   /** One press sends at most one request: while a move runs, no second one starts. A signal, so
    * that every enabled check, button and palette row follows it (the keyboard, the mouse and the
@@ -99,6 +100,20 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     const id = board();
     return id === null ? null : (moveResults()[id] ?? null);
   };
+  /** A done move clears the board's result, unless an older move's banner is still about an
+   * unclear change: that one stays until the person dismisses it or its change is no longer
+   * unclear (its check, close and dismiss act on that change). When the open changes are not
+   * known, the banner stays too. */
+  async function clearDoneMoveResult(id: number) {
+    const kept = untracked(moveResults)[id];
+    if (kept?.issues.some((one) => one.kind === "unclear")) {
+      const open = untracked(session);
+      if (!kept.localId || open === null || !(await canClearMoveResult(kept.localId, () => open.readChanges("")))) return;
+      // Dismissal, unmount or another result while the read ran wins over this old answer.
+      if (closed || untracked(moveResults)[id] !== kept) return;
+    }
+    setMoveResult(id, null);
+  }
   /** Keeps the newest result (or none) for one board; other boards keep theirs. */
   function setMoveResult(id: number, answer: MoveAnswer | null) {
     moveResults.update((all) => {
@@ -378,7 +393,10 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       // the person dismisses them; the change itself is found from any of its issues and from the
       // list of open changes, by its local ID. A result replaces the older one of the SAME board.
       if (!closed) {
-        setMoveResult(sentBoard, answer.outcome === "done" ? null : answer);
+        // A `done` answer clears the board's entry, unless that would hide an older move whose
+        // change is still unclear. Any other answer replaces the older one of the same board.
+        if (answer.outcome === "done") await clearDoneMoveResult(sentBoard);
+        else setMoveResult(sentBoard, answer);
         choice.say(answer.summary);
       }
       if (answer.outcome === "done" || answer.outcome === "partial") {

@@ -5,6 +5,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { change } from "../changes/stand-in";
 import { openFind, rowNames, typeFind } from "../find/test-driver";
 import { createStandIn, openBoardState, openPlanning, selectedItem, viaPalette } from "./boards-driver";
 
@@ -531,4 +532,57 @@ test("the move result's check, close and dismiss are actions: the palette and th
   await viaPalette(app, "Dismiss the move result");
   await app.waitUntil(() => !app.shows("id:move-result"));
   expect(stand.changes.calls.some((call) => call.name === "dismissChangeMessage" && call.localId === "move-1")).toBe(true);
+});
+
+test("a done move keeps an older unclear banner until it is dismissed or settled", async () => {
+  let done = false;
+  const doneAnswer = (request: { issues: string[] }) => ({
+    outcome: "done" as const,
+    localId: `move-${request.issues[0]}`,
+    summary: "Issues moved",
+    title: "Issues moved",
+    whatToDo: "Every issue is where you sent it.",
+    screenName: "Issues moved",
+    issues: request.issues.map((issueId) => ({ issueId, kind: "done" as const, title: "Moved", whatToDo: "The issue is where you sent it.", screenName: "Issue moved" })),
+    laterNotSent: false,
+    requestsSent: 1,
+    unavailable: false,
+  });
+  const { app, stand } = await openPlanning({
+    stand: createStandIn({ changes: { moveIssues: (request) => (done ? doneAnswer(request) : unclearAnswer(request)) } }),
+  });
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("shift+down");
+  await app.waitFor("id:move-result");
+  // The first change is still open and unclear: the open-changes list says so.
+  stand.changes.open.push(change("move-1", "1", "move", "unclear"));
+  await viaPalette(app, "Show the open changes");
+  await app.waitFor("id:changes-list");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:changes-list"));
+  // A newer read unlocks the moves; the second move lands done.
+  stand.boards.bump();
+  stand.change([], stand.boards.revision());
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
+  done = true;
+  await app.keyboard.press("j"); // sprint:1/2: its own change, so its own banner
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 2);
+  // The older unclear banner stays, still for move-1: its check runs on that change.
+  await app.waitFor("id:move-result");
+  expect(app.texts().some((text) => text.includes("Not known whether the issues moved"))).toBe(true);
+  await app.press("id:move-result-check");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "checkChange" && call.localId === "move-1"));
+  // The first change settles elsewhere: the next done move clears the banner.
+  stand.changes.open.length = 0;
+  await viaPalette(app, "Show the open changes");
+  await app.waitFor("id:changes-list");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:changes-list"));
+  stand.boards.bump();
+  stand.change([], stand.boards.revision());
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 3);
+  await app.keyboard.press("shift+down");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 3);
+  await app.waitUntil(() => !app.shows("id:move-result"));
 });
