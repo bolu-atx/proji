@@ -38,7 +38,7 @@ pub struct ViewData {
     /// The open changes of the current site and account (`crate::overlay`), read AFTER the board in
     /// its own snapshot. A change that ends between the two reads is missed until the next board
     /// read: the safe side, since a missed change only drops words while the rows stay synced. A
-    /// damaged move row gives no per-issue words and never hides the board. Status and assignee
+    /// damaged move row gives a note on its first issue and never hides the board. Status and assignee
     /// entries are words and the assignee filter only; move entries are words only: the lanes,
     /// groups, limits, totals, counts, points and the order ignore all of them.
     pub overlay: Option<crate::overlay::Overlay>,
