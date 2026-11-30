@@ -1,4 +1,4 @@
-import { View } from "nsh";
+import { Text, View } from "nsh";
 import type { JSX } from "nsh/types";
 
 import { appActions } from "../app-actions";
@@ -11,6 +11,7 @@ import { HELP_ACTION_ID, paletteActions } from "../palette/palette-actions";
 import type { Action, Context, Layer } from "../shortcuts/action";
 import { bindShortcuts, type Shortcuts } from "../shortcuts/bind";
 import type { SetupControls } from "../setup/setup-actions";
+import { Icon } from "../ui/icon";
 import { IconButton } from "../ui/icon-button";
 import { Pane, PaneGroup } from "../ui/pane-group";
 import { AppTitleBar } from "../ui/title-bar";
@@ -47,6 +48,10 @@ export function AppLayout(props: {
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
   setup?: SetupControls;
+  /** The project that the view on screen shows, at the left of the title bar. */
+  projectName?: () => string | null;
+  /** The name of the person who is signed in, at the right of the title bar. */
+  accountName?: () => string | null;
   /** Whether the details pane shows. Default: always. */
   detailsShown?: () => boolean;
   /** Whether a view starts with its sidebar hidden, given the width of the panes together. */
@@ -95,6 +100,18 @@ export function AppLayout(props: {
             onPress={() => shortcuts.run("sidebar.toggle")}
           />
         </View>
+        {/* Plain text, with no press handler and no tooltip: a press on it must still move the window. */}
+        <Text testID="title-project" class="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+          {props.projectName?.() ?? ""}
+        </Text>
+        <If when={props.accountName?.()}>
+          {(name) => (
+            <View testID="title-account" role="group" accessibilityLabel={`Signed in as ${name()}`} class="max-w-64 min-w-0 flex-row items-center gap-2">
+              <Icon name="user" tone="muted" />
+              <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{name()}</Text>
+            </View>
+          )}
+        </If>
       </AppTitleBar>
       <View class="flex-1 flex-row">
         <Rail views={props.views} footer={props.footerViews} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />

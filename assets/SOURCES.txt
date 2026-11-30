@@ -54,3 +54,6 @@ contrast.svg (in progress), circle-dashed.svg (unknown), settings.svg. Done uses
 drawings. SHA-256 in the order: 3a991bd47beaf9874fba6fdf87bbba442970a89b5e6aa391558bc8b0a00a0513,
 a9f1a6166c479cd3e546625b09686a7e97322c850a9b146f270f912e886c395c, 9b964be491a821be8ffd714baf3b94ca2d70af789bddcfc1bda6bde250d89187,
 0ae27fd0f81999229e3127ac96c5b32edfea448e291d509e76212b917551d66b.
+
+Added for the title bar, from the same Lucide 1.84.0 archive (zip SHA-256 checked, as above): user.svg
+(SHA-256: eae3b3b2400031ddd5ec869327d127a96014e5f63aa6e06658dd5d4e90661aa8).

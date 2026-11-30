@@ -25,6 +25,15 @@ themselves are not built yet. Story 7.1 saves the board data they need (Rust onl
 made-up data and only show the look. They do not show exact behavior. If a
 mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
+## Title bar
+
+- After the sidebar button, the title bar shows the project of the view on screen. My Issues and All Issues show "All
+  projects", or the name of the project if only one is saved. Planning and Sprint show the project of the board. With no
+  project, it shows nothing.
+- At the right, it shows the name of the account of the saved issues (`SyncStatus.accountName`). It needs no request, so it
+  works offline. Before the first sync, it shows nothing.
+- Both are plain text, so a press on them still moves the window. Long names are cut off with "…".
+
 ## Rail
 
 - The rail is 64 points wide. Each view has an icon and a label. Settings is at

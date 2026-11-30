@@ -28,6 +28,7 @@ import arrowRightToLine from "../../assets/icons/arrow-right-to-line.svg";
 import chevronLeft from "../../assets/icons/chevron-left.svg";
 import listTree from "../../assets/icons/list-tree.svg";
 import settings from "../../assets/icons/settings.svg";
+import user from "../../assets/icons/user.svg";
 import refreshCw from "../../assets/icons/refresh-cw.svg";
 import circleQuestionMark from "../../assets/icons/circle-question-mark.svg";
 import cornerDownRight from "../../assets/icons/corner-down-right.svg";
@@ -43,6 +44,8 @@ const ICONS = {
   kanban,
   "chart-gantt": chartGantt,
   settings,
+  // The title bar: the person who is signed in.
+  user,
   // The setup check: passed, problem, not checked, checking.
   "circle-check": circleCheck,
   "circle-x": circleX,

@@ -171,6 +171,17 @@ export function IssuesApp(props: {
     return now === "gantt" ? onGantt() : now === "planning" ? onPlanning_() : now === "sprint" ? onSprint_() : onIssues();
   };
   const none = () => {};
+  /** The project of the view on screen, for the title bar. Behind Settings, it is the project of the view it opened over. */
+  const projectName = computed<string | null>(() => {
+    const projects = issues.read()?.projects ?? [];
+    const named = (id: string) => projects.find((item) => item.view === id)?.title ?? null;
+    const ofBoard = () => choice.picker()?.projects.find((item) => item.key === choice.project())?.name ?? null;
+    const ofIssues = () => {
+      if (issues.view().startsWith("project:")) return named(issues.view());
+      return projects.length > 1 ? "All projects" : (projects[0]?.title ?? null);
+    };
+    return pick(ofIssues, () => named(`project:${timeline.project()}`), ofBoard, ofBoard);
+  });
   /** The find window (stories 6.1 and 6.2). Opening a saved result shows it in the view that shows, if its row or card is
    * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
   let opening = 0;
@@ -387,6 +398,8 @@ export function IssuesApp(props: {
         planning.focus.context = context;
         sprint.focus.context = context;
       }}
+      projectName={projectName}
+      accountName={() => issues.status()?.accountName ?? null}
       actions={actions}
       layer={() => changes.layer() ?? pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
