@@ -37,11 +37,11 @@ export interface Action {
   readonly overFocused?: boolean;
   /** The key fires while a text input has the focus, even when the input uses the keystroke itself
    * (a multiline field takes Cmd+Enter as a line break). Only for keystrokes that never type text
-   * (they hold `mod`, `ctrl` or `alt`): a plain key must never run while the person types. Default:
+   * (they hold `mod`, `ctrl` or `alt`) and for Esc: a plain key must never run while the person types. Default:
    * no, so a binding stays out of the way of text. */
   readonly when?: "always";
-  /** The action is bound only while a layer that allows it is open, never with no layer. It is for an action of a layer itself (Esc of the change
-   * screens). It cannot collide with a pane's key, because no pane has the focus then. Default: no. */
+  /** The action works only while a layer that allows it is open, never with no layer, and the palette does not list it. It is for
+   * a layer's own key (Esc of the change screens). It cannot collide with a pane's key: a layer blocks those. Default: no. */
   readonly layerOnly?: boolean;
 }
 

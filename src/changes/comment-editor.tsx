@@ -5,7 +5,6 @@
 
 import { Text, View } from "nsh";
 import { Input } from "nsh/base";
-import type { ViewRef } from "nsh/types";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -17,15 +16,14 @@ import { ChangeDialog } from "./dialog";
 /** The question that needs a yes before a post. Cancel has the focus, so that Return cannot say yes by accident. */
 function PostQuestion(props: { changes: Changes }) {
   const composer = props.changes.comment;
-  let cancel: ViewRef | undefined;
   return (
-    <ChangeDialog testID="comment-question" name="Post the comment?" title="Post the comment?" open={composer.question() !== null} onCancel={composer.cancelQuestion} initialFocus={() => cancel} question width={420}>
+    <ChangeDialog testID="comment-question" name="Post the comment?" title="Post the comment?" open={composer.question() !== null} onCancel={composer.cancelQuestion} question width={420}>
       <View class="gap-1 px-3 py-3">
         <Text testID="comment-question-title" class="text-[13px] font-medium leading-5 text-popover-foreground">{composer.question()?.title ?? ""}</Text>
         <Text testID="comment-question-text" class="text-xs leading-4 text-muted-foreground">{composer.question()?.whatToDo ?? ""}</Text>
       </View>
       <View class="flex-row items-center justify-end gap-2 px-3 pb-3">
-        <Button testID="comment-question-cancel" label="Cancel" variant="primary" onPress={composer.cancelQuestion} ref={(node) => { cancel = node; }} />
+        <Button testID="comment-question-cancel" label="Cancel" variant="primary" onPress={composer.cancelQuestion} ref={(node) => setTimeout(() => node.focus(), 0)} />
         <Button testID="comment-question-yes" label={composer.question()?.kind === "repost" ? "Post again anyway" : "Post anyway"} variant="destructive" onPress={composer.confirm} />
       </View>
     </ChangeDialog>

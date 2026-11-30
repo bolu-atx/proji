@@ -270,10 +270,13 @@ then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `fin
 ## The change screens (stories 8.1 to 8.3)
 
 **Status:** written and compiled, not run. `src/changes/`. The status menu, the assignee menu, the comment editor, the list of open changes and the
-"close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post"] }`, `changes-state.ts`), which
+"close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post", "changes.escape"] }`, `changes-state.ts`), which
 `IssuesApp` puts before the view's own layer in `AppLayout`'s `layer` prop (the palette and help come first). While one is open the pane and global keys
-are removed, so typing in a search field or in the comment only types. Esc is the dialog's own cancel: the status and assignee menus close, the editor
-saves the draft and closes, a question says no. The focus goes back to where it was when NSH closes the dialog (not run). The buttons in the details
+are removed, so typing in a search field or in the comment only types. A focused list
+(`Command`) has its own Esc: it clears its search text, then closes its menu. Everywhere else Esc is `changes.escape`, because a dialog never
+hears Esc while its text field has the focus. It does one step: a question says no, the editor saves the draft and closes, another screen closes.
+The action is `layerOnly` (it has no key without the layer, and the palette and the help leave it out) and `when: "always"`. While an input
+method composes text, macOS gives it every key, so its own Esc never closes anything. A press on the backdrop is one cancel. The focus goes back to where it was when NSH closes the dialog (not run). The buttons in the details
 pane (`Change the status`, `Change the assignee`, `Write a comment`) run the same actions by ID.
 
 ## The layer of the sort and filter menus (story 4.3)

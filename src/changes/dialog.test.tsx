@@ -1,7 +1,6 @@
 // The change screens close with ONE Esc, one step at a time, and the keys work again afterwards (docs/shortcuts.md, "Which action runs", rule 4).
-// The dialogs do not hear Esc by themselves: a text field takes it, and a component that kept the focus under the dialog takes it first
-// (a palette that was open before: its `Command` keeps an Escape binding). So the change layer has the key (`changes.escape`, `layerOnly`) and
-// the dialog takes the focus when it opens.
+// A dialog does not hear Esc while its text field has the focus, so the change layer has the key (`changes.escape`, `layerOnly`). The palette must
+// not keep its Escape binding after it closes (`command-dialog.tsx`): then Esc would never reach the screens that are opened from it.
 
 import { expect, test } from "nsh/test";
 
@@ -53,7 +52,7 @@ test("the comment editor closes with one Esc when there is nothing to save, and 
 
 test("the list of open changes, opened from the palette, closes with one Esc, and the keys work after it", async () => {
   const { app } = await openIssues();
-  await viaPalette(app, "Show the open changes"); // the palette was open before: its Command keeps an Escape binding
+  await viaPalette(app, "Show the open changes"); // the palette was open before
   await app.waitFor("id:changes-list");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:changes-list"));

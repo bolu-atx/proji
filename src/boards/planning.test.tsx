@@ -596,9 +596,8 @@ test("the move result's check, close and dismiss are actions: the palette and th
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.localId === "move-1" && call.warningAccepted === false));
   await app.waitFor("id:close-question");
   expect(stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.warningAccepted === true)).toBe(false);
-  // Cancel answers the question with no: nothing is closed. (Headless Esc and Enter do not reach this dialog: `node.focus()` moves no focus, so
-  // the Cancel button is pressed.)
-  await app.press("id:close-question-cancel");
+  // Esc answers the question with no: nothing is closed.
+  await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:close-question"));
   expect(stand.changes.calls.filter((call) => call.name === "closeUnclearChange")).toEqual([{ name: "closeUnclearChange", localId: "move-1", warningAccepted: false }]);
   // Asked again, it asks again; only the person's yes sends the second kind of call, once.
@@ -622,7 +621,7 @@ test("a done move keeps an older unclear banner until it is dismissed or settled
   await stand.openChanges([change("move-1", "1", "move", "unclear")]);
   await viaPalette(app, "Show the open changes");
   await app.waitFor("id:changes-list");
-  await app.press("id:changes-list-close"); // headless Esc does not reach a dialog that holds no focus (see the close question above)
+  await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:changes-list"));
   // A newer read unlocks the moves; the second move lands done.
   await stand.bump();
@@ -640,7 +639,7 @@ test("a done move keeps an older unclear banner until it is dismissed or settled
   await stand.openChanges([]);
   await viaPalette(app, "Show the open changes");
   await app.waitFor("id:changes-list");
-  await app.press("id:changes-list-close"); // headless Esc does not reach a dialog that holds no focus (see the close question above)
+  await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:changes-list"));
   await stand.bump();
   await app.waitUntil(() => stand.boards.calls.planning.length >= 3);

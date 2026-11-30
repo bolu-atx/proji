@@ -220,13 +220,11 @@ export function createChanges(options: ChangesOptions) {
       else comment.open(target);
     },
     close: closeMenu,
-    /** Esc in the editor goes through the draft (save first). */
+    /** Esc, one step: a question says no, the editor saves its draft and then closes, another screen closes. */
     escape() {
       const kind = untracked(menu);
       if (untracked(closing) !== null) controls.cancelClose();
-      else if (untracked(comment.question) !== null) comment.cancelQuestion();
-      else if (kind === "comment") void comment.requestClose();
-      else if (kind === "assignee" && untracked(assignee.query) !== "") assignee.setQuery(""); // the search text first, as the list's own Esc does
+      else if (kind === "comment") void comment.requestClose(); // with its question open, a "no" to the question
       else closeMenu();
     },
     /** "Check again": asks Jira about an unclear change. For the action: the first change of the shown issue that can be checked. */

@@ -260,3 +260,17 @@ test("with a real site, changesAvailable is checked before any call, and its wor
   expect(app.shows("id:column-unavailable")).toBe(true);
   expect(stand.changes.calls.filter((call) => call.name === "columnMoves" || call.name === "changeStatus")).toEqual([]);
 });
+
+test("a press on the backdrop of the column menu is ONE cancel: back to the columns, then closed", async () => {
+  const { app } = await openSprint({ stand: createStandIn({ scripts: { columnMoves: { kind: "build", name: "columnChanges" } } }) });
+  await app.keyboard.press("m");
+  await app.waitFor("id:column-columns");
+  await app.press("label:Move to Doing");
+  await app.waitFor("id:column-list");
+  await app.press("id:column-menu-backdrop");
+  await app.waitFor("id:column-columns"); // two cancels would have closed it
+  await app.wait(300);
+  expect(app.shows("id:column-menu")).toBe(true);
+  await app.press("id:column-menu-backdrop");
+  await app.waitUntil(() => !app.shows("id:column-menu"));
+});

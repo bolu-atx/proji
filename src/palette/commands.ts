@@ -11,7 +11,7 @@ import { PALETTE_ACTION_ID } from "./palette-actions";
 
 /** Whether `action` belongs to `context`: it is one of that pane's actions, not a global one. */
 function forContext(action: Action, context: Context): boolean {
-  return action.contexts.includes(context);
+  return context !== "global" && action.contexts.includes(context);
 }
 
 /** The groups in the order the screens show them: the ones that have an action of `context` first,
@@ -44,7 +44,7 @@ export function keyKeywords(key: string): string[] {
  * also the ones with no key. The palette's own action is left out (it is the palette), and an
  * action that cannot run from `origin` now is a row that cannot be chosen. */
 export function paletteItems(actions: readonly Action[], origin: Context): CommandItem[] {
-  const shown = actions.filter((action) => !action.contexts.includes("dialog") && action.id !== PALETTE_ACTION_ID);
+  const shown = actions.filter((action) => !action.contexts.includes("dialog") && action.layerOnly !== true && action.id !== PALETTE_ACTION_ID);
   return inGroupOrder(shown, origin).map((action) => ({
     id: action.id,
     label: action.label,
@@ -57,12 +57,13 @@ export function paletteItems(actions: readonly Action[], origin: Context): Comma
 /** The rows of the shortcut help: every action that has a shortcut, in group order. Nothing runs
  * from it, so no row is disabled. A dialog's actions are left out: they belong to another layer. */
 export function helpItems(actions: readonly Action[], origin: Context): CommandItem[] {
-  const shown = actions.filter((action) => !action.contexts.includes("dialog") && action.keys.length > 0);
+  const shown = actions.filter((action) => !action.contexts.includes("dialog") && action.layerOnly !== true && action.keys.length > 0);
   return inGroupOrder(shown, origin).map((action) => ({
     id: action.id,
     label: action.label,
     group: action.group,
     keywords: [action.group, ...action.keys.flatMap(keyKeywords)],
+    disabled: false,
   }));
 }
 
