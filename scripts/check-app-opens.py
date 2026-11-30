@@ -28,6 +28,12 @@ source:
      Disconnect, a save or a token check on real files: src/settings/sample-settings.ts defines each member and
      imports no value from "jira", src/issues/stand-in.ts spreads it into the session, and
      src/start/library-gate.ts passes each member on.
+  7. `src/start/test-start-app.tsx` is the same app as App.tsx with stand-ins. Only `openStart`
+     (src/start/start-bridge-client.ts) may name it in a string, and its `modules` must replace "Views.issueUrl",
+     openUrl, "Clipboard.write" and "Clipboard.writeText". The entry starts nothing without `host.params.start`.
+     This rule also reads native/ and tests/e2e.
+  8. No file that App.tsx imports, directly or through other files, is a test, a test app, a bridge or a
+     stand-in. Every relative import that it follows must lead to a file.
 Run it from anywhere: `python3 -I scripts/check-app-opens.py`. It prints each problem, exits 1 if there is
 one or if it cannot run, and 0 if all is fine. It runs no app code.
 """
@@ -165,6 +171,65 @@ def change_problems(gate: str) -> list:
     return problems
 
 
+START_ENTRY = os.path.join("src", "start", "test-start-app.tsx")
+START_OPENER = os.path.join("src", "start", "start-bridge-client.ts")
+START_STAND_INS = ('"Views.issueUrl"', "openUrl:", '"Clipboard.write"', '"Clipboard.writeText"')
+START_NAME = re.compile(r"""["'`][^"'`\n]*test-start-app[^"'`\n]*["'`]""")
+COMMENT = re.compile(r"^\s*(?://|/?\*)")
+
+
+def start_problems() -> list:
+    """Only `openStart` opens the start test entry, with every outside call replaced."""
+    problems = []
+    if not re.search(r"start === undefined \? null : installStartBridge\(start\)", read(START_ENTRY)):
+        problems.append(f"{START_ENTRY}: it must start nothing without `host.params.start`")
+    opener = read(START_OPENER)
+    block = re.search(r"\n  modules\(options: StartOptions\) \{(.*?)\n  \}\n", opener, re.S)
+    for name in START_STAND_INS:
+        if block is None or name not in block.group(1):
+            problems.append(f"{START_OPENER}: `modules` does not replace {name}")
+    if opener.count("modules: client.modules(options) as never") != 1 or len(OPEN_CALL.findall(opener)) != 1:
+        problems.append(f"{START_OPENER}: `openStart` must be its only `open(`, with `client.modules(options)`")
+    for folder, dirs, names in os.walk(ROOT):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for name in names:
+            rel = os.path.relpath(os.path.join(folder, name), ROOT)
+            if not name.endswith((".ts", ".tsx")) or rel == START_OPENER:
+                continue
+            for number, line in enumerate(read(rel).splitlines(), 1):
+                if not COMMENT.match(line) and START_NAME.search(line):
+                    problems.append(f"{rel}:{number}: only openStart may name the start test entry")
+    return problems
+
+
+IMPORTED = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}/[^"']+)["']""")
+TEST_ONLY = re.compile(r"^(?:test-|bridge-|start-bridge-|fake-|sample-|open-app\.|scenarios\.)|stand-in|-driver\.|\.test\.")
+
+
+def import_problems() -> list:
+    """No file that App.tsx reaches is for tests."""
+    problems, seen, todo = [], set(), [APP]
+    while todo:
+        path = todo.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        rel = os.path.relpath(path, ROOT)
+        if TEST_ONLY.search(os.path.basename(path)):
+            problems.append(f"{rel}: App.tsx imports this test file (directly or through other files)")
+        if not path.endswith((".ts", ".tsx")):
+            continue
+        for target in IMPORTED.findall(read(rel)):
+            base = os.path.realpath(os.path.join(os.path.dirname(path), target))
+            found = [p for p in (base, base + ".ts", base + ".tsx", os.path.join(base, "index.ts"), os.path.join(base, "index.tsx")) if os.path.isfile(p)]
+            if not found:
+                problems.append(f"{rel}: cannot follow the import {target}")
+            todo.extend(found[:1])
+    if len(seen) < 50:  # the app has far more files: the check did not follow them
+        problems.append(f"App.tsx: only {len(seen)} imported files were found, so the import check does not work")
+    return problems
+
+
 def main() -> int:
     problems = []
     seen = 0
@@ -173,6 +238,8 @@ def main() -> int:
         return 1
     problems.extend(helper_problems())
     problems.extend(session_problems())
+    problems.extend(start_problems())
+    problems.extend(import_problems())
     for path in files():
         seen += 1
         if path in ALLOWED:

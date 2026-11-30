@@ -4,9 +4,11 @@
 // file or the bridge. Nothing here calls Rust but `Onboarding.copy()`, which only builds fixed texts
 // (`ext/jira/src/onboarding/text.rs`): no file, token, network, browser or clipboard. The links, "Open in Jira"
 // and "Copy issue key" go through `openUrl`, `Views.issueUrl` and `Clipboard.writeText`, which the test's
-// `open` replaces (`start-bridge-client.ts`, the only opener: it always names them).
+// `open` replaces. `openStart` (`start-bridge-client.ts`) is the ONLY opener, and `scripts/check-app-opens.py`
+// refuses any other. Opened in any other way, there is no `host.params.start`: the window stays empty and no
+// app code, bridge, browser or clipboard call runs.
 
-import { host, mount } from "nsh";
+import { host, mount, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Onboarding } from "jira";
 
@@ -16,9 +18,11 @@ import { installStartBridge } from "./start-bridge-app";
 import type { StartData } from "./start-bridge-protocol";
 import { StartApp } from "./start-app";
 
-const bridge = installStartBridge((host.params["start"] ?? {}) as StartData);
+const start = host.params["start"] as StartData | undefined;
+const bridge = start === undefined ? null : installStartBridge(start);
 
 function App() {
+  if (bridge === null) return <View />;
   return (
     <StartApp
       status={bridge.props.status}
