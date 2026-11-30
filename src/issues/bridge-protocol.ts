@@ -2,10 +2,11 @@
 // support only. Plain JSON data both ways, so nothing in it is a function that would be lost when
 // it crosses NSH's host channel. `App.tsx` never imports this file.
 
-import type { Attention, ChoicesQuery, DetailsView, StartResult, SyncStatus, ViewQuery } from "jira";
+import type { Attention, ChoicesQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
 
 import type { ChangesCall } from "../changes/stand-in";
 import type { Sample } from "./sample-data";
+import type { createFindStandIn } from "../find/sample-find";
 
 /** The plain data a stand-in starts with. No functions: the scripts below take their place. */
 export interface BridgeData {
@@ -15,11 +16,18 @@ export interface BridgeData {
   staleText?: string | null;
   started?: StartResult;
   details?: Record<string, DetailsView>;
+  /** Named method behaviour needed before the first render. */
+  scripts?: Partial<Record<BridgeTarget, BridgeScript>>;
 }
 
 /** The option functions of `StandInOptions` that a test can script instead of sending code. */
 export type BridgeTarget =
   | "read"
+  | "readChoices"
+  | "startSync"
+  | "startJiraSearch"
+  | "moreJiraSearch"
+  | "recheckJiraSearch"
   | "readDetails"
   | "refreshDetails"
   | "readRelations"
@@ -39,7 +47,7 @@ export type BridgeOp =
   | { op: "change"; samples: Sample[]; revision?: number }
   | { op: "status"; status: SyncStatus }
   | { op: "script"; target: BridgeTarget; script: BridgeScript | null }
-  | { op: "release"; target: BridgeTarget }
+  | { op: "release"; target: BridgeTarget; value?: unknown; index: number }
   | { op: "fireChanges" };
 
 /** One command: its `seq` comes back in `stand.done`, so a test knows the app handled it. */
@@ -53,8 +61,8 @@ export interface BridgeSnapshot {
   refreshes: { issueId: string; explicit: boolean }[];
   reads: string[];
   relationReads: string[];
-  timeline: { calls: { prepare: number; frame: number; move: number; step: number }; frames: unknown[] };
-  find: { calls: unknown };
+  timeline: { calls: { prepare: number; frame: number; move: number; step: number }; frames: FrameRequest[] };
+  find: { calls: ReturnType<typeof createFindStandIn>["calls"] };
   settings: { calls: string[]; connected: boolean };
   changes: { calls: ChangesCall[] };
 }

@@ -4,11 +4,14 @@
 // shortcut layer, the order of the reads, and the scroll. Every sentence is made up by the stand-in.
 
 import { expect, test } from "nsh/test";
-import type { ViewQuery, ViewRead } from "jira";
+import type { ViewQuery } from "jira";
 
 import { listQuery, SAMPLES, sampleRead } from "./sample-data";
-import { createStandIn } from "./stand-in";
-import { hold, openList, selected, shownIds } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, selected, shownIds, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
 const ALL = listQuery("all", "tree");
@@ -31,6 +34,10 @@ test("sort by updated, created, priority and key, and reverse, each by the menu 
   expect(last(stand.queries).sort).toBe("priority"); // the key stays
   expect(JSON.parse(app.storage()["issues.sort.all"]!)).toEqual({ key: "priority", reverse: true });
   expect(shownIds(app, order(listQuery("all", "tree", { sort: "priority", reverse: true }))).length).toBeGreaterThan(0);
+  // Restore the ascending direction before checking its words with the other sort keys.
+  await app.press("id:sort-button");
+  await app.press("label:Reverse the sort order");
+  await app.waitUntil(() => !last(stand.queries).reverse);
   // The other two sorts.
   for (const [label, key] of [["Sort by updated", "updated"], ["Sort by key", "key"], ["Sort by created", "created"]] as const) {
     await app.press("id:sort-button");
@@ -61,7 +68,7 @@ test("each view remembers its own sort and filters, and both layouts share them"
 test("bad or old saved sorts and filters are ignored", async () => {
   const { app, stand } = await inAll({ "issues.sort.all": "{not json", "issues.filters.all": '{"labels":[1,2],"versions":"7"}' });
   expect(last(stand.queries).sort).toBe("created");
-  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [] });
+  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] });
   expect(app.shows("id:filter-chips")).toBe(false);
 });
 
@@ -141,9 +148,9 @@ test("the chips show each filter with a button that removes it, and Clear filter
   expect(last(stand.queries).filters.versions).toEqual(["version:7"]);
   await app.press("id:filter-clear");
   await app.waitUntil(() => !app.shows("id:filter-chips"));
-  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [] });
+  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] });
   expect(JSON.parse(app.storage()["issues.filters.all"]!).versions).toEqual([]);
-  expect(app.enabled("id:filter-clear")).toBe(false); // the chips row is gone
+  expect(app.shows("id:filter-clear")).toBe(false); // the chips row is gone
 });
 
 test("Clear filters is an action: off with no filter, on with one, and it runs from the menu", async () => {
@@ -188,13 +195,14 @@ test("Escape does one thing at a time: the search text, then the step, then the 
   expect(selected(app, order(ALL))).not.toBe(before);
   // The back button does the same as the second Escape, by mouse.
   await app.keyboard.press("f");
+  await app.waitFor("id:filter-types");
   await app.press("label:Label");
   await app.press("id:filter-back");
   await app.waitFor("id:filter-types");
 });
 
 test("a chosen value that no issue has any more is listed as no longer available and can be removed", async () => {
-  const { app, stand } = await inAll({ "issues.filters.all": JSON.stringify({ labels: ["label:gone"] }) });
+  const { app, stand } = await inAll({ "issues.filters.all": JSON.stringify({ labels: ["label:gone"] }) }, { wait: "id:state:empty" });
   await app.waitFor("id:filter-chips");
   expect(app.texts()).toContain("Label: gone (no longer available)");
   await app.keyboard.press("f");
@@ -207,32 +215,32 @@ test("a chosen value that no issue has any more is listed as no longer available
 });
 
 test("a long list says that it was cut and the search narrows it", async () => {
-  const stand = createStandIn({
-    readChoices: (query) => ({
-      revision: 1,
-      kind: query.kind,
-      title: "Label",
-      placeholder: "Search labels",
-      choices: Array.from({ length: query.text === "" ? 300 : 2 }, (_, n) => ({ id: `label:l${n}`, text: `l${n}`, detail: null, count: 1, countText: "1 issue", none: false, selected: false, missing: false, name: `l${n}, 1 issue` })),
-      total: query.text === "" ? 450 : 2,
-      cutText: query.text === "" ? "Showing 300 of 450. Type to narrow the list." : null,
-      emptyText: "No value matches the search.",
-    }),
+  const choices = (text: string) => ({
+    revision: 1,
+    kind: "label",
+    title: "Label",
+    placeholder: "Search labels",
+    choices: Array.from({ length: text === "" ? 300 : 2 }, (_, n) => ({ id: `label:l${n}`, text: `l${n}`, detail: null, count: 1, countText: "1 issue", none: false, selected: false, missing: false, name: `l${n}, 1 issue` })),
+    total: text === "" ? 450 : 2,
+    cutText: text === "" ? "Showing 300 of 450. Type to narrow the list." : null,
+    emptyText: "No value matches the search.",
   });
+  const stand = createStandIn();
   const { app } = await inAll({}, { stand });
+  await stand.script("readChoices", { kind: "answer", value: choices("") });
   await app.keyboard.press("f");
   await app.press("label:Label");
   await app.waitFor("id:filter-choices:note");
   expect(app.texts()).toContain("Showing 300 of 450. Type to narrow the list.");
+  await stand.script("readChoices", { kind: "answer", value: choices("l1") });
   await app.type("id:filter-choices", "l1");
   await app.waitUntil(() => !app.shows("id:filter-choices:note"));
 });
 
 test("changing the sort or a filter keeps the old rows until the new read arrives, and a late result is dropped", async () => {
-  const gates = [hold<ViewRead>(), hold<ViewRead>()];
-  let reads = 0;
-  const stand = createStandIn({ read: (query) => (reads++ === 0 ? sampleRead(query) : gates[reads - 2]!.promise) });
+  const stand = createStandIn();
   const { app } = await inAll({}, { stand });
+  await stand.script("read", { kind: "hold" });
   expect(app.shows("id:row:143")).toBe(true);
   await app.press("id:sort-button");
   await app.press("label:Sort by priority"); // read 2, held
@@ -241,17 +249,17 @@ test("changing the sort or a filter keeps the old rows until the new read arrive
   await app.keyboard.press("f"); // a filter is chosen while read 2 runs
   await app.press("label:Version");
   await app.press("label:1.0 (APP), 2 issues"); // read 3 is asked
-  gates[0]!.resolve(sampleRead(listQuery("all", "tree", { sort: "priority" }))); // late: dropped
+  await stand.release("read", sampleRead(listQuery("all", "tree", { sort: "priority" }))); // late: dropped
   await app.waitUntil(() => stand.queries.length === 3);
   expect(app.shows("id:row:160")).toBe(true); // still the old rows: the late answer did not show
-  gates[1]!.resolve(sampleRead(last(stand.queries)));
+  await stand.release("read", sampleRead(last(stand.queries)));
   await app.waitUntil(() => !app.shows("id:row:160"));
   expect(app.texts()).toContain("2 of 25 issues");
 });
 
 test("a change that the person asked for scrolls the selected issue into view once, later updates do not", async () => {
   const stand = createStandIn();
-  const { app } = await inAll({}, { stand });
+  const { app } = await inAll({}, { stand, width: 1000, height: 640 });
   await app.press("id:row:176"); // the end of the deep chain
   await app.press("id:sort-button");
   await app.press("label:Reverse the sort order");
@@ -259,8 +267,8 @@ test("a change that the person asked for scrolls the selected issue into view on
   await app.waitFor("id:row:176");
   expect(app.accessibility("id:row:176")?.selected).toBe(true);
   expect(shownIds(app, ["176"]).length).toBe(1); // in view after the change
-  await app.scroll("id:list", -4000);
-  stand.change(SAMPLES); // a background update with the same rows
+  await app.scroll("id:list", 4000);
+  await stand.change(SAMPLES); // a background update with the same rows
   await app.waitUntil(() => stand.queries.length >= 3);
   expect(app.layout("id:row:176") === null || (app.layout("id:row:176")?.y ?? 0) < 0 || !app.shows("id:row:176")).toBe(true); // it did not scroll back
 });

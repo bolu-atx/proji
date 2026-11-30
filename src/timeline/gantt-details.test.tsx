@@ -3,8 +3,17 @@
 
 import { expect, test } from "nsh/test";
 
-import { createStandIn } from "../issues/stand-in";
-import { openGantt, selectedRow, viaPalette } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "../issues/bridge-client";
+import { openList, type ListOptions } from "../issues/test-driver";
+import { selectedRow, viaPalette } from "./test-driver";
+
+const openGantt = async (options: Omit<ListOptions, "stand" | "check" | "wait"> & { stand?: StandInClient } = {}) => {
+  const opened = await openList({ ...options, stand: options.stand ?? createStandIn(), wait: "id:view-header", storage: { "gantt.project": "1", ...options.storage } });
+  await opened.app.keyboard.press("mod+4");
+  await opened.app.waitFor("id:gantt-body");
+  await opened.app.waitFor("id:row:100");
+  return opened;
+};
 
 test("dates belong to the issue that the pane SHOWS: an issue that is not in the timeline has none, and the selected row's are not shown under it", async () => {
   const { app } = await openGantt({ width: 1600, height: 900 });

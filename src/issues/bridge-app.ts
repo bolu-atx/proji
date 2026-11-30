@@ -30,6 +30,11 @@ function held(): Held {
 
 /** The session method each scripted target replaces, and the call that target records. */
 const SCRIPTS: readonly { target: BridgeTarget; method: string; record: (stand: ReturnType<typeof createStandIn>, args: unknown[]) => void }[] = [
+  { target: "startJiraSearch", method: "startJiraSearch", record: (stand, args) => stand.find.calls.starts.push(args[0] as string) },
+  { target: "moreJiraSearch", method: "moreJiraSearch", record: (stand, args) => stand.find.calls.mores.push(args[0] as number) },
+  { target: "recheckJiraSearch", method: "recheckJiraSearch", record: (stand, args) => stand.find.calls.rechecks.push(args[0] as number) },
+  { target: "readChoices", method: "readChoices", record: (stand, args) => stand.choiceQueries.push(args[0] as never) },
+  { target: "startSync", method: "startSync", record: (stand) => { stand.calls.startSync++; } },
   { target: "read", method: "readView", record: (stand, args) => stand.queries.push(args[0] as never) },
   { target: "readDetails", method: "readDetails", record: (stand, args) => stand.reads.push(args[0] as string) },
   { target: "refreshDetails", method: "refreshDetails", record: (stand, args) => stand.refreshes.push({ issueId: args[0] as string, explicit: args[1] as boolean }) },
@@ -48,7 +53,7 @@ export function createBridgeStandIn(data: BridgeData = {}) {
     started: data.started,
     details: data.details,
   });
-  const scripts = new Map<BridgeTarget, BridgeScript>();
+  const scripts = new Map<BridgeTarget, BridgeScript>(Object.entries(data.scripts ?? {}) as [BridgeTarget, BridgeScript][]);
   const holds = new Map<BridgeTarget, Held[]>();
 
   const snapshot = (): BridgeSnapshot => ({
@@ -107,8 +112,9 @@ export function createBridgeStandIn(data: BridgeData = {}) {
         else scripts.set(command.target, command.script);
         break;
       case "release":
-        for (const wait of holds.get(command.target) ?? []) wait.resolve(undefined);
-        holds.delete(command.target);
+        const wait = holds.get(command.target)?.splice(command.index, 1)[0];
+        if (wait === undefined) throw new Error(`No held ${command.target} call to answer.`);
+        wait.resolve(command.value);
         break;
       case "fireChanges":
         stand.changes.fire();

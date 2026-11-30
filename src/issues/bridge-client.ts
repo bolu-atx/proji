@@ -18,7 +18,7 @@ const EMPTY: BridgeSnapshot = {
   reads: [],
   relationReads: [],
   timeline: { calls: { prepare: 0, frame: 0, move: 0, step: 0 }, frames: [] },
-  find: { calls: {} },
+  find: { calls: { finds: [], starts: [], mores: [], rechecks: [], cancels: 0 } },
   settings: { calls: [], connected: true },
   changes: { calls: [] },
 };
@@ -97,9 +97,9 @@ export class StandInClient {
     return this.send({ op: "script", target, script });
   }
 
-  /** Settles every call the target's `hold` script held. */
-  release(target: BridgeTarget) {
-    return this.send({ op: "release", target });
+  /** Answers a held call (oldest by default); an index can settle a newer answer first. */
+  release(target: BridgeTarget, value?: unknown, index = 0) {
+    return this.send({ op: "release", target, value, index });
   }
 
   /** The open changes changed: listeners hear a new revision. */

@@ -8,8 +8,17 @@
 import { expect, test } from "nsh/test";
 
 import { SAMPLES, type Sample } from "../issues/sample-data";
-import { createStandIn } from "../issues/stand-in";
-import { lastFrame, openGantt } from "./test-driver";
+import type { FrameRequest } from "jira";
+import { createStandInClient as createStandIn, type StandInClient } from "../issues/bridge-client";
+import { openList, type ListOptions } from "../issues/test-driver";
+const openGantt = async (options: Omit<ListOptions, "stand" | "check" | "wait"> & { stand?: StandInClient } = {}) => {
+  const opened = await openList({ ...options, stand: options.stand ?? createStandIn(), wait: "id:view-header", storage: { "gantt.project": "1", ...options.storage } });
+  await opened.app.keyboard.press("mod+4");
+  await opened.app.waitFor("id:gantt-body");
+  await opened.app.waitFor("id:row:100");
+  return opened;
+};
+const lastFrame = (stand: StandInClient): FrameRequest => stand.timeline.frames.at(-1)!;
 
 /** Many dated issues, so that the List scrolls. */
 function many(count: number): readonly Sample[] {

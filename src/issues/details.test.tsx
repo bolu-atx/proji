@@ -12,8 +12,11 @@ import type { DetailsRefresh, DetailsView } from "jira";
 import { RICH_TEXT_OPTIONS } from "../ui/rich-text";
 import { SAMPLES, sampleStatus } from "./sample-data";
 import { manyComments, note, sampleDetails, text } from "./sample-details";
-import { createStandIn } from "./stand-in";
-import { hold, openList, selected } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, selected, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
 const ORDER = ["100", "120", "142", "143", "144", "151", "110"]; // the first rows of All Issues in the tree
@@ -24,14 +27,13 @@ const said = (issueId: string, outcome: DetailsRefresh["outcome"], sentence: str
 const texts = (app: { texts(): string[] }) => app.texts().join("\n");
 
 test("the row summary shows at once, then the saved details, then the fresh ones", async () => {
-  const gate = hold<DetailsRefresh>();
-  const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, refreshDetails: () => gate.promise });
+  const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, scripts: { refreshDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: STORAGE });
   expect(app.shows("id:details:title")).toBe(true); // the row, at once
   await app.waitUntil(() => app.texts().includes("Saved text."));
   expect(app.shows("id:details:progress")).toBe(true); // refreshing: a small line, the old details stay
   expect(app.texts()).toContain("Updated at 09:30");
-  gate.resolve(updated(desc("100", "Fresh text.", { updatedText: "Updated at 09:31" })));
+  await stand.release("refreshDetails", updated(desc("100", "Fresh text.", { updatedText: "Updated at 09:31" })));
   await app.waitUntil(() => app.texts().includes("Fresh text."));
   expect(app.texts()).not.toContain("Saved text.");
   expect(app.texts()).toContain("Updated at 09:31");
@@ -51,18 +53,14 @@ test("Rust is asked for the saved details first, then to refresh, once for each 
 });
 
 test("a late refresh for another issue never replaces a newer selection", async () => {
-  const gates = new Map([
-    ["100", hold<DetailsRefresh>()],
-    ["120", hold<DetailsRefresh>()],
-  ]);
-  const stand = createStandIn({ refreshDetails: (id) => gates.get(id)?.promise ?? new Promise(() => {}) });
+  const stand = createStandIn({ scripts: { refreshDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: STORAGE });
   await app.waitUntil(() => stand.refreshes.length === 1);
   await app.keyboard.press("j"); // 120 is selected now
   await app.waitUntil(() => stand.refreshes.length === 2);
-  gates.get("120")!.resolve(updated(desc("120", "Description of 120.")));
+  await stand.release("refreshDetails", updated(desc("120", "Description of 120.")), 1);
   await app.waitUntil(() => app.texts().includes("Description of 120."));
-  gates.get("100")!.resolve(updated(desc("100", "Description of 100."))); // late
+  await stand.release("refreshDetails", updated(desc("100", "Description of 100."))); // late
   await app.wait(150);
   expect(app.texts()).toContain("Description of 120.");
   expect(app.texts()).not.toContain("Description of 100.");
@@ -70,37 +68,28 @@ test("a late refresh for another issue never replaces a newer selection", async 
 });
 
 test("a late read of the saved details for another issue is dropped too", async () => {
-  const slow = hold<{ issueId: string; details: DetailsView | null; text: string | null }>();
-  const stand = createStandIn({
-    readDetails: (id) => (id === "100" ? slow.promise : { issueId: id, details: desc(id, `Saved ${id}.`), text: null }),
-  });
+  const stand = createStandIn({ scripts: { readDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: STORAGE });
   await app.waitUntil(() => stand.reads.length === 1);
+  await stand.script("readDetails", { kind: "answer", value: { issueId: "120", details: desc("120", "Saved 120."), text: null } });
   await app.keyboard.press("j");
   await app.waitUntil(() => app.texts().includes("Saved 120."));
-  slow.resolve({ issueId: "100", details: desc("100", "Saved 100."), text: null });
+  await stand.release("readDetails", { issueId: "100", details: desc("100", "Saved 100."), text: null });
   await app.wait(150);
   expect(app.texts()).toContain("Saved 120.");
   expect(app.texts()).not.toContain("Saved 100.");
 });
 
 test("an older refresh of the same issue never replaces a newer one", async () => {
-  const gates: ReturnType<typeof hold<DetailsRefresh>>[] = [];
-  const stand = createStandIn({
-    refreshDetails: () => {
-      const gate = hold<DetailsRefresh>();
-      gates.push(gate);
-      return gate.promise;
-    },
-  });
+  const stand = createStandIn({ scripts: { refreshDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: STORAGE });
-  await app.waitUntil(() => gates.length === 1);
+  await app.waitUntil(() => stand.refreshes.length === 1);
   await app.keyboard.press("mod+r"); // an explicit refresh of the same issue
-  await app.waitUntil(() => gates.length === 2);
+  await app.waitUntil(() => stand.refreshes.length === 2);
   expect(stand.refreshes[1]).toEqual({ issueId: "100", explicit: true });
-  gates[1]!.resolve(updated(desc("100", "Newer text.")));
+  await stand.release("refreshDetails", updated(desc("100", "Newer text.")), 1);
   await app.waitUntil(() => app.texts().includes("Newer text."));
-  gates[0]!.resolve(updated(desc("100", "Older text.")));
+  await stand.release("refreshDetails", updated(desc("100", "Older text.")));
   await app.wait(150);
   expect(app.texts()).toContain("Newer text.");
   expect(app.texts()).not.toContain("Older text.");
@@ -109,7 +98,7 @@ test("an older refresh of the same issue never replaces a newer one", async () =
 test("a refresh that ends badly shows Rust's sentence ABOVE the saved details and never hides them", async () => {
   for (const outcome of ["offline", "notAvailable", "failed", "waiting", "paused"] as const) {
     const sentence = `Rust says ${outcome}.`;
-    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, refreshDetails: (id) => said(id, outcome, sentence) });
+    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, scripts: { refreshDetails: { kind: "answer", value: said("100", outcome, sentence) } } });
     const { app } = await openList({ stand, storage: STORAGE });
     await app.waitFor("id:details:notice");
     expect(app.texts()).toContain(sentence);
@@ -122,7 +111,7 @@ test("a refresh that ends badly shows Rust's sentence ABOVE the saved details an
 
 test("a refresh that ends with nothing to say shows no notice", async () => {
   for (const outcome of ["fresh", "superseded", "stopped"] as const) {
-    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, refreshDetails: (id) => ({ issueId: id, outcome, text: null, details: null }) });
+    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, scripts: { refreshDetails: { kind: "answer", value: { issueId: "100", outcome, text: null, details: null } } } });
     const { app } = await openList({ stand, storage: STORAGE });
     await app.waitUntil(() => stand.refreshes.length === 1);
     await app.wait(100);
@@ -134,13 +123,12 @@ test("a refresh that ends with nothing to say shows no notice", async () => {
 });
 
 test("loading with nothing saved, then failed with nothing saved: the row stays and Rust says what is missing", async () => {
-  const gate = hold<DetailsRefresh>();
-  const stand = createStandIn({ refreshDetails: () => gate.promise });
+  const stand = createStandIn({ scripts: { refreshDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: STORAGE });
   await app.waitFor("id:details:progress");
   expect(app.texts()).toContain("Loading the details…");
   expect(app.shows("id:details:facts")).toBe(true); // what the row says, until the details arrive
-  gate.resolve(said("100", "failed", "Jira answered with the error 500. Nothing was saved. The details are not saved yet."));
+  await stand.release("refreshDetails", said("100", "failed", "Jira answered with the error 500. Nothing was saved. The details are not saved yet."));
   await app.waitFor("id:details:notice");
   expect(app.shows("id:details:missing")).toBe(true);
   expect(app.texts()).toContain("The details of this issue are not saved yet.");
@@ -175,7 +163,7 @@ test("a property that Jira did not send says Unknown, and a known one shows its 
 
 test("no selection and a group row have their own sentences and send no request", async () => {
   const stand = createStandIn({ samples: SAMPLES.filter((s) => s.mine !== true) });
-  const none = await openList({ stand, storage: { "issues.view": "mine" } });
+  const none = await openList({ stand, storage: { "issues.view": "mine" }, wait: "id:state:empty" });
   await none.app.waitFor("id:details:empty");
   expect(none.app.texts()).toContain("Select an issue to see it here.");
   none.app.dispose();
@@ -188,7 +176,7 @@ test("no selection and a group row have their own sentences and send no request"
 });
 
 test("moving to a group row cancels the refresh that runs", async () => {
-  const stand = createStandIn({ refreshDetails: () => new Promise(() => {}) });
+  const stand = createStandIn({ scripts: { refreshDetails: { kind: "hold" } } });
   const { app } = await openList({ stand, storage: { "issues.view": "all", "issues.layout.all": "status" } });
   await app.press("id:row:100");
   await app.waitUntil(() => stand.refreshes.length === 1);
@@ -239,7 +227,7 @@ test("Cmd+R still refreshes the open issue while a full sync runs or is queued, 
     const stand = createStandIn({ details: { "100": desc("100", "Saved text.") } });
     const { app } = await openList({ stand, storage: STORAGE });
     await app.waitUntil(() => stand.refreshes.length === 1);
-    stand.setStatus(status);
+    await stand.setStatus(status);
     await app.waitUntil(() => !app.enabled("id:sync-now")); // the button stays off
     await app.keyboard.press("mod+r");
     await app.waitUntil(() => stand.refreshes.filter((r) => r.explicit).length === 1);
@@ -251,7 +239,7 @@ test("Cmd+R still refreshes the open issue while a full sync runs or is queued, 
 
 test("a refresh of the same issue keeps the scroll position, and a new selection starts at the top", async () => {
   const many = desc("100", "A long description.", { comments: manyComments(60) });
-  const stand = createStandIn({ details: { "100": many }, refreshDetails: (id) => updated(desc(id, "A long description.", { comments: manyComments(60) })) });
+  const stand = createStandIn({ details: { "100": many }, scripts: { refreshDetails: { kind: "answer", value: updated(desc("100", "A long description.", { comments: manyComments(60) })) } } });
   const { app } = await openList({ stand, storage: STORAGE, height: 640, width: 1000 });
   await app.waitFor("id:details:comments-title");
   const top = app.layout("id:details:title")!.y;
@@ -259,11 +247,12 @@ test("a refresh of the same issue keeps the scroll position, and a new selection
   await app.waitUntil(() => !app.shows("id:details:title") || app.layout("id:details:title")!.y < top - 100);
   const probe = ["1010", "1011", "1012", "1013", "1014", "1015", "1016", "1017", "1018"].find((id) => app.shows(`id:details:comment:${id}`))!;
   const before = app.layout(`id:details:comment:${probe}`)!.y;
-  stand.change(SAMPLES); // a new revision: Rust is asked again, and the answer replaces the details
+  await stand.change(SAMPLES); // a new revision: Rust is asked again, and the answer replaces the details
   await app.waitUntil(() => stand.refreshes.length >= 2);
   await app.wait(300);
   expect(Math.abs(app.layout(`id:details:comment:${probe}`)!.y - before)).toBeLessThan(2);
   // Another issue: the pane starts at the top.
+  await stand.script("refreshDetails", { kind: "answer", value: updated(desc("120", "A long description.", { comments: manyComments(60) })) });
   await app.press("id:row:120");
   await app.waitFor("id:details:title");
   await app.wait(150);
@@ -304,7 +293,7 @@ test("a link opens only through openUrl, and only http and https; every other ad
 
 test("the details read in both themes and in the smallest window", async () => {
   for (const colorScheme of ["light", "dark"] as const) {
-    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, refreshDetails: (id) => said(id, "offline", "Jira cannot be reached. Showing the details saved at 09:30.") });
+    const stand = createStandIn({ details: { "100": desc("100", "Saved text.") }, scripts: { refreshDetails: { kind: "answer", value: said("100", "offline", "Jira cannot be reached. Showing the details saved at 09:30.") } } });
     const { app } = await openList({ stand, storage: STORAGE, width: 1000, height: 640, colorScheme });
     await app.waitFor("id:details:notice");
     for (const id of ["details:title", "details:props", "details:description", "details:notice"]) expect(app.shows(`id:${id}`)).toBe(true);

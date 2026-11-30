@@ -1,9 +1,8 @@
 // A searchable list of the action list, in a dialog: the command palette and the shortcut help use
 // this and differ only in their rows and the keys a row shows. `Command` (`nsh/base`) filters the
 // rows itself, by the label, the group and the key text in the item's keywords, and its own Escape
-// clears the search first and only then reports `onCancel`; the dialog keeps `closeOnEscape`, which
-// closes it when the search field does not have the focus (docs/shortcuts.md, "Which action runs",
-// rule 4).
+// clears the search first and only then reports `onCancel`, which closes the dialog. The dialog
+// keeps `closeOnEscape` for focus outside the Command (docs/shortcuts.md, "Which action runs", rule 4).
 
 import { Text, View } from "nsh";
 import type { JSX } from "nsh/types";
@@ -78,6 +77,7 @@ export function CommandDialog(props: {
         loading={props.loading?.()}
         footer={props.footer}
         onQueryChange={(event) => props.onQuery?.(event.query)}
+        onCancel={props.onClose}
         onHighlightChange={(event) => props.onHighlight?.(event.highlighted)}
         autoFocus
         accessibilityLabel={props.listName}

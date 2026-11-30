@@ -35,8 +35,8 @@ export interface ListOptions {
   openOk?: boolean;
   copyOk?: boolean;
   check?: () => Promise<Report>;
-  /** Wait for the list (default). `"none"` returns at once. */
-  wait?: "list" | "none";
+  /** Wait for this selector (`id:list` by default). `"none"` returns at once. */
+  wait?: string;
 }
 
 /** Opens IssuesApp for a bridge client, or the real app for a test-side session. `open` records the addresses that "Open in Jira" asked
@@ -79,7 +79,7 @@ export async function openList(options: ListOptions = {}): Promise<Opened<StandI
     });
     stand.attach(app);
     opens.calls++;
-    if (options.wait !== "none") await app.waitFor("id:list");
+    if (options.wait !== "none") await app.waitFor(options.wait ?? "id:list");
     return { app, stand: stand as StandInClient, opened, copied, checks, opens };
   }
   // SAFETY: `isBridge` returned false, so this stand-in is the plain one (it has `session`).
@@ -106,7 +106,7 @@ export async function openList(options: ListOptions = {}): Promise<Opened<StandI
       return Promise.resolve(options.copyOk === false ? "failed" : "written");
     },
   });
-  if (options.wait !== "none") await app.waitFor("id:list");
+  if (options.wait !== "none") await app.waitFor(options.wait ?? "id:list");
   return { app, stand: plain, opened, copied, checks, opens };
 }
 

@@ -6,8 +6,13 @@
 import { expect, test } from "nsh/test";
 
 import { BOARD_STORAGE } from "../boards/boards-driver";
-import { inAll, openFind, rowNames, selected, typeFind, type ListApp } from "../find/test-driver";
-import { openList } from "../issues/test-driver";
+import { openFind, rowNames, selected, typeFind, type ListApp } from "../find/test-driver";
+import { createStandInClient, type StandInClient } from "../issues/bridge-client";
+import { openList as openListDriver, type ListOptions } from "../issues/test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandInClient() });
+const inAll = () => openList({ storage: { "issues.view": "all", "issues.layout.all": "tree" } });
 
 /** Opens Settings and changes the period, so that leaving would lose something. */
 async function unsaved(app: ListApp) {

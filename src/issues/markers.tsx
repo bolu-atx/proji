@@ -43,7 +43,8 @@ export interface MarkerRow {
 
 /** The markers of a row, right-aligned in a fixed-width slot so that they line up from row to row
  * next to the labels and the date. Nothing shows for a row with no marker. Planning rows have no
- * labels or date after the markers, so they sit directly after the title with no reserved slot. */
+ * labels or date after the markers, so they sit directly after the title with no reserved slot.
+ * The blocking lane stays reserved in fixed slots, so it cannot move the blocked/unknown marker. */
 export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {
   const any = () => Boolean(props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
   return (
@@ -56,7 +57,11 @@ export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {
         <If when={props.row().blockedUnknown}>
           {(marker) => <Mark testID={`unknown:${props.row().id}`} icon="circle-question-mark" tone="warning" marker={marker()} />}
         </If>
-        <If when={props.row().blocking}>{(marker) => <Mark testID={`blocking:${props.row().id}`} icon="arrow-right-to-line" tone="warning" marker={marker()} />}</If>
+        <If when={props.fixedSlot !== false || props.row().blocking}>
+          <View class="shrink-0 flex-row justify-end" classList={{ "w-8": props.fixedSlot !== false }}>
+            <If when={props.row().blocking}>{(marker) => <Mark testID={`blocking:${props.row().id}`} icon="arrow-right-to-line" tone="warning" marker={marker()} />}</If>
+          </View>
+        </If>
       </View>
     </If>
   );
