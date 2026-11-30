@@ -35,10 +35,19 @@ pub struct ViewData {
     pub parent_unavailable: HashSet<String>,
     /// The other ends of the links that are not issues of the board's own read, with the best copy.
     pub ends: Vec<EndData>,
+    /// The open changes of the current site and account (`crate::overlay`), read AFTER the board.
+    /// They are words and the assignee filter only: the lanes, limits and totals ignore them.
+    pub overlay: Option<crate::overlay::Overlay>,
 }
 
-/// Reads one board in one transaction.
+/// Reads one board in one transaction, then the open changes. Never writes.
 pub fn read_view(store: &Store, board: u32) -> Result<ViewData, StoreError> {
+    let mut data = read_board(store, board)?;
+    data.overlay = crate::overlay::Overlay::for_store(store);
+    Ok(data)
+}
+
+fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
     store.read(|tx| {
         let raw = read::read_in(tx, board)?;
         if !raw.found {
@@ -46,6 +55,7 @@ pub fn read_view(store: &Store, board: u32) -> Result<ViewData, StoreError> {
                 raw,
                 parent_unavailable: HashSet::new(),
                 ends: Vec::new(),
+                overlay: None,
             });
         }
         let parent_unavailable = unavailable_parents(tx, &raw)?;
@@ -54,6 +64,7 @@ pub fn read_view(store: &Store, board: u32) -> Result<ViewData, StoreError> {
             raw,
             parent_unavailable,
             ends,
+            overlay: None,
         })
     })
 }

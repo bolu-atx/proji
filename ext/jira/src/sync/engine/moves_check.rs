@@ -67,6 +67,7 @@ fn answer_of(local_id: &str, issue_id: &str, counts: &Counts) -> WriteAnswer {
         "The check could not tell. Look at the board in Jira, or close the issues."
     };
     WriteAnswer {
+        question: None,
         kind,
         local_id: Some(local_id.to_owned()),
         issue_id: issue_id.to_owned(),

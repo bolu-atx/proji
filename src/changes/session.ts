@@ -1,0 +1,28 @@
+// What the screens for changes to Jira need from a `Session` (stories 8.1 to 8.3). They are members of the
+// session, not of a module, so a test that replaces `Library.open` replaces all of them and none can reach a
+// real file or a Jira site. Every rule, check and sentence is Rust's (`ext/jira/src/writes_view.rs`,
+// `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls. Written, not run.
+
+import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, PeoplePage, WriteAnswer } from "jira";
+
+/** The members of `Session` that the change screens call. */
+export interface ChangesSession {
+  /** Rust keeps ONE listener for each session: call it once (`changes-state.ts` does, in one place). */
+  onChanges(listener: (value: ChangesEvent) => void): () => void;
+  /** Whether changes can be made here (a local test server). Read only. It decides nothing about sending. */
+  changesAvailable(): ChangesAvailable;
+  /** The changes of one issue, or (empty ID) every open one. No network. */
+  readChanges(issueId: string): Promise<ChangesRead>;
+  allowedStatusChanges(issueId: string): Promise<AllowedChanges>;
+  changeStatus(issueId: string, list: number, changeId: string): Promise<WriteAnswer>;
+  searchPeople(issueId: string, query: string, startAt: number): Promise<PeoplePage>;
+  assignIssue(issueId: string, accountId: string): Promise<WriteAnswer>;
+  assignToMe(issueId: string): Promise<WriteAnswer>;
+  unassignIssue(issueId: string): Promise<WriteAnswer>;
+  saveDraft(issueId: string, text: string, editNo: number): Promise<DraftSaved>;
+  readDraft(issueId: string): Promise<DraftRead>;
+  postComment(issueId: string, acceptUnchecked: boolean, acceptRepost: boolean): Promise<WriteAnswer>;
+  checkChange(localId: string): Promise<WriteAnswer>;
+  closeUnclearChange(localId: string, warningAccepted: boolean): Promise<WriteAnswer>;
+  dismissChangeMessage(localId: string): Promise<boolean>;
+}

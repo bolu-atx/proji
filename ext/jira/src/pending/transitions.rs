@@ -173,7 +173,10 @@ pub fn close_unclear(
     warning_accepted: bool,
 ) -> Result<PendingChange, PendingError> {
     if !warning_accepted {
-        return Err(PendingError::new(words::close_needs_warning()));
+        return Err(PendingError::with_reason(
+            words::close_needs_warning(),
+            super::RefuseReason::CloseWarning,
+        ));
     }
     edit(change, parts, |_, part| {
         (part.state == PendingState::Unclear).then_some(Part {
@@ -193,7 +196,10 @@ pub fn close_all_unclear(
     warning_accepted: bool,
 ) -> Result<PendingChange, PendingError> {
     if !warning_accepted {
-        return Err(PendingError::new(words::close_needs_warning()));
+        return Err(PendingError::with_reason(
+            words::close_needs_warning(),
+            super::RefuseReason::CloseWarning,
+        ));
     }
     if !change
         .parts()
@@ -433,6 +439,7 @@ mod tests {
         // The step for a range refuses, because one part in the range is not unclear.
         assert!(close_unclear(&settled, 0..3, true).is_err());
         let refused = close_all_unclear(&settled, false).unwrap_err();
+        assert_eq!(refused.reason, crate::pending::RefuseReason::CloseWarning);
         assert_eq!(refused.title, words::close_needs_warning().title);
         let closed = close_all_unclear(&settled, true).unwrap();
         let states: Vec<_> = closed.parts().iter().map(|part| part.state).collect();

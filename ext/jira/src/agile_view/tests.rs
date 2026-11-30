@@ -163,6 +163,7 @@ fn data(
         },
         parent_unavailable: HashSet::new(),
         ends: Vec::new(),
+        overlay: None,
     }
 }
 
@@ -675,4 +676,85 @@ fn no_text_of_a_read_holds_a_token_an_email_or_a_url() {
     for bad in ["@", "token", "http", "Bearer"] {
         assert!(!text.contains(bad), "{bad} in {text}");
     }
+}
+
+fn open_changes() -> crate::overlay::Overlay {
+    use crate::overlay::{AssigneeOver, Overlay, StatusOver};
+    let mut table = Overlay::default();
+    table.status.insert(
+        "1".to_owned(),
+        StatusOver {
+            name: Some("Status 3".to_owned()),
+            category: Some("done".to_owned()),
+            label: "pending",
+        },
+    );
+    table.assignee.insert(
+        "1".to_owned(),
+        AssigneeOver {
+            account: Some("acc-2".to_owned()),
+            name: Some("Bo".to_owned()),
+            label: "unclear",
+        },
+    );
+    table
+}
+
+#[test]
+fn a_card_with_a_pending_status_says_so_and_stays_in_its_lane() {
+    let d = data(
+        &["1", "2"],
+        &[],
+        &[],
+        vec![
+            issue("1", IssueSource::Synced, "1", "new"),
+            issue("2", IssueSource::Synced, "1", "new"),
+        ],
+    );
+    let mut with = d.clone();
+    with.overlay = Some(open_changes());
+    let before = sprint::build(&d, &sprint_query(), &times(0), &shown(), 1);
+    let after = sprint::build(&with, &sprint_query(), &times(0), &shown(), 1);
+    // Lanes, counts, limit warnings and the header come from synced values: nothing moved.
+    for (a, b) in before.read.lanes.iter().zip(&after.read.lanes) {
+        assert_eq!(a.cards, b.cards);
+        assert_eq!(a.count_text, b.count_text);
+        assert_eq!(a.warning, b.warning);
+    }
+    assert_eq!(before.read.header, after.read.header);
+    let card = after.card("1", after.day).expect("card");
+    assert_eq!(card.status, "Status 3 (pending)");
+    assert_eq!(card.assignee, "Bo (unclear)");
+    assert!(card.name.contains("Status: Status 3 (pending)"));
+    let other = after.card("2", after.day).expect("card");
+    assert_eq!(
+        other.status, "Status 1",
+        "an issue with no change is untouched"
+    );
+    assert_eq!(card.lane, before.card("1", before.day).expect("card").lane);
+}
+
+#[test]
+fn a_planning_row_says_pending_and_the_assignee_filter_agrees_with_the_cards() {
+    let mut a = issue("1", IssueSource::Synced, "1", "new");
+    a.assignee_account_id = Some("acc-1".to_owned());
+    a.assignee_name = Some("Ada".to_owned());
+    let mut d = data(
+        &["1", "2"],
+        &[],
+        &[],
+        vec![a, issue("2", IssueSource::Synced, "1", "new")],
+    );
+    d.overlay = Some(open_changes());
+    let p = plan(&d, &planning_query());
+    assert_eq!(row(&p, "sprint:1/1").status, "Status 3 (pending)");
+    // The filter by the NEW person finds the row. The old person finds nothing.
+    let mut query = planning_query();
+    query.filters.assignees = vec!["user:acc-2".to_owned()];
+    let found = plan(&d, &query);
+    assert!(found.read.items.iter().any(|id| id == "sprint:1/1"));
+    assert!(!found.read.items.iter().any(|id| id == "sprint:1/2"));
+    query.filters.assignees = vec!["user:acc-1".to_owned()];
+    let old = plan(&d, &query);
+    assert!(!old.read.items.iter().any(|id| id == "sprint:1/1"));
 }

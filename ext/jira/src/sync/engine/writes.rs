@@ -38,15 +38,15 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::{
-    ChangeKind, CommentChange, Owner, PendingChange, PendingError, Words, mark_done, mark_not_sent,
-    mark_rejected, mark_sending, mark_unclear, refuse_if_open,
+    ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
+    mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
 use crate::store::{StoreError, name, read};
 use crate::sync::{SyncError, Where, lock};
 use crate::writes::{WriteClient, WriteOutcome, WriteResult};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 use super::Engine;
 use super::details::{Flow, Mode, on_blocking};
@@ -98,6 +98,7 @@ pub fn answer(
 ) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: local_id.map(str::to_owned),
         issue_id: issue_id.to_owned(),
         title: words.title.to_owned(),
@@ -111,6 +112,7 @@ pub fn answer(
 pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &str) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: title.to_owned(),
@@ -121,8 +123,14 @@ pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &s
 }
 
 fn refused(issue_id: &str, error: &PendingError) -> WriteAnswer {
+    // Only the one exact confirmation becomes a question. Everything else is a plain refusal.
+    let (kind, question) = match error.reason {
+        RefuseReason::Repost { .. } => (AnswerKind::NeedsConfirmation, Some(QuestionKind::Repost)),
+        _ => (AnswerKind::NotSent, None),
+    };
     WriteAnswer {
-        kind: AnswerKind::NotSent,
+        kind,
+        question,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: error.title.to_owned(),
@@ -183,6 +191,8 @@ impl Engine {
         }
         let outbox = Arc::new(outbox);
         self.prune_outbox(&outbox);
+        // What the screens show of the changes now, so the first check after this start can tell what changed.
+        self.seed_shown(&outbox);
         // Every reader of this store now shows the open changes (see `overlay.rs`).
         self.store
             .set_overlay(crate::overlay::source(outbox.clone(), self.db_name.clone()));
@@ -385,6 +395,13 @@ impl Engine {
             // the change is still done.
             let _ = self.refresh_details(issue_id, Mode::Explicit).await;
             self.changes_updated();
+            // This `Done` may still wait for a newer read (the refresh failed, or the clock went back). Record what
+            // the screens show, so that the next sync's check only tells them when it changes.
+            let (site, account) = (scope.site.clone(), scope.account.clone());
+            let loaded = on_outbox(&scope.outbox, move |outbox| outbox.load(&site, &account)).await;
+            if let Ok(loaded) = loaded {
+                self.remember_shown(&loaded);
+            }
         }
         answer
     }
@@ -536,6 +553,7 @@ impl Engine {
         }
         WriteAnswer {
             kind,
+            question: None,
             local_id: Some(local),
             issue_id,
             title: result.title.to_owned(),

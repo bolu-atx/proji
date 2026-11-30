@@ -41,6 +41,8 @@ export function AppLayout(props: {
   actions?: readonly Action[];
   /** The find window (stories 6.1 and 6.2): its actions and the window. It opens as a layer, like the palette. */
   find?: FindHost;
+  /** More dialogs over the window, such as the change screens (stories 8.1 to 8.3). They are layers: the caller gives their layer in `layer`. */
+  overlay?: (shortcuts: Shortcuts) => JSX.Element;
   /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
@@ -137,6 +139,7 @@ export function AppLayout(props: {
       </View>
       <PaletteHost actions={actions} layers={layers} shortcuts={shortcuts} />
       {props.find?.overlay(layers, shortcuts)}
+      {props.overlay?.(shortcuts)}
     </View>
   );
 }

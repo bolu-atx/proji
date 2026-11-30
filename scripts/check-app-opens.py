@@ -19,6 +19,10 @@ source:
      folder opens as its App.tsx) may appear only as the first argument of `openRealApp(`.
   4. The helper src/setup/open-app.ts has a `modules` option that names "Setup.check", "Library.open",
      "Views.issueUrl", "Onboarding.status", "Onboarding.open", openUrl and "Clipboard.writeText".
+  6. The same for the change members of the Session (stories 8.1 to 8.3: onChanges, changesAvailable, readChanges, ... dismissChangeMessage):
+     src/changes/stand-in.ts defines each one, imports no value from "jira", src/issues/stand-in.ts spreads it
+     (...changes.session) and src/start/library-gate.ts passes each one on. A test can never post a comment, change a
+     status or assign an issue through the real session.
   5. Settings (story 6.3) are members of the `Session` that `Library.open` gives. The stand-in session that
      the helper uses by default must answer every one of them without Rust, so a test can never run
      Disconnect, a save or a token check on real files: src/settings/sample-settings.ts defines each member and
@@ -99,6 +103,25 @@ SESSION_MEMBERS = (
 )
 
 
+CHANGE_MEMBERS = (
+    "onChanges",
+    "changesAvailable",
+    "readChanges",
+    "allowedStatusChanges",
+    "changeStatus",
+    "searchPeople",
+    "assignIssue",
+    "assignToMe",
+    "unassignIssue",
+    "saveDraft",
+    "readDraft",
+    "postComment",
+    "checkChange",
+    "closeUnclearChange",
+    "dismissChangeMessage",
+)
+
+
 def read(*parts: str) -> str:
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
         return handle.read()
@@ -117,6 +140,24 @@ def session_problems() -> list:
     for name in SESSION_MEMBERS:
         if not re.search(rf"\b{name}\s*[:(]", stand_in):
             problems.append(f"src/settings/sample-settings.ts: no stand-in for Session.{name}")
+        if f"session.{name}(" not in gate:
+            problems.append(f"src/start/library-gate.ts: Session.{name} is not passed on")
+    problems.extend(change_problems(gate))
+    return problems
+
+
+def change_problems(gate: str) -> list:
+    """Every change member of the Session has a stand-in that calls no Rust, and the gate passes it on."""
+    stand_in = read("src", "changes", "stand-in.ts")
+    problems = []
+    for line in stand_in.splitlines():
+        if re.match(r"""\s*import\s+(?!type\b)[^;]*from\s+["']jira["']""", line):
+            problems.append("src/changes/stand-in.ts: import only types from jira: a value import could reach Rust")
+    if "...changes.session" not in read("src", "issues", "stand-in.ts"):
+        problems.append("src/issues/stand-in.ts: the stand-in session must spread the change stand-in (...changes.session)")
+    for name in CHANGE_MEMBERS:
+        if not re.search(rf"\b{name}\s*[:(]", stand_in):
+            problems.append(f"src/changes/stand-in.ts: no stand-in for Session.{name}")
         if f"session.{name}(" not in gate:
             problems.append(f"src/start/library-gate.ts: Session.{name} is not passed on")
     return problems

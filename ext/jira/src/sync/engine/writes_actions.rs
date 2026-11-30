@@ -14,7 +14,7 @@ use crate::store::outbox::{DraftSave, Extra};
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
     AllowedChangeRow, AllowedChanges, AnswerKind, DraftRead, DraftSaved, PeoplePage, PersonRow,
-    WriteAnswer, say,
+    QuestionKind, WriteAnswer, say,
 };
 
 /// Who an assignment is for.
@@ -421,7 +421,7 @@ impl Engine {
                 edit_no: u32::try_from(current).unwrap_or(u32::MAX),
                 stale: true,
                 too_long: false,
-                text: None,
+                text: Some(sentence(say::draft_stale())),
             },
             Ok(DraftSave::TooLong) => DraftSaved {
                 issue_id,
@@ -499,13 +499,15 @@ impl Engine {
             Err(error) => {
                 self.read_failed_effects(error);
                 if !accept_unchecked {
-                    return answer(
+                    let mut unchecked = answer(
                         AnswerKind::NeedsConfirmation,
                         None,
                         &issue_id,
                         say::comments_unchecked(),
                         false,
                     );
+                    unchecked.question = Some(QuestionKind::Unchecked);
+                    return unchecked;
                 }
                 None
             }

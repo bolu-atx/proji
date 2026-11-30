@@ -203,16 +203,23 @@ impl Assembled {
                     .copied()
                     .unwrap_or(Estimate::Absent),
                 blockers: blocks[place].clone(),
+                status_note: None,
+                assignee_note: None,
             });
         }
-        Assembled {
+        let mut assembled = Assembled {
             settings,
             sprints,
             members,
             backlog,
             issues,
             assignee_ids,
+        };
+        // Open changes: words and the assignee filter only. Lanes, limits and totals keep synced values.
+        if let Some(overlay) = &data.overlay {
+            crate::agile::pending::apply(&mut assembled, overlay);
         }
+        assembled
     }
 }
 
