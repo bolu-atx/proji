@@ -12,7 +12,7 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, MoveAnswer, PlanItem, PlanningMoveKind, PlanningQuery, PlanningRead } from "jira";
 
-import { failure } from "../changes/menu-context";
+import { unknownResult } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDetails } from "../issues/details-state";
@@ -24,7 +24,7 @@ import { createScrollHooks } from "../issues/scroll-hooks";
 import { createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
-import { canClearMoveResult } from "./move-result";
+import { addMoveResult, canClearMoveResult, isUnclear } from "./move-result";
 import type { BoardChoice } from "./board-state";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -48,7 +48,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
    * each issue's words, until the person dismisses them. A `done` answer clears that board's entry,
    * unless an older banner is still about an unclear change, and only says its summary. A board
    * switch keeps it (the newest one for each board), and it shows only on its own board. */
-  const moveResults = signal<Record<number, MoveAnswer>>({});
+  const moveResults = signal<Record<number, readonly MoveAnswer[]>>({});
   /** One press sends at most one request: while a move runs, no second one starts. A signal, so
    * that every enabled check, button and palette row follows it (the keyboard, the mouse and the
    * palette then agree that the move actions are off). */
@@ -95,33 +95,27 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     const id = board();
     return id === null ? null : (moveErrors()[id] ?? null);
   };
-  /** The move result of the board on screen, or `null`. */
-  const moveResult = (): MoveAnswer | null => {
+  /** The move results of the board on screen, the newest first (`addMoveResult` has the rule). */
+  const results = (): readonly MoveAnswer[] => {
     const id = board();
-    return id === null ? null : (moveResults()[id] ?? null);
+    return id === null ? [] : (moveResults()[id] ?? []);
   };
-  /** A done move clears the board's result, unless an older move's banner is still about an
-   * unclear change: that one stays until the person dismisses it or its change is no longer
-   * unclear (its check, close and dismiss act on that change). When the open changes are not
-   * known, the banner stays too. */
+  /** A done move clears the board's results, except the ones that are unclear: each stays until
+   * the person dismisses it or its change is no longer unclear. When the open changes are not
+   * known, they stay too. */
   async function clearDoneMoveResult(id: number) {
-    const kept = untracked(moveResults)[id];
-    if (kept?.issues.some((one) => one.kind === "unclear")) {
-      const open = untracked(session);
-      if (!kept.localId || open === null || !(await canClearMoveResult(kept.localId, () => open.readChanges("")))) return;
-      // Dismissal, unmount or another result while the read ran wins over this old answer.
-      if (closed || untracked(moveResults)[id] !== kept) return;
+    setMoveResults(id, (kept) => kept.filter(isUnclear));
+    const open = untracked(session);
+    for (const old of untracked(moveResults)[id] ?? []) {
+      if (!old.localId || open === null || !(await canClearMoveResult(old.localId, () => open.readChanges("")))) continue;
+      if (closed) return;
+      // By the object: a newer result that came while the read ran stays.
+      setMoveResults(id, (kept) => kept.filter((one) => one !== old));
     }
-    setMoveResult(id, null);
   }
-  /** Keeps the newest result (or none) for one board; other boards keep theirs. */
-  function setMoveResult(id: number, answer: MoveAnswer | null) {
-    moveResults.update((all) => {
-      const next = { ...all };
-      if (answer === null) delete next[id];
-      else next[id] = answer;
-      return next;
-    });
+  /** Changes the results of one board; other boards keep theirs. */
+  function setMoveResults(id: number, change: (kept: readonly MoveAnswer[]) => readonly MoveAnswer[]) {
+    moveResults.update((all) => ({ ...all, [id]: change(all[id] ?? []) }));
   }
   /** The same for the thrown-error message. */
   function setMoveError(id: number, text: string | null) {
@@ -391,12 +385,11 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       // The answer shows at once: the refresh below can take seconds. When every issue moved, the
       // summary is enough. Otherwise the summary and each issue's words show in the results until
       // the person dismisses them; the change itself is found from any of its issues and from the
-      // list of open changes, by its local ID. A result replaces the older one of the SAME board.
+      // list of open changes, by its local ID.
       if (!closed) {
-        // A `done` answer clears the board's entry, unless that would hide an older move whose
-        // change is still unclear. Any other answer replaces the older one of the same board.
+        // No answer ever hides an older move of this board that is still unclear.
         if (answer.outcome === "done") await clearDoneMoveResult(sentBoard);
-        else setMoveResult(sentBoard, answer);
+        else setMoveResults(sentBoard, (kept) => addMoveResult(kept, answer));
         choice.say(answer.summary);
       }
       if (answer.outcome === "done" || answer.outcome === "partial") {
@@ -414,7 +407,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       // will not send it again, so there is nothing to offer. The message stays for its board
       // until the person dismisses it: no read clears it.
       if (!closed) {
-        const text = `${failure(error)}. The result is not known: the request may have reached Jira, and proji will not send it again.`;
+        const text = unknownResult(error);
         setMoveError(sentBoard, text);
         choice.say(text);
       }
@@ -459,18 +452,15 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     return rows.length > 0 && rows.every(isMoveRow) && candidateGroup() !== null && moveTargets().length > 0;
   };
 
-  /** The local change of this board's move result, or `null` (a refused move has none). */
-  const resultLocalId = (): string | null => moveResult()?.localId ?? null;
-  /** True when an issue of the move result is not known: its change can be checked or closed. */
-  const resultUncertain = (): boolean => (moveResult()?.issues ?? []).some((issue) => issue.kind === "unclear");
-  /** Whether the result's change can be checked or closed now: it exists and nothing works on it. */
-  const resultChangeReady = (): boolean => {
-    const id = resultLocalId();
+  /** Whether a result's change can be checked or closed now: it is unclear and nothing works on it. */
+  const resultReady = (result: MoveAnswer): boolean => {
     const changes = issues.changes();
-    return id !== null && changes !== null && resultUncertain() && !changes.busy().includes(id);
+    return result.localId != null && changes !== null && isUnclear(result) && !changes.busy().includes(result.localId);
   };
+  /** The result that the check and close actions act on: the first one on screen that can be. */
+  const readyResult = (): MoveAnswer | undefined => results().find(resultReady);
   /** A result to dismiss: the banner shows one for this board (also one with no change). */
-  const canResultDismiss = (): boolean => moveResult() !== null;
+  const canResultDismiss = (): boolean => results().length > 0;
 
   /** Where an issue's row is among the rows that show now: its item ID, or `null`. */
   const locate = (issue: string): string | null => stepRequest("locate", issue)?.select ?? null;
@@ -646,30 +636,23 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       if (id !== null) setMoveError(id, null);
       focus.main();
     },
-    /** Dismisses the move results of this board. Only this does: no read clears them. */
-    dismissMoveResult() {
+    /** Checks a result's change again, by its local ID. A button gives its own result. For the action:
+     * the first result on screen that can be checked. */
+    resultCheck(result = untracked(readyResult)) {
+      if (result?.localId != null) issues.changes()?.controls.check(result.localId);
+    },
+    /** The same for closing without checking: Rust's warning and a yes, never skipped. */
+    resultClose(result = untracked(readyResult)) {
+      if (result?.localId != null) issues.changes()?.controls.askClose(result.localId);
+    },
+    /** Dismisses a result and the message of its change (for the action: the first on screen). Only this and a
+     * settled change remove an unclear result: no read does. */
+    resultDismiss(result = untracked(results)[0]) {
       const id = untracked(board);
-      if (id !== null) setMoveResult(id, null);
+      if (id === null || result === undefined) return;
+      if (result.localId != null) issues.changes()?.controls.dismiss(result.localId);
+      setMoveResults(id, (kept) => kept.filter((one) => one !== result));
       focus.main();
-    },
-    /** Checks the move result's change again (via the existing change actions, by its local ID). */
-    resultCheck() {
-      const id = untracked(resultLocalId);
-      const changes = issues.changes();
-      if (id !== null && changes !== null) changes.controls.check(id);
-    },
-    /** Closes the move result's change without checking: Rust's warning and a yes, never skipped. */
-    resultClose() {
-      const id = untracked(resultLocalId);
-      const changes = issues.changes();
-      if (id !== null && changes !== null) changes.controls.askClose(id);
-    },
-    /** Dismisses the move result, and the message of its change (the same as the banner's button). */
-    resultDismiss() {
-      const id = untracked(resultLocalId);
-      const changes = issues.changes();
-      if (id !== null && changes !== null) changes.controls.dismiss(id);
-      controls.dismissMoveResult();
     },
     /** The epic of the sidebar: filters by it (a second press removes it). `null` is "All epics". */
     chooseEpic(filter: string | null) {
@@ -700,12 +683,11 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     /** Whether moves are locked (a move is being sent, or waits for a newer read). */
     movesLocked: () => moving(),
     canMoveTo,
-    /** The move result's change, for the banner's check, close and dismiss actions. */
-    resultLocalId,
-    /** True when an issue of the move result is not known: the banner shows check and close. */
-    resultUncertain,
-    canResultCheck: resultChangeReady,
-    canResultClose: resultChangeReady,
+    /** The move results of this board, the newest first, until the person dismisses them. */
+    results,
+    resultReady,
+    canResultCheck: () => readyResult() !== undefined,
+    canResultClose: () => readyResult() !== undefined,
     canResultDismiss,
     /** The other groups of this board, for "Move to…". */
     moveTargets,
@@ -713,9 +695,6 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     /** The thrown-error message, until the person dismisses it. */
     moveError: moveError as () => string | null,
     dismissMoveError: () => controls.dismissMoveError(),
-    /** The last move answer that was not all done, until the person dismisses it. */
-    moveResult: moveResult as () => MoveAnswer | null,
-    dismissMoveResult: () => controls.dismissMoveResult(),
     itemOf,
     select,
     /** Opens or closes a group by its arrow, and moves the focus to the list. */

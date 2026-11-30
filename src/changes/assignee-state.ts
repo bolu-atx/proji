@@ -13,7 +13,8 @@
 import { batch, signal, untracked } from "nsh";
 import type { PersonRow, WriteAnswer } from "jira";
 
-import { failure, type MenuContext, NOT_OPEN, type Subject } from "./menu-context";
+import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
+import type { ChangesSession } from "./session";
 
 /** The fixed rows that come before the people. */
 export const ME = "me";
@@ -31,7 +32,8 @@ export function createAssigneeMenu(ctx: MenuContext) {
   const unavailable = signal(false);
   const result = signal<WriteAnswer | null>(null);
   const choosing = signal(false);
-  let seq = 0; // counts opens, searches and pages: a late answer is dropped
+  let seq = 0; // counts opens, searches and pages: a late search answer is dropped
+  let opening = 0; // counts opens and closes only: typing during a send never makes its answer late
 
   async function search(id: string, wanted: string, startAt: number) {
     const session = ctx.session();
@@ -76,6 +78,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
 
   function open(target: Subject) {
     seq++;
+    opening++;
     batch(() => {
       subject.set(target);
       query.set("");
@@ -101,6 +104,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
 
   function closed() {
     seq++;
+    opening++;
     batch(() => {
       subject.set(null);
       people.set([]);
@@ -110,25 +114,30 @@ export function createAssigneeMenu(ctx: MenuContext) {
     });
   }
 
-  async function send(run: (id: string) => Promise<WriteAnswer>) {
+  async function send(run: (session: ChangesSession, id: string) => Promise<WriteAnswer>) {
     const target = untracked(subject);
     if (target === null || untracked(choosing) || untracked(unavailable)) return;
-    choosing.set(true);
-    const mine = seq;
-    let answer: WriteAnswer;
-    try {
-      answer = await run(target.id);
-    } catch (error) {
-      if (mine === seq) {
-        batch(() => {
-          choosing.set(false);
-          text.set(failure(error));
-        });
-      }
+    const session = ctx.session();
+    if (session === null) {
+      text.set(NOT_OPEN); // nothing was sent
       return;
     }
-    if (mine !== seq) {
-      ctx.answered(answer);
+    choosing.set(true);
+    const mine = opening;
+    let answer: WriteAnswer;
+    try {
+      answer = await run(session, target.id);
+    } catch (error) {
+      if (mine === opening) {
+        batch(() => {
+          choosing.set(false);
+          text.set(unknownResult(error));
+        });
+      } else ctx.say(unknownResult(error));
+      return;
+    }
+    if (mine !== opening) {
+      answeredLate(ctx, answer);
       return;
     }
     batch(() => {
@@ -174,13 +183,13 @@ export function createAssigneeMenu(ctx: MenuContext) {
       const target = untracked(subject);
       if (target !== null && !untracked(unavailable)) void search(target.id, untracked(query), 0);
     },
-    chooseMe: () => send((id) => ctx.session()?.assignToMe(id) ?? Promise.reject(new Error(NOT_OPEN))),
-    chooseNobody: () => send((id) => ctx.session()?.unassignIssue(id) ?? Promise.reject(new Error(NOT_OPEN))),
+    chooseMe: () => send((session, id) => session.assignToMe(id)),
+    chooseNobody: () => send((session, id) => session.unassignIssue(id)),
     /** Chooses a person of the list. Only an active person of the page that is on screen, and never while a search loads. */
     choosePerson(accountId: string) {
       const row = untracked(people).find((one) => one.accountId === accountId);
       if (row === undefined || !row.selectable || untracked(loading)) return Promise.resolve();
-      return send((id) => ctx.session()?.assignIssue(id, accountId) ?? Promise.reject(new Error(NOT_OPEN)));
+      return send((session, id) => session.assignIssue(id, accountId));
     },
   };
 }

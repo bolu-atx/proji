@@ -274,3 +274,25 @@ test("a press on the backdrop of the column menu is ONE cancel: back to the colu
   await app.press("id:column-menu-backdrop");
   await app.waitUntil(() => !app.shows("id:column-menu"));
 });
+
+test("an answer after the menu closed is always said, and an unclear one says where its change is", async () => {
+  for (const [kind, words] of [
+    ["unclear", "Not known whether it moved. Check it in Jira. “Show the open changes” has this change."],
+    ["rejected", "Not known whether it moved. Check it in Jira."],
+    ["notSent", "Not known whether it moved. Check it in Jira."],
+  ] as const) {
+    const { app, stand } = await openSprint({ stand: createStandIn({ scripts: { columnMoves: { kind: "build", name: "columnChanges" }, changeStatus: { kind: "hold" } } }) });
+    await app.keyboard.press("m");
+    await app.waitFor("id:column-columns");
+    await app.press("label:Move to Doing");
+    await app.waitFor("id:column-list");
+    await app.press("label:Start progress");
+    await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
+    await app.keyboard.press("escape");
+    await app.waitFor("id:column-columns");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:column-menu"));
+    await stand.release("changeStatus", { kind, issueId: "1", title: "Not known whether it moved", whatToDo: "Check it in Jira.", screenName: "Not known", unavailable: false, question: null, localId: kind === "notSent" ? null : "change-1" });
+    await app.waitUntil(() => app.texts().includes(words));
+  }
+});

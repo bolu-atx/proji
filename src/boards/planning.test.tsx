@@ -460,11 +460,11 @@ test("a move that is not all done shows each issue's words until dismissed, with
   await stand.bump();
   await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
   expect(app.shows("id:move-result")).toBe(true); // a new read never clears the results
-  await app.press("id:move-result-check");
+  await app.press("id:move-result-check:move-1");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "checkChange" && call.localId === "move-1"));
-  await app.press("id:move-result-close");
+  await app.press("id:move-result-close:move-1");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.localId === "move-1" && call.warningAccepted === false));
-  await app.press("id:move-result-dismiss");
+  await app.press("id:move-result-dismiss:move-1");
   await app.waitUntil(() => !app.shows("id:move-result"));
   expect(stand.changes.calls.some((call) => call.name === "dismissChangeMessage" && call.localId === "move-1")).toBe(true);
 });
@@ -633,7 +633,7 @@ test("a done move keeps an older unclear banner until it is dismissed or settled
   // The older unclear banner stays, still for move-1: its check runs on that change.
   await app.waitFor("id:move-result");
   expect(app.texts().some((text) => text.includes("Not known whether the issues moved"))).toBe(true);
-  await app.press("id:move-result-check");
+  await app.press("id:move-result-check:move-1");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "checkChange" && call.localId === "move-1"));
   // The first change settles elsewhere: the next done move clears the banner.
   await stand.openChanges([]);
@@ -646,4 +646,43 @@ test("a done move keeps an older unclear banner until it is dismissed or settled
   await app.keyboard.press("shift+down");
   await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 3);
   await app.waitUntil(() => !app.shows("id:move-result"));
+});
+
+test("a newer result never hides an older unclear one: each has its own check, close and dismiss", async () => {
+  const { app, stand } = await openPlanning({ stand: createStandIn({ scripts: { moveIssues: { kind: "build", name: "unclearMove" } } }) });
+  const moves = () => stand.changes.calls.filter((call) => call.name === "moveIssues").length;
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("shift+down");
+  await app.waitFor("id:move-result:move-1");
+  await stand.openChanges([change("move-1", "1", "move", "unclear")]);
+  await stand.bump();
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
+  await app.keyboard.press("j"); // sprint:1/2
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => moves() === 2);
+  await app.waitFor("id:move-result:move-2");
+  expect(app.shows("id:move-result:move-1")).toBe(true); // the older one stays
+  expect(app.layout("id:move-result:move-2")!.y).toBeLessThan(app.layout("id:move-result:move-1")!.y); // the newest is first
+  // A press acts on its own result. The palette acts on the first one that can be checked.
+  await app.press("id:move-result-check:move-1");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "checkChange").length === 1);
+  await viaPalette(app, "Check the move's change again");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "checkChange").length === 2);
+  expect(stand.changes.calls.flatMap((call) => (call.name === "checkChange" ? [call.localId] : []))).toEqual(["move-1", "move-2"]);
+  // A refused move has no change. It shows first, and hides neither.
+  await stand.bump();
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 3);
+  const refused = { outcome: "notSent", localId: null, summary: "Nothing was sent", title: "Nothing was sent", whatToDo: "Try again.", screenName: "Nothing was sent", issues: [], laterNotSent: false, requestsSent: 0, unavailable: false };
+  await stand.script("moveIssues", { kind: "answer", value: refused });
+  await app.keyboard.press("shift+up");
+  await app.waitUntil(() => moves() === 3);
+  await app.waitFor("id:move-result:none");
+  expect(app.shows("id:move-result:move-1") && app.shows("id:move-result:move-2")).toBe(true);
+  // Dismiss from the palette removes the first result only, and a press removes its own.
+  await viaPalette(app, "Dismiss the move result");
+  await app.waitUntil(() => !app.shows("id:move-result:none"));
+  expect(app.shows("id:move-result:move-1") && app.shows("id:move-result:move-2")).toBe(true);
+  await app.press("id:move-result-dismiss:move-1");
+  await app.waitUntil(() => !app.shows("id:move-result:move-1"));
+  expect(app.shows("id:move-result:move-2")).toBe(true);
 });

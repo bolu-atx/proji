@@ -13,7 +13,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { failure, type MenuContext, NOT_OPEN, type Subject } from "./menu-context";
+import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
 
 export type StatusPhase = "loading" | "ready" | "failed" | "unavailable";
 
@@ -111,10 +111,10 @@ export function createStatusMenu(ctx: MenuContext) {
       if (own === choice) choosing.set(false);
       if (mine === seq) {
         batch(() => {
-          text.set(failure(error));
+          text.set(unknownResult(error));
           phase.set("failed");
         });
-      }
+      } else ctx.say(unknownResult(error));
       return;
     }
     // The menu may have closed meanwhile, or another read (a reload) took its place. The change is real: the views
@@ -122,7 +122,7 @@ export function createStatusMenu(ctx: MenuContext) {
     // menu must never let a second press through in the menu that is open now.
     if (mine !== seq) {
       if (own === choice) choosing.set(false);
-      ctx.answered(answer);
+      answeredLate(ctx, answer);
       return;
     }
     batch(() => {

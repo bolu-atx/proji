@@ -22,7 +22,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { failure, NOT_OPEN, type MenuContext, type Subject } from "../changes/menu-context";
+import { answeredLate, failure, NOT_OPEN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
 
 export type ColumnPhase = "columns" | "loading" | "ready" | "failed" | "unavailable";
 
@@ -178,7 +178,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       answer = await session.changeStatus(target.id, now.list, changeId);
     } catch (error) {
       // The error may come after the request was sent: the result is not known.
-      const words = `${failure(error)}. The result is not known: the request may have reached Jira, and proji will not send it again.`;
+      const words = unknownResult(error);
       choosing.set(false);
       if (mine === seq) {
         batch(() => {
@@ -193,7 +193,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     // in the menu that is open now.
     if (mine !== seq) {
       choosing.set(false);
-      ctx.answered(answer);
+      answeredLate(ctx, answer);
       return;
     }
     batch(() => {
