@@ -157,6 +157,7 @@ export function FilterMenu(props: { issues: FilterHost; shortcuts: Shortcuts }) 
           label="Filter by"
           items={typeItems()}
           marks="none"
+          autoFocus
           ref={(ref) => {
             typesRef = ref;
           }}

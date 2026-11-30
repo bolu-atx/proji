@@ -285,9 +285,11 @@ is sent at once, one label each time.
 and column menus send nothing more until they are opened again (also when the answer comes late), and say so. NSH puts the highlight back on the first
 row, so a second `Return` would otherwise choose another change (`second-return.test.tsx`).
 
-**Focus in a list with no search field.** `ChoiceList` gives such a list the focus itself when `autoFocus` is set:
-NSH's `Command` only focuses a search field. Without it the arrows and `Return` do nothing in the status, column,
-move, board and project menus (`menu-keyboard.test.tsx`; not checked by a person in a real window).
+**Focus in a list with no search field.** `ChoiceList` gives such a list the focus itself when `autoFocus` is set,
+one frame after it appears: NSH's `Command` only focuses a search field, and in a real window a dialog or popup takes
+the focus on its first frame. Without this, the arrows and `Return` do nothing in the status, column, move, board,
+project and filter menus. Headless tests cannot see the frame: run `native/menu-keyboard.test.tsx` after a change
+to a menu's focus. No person has checked it by hand.
 
 ## The layer of the sort and filter menus (story 4.3)
 
