@@ -123,6 +123,7 @@ mod tests {
             epic: String::new(),
             points: None,
             assignee: String::new(),
+            move_note: None,
             lane: 0,
             place: 0,
             next: None,

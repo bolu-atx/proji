@@ -1,9 +1,13 @@
-//! The ONE function that puts open changes on top of synced values (story 8.1 to 8.3, rule 7).
+//! The ONE function that puts open changes on top of synced values (story 8.1 to 8.3, rule 7,
+//! plus story 8.4 moves for boards only).
 //! Every reader that shows a status or an assignee calls [`Overlay::for_store`] and applies the
 //! result: the list, tree, status groups, filters and choices, counts (`views::load`), the
 //! timeline, `readIssues`, the relationships and the details pane. `pending::show` decides, per
 //! change, what shows (`shown_status`, `shown_assignee`). This module only collects the changes
 //! of the current site and account and keeps a plain table.
+//! Moves are collected as raw per-issue entries (`moves`); only Planning and Sprint read them
+//! (through `ViewData::overlay` and `agile::pending::apply`), so the list, quick find and the
+//! timeline never change for a move.
 //!
 //! Rules (each has a test):
 //!
@@ -32,7 +36,7 @@ use std::sync::Arc;
 
 use rusqlite::OptionalExtension;
 
-use crate::pending::{PendingState, ShowFlag, shown_assignee, shown_status};
+use crate::pending::{ChangeKind, PendingState, ShowFlag, shown_assignee, shown_status};
 use crate::relations::read::Known;
 use crate::store::outbox::{Loaded, Outbox, Row};
 use crate::store::read::{IssueRow, LinkEnd};
@@ -66,6 +70,31 @@ pub struct AssigneeOver {
     pub label: &'static str,
 }
 
+/// One issue of one move change, as the board views need it. The final words need the board's
+/// sprint names, so this keeps the raw place and times: `agile::pending` makes the sentence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveOver {
+    /// The board ID text of the move (`MoveChange.board`).
+    pub board: String,
+    /// Where the issue goes: `backlog` or `sprint-<ID>`.
+    pub to_place: String,
+    /// Where the issue was: one place per issue, in the move's order.
+    pub from_place: String,
+    /// The state of this issue's part.
+    pub state: PendingState,
+    /// When the request ended, seconds. `None` on an `Unclear` part means no check can prove it.
+    pub request_ended: Option<i64>,
+    /// Reads that started at or after this are newer than the change. Set for `Done`.
+    pub fresh_from: Option<i64>,
+    /// The short reason when the part ended without moving, if not dismissed.
+    pub message: Option<String>,
+    /// True once a person dismissed the message.
+    pub dismissed: bool,
+    /// The order of the change among the loaded rows: oldest first. The newest entry wins, except
+    /// that an unclear entry is never hidden by a newer pending one.
+    pub seq: usize,
+}
+
 /// What the open changes put on the issues. Empty when there is nothing to show.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Overlay {
@@ -75,6 +104,9 @@ pub struct Overlay {
     pub assignee: HashMap<String, AssigneeOver>,
     /// The words for each issue that has a change that shows or a message that stays.
     pub notes: HashMap<String, String>,
+    /// Move entries by issue ID, oldest change first. Boards read only this; the list, quick
+    /// find and the timeline never read it, so their order cannot change for a move.
+    pub moves: HashMap<String, Vec<MoveOver>>,
 }
 
 /// Seconds since 1970 of a saved `YYYY-MM-DDTHH:MM:SSZ`, or `None`.
@@ -100,9 +132,55 @@ pub fn read_started(store: &Store, issue_id: &str) -> Option<i64> {
     secs(&text?)
 }
 
+/// When the board read that gave THIS board its saved data started: `boards.synced_at`, the UTC
+/// stamp saved by `store/boards/data.rs` from the stamp taken before the reads
+/// (`sync/engine/boards.rs` `board_one`). `None` when the board has no saved data or the stamp
+/// cannot be read: the safe side is to keep showing.
+pub fn board_started(store: &Store, board: u64) -> Option<i64> {
+    let board = i64::try_from(board).ok()?;
+    let text: Option<String> = store
+        .read(|tx| {
+            Ok(tx
+                .query_row(
+                    "SELECT synced_at FROM boards WHERE id = ?1",
+                    [board],
+                    |row| row.get(0),
+                )
+                .optional()?)
+        })
+        .ok()?;
+    secs(&text?)
+}
+
+/// True while a `Done` part must keep showing on a board: the board's saved read started before
+/// the part's `fresh_from`. A missing or unreadable stamp, or no `fresh_from`, keeps the words.
+/// A failed or partial read never moves `synced_at`, and another board's read writes another
+/// row, so neither can end the words.
+pub fn move_still_showing(board_started: Option<i64>, fresh_from: Option<i64>) -> bool {
+    match (board_started, fresh_from) {
+        (Some(started), Some(fresh)) => started < fresh,
+        _ => true,
+    }
+}
+
 /// True while a `Done` change must keep showing: the issue is saved, and no read newer than the
 /// change is saved yet. An issue that is not saved shows nothing, so its old change may go.
+/// For a move the board's `synced_at` decides, never the issue row: a move is kept until the
+/// board that it belongs to reads again after it.
 pub fn needed_for_display(store: &Store, row: &Row) -> bool {
+    if let ChangeKind::Move(moved) = row.change.kind() {
+        let Ok(board) = moved.board.parse::<u64>() else {
+            return row
+                .change
+                .parts()
+                .iter()
+                .any(|part| part.state == PendingState::Done && part.fresh_from.is_some());
+        };
+        let started = board_started(store, board);
+        return row.change.parts().iter().any(|part| {
+            part.state == PendingState::Done && move_still_showing(started, part.fresh_from)
+        });
+    }
     row.change.parts().iter().any(|part| {
         part.state == PendingState::Done
             && part.fresh_from.is_some_and(|fresh| {
@@ -191,12 +269,55 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
             }
         }
     }
+    for (seq, row) in loaded.rows.iter().enumerate() {
+        if let ChangeKind::Move(moved) = row.change.kind() {
+            // A move row that cannot be read is already in `unreadable` below: its issues are not
+            // known, so it gives no per-issue words and never hides the board.
+            let board = moved.board.clone();
+            for (index, issue) in moved.issues.iter().enumerate() {
+                let Some(part) = row.change.parts().get(index) else {
+                    continue;
+                };
+                let message = row
+                    .message
+                    .as_ref()
+                    .filter(|_| !row.dismissed)
+                    .map(|message| message.title.clone());
+                table
+                    .moves
+                    .entry(issue.clone())
+                    .or_default()
+                    .push(MoveOver {
+                        board: board.clone(),
+                        to_place: moved.to_place.clone(),
+                        from_place: moved
+                            .from_place
+                            .get(index)
+                            .cloned()
+                            .unwrap_or_else(|| moved.to_place.clone()),
+                        state: part.state,
+                        request_ended: part.request_ended,
+                        fresh_from: part.fresh_from,
+                        message,
+                        dismissed: row.dismissed,
+                        seq,
+                    });
+            }
+        }
+    }
     for lost in &loaded.unreadable {
-        add_note(
-            &mut table.notes,
-            &lost.issue_id,
-            "A saved change for this issue cannot be read. It is kept and never sent.".to_owned(),
-        );
+        // An unreadable move names only its first issue but may hold any issue (the row stores only
+        // the first), so it gives no per-issue words anywhere: not on boards, and not on the list
+        // either. The board keeps showing synced places. Sending is still refused elsewhere
+        // (`pending::moves` guards and `refuse_if_open`).
+        if lost.field != "move" {
+            add_note(
+                &mut table.notes,
+                &lost.issue_id,
+                "A saved change for this issue cannot be read. It is kept and never sent."
+                    .to_owned(),
+            );
+        }
     }
     table
 }
@@ -211,7 +332,10 @@ impl Overlay {
 
     /// True if nothing changes.
     pub fn is_empty(&self) -> bool {
-        self.status.is_empty() && self.assignee.is_empty() && self.notes.is_empty()
+        self.status.is_empty()
+            && self.assignee.is_empty()
+            && self.notes.is_empty()
+            && self.moves.is_empty()
     }
 
     /// The status to show for an issue: name and category. A pending or unclear change that leads
@@ -303,6 +427,134 @@ impl Overlay {
                 &mut known.status_category,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pending::change::fixtures::*;
+    use crate::pending::groups::IssueResult;
+    use crate::pending::{PendingChange, mark_sending, settle_group};
+    use crate::store::outbox::{Extra, Message, Unreadable};
+
+    fn row_of(change: PendingChange, message: Option<Message>) -> Row {
+        Row {
+            change,
+            extra: Extra::default(),
+            message,
+            dismissed: false,
+            created_at: 1,
+            finished_at: None,
+            auto_boot: None,
+            last_check_at: None,
+            draft_edit: None,
+        }
+    }
+
+    fn loaded(rows: Vec<Row>) -> Loaded {
+        Loaded {
+            rows,
+            unreadable: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_saved_move_collects_one_entry_per_issue_in_order() {
+        let change = moved("m", &["1", "2"], "sprint-3");
+        let table = build(&loaded(vec![row_of(change, None)]), &|_| None);
+        let first = &table.moves["1"];
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].to_place, "sprint-3");
+        assert_eq!(first[0].from_place, "backlog");
+        assert_eq!(first[0].state, PendingState::Saved);
+        assert_eq!(table.moves["2"][0].seq, 0);
+        assert!(table.status.is_empty() && table.assignee.is_empty());
+    }
+
+    #[test]
+    fn mixed_parts_keep_their_own_state_and_counts() {
+        let change = moved("m", &["1", "2"], "sprint-3");
+        let sending = mark_sending(&change, 0..2).unwrap();
+        let settled = settle_group(
+            &sending,
+            0..2,
+            &[IssueResult::Done, IssueResult::Rejected],
+            100,
+        )
+        .unwrap();
+        let table = build(&loaded(vec![row_of(settled, None)]), &|_| None);
+        assert_eq!(table.moves["1"][0].state, PendingState::Done);
+        assert_eq!(table.moves["2"][0].state, PendingState::Rejected);
+    }
+
+    #[test]
+    fn a_newer_change_for_one_issue_is_a_second_entry() {
+        let first = moved("a", &["1"], "sprint-3");
+        let second = moved("b", &["1"], "backlog");
+        let table = build(
+            &loaded(vec![row_of(first, None), row_of(second, None)]),
+            &|_| None,
+        );
+        let entries = &table.moves["1"];
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].seq, 1);
+        assert!(entries[0].seq < entries[1].seq);
+    }
+
+    #[test]
+    fn a_status_change_never_makes_a_move_entry() {
+        let change = status("s", "9", "1", "2");
+        let table = build(&loaded(vec![row_of(change, None)]), &|_| None);
+        assert!(table.moves.is_empty());
+        assert!(table.status.contains_key("9"));
+    }
+
+    #[test]
+    fn an_unreadable_move_gives_no_words_anywhere() {
+        let mut full = loaded(Vec::new());
+        full.unreadable.push(Unreadable {
+            local_id: "u".to_owned(),
+            issue_id: "1".to_owned(),
+            field: "move".to_owned(),
+        });
+        let table = build(&full, &|_| None);
+        assert!(table.moves.is_empty());
+        assert!(
+            table.notes.is_empty(),
+            "not even on the list: issues unknown"
+        );
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn an_unreadable_status_still_warns_on_the_list() {
+        let mut full = loaded(Vec::new());
+        full.unreadable.push(Unreadable {
+            local_id: "u".to_owned(),
+            issue_id: "1".to_owned(),
+            field: "status".to_owned(),
+        });
+        let table = build(&full, &|_| None);
+        assert!(!table.notes.is_empty());
+    }
+
+    #[test]
+    fn a_move_with_no_in_scope_rows_is_empty() {
+        let table = build(&loaded(Vec::new()), &|_| None);
+        assert!(table.is_empty());
+    }
+
+    #[test]
+    fn a_done_move_is_needed_while_no_board_read_is_newer() {
+        // Without a store this only checks the pure helper: a missing stamp keeps showing, an
+        // older read keeps showing, and the same second does not count as after.
+        assert!(move_still_showing(None, Some(200)));
+        assert!(move_still_showing(Some(100), Some(200)));
+        assert!(move_still_showing(Some(199), Some(200)));
+        assert!(!move_still_showing(Some(200), Some(200)));
+        assert!(!move_still_showing(Some(500), Some(200)));
+        assert!(move_still_showing(Some(500), None));
     }
 }
 

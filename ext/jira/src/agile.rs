@@ -142,6 +142,9 @@ pub struct AgileIssue {
     pub status_note: Option<String>,
     /// The same for an open change of the assignee. The assignee above is then the new person.
     pub assignee_note: Option<String>,
+    /// Words for an open move or rank of this issue, if any. The row or card stays in its synced
+    /// place: this is only words, and the order, counts, points, limits and totals ignore it.
+    pub move_note: Option<String>,
 }
 
 /// The parts of one board's configuration that these views use.

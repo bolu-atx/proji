@@ -83,6 +83,8 @@ pub struct Card {
     /// The assignee, `Unassigned` or `Assignee not known`. Empty for an issue
     /// that is not available.
     pub assignee: String,
+    /// The move words, if an open move shows on this card. The card stays in its synced lane.
+    pub move_note: Option<String>,
     /// The lane: a column's index, then the groups after the columns.
     pub lane: usize,
     /// The card's place in its lane.
@@ -106,6 +108,9 @@ pub struct ColumnView {
     pub index: usize,
     /// The column's name.
     pub name: String,
+    /// The status IDs of this column, for `columnMoves`. The lane keeps them so TSX can ask which
+    /// of its statuses this issue may move to.
+    pub status_ids: Vec<String>,
     /// The cards, in the sprint's order.
     pub cards: Vec<Card>,
     /// The number of cards that show.
@@ -285,6 +290,7 @@ impl SprintBoard {
             views.push(ColumnView {
                 index: at,
                 name: column.name.clone(),
+                status_ids: column.status_ids.clone(),
                 cards,
                 count,
                 total,
@@ -371,6 +377,7 @@ fn card(index: &Index, at: usize, issue: &AgileIssue) -> Card {
         epic,
         points,
         assignee: assignee.clone(),
+        move_note: issue.move_note.clone(),
         lane: 0,
         place: 0,
         next: None,
@@ -394,6 +401,7 @@ fn unavailable_card(id: &str) -> Card {
         epic: String::new(),
         points: None,
         assignee: String::new(),
+        move_note: None,
         lane: 0,
         place: 0,
         next: None,

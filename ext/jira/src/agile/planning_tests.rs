@@ -382,3 +382,69 @@ fn a_row_says_its_status_epic_and_points() {
     );
     assert_eq!(row.blocked, None);
 }
+
+#[test]
+fn a_closed_sprint_is_never_a_group_or_a_target() {
+    // Sprint 13 is closed but still holds issue 9: it must not show anywhere.
+    let input = plan_input(
+        settings(),
+        vec![active(16), closed(13)],
+        vec![vec!["1"], vec!["9"]],
+        &["4"],
+        vec![issue("1"), issue("4"), issue("9")],
+    );
+    let planning = Planning::build(input);
+    let ids: Vec<&str> = planning.groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ids, vec!["sprint:16", "backlog"]);
+    assert!(
+        !planning
+            .groups
+            .iter()
+            .flat_map(|g| &g.rows)
+            .any(|row| row.issue_id == "9"),
+        "a closed sprint's issues never show"
+    );
+}
+
+#[test]
+fn a_move_note_changes_no_order_count_or_points() {
+    let base = || {
+        plan_input(
+            settings(),
+            vec![active(16)],
+            vec![vec!["1", "2"]],
+            &["4"],
+            vec![issue("1"), issue("2"), issue("4")],
+        )
+    };
+    let plain = Planning::build(base());
+    let mut moved_issue = issue("1");
+    moved_issue.move_note = Some("Moving to Sprint 16 (pending)".to_owned());
+    let mut with_move = base();
+    with_move.issues = vec![moved_issue, issue("2"), issue("4")];
+    let moved = Planning::build(with_move);
+    assert_eq!(
+        plain.groups.iter().map(|g| &g.id).collect::<Vec<_>>(),
+        moved.groups.iter().map(|g| &g.id).collect::<Vec<_>>(),
+        "groups keep synced places"
+    );
+    for (left, right) in plain.groups.iter().zip(moved.groups.iter()) {
+        assert_eq!(left.total, right.total);
+        assert_eq!(left.count, right.count);
+        assert_eq!(left.count_text, right.count_text);
+        assert_eq!(left.points, right.points);
+        let order: Vec<&str> = left.rows.iter().map(|row| row.id.as_str()).collect();
+        let moved_order: Vec<&str> = right.rows.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(order, moved_order, "rows keep Jira's order");
+    }
+    let row = &moved.groups[0].rows[0];
+    assert_eq!(
+        row.move_note.as_deref(),
+        Some("Moving to Sprint 16 (pending)")
+    );
+    assert!(
+        row.name.contains("Moving to Sprint 16 (pending)."),
+        "screen reader name holds the same words: {}",
+        row.name
+    );
+}

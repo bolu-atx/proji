@@ -1000,9 +1000,10 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
 - **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
-  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. The status ID and the status category
-  stay the synced ones, so a card never changes lane for a pending, unclear or waiting status, and the lanes, limits, totals, points, epic progress and blocked states use synced values.
-  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee.
+  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. An open move or rank is only words too
+  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. The status ID and the status category
+  stay the synced ones, so a card never changes lane or group for a pending, unclear or waiting change, and the lanes, limits, totals, points, counts, epic progress and blocked states use synced values.
+  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee. Moves never reach quick find, the Issues view or the timeline.
 
 ### The outbox
 
@@ -1084,12 +1085,17 @@ too soon; "done" never depends on that wait.
 
 ### Display: one function, every reader (`overlay.rs`)
 
-`Overlay` is built from the open changes of the current site and account (`pending::show`). The engine sets it on
+`Overlay` is built from the open changes of the current site and account (`pending::show` for status and
+assignee, raw per-issue move entries for 8.4). The engine sets it on
 the issue `Store` (`Store::set_overlay`), so each reader calls it without a new parameter. A pending or unclear
 status keeps the SYNCED category when it leads to `done`: the issue is not hidden and no issue it blocks looks
 unblocked before Jira confirms. The blocked markers are always worked out from synced values. Rejected, not made
 and not sent changes show the synced value and keep their message until dismissed. Rows and the pane say
 "Pending" or "Unclear" in words (`ViewRow.warning` and `name`, the `Status` and `Assignee` properties).
+Move entries carry the board, the places and the part times; the board view (`agile::pending::apply`, with the
+board's sprint names and this board's `synced_at` from the same snapshot) turns them into words. A `Done` move
+shows until a read of THIS board that started after the part's request ended is saved; a failed or partial read
+never moves `synced_at`, and another board's read writes another row, so neither can end the words.
 
 | Reader | Uses the pending value? | How |
 | --- | --- | --- |
@@ -1099,8 +1105,8 @@ and not sent changes show the synced value and keep their message until dismisse
 | `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
 | Details pane (`Engine::read_details`) | status and assignee properties, with words | `apply_details` |
-| Quick find, remote search | not connected to the store yet (story 6): must call the overlay when it is | none |
-| Board readers (`store/boards`) | no: boards read `board_issues` (owned by story 7.1); a board save has its own `updated` guard | none |
+| Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
@@ -1185,7 +1191,19 @@ sends the chosen one, with the same checks. It is a read only.
 The outbox format gained one field for a move (`board` in `store/outbox/codec.rs`). A move row saved without
 it is not restored, and is kept and never sent; the app never wrote one, so no migration was added.
 
-**Not done:** the screens, what boards show for an open move, an end-to-end scenario, and running any of it.
+**What boards show for an open move (Rust half, written, not run).** Planning rows (`BoardRow.move_note`) and
+Sprint cards (`BoardCard.move_note`) carry the words, and the screen reader names hold the same string. The wire
+adds nothing else for TSX logic: each Planning group carries its exact `place` (`backlog` or `sprint-<ID>`) for
+`moveIssues`' `from_places` and `to_place` (every Planning group is active, future or backlog, so every group can
+be a target and none is closed), and each Sprint lane carries its `status_ids` for `columnMoves`. The existing
+`IssueMoveRequest` fields (`board`, `issues`, `from_places`, `to_place`, `before`, `after`) already say the rest:
+TSX takes the row's group `place` for each issue's `from_places`, the target group's `place` for `to_place`, and
+the neighbour issue IDs in the target list for `before`/`after`; for a column move TSX sends the issue with the
+lane's `status_ids` to `columnMoves` and runs the chosen entry with `changeStatus`.
+A `Done` move row is pruned like a `Done` status change (after a week, once `needed_for_display` is false for its
+board), and a terminal message lives until dismissed; nothing else drops an open move.
+
+**Not done:** the TSX menus, an end-to-end scenario, and running any of it.
 
 ## Reference code in ghit
 

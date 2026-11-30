@@ -177,6 +177,11 @@ pub enum ItemKind {
 pub struct BoardGroup {
     /// The group ID.
     pub id: String,
+    /// The place for `moveIssues`: `backlog` or `sprint-<ID>`. The group ID uses a colon
+    /// (`sprint:<ID>`); this is the exact place text, so TSX builds `from_places` and `to_place`
+    /// with no conversion. Every Planning group (active sprints, future sprints, the backlog) can
+    /// be a target: closed sprints are never groups.
+    pub place: String,
     /// What it is.
     pub kind: GroupWire,
     /// The sprint name, or `Backlog`.
@@ -216,7 +221,9 @@ pub struct BoardRow {
     pub points: Option<String>,
     /// True for an issue that is not saved.
     pub unavailable: bool,
-    /// The name a screen reader says.
+    /// The move words, if an open move shows on this row. The row stays in its synced group.
+    pub move_note: Option<String>,
+    /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
 }
 
@@ -396,6 +403,10 @@ pub struct BoardLane {
     pub kind: LaneKind,
     /// The group ID, or the column's number.
     pub id: String,
+    /// The status IDs of this lane, for `columnMoves`. Empty for the unmapped, unknown and
+    /// not-saved lanes, which hold no column: TSX sends these IDs with the issue to
+    /// `columnMoves`, which answers the allowed status changes into them.
+    pub status_ids: Vec<String>,
     /// The title.
     pub title: String,
     /// Why a group exists.
@@ -445,11 +456,13 @@ pub struct BoardCard {
     pub assignee: String,
     /// True for an issue that is not saved.
     pub unavailable: bool,
+    /// The move words, if an open move shows on this card. The card stays in its synced lane.
+    pub move_note: Option<String>,
     /// The lane number.
     pub lane: u32,
     /// The place in the lane.
     pub place: u32,
-    /// The name a screen reader says.
+    /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
 }
 

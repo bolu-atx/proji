@@ -74,8 +74,9 @@ pub(crate) fn assignee_of(issue: &AgileIssue) -> String {
     crate::agile::pending::assignee_words(issue, assignee_text(&issue.assignee))
 }
 
-/// The beginning of a row's or a card's accessible name: key, title, status,
-/// epic and points, each as a sentence.
+/// The beginning of a row's or a card's accessible name: key, title, status, the move words when
+/// an open move shows, epic and points, each as a sentence. The move words are the same string as
+/// the row's or card's `move_note`.
 fn base_name(issue: &AgileIssue, epic: &str, points: Option<&str>) -> String {
     let mut name = format!(
         "{}, {}. Status: {}.",
@@ -83,6 +84,9 @@ fn base_name(issue: &AgileIssue, epic: &str, points: Option<&str>) -> String {
         issue.title,
         status_text(issue)
     );
+    if let Some(note) = &issue.move_note {
+        name.push_str(&format!(" {note}."));
+    }
     if !epic.is_empty() {
         name.push_str(&format!(" {epic}."));
     }
@@ -173,6 +177,25 @@ mod tests {
         let built = Index::new(&settings, &issues, &time);
         assert_eq!(epic_title(&built, 0), UNKNOWN_EPIC);
         assert_eq!(epic_name(&built, 0), UNKNOWN_EPIC);
+    }
+
+    #[test]
+    fn a_move_note_is_in_the_row_and_the_card_name() {
+        let mut app = issue("1");
+        app.move_note = Some("Moving to Sprint 15 (pending)".to_owned());
+        let name = row_name(&app, NO_EPIC, None);
+        assert!(
+            name.contains("Moving to Sprint 15 (pending)."),
+            "row name holds the same words: {name}"
+        );
+        let card = card_name(&app, NO_EPIC, None, "Unassigned");
+        assert!(
+            card.contains("Moving to Sprint 15 (pending)."),
+            "card name holds the same words: {card}"
+        );
+        // Without a move there are no extra words.
+        let plain = issue("1");
+        assert!(!row_name(&plain, NO_EPIC, None).contains("(pending)"));
     }
 
     #[test]

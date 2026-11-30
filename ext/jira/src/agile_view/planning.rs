@@ -71,6 +71,14 @@ fn wire_kind(kind: GroupKind) -> GroupWire {
     }
 }
 
+/// The place text for `moveIssues` from a group ID: `backlog` stays, `sprint:<ID>` becomes
+/// `sprint-<ID>`. Planning shows only active sprints, future sprints and the backlog, so every
+/// group can be a target and none is closed.
+fn group_place(id: &str) -> String {
+    id.strip_prefix("sprint:")
+        .map_or_else(|| "backlog".to_owned(), |rest| format!("sprint-{rest}"))
+}
+
 fn empty_text(group: &PlanGroup) -> &'static str {
     if group.total == 0 {
         if group.kind == GroupKind::Backlog {
@@ -250,6 +258,7 @@ pub fn build(
                 issue_id: None,
                 group: Some(BoardGroup {
                     id: group.id.clone(),
+                    place: group_place(&group.id),
                     kind: wire_kind(group.kind),
                     title: group.title.clone(),
                     meta_text: group.meta_text.clone(),
@@ -308,6 +317,7 @@ pub fn build(
                         epic: row.epic.clone(),
                         points: row.points.clone(),
                         unavailable: row.unavailable,
+                        move_note: row.move_note.clone(),
                         name: row.name.clone(),
                     }),
                     text: None,
@@ -555,6 +565,21 @@ impl PreparedPlanning {
     /// The filter state, for tests.
     pub fn filter_info(&self) -> &FilterInfo {
         &self.read.filters
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_place;
+
+    #[test]
+    fn group_places_are_exact_move_places_and_never_closed() {
+        // Planning groups hold only active sprints, future sprints and the backlog, so every
+        // group can be a target and none is closed. The place text is what `moveIssues` sends as
+        // `from_places` and `to_place`: the group ID uses a colon, the place a dash.
+        assert_eq!(group_place("backlog"), "backlog");
+        assert_eq!(group_place("sprint:15"), "sprint-15");
+        assert_eq!(group_place("sprint:1"), "sprint-1");
     }
 }
 

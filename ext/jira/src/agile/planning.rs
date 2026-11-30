@@ -106,7 +106,9 @@ pub struct PlanRow {
     pub points: Option<String>,
     /// True when the issue is not saved.
     pub unavailable: bool,
-    /// The name a screen reader says.
+    /// The move words, if an open move shows on this row. The row stays in its synced group.
+    pub move_note: Option<String>,
+    /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
 }
 
@@ -349,6 +351,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
             epic: String::new(),
             points: None,
             unavailable: true,
+            move_note: None,
             name: NOT_AVAILABLE_NAME.to_owned(),
         };
     };
@@ -368,6 +371,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
         epic,
         points,
         unavailable: false,
+        move_note: issue.move_note.clone(),
         name: text::row_name(issue, &epic_name, points_name.as_deref()),
     }
 }
