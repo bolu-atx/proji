@@ -227,6 +227,13 @@ fn with_many_boards_only_the_wanted_ones_are_read_and_at_most_five_can_be_wanted
     assert_eq!(board_count(&w, "/configuration"), 6);
     assert_eq!(board_count(&w, "/board/10/configuration"), 1);
     assert_eq!(board_count(&w, "/board/11/configuration"), 2);
+    for id in 12..15 {
+        assert_eq!(
+            board_count(&w, &format!("/board/{id}/configuration")),
+            1,
+            "board {id} was due once, and not read again"
+        );
+    }
     assert_eq!(board_count(&w, "/board/16/"), 0);
 }
 

@@ -61,6 +61,16 @@ test("the last view is saved and shown at the next start, and a saved view that 
   expect(bad.app.shows("id:gantt-body")).toBe(true); // openGantt pressed Cmd+4 itself; a bad value did not stop it
 });
 
+test("the saved last view and the saved board choice open Planning of that board at the next start, with no key", async () => {
+  // Saving: `planning.test.tsx` ("choosing a board ... saves the choice", "g p and Cmd+2 ... the last view is remembered"). Restoring: `nsh test`
+  // gives each run its own Storage, so the start below reads the keys that the first run wrote, as a test can give them to `open`.
+  const { app } = await openList({ wait: "none", storage: { "boards.project": "APP", "boards.board.APP": "7", "app.view": "planning" } });
+  await app.waitFor("id:row:sprint:1");
+  expect(app.shows("id:gantt-body")).toBe(false);
+  expect(app.accessibility("id:rail:planning")?.selected).toBe(true);
+  expect(app.storage()["boards.board.APP"]).toBe("7");
+});
+
 test("each view keeps its own state, and the selected issue follows into the other view when it has it", async () => {
   const { app } = await openGantt({ storage: { "issues.view": "all", "issues.layout.all": "tree" } });
   await app.press("id:row:151");
