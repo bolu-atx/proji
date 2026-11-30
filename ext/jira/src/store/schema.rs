@@ -19,6 +19,7 @@ pub const MIGRATIONS: &[&str] = &[
     MIGRATION_3,
     MIGRATION_4,
     MIGRATION_5,
+    MIGRATION_6,
 ];
 
 /// The newest version this code knows.
@@ -392,3 +393,22 @@ pub fn migrate_with(conn: &mut Connection, migrations: &[&str]) -> Result<(), St
 pub fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     migrate_with(conn, MIGRATIONS)
 }
+
+// Story 7.4. `unknown_fields` says which saved values are not known, which is not the same as "none":
+// 1 the assignee, 2 the labels, 4 the due date. An older version saved "none" and "not given" the
+// same way, so an empty field of an old row is not known. The migration clears the scope of the last
+// full sync (`full_projects`): the next sync is a FULL one and reads them again. It removes no row.
+// `board_issues` has the column too, so that one SQL text saves both.
+const MIGRATION_6: &str = "
+ALTER TABLE issues ADD COLUMN unknown_fields INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE board_issues ADD COLUMN unknown_fields INTEGER NOT NULL DEFAULT 0;
+UPDATE issues SET unknown_fields =
+    (assignee_account_id IS NULL AND assignee_name IS NULL)
+    + 2 * (labels = '[]')
+    + 4 * (due_date IS NULL);
+UPDATE board_issues SET unknown_fields =
+    (assignee_account_id IS NULL AND assignee_name IS NULL)
+    + 2 * (labels = '[]')
+    + 4 * (due_date IS NULL);
+UPDATE sync_state SET full_projects = NULL;
+";

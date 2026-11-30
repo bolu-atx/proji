@@ -8,6 +8,7 @@
 
 use nsh_core::prelude::*;
 
+use crate::agile::fields::BoardFields;
 use crate::store::boards::read::BoardSummary;
 use crate::views::StatusKind;
 use crate::views::blocks::Marker;
@@ -203,6 +204,8 @@ pub struct BoardRow {
     pub id: String,
     /// The status name.
     pub status: String,
+    /// The assignee, due date and labels, shown if a person chose them.
+    pub fields: BoardFields,
     /// The status icon.
     pub status_kind: StatusKind,
     /// The key.
@@ -454,6 +457,8 @@ pub struct BoardCard {
     pub points: Option<String>,
     /// The assignee.
     pub assignee: String,
+    /// The assignee, due date and labels, shown if a person chose them.
+    pub fields: BoardFields,
     /// True for an issue that is not saved.
     pub unavailable: bool,
     /// The move words, if an open move shows on this card. The card stays in its synced lane.

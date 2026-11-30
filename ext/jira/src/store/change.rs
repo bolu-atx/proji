@@ -20,7 +20,7 @@ const TABLES: [(&str, &str); 5] = [
         "SELECT id, key, project_id, project_key, summary, status_name, status_category, type_id,
                 type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
                 assignee_name, created, updated, due_date, start_date, start_field, is_context,
-                priority_id, priority_name, fix_versions, status_id
+                priority_id, priority_name, fix_versions, status_id, unknown_fields
          FROM issues ORDER BY id",
     ),
     (

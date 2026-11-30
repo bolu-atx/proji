@@ -267,10 +267,13 @@ pub struct Issue {
     /// `issuelinks` field, which is not the same as no links. See [`Links`] for
     /// entries that could not be read.
     pub links: Field<Links>,
-    /// The labels.
+    /// The labels. Empty also when the reply did not give them: see `unknown`.
     pub labels: Vec<String>,
     /// The assignee, if any.
     pub assignee: Option<Person>,
+    /// Which of `labels` and `assignee` the reply did not give (bits of [`unknown`]). The due date
+    /// says that itself ([`DateField::Absent`]).
+    pub unknown: u8,
     /// When it was created, as UTC `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: Option<String>,
     /// When it last changed, as UTC `YYYY-MM-DDTHH:MM:SSZ`.
@@ -285,6 +288,34 @@ pub struct Issue {
     /// The fix versions. `Absent` and `Invalid` (also an array with one entry that cannot be read)
     /// keep what is saved. `Null` and an empty array clear it.
     pub versions: Field<Vec<Version>>,
+}
+
+/// The bits of `unknown_fields`: a field whose saved value is not known, which is not the same as
+/// "none". The store adds [`unknown::DUE`] itself.
+pub mod unknown {
+    /// The assignee.
+    pub const ASSIGNEE: u8 = 1;
+    /// The labels.
+    pub const LABELS: u8 = 2;
+    /// The due date.
+    pub const DUE: u8 = 4;
+}
+
+fn unknown_fields(fields: &Value) -> u8 {
+    let mut bits = 0;
+    if !fields
+        .get("assignee")
+        .is_some_and(|v| v.is_object() || v.is_null())
+    {
+        bits |= unknown::ASSIGNEE;
+    }
+    if !fields
+        .get("labels")
+        .is_some_and(|v| v.is_array() || v.is_null())
+    {
+        bits |= unknown::LABELS;
+    }
+    bits
 }
 
 /// Jira's `2024-05-01T10:00:00.000+0000` as the UTC RFC 3339 form. Text that
@@ -499,6 +530,7 @@ pub fn parse_issue(value: &Value, start_field: Option<&str>) -> Result<Issue, Ap
             .map(str::to_owned)
             .collect(),
         assignee: parse_person(fields.get("assignee")),
+        unknown: unknown_fields(fields),
         created: stamp("created"),
         updated: stamp("updated"),
         due: parse_date(fields, "duedate"),

@@ -180,6 +180,8 @@ pub struct BoardIssueRaw {
     pub member: bool,
     /// True if only the key, title, status and type are known (a parent that a child named).
     pub partial: bool,
+    /// The fields that are not known (bits of `issue::unknown`).
+    pub unknown_fields: u32,
     /// The project key.
     pub project_key: Option<String>,
     /// The title.
@@ -514,7 +516,7 @@ pub(super) fn lists(tx: &Transaction<'_>, board: i64) -> Result<Vec<ListRaw>, St
 
 const ISSUE_COLUMNS: &str = "id, key, project_key, summary, status_id, status_name,
     status_category, type_id, type_name, type_level, type_subtask, parent_id, labels,
-    assignee_account_id, assignee_name, created, updated, due_date, start_date";
+    assignee_account_id, assignee_name, created, updated, due_date, start_date, unknown_fields";
 
 fn issue_rows(
     tx: &Transaction<'_>,
@@ -536,7 +538,7 @@ fn issue_rows(
         let rows = statement
             .query_map([&list], |row| {
                 let labels: String = row.get(12)?;
-                let flag: i64 = row.get(20)?;
+                let flag: i64 = row.get(21)?;
                 let id: String = row.get(0)?;
                 Ok(BoardIssueRaw {
                     member: members.contains(&id),
@@ -547,7 +549,7 @@ fn issue_rows(
                     } else {
                         IssueSource::Synced
                     }),
-                    partial: row.get::<_, i64>(19)? == 1,
+                    partial: row.get::<_, i64>(20)? == 1,
                     project_key: row.get(2)?,
                     summary: row.get(3)?,
                     status_id: row.get(4)?,
@@ -565,6 +567,7 @@ fn issue_rows(
                     updated: row.get(16)?,
                     due_date: row.get(17)?,
                     start_date: row.get(18)?,
+                    unknown_fields: row.get(19)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

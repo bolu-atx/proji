@@ -94,6 +94,94 @@ fn an_issue_that_leaves_the_scope_but_a_board_needs_becomes_a_board_issue() {
     );
 }
 
+/// Story 7.4: what is not known stays not known when the issue becomes a board issue.
+#[test]
+fn a_moved_issue_keeps_which_of_its_fields_are_not_known() {
+    let (_dir, store) = store();
+    let mut value = json_issue("2", "APP-2");
+    let fields = value["fields"].as_object_mut().unwrap();
+    for name in ["assignee", "labels", "duedate"] {
+        fields.remove(name);
+    }
+    synced(&store, vec![issue("1", "APP-1"), parse(&value, None)]);
+    on_board(&store, vec![member("2", "APP-2")]);
+    commit(&store, &full(T2, vec![issue("1", "APP-1")], &["2"]));
+    assert_eq!(pool_ids(&store), ["2"]);
+    assert_eq!(
+        n(
+            &store,
+            "SELECT unknown_fields FROM board_issues WHERE id = '2'"
+        ),
+        7
+    );
+}
+
+/// Story 7.4: a parent that a child named has no assignee, labels or due date saved. A later reply
+/// that does not give the due date does not make it "no due date".
+#[test]
+fn a_parent_that_a_child_named_has_no_field_that_counts_as_none() {
+    let (_dir, store) = store();
+    on_board(
+        &store,
+        vec![entry(child("2", "APP-2", "5", "APP-5"), Estimate::Absent)],
+    );
+    let flags = "SELECT unknown_fields FROM board_issues WHERE id = '5'";
+    assert_eq!(n(&store, flags), 7);
+    let mut value = json_issue("5", "APP-5");
+    value["fields"].as_object_mut().unwrap().remove("duedate");
+    value["fields"]["assignee"] = Value::Null;
+    value["fields"]["labels"] = json!([]);
+    put(
+        &store,
+        &data(
+            1,
+            None,
+            vec![
+                entry(child("2", "APP-2", "5", "APP-5"), Estimate::Absent),
+                entry(parse(&value, None), Estimate::Absent),
+            ],
+            vec![],
+            T2,
+        ),
+    );
+    assert_eq!(n(&store, flags), 4, "only the due date");
+}
+
+/// A reply that does not give the labels, and one that says there are none. Nothing else differs.
+fn not_given_then_none() -> (Issue, Issue) {
+    let mut value = json_issue("901", "BRD-1");
+    value["fields"].as_object_mut().unwrap().remove("labels");
+    let not_given = parse(&value, None);
+    value["fields"]["labels"] = json!([]);
+    (not_given, parse(&value, None))
+}
+
+/// Story 7.4: screens word the two differently, so they must read again.
+#[test]
+fn the_revision_moves_if_only_what_is_known_changed_in_an_issue_sync() {
+    let (_dir, store) = store();
+    let (not_given, none) = not_given_then_none();
+    synced(&store, vec![none.clone()]);
+    assert!(!commit(&store, &delta(T2, vec![none.clone()])).changed);
+    assert!(commit(&store, &delta(T2, vec![not_given])).changed);
+    assert!(commit(&store, &delta(T2, vec![none])).changed);
+}
+
+#[test]
+fn the_revision_moves_if_only_what_is_known_changed_in_a_board_save() {
+    let (_dir, store) = store();
+    let (not_given, none) = not_given_then_none();
+    list_boards(&store, vec![scrum(1)]);
+    let save = |issue: &Issue| {
+        let member = entry(issue.clone(), Estimate::Absent);
+        put(&store, &data(1, None, vec![member], vec![], T1))
+    };
+    assert!(save(&not_given).changed);
+    assert!(!save(&not_given).changed);
+    assert!(save(&none).changed);
+    assert!(save(&not_given).changed);
+}
+
 #[test]
 fn an_issue_that_leaves_the_scope_and_no_board_needs_is_removed_as_before() {
     let (_dir, store) = store();

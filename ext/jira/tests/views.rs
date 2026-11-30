@@ -661,10 +661,17 @@ fn no_token_email_or_account_id_is_in_any_row() {
     );
     for layout in [Layout::Tree, Layout::Status] {
         for view in ["mine", "all", "project:1"] {
-            let text = format!("{:?}", read(&store, &query(view, layout)));
+            let mut shown = read(&store, &query(view, layout));
+            let text = format!("{shown:?}");
             assert!(!text.contains(common::FAKE_TOKEN));
             assert!(!text.contains(common::EMAIL));
             assert!(!text.contains(ME), "no account ID");
+            // The assignee column (story 7.4) is the one place for a person's name. Nowhere else.
+            for row in &mut shown.rows {
+                row.assignee_text.clear();
+                row.assignee_spoken.clear();
+            }
+            let text = format!("{shown:?}");
             assert!(
                 !text.contains("Test User") && !text.contains("Other Person"),
                 "no person's name"
@@ -685,11 +692,18 @@ fn dates_show_without_the_year_in_the_current_year_and_with_it_in_another() {
     let (_d, store) = new_store();
     let mut old = mk("2", "APP-2", 5);
     old.0["fields"]["created"] = json!("2025-11-28T10:00:00.000+0000");
-    save_all(&store, &[mk("1", "APP-1", 5), old], &[], &[]);
+    let mut none = mk("1", "APP-1", 5);
+    none.0["fields"]["duedate"] = json!(null);
+    save_all(&store, &[none, old], &[], &[]);
     let r = read(&store, &query("all", Layout::Status));
     assert_eq!(row(&r, "1").date_text, "Jan 5");
     assert_eq!(row(&r, "2").date_text, "Nov 28, 2025");
-    assert_eq!(row(&r, "1").due_text, "");
+    assert_eq!(row(&r, "1").due_text, "", "no due date");
+    assert_eq!(
+        row(&r, "2").due_text,
+        "Unknown",
+        "the reply had no due date field"
+    );
 }
 
 #[test]

@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use crate::agile::assemble::rank;
 use crate::agile_view::wire::IssueFacts;
+use crate::issue::unknown;
 use crate::store::boards::read::{BoardIssueRaw, IssueSource};
 use crate::views::text::{Ctx, date, status_kind};
 
@@ -60,9 +61,33 @@ impl Copies {
             parent_key,
             date_text: date(issue.created.as_deref(), ctx),
             updated_text: date(issue.updated.as_deref(), ctx),
-            due_text: date(issue.due_date.as_deref(), ctx),
-            labels_text: issue.labels.join(", "),
+            due_text: due(issue, ctx),
+            labels_text: labels(issue),
             note: (issue.source == IssueSource::Board).then(|| BOARD_ONLY.to_owned()),
         })
+    }
+}
+
+/// Whether a field is not known: the reply did not give it, or only a child named the issue.
+fn not_known(issue: &BoardIssueRaw, bit: u8) -> bool {
+    issue.partial || issue.unknown_fields & u32::from(bit) != 0
+}
+
+/// The due date: empty for none, `Unknown` if it is not known or cannot be read.
+fn due(issue: &BoardIssueRaw, ctx: &Ctx) -> String {
+    let day = date(issue.due_date.as_deref(), ctx);
+    if day.is_empty() && (issue.due_date.is_some() || not_known(issue, unknown::DUE)) {
+        "Unknown".to_owned()
+    } else {
+        day
+    }
+}
+
+/// The labels in one line: empty for none, `Unknown` if they are not known.
+fn labels(issue: &BoardIssueRaw) -> String {
+    if issue.labels.is_empty() && not_known(issue, unknown::LABELS) {
+        "Unknown".to_owned()
+    } else {
+        issue.labels.join(", ")
     }
 }

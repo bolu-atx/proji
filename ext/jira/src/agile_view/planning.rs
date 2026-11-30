@@ -312,6 +312,7 @@ pub fn build(
                             status_of.get(row.issue_id.as_str()).copied().flatten(),
                         ),
                         key: row.key.clone(),
+                        fields: row.fields.clone(),
                         title: row.title.clone(),
                         blocked: row.blocked.clone(),
                         blocked_unknown: row.blocked_unknown.clone(),

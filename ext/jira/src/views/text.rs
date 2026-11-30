@@ -2,6 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::issue::unknown;
 use crate::views::blocks::Block;
 use crate::views::load::Node;
 use crate::views::{RowKind, StatusKind, ViewRow};
@@ -109,9 +110,24 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
     if let (Some(count), Some(tip)) = (&count_text, parts.count_tip) {
         name.push_str(&format!(" {count} done. {tip}"));
     }
-    if !node.labels.is_empty() {
-        name.push_str(&format!(" Labels: {}.", node.labels.join(", ")));
-    }
+    let labels_unknown = node.unknown & unknown::LABELS != 0;
+    // A list that is not known is empty, or holds only what an open change adds.
+    let list = node.labels.join(", ");
+    let (labels_text, labels_note, spoken) = match (list.is_empty(), labels_unknown) {
+        (true, false) => (String::new(), "", String::new()),
+        (false, false) => (list.clone(), "", format!(" Labels: {list}.")),
+        (true, true) => (
+            "Unknown".to_owned(),
+            "Labels unknown",
+            " Labels not known.".to_owned(),
+        ),
+        (false, true) => (
+            format!("{list}, others unknown"),
+            "Other labels unknown",
+            format!(" Labels: {list}. Other labels not known."),
+        ),
+    };
+    name.push_str(&spoken);
     name.push_str(&parts.block.name_text());
     if parts.dimmed {
         name.push_str(" Shown only as a parent.");
@@ -127,6 +143,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         (Some(warning), None) => Some(warning.to_owned()),
         (None, pending) => pending.clone(),
     };
+    let shown = fields(node, ctx);
     ViewRow {
         id: node.id.clone(),
         kind: RowKind::Issue,
@@ -142,10 +159,14 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         status_kind: status_kind(node.status_category.as_deref()),
         status_name: status,
         labels: node.labels.iter().take(2).cloned().collect(),
-        labels_text: node.labels.join(", "),
+        labels_text,
+        labels_note: labels_note.to_owned(),
+        assignee_text: shown.assignee,
+        assignee_spoken: shown.assignee_spoken,
+        due_spoken: shown.due_spoken,
         date_text: date(node.created.as_deref(), ctx),
         updated_text: date(node.updated.as_deref(), ctx),
-        due_text: date(node.due.as_deref(), ctx),
+        due_text: shown.due,
         parent_key: parts.parent_key.to_owned(),
         list_parent: None,
         count_text,
@@ -157,6 +178,39 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         blocking: parts.block.blocking.clone(),
         below_blocked: None,
         name,
+    }
+}
+
+/// The assignee and due date of a row, as the columns draw them and as they are said.
+struct Fields {
+    assignee: String,
+    assignee_spoken: String,
+    due: String,
+    due_spoken: String,
+}
+
+fn fields(node: &Node, ctx: &Ctx) -> Fields {
+    let (assignee, assignee_spoken) = match (&node.assignee_name, &node.assignee_id) {
+        _ if node.unknown & unknown::ASSIGNEE != 0 => {
+            ("Unknown".to_owned(), "Assignee not known.".to_owned())
+        }
+        (Some(name), _) => (name.clone(), format!("Assignee: {name}.")),
+        (None, Some(_)) => ("Unknown".to_owned(), "Assignee not known.".to_owned()),
+        (None, None) => ("Unassigned".to_owned(), "Unassigned.".to_owned()),
+    };
+    let day = date(node.due.as_deref(), ctx);
+    let (due, due_spoken) = if !day.is_empty() {
+        (day.clone(), format!("Due {day}."))
+    } else if node.due.is_some() || node.unknown & unknown::DUE != 0 {
+        ("Unknown".to_owned(), "Due date not known.".to_owned())
+    } else {
+        (String::new(), "No due date.".to_owned())
+    };
+    Fields {
+        assignee,
+        assignee_spoken,
+        due,
+        due_spoken,
     }
 }
 

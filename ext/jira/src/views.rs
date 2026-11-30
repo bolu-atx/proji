@@ -128,13 +128,21 @@ pub struct ViewRow {
     pub status_name: String,
     /// The labels to show in the row. At most two.
     pub labels: Vec<String>,
+    /// Said in place of the labels, or after them, when they are not all known, else empty.
+    pub labels_note: String,
+    /// The assignee column: a name, `Unassigned` or `Unknown`. Empty for a group.
+    pub assignee_text: String,
+    /// The assignee for screen readers. The screen adds it to `name` when the column is chosen.
+    pub assignee_spoken: String,
+    /// The due date for screen readers. Added to `name` when the column is chosen.
+    pub due_spoken: String,
     /// All labels as one text, for the details.
     pub labels_text: String,
     /// The creation date, ready to show. Empty if unknown.
     pub date_text: String,
     /// The last change, ready to show. Empty if unknown.
     pub updated_text: String,
-    /// The due date, ready to show. Empty if none.
+    /// The due date, ready to show. Empty if none, `Unknown` if not known.
     pub due_text: String,
     /// The parent's key, for the details. Empty if none.
     pub parent_key: String,

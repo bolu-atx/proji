@@ -17,6 +17,7 @@
 //!   that is not saved has nothing known about it, so the header says how many
 //!   there are instead of counting them as missing estimates.
 
+use super::fields::{self, BoardFields};
 use std::collections::HashSet;
 
 use crate::agile::LimitVerdict;
@@ -68,6 +69,8 @@ pub struct Card {
     pub title: String,
     /// The status name, or empty for an issue that is not available.
     pub status: String,
+    /// The assignee, due date and labels, shown if a person chose them.
+    pub fields: BoardFields,
     /// The blocked marker and the keys of its blockers.
     pub blocked: Option<Marker>,
     /// The unknown blocked state.
@@ -371,6 +374,7 @@ fn card(index: &Index, at: usize, issue: &AgileIssue) -> Card {
         key: issue.key.clone(),
         title: issue.title.clone(),
         status: text::status_text(issue),
+        fields: fields::of(issue, index.this_year()),
         blocked: issue.blockers.blocked.clone(),
         blocked_unknown: issue.blockers.unknown.clone(),
         blocking: issue.blockers.blocking.clone(),
@@ -395,6 +399,7 @@ fn unavailable_card(id: &str) -> Card {
         key: String::new(),
         title: NOT_AVAILABLE.to_owned(),
         status: String::new(),
+        fields: BoardFields::default(),
         blocked: None,
         blocked_unknown: None,
         blocking: None,

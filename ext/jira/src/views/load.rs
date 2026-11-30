@@ -54,6 +54,8 @@ pub struct Node {
     /// The fix versions. `None` means unknown (never synced or unreadable), which is not the same
     /// as `Some(vec![])`, no version.
     pub versions: Option<Vec<VersionRef>>,
+    /// The fields that are not known (bits of `issue::unknown`). Not known is never "none".
+    pub unknown: u8,
     /// Words for a change to Jira that shows on this issue: `Pending: ...`, `Unclear: ...`, or the
     /// message of a change that did not work (`overlay.rs`). `None` for most issues.
     pub pending: Option<String>,
@@ -109,7 +111,7 @@ SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i
        EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
        i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context,
        i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions,
-       i.start_date, i.type_level
+       i.start_date, i.type_level, i.unknown_fields
 FROM issues i LEFT JOIN priorities pr ON pr.id = i.priority_id";
 
 /// The fix versions as saved: a JSON array of `{"id","name"}`. NULL or text that cannot be read is
@@ -215,6 +217,7 @@ pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
                 versions: parse_versions(row.get(19)?),
                 start: row.get(20)?,
                 type_level: row.get(21)?,
+                unknown: row.get(22)?,
                 pending: None,
             })
         })?

@@ -30,8 +30,12 @@ pub(crate) fn apply(
     board_started: Option<i64>,
 ) {
     for issue in &mut assembled.issues {
-        // Boards draw no labels, but their label filter uses the shown ones.
+        // The label filter and the labels field use the shown ones.
         overlay.labels_for(&issue.id, &mut issue.labels);
+        issue.labels_note = overlay
+            .labels
+            .get(&issue.id)
+            .map(|over| over.label.to_owned());
         if let Some(over) = overlay.status.get(&issue.id)
             && let Some(name) = &over.name
         {

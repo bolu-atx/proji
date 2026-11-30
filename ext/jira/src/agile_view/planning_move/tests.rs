@@ -58,6 +58,7 @@ fn issue(id: &str, labels: &[&str]) -> BoardIssueRaw {
         source: IssueSource::Synced,
         member: true,
         partial: false,
+        unknown_fields: 0,
         project_key: Some("APP".to_owned()),
         summary: Some(format!("Issue {id}")),
         status_id: Some("1".to_owned()),
