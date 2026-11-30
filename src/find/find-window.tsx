@@ -118,12 +118,12 @@ export function FindWindow(props: { find: Find; layers: Layers; shortcuts: Short
       onHighlight={find.highlight}
       commandRef={find.setCommand}
       onSelect={(id) => {
-        const later = find.choose(id);
-        if (later === null) return;
-        // The window closes first and the focus goes back. Then the result opens, so that opening it can move the focus.
-        props.layers.close();
-        requestAnimationFrame(() => {
-          if (!gone) later();
+        find.choose(id, (later) => {
+          // The window closes first and the focus goes back. Then the result opens, so that opening it can move the focus.
+          props.layers.close();
+          requestAnimationFrame(() => {
+            if (!gone) later();
+          });
         });
       }}
       onClose={() => {

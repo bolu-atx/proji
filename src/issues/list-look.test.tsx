@@ -4,8 +4,11 @@
 import { expect, test } from "nsh/test";
 
 import { SAMPLES } from "./sample-data";
-import { createStandIn } from "./stand-in";
-import { openList } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const TREE = { "issues.view": "all", "issues.layout.all": "tree" };
 const STATUS = { "issues.view": "all", "issues.layout.all": "status" };
@@ -47,10 +50,12 @@ test("row heights are 36 and group headers 32, and the view header is 44 high", 
 });
 
 test("the tree indents 20 points a level, and a level number shows below the last indent", async () => {
-  const { app } = await openList({ storage: TREE });
+  // The base chain has seven levels. Give it a saved parent to exercise level eight.
+  const stand = createStandIn({ samples: SAMPLES.map((sample) => sample.id === "170" ? { ...sample, parent: "110" } : sample) });
+  const { app } = await openList({ stand, storage: TREE });
   const x = (id: string) => app.layout(`id:arrow:${id}`)?.x ?? 0;
   expect(x("142") - x("100")).toBe(20);
-  // The chain of seven levels: the indent stops at the fifth level, and the level number shows.
+  // The chain of eight levels: the indent stops at the fifth level, and the level number shows.
   expect(app.shows("id:row:176")).toBe(true);
   expect(app.accessibility("id:row:176")?.level).toBe(8);
   expect(app.texts()).toContain("L8");

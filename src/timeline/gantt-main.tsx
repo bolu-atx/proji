@@ -143,7 +143,7 @@ function ChooseProject(props: { timeline: Timeline; shortcuts: Shortcuts }) {
     <View testID="state:choose" class="flex-1 items-center justify-center gap-3 p-4">
       <Icon name="chart-gantt" tone="muted" />
       <Text class="text-center text-[13px] leading-5 text-foreground">
-        {timeline.read()?.found === false ? "This project is not saved. Choose another." : timeline.projects().length > 0 ? "Choose a project to see its timeline." : "No projects are saved yet. Run a sync to load them from Jira."}
+        {timeline.read()?.found === false && timeline.projects().length > 0 ? "This project is not saved. Choose another." : timeline.projects().length > 0 ? "Choose a project to see its timeline." : "No projects are saved yet. Run a sync to load them from Jira."}
       </Text>
       <View class="max-w-md flex-row flex-wrap items-center justify-center gap-2">
         <Each of={timeline.projects()} key={(item) => item.view}>

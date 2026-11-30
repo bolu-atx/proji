@@ -287,6 +287,9 @@ export function createComposer(ctx: MenuContext) {
 
   /** Gives one answer to its own object. Only the object on screen draws; any other answer only tells the window. */
   function answerArrived(editor: Editor, answer: WriteAnswer, sentVersion: number) {
+    // The editor that was reopened for this issue while its post ran waits for exactly this answer: it also shows a refusal, so a post that
+    // sent nothing is never silent. It is not the question's object, so it never gets a question, and `done` needs no words (the draft is gone).
+    const waiting = !isCurrent(editor) && current !== null && current.id === editor.id && untracked(phase) === "posting";
     runEnded(editor);
     const mine = isCurrent(editor);
     if (answer.unavailable) {
@@ -338,6 +341,7 @@ export function createComposer(ctx: MenuContext) {
       result.set(answer);
       markUnsaved(editor);
     });
+    else if (waiting) result.set(answer);
     ctx.answered(answer);
   }
 

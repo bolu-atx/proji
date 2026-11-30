@@ -353,6 +353,9 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
       const hold = source.hold?.();
       if (hold !== null && hold !== undefined) await hold;
       if (source.fail?.() === true) throw new Error("The saved issues could not be read. Try again.");
+      // Rust reads off the engine thread and replaces the prepared data when it is done (library.rs `prepare_timeline`): until then the old
+      // data still answers `timelineStep` and the others, so a call right after the ask is not `stale`.
+      await Promise.resolve();
       return prepare(query);
     },
     frame,

@@ -398,3 +398,53 @@ fn a_move_to_a_place_with_nobody_in_the_way_still_names_only_digits_and_issue_id
     }
     assert_eq!(list_of(&w, "12"), ["10", "11"]);
 }
+
+#[test]
+fn a_rank_next_to_an_issue_with_an_unclear_move_follows_that_issue_where_jira_has_it_now() {
+    // The anchor is not one of the ranked issues, so `refuse_if_open` lets this request start (it names issue 11 only). What protects it is
+    // the fresh read of the board: the anchor must be in the target list now (pending/moves.rs `check_before_send`), and Jira ranks
+    // relative to the anchor wherever it is, because its rank is one order for every board.
+    // 1. The unclear move of 10 DID apply (a lost reply): 10 is in sprint 12 now, so it is not in the backlog list any more.
+    let (w, opened, wire) = world();
+    wire.script(Rule::applied_but(503));
+    assert_eq!(
+        go(&opened, to_sprint("sprint-12", &ids(10, 1), None)).outcome,
+        MoveOutcome::Unclear
+    );
+    let before = snapshot(&w, &opened, &wire);
+    let answer = go(
+        &opened,
+        ask(1, &ids(11, 1), "backlog", "backlog", None, Some("10")),
+    );
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::anchor_missing(),
+        before,
+    );
+    // 2. The unclear move of 10 did NOT apply: 10 is still in the backlog, so the rank goes out next to it, and nothing else is sent for 10.
+    let (w, opened, wire) = world();
+    wire.script(Rule::refuse(503));
+    assert_eq!(
+        go(&opened, to_sprint("sprint-12", &ids(10, 1), None)).outcome,
+        MoveOutcome::Unclear
+    );
+    let sent = wire.count();
+    let answer = go(
+        &opened,
+        ask(1, &ids(12, 1), "backlog", "backlog", None, Some("10")),
+    );
+    assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
+    let moves = wire.moves();
+    assert_eq!(
+        moves.len(),
+        sent + 1,
+        "one request for the rank, none for 10"
+    );
+    let last = moves.last().unwrap();
+    assert_eq!(last.issues, ids(12, 1));
+    assert_eq!(last.after.as_deref(), Some("10"));
+    let _ = (&w, &opened);
+}

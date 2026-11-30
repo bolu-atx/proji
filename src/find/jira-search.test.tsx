@@ -10,7 +10,13 @@ import type { JiraRead } from "jira";
 
 import { SAMPLES } from "../issues/sample-data";
 import { jiraRead, jiraRow } from "./sample-find";
-import { findRows, highlightedName, hold, inAll, openFind, rowNames, selected, typeFind } from "./test-driver";
+import { findRows, highlightedName, openFind, rowNames, selected, typeFind } from "./test-driver";
+
+import { createStandInClient, type StandInClient } from "../issues/bridge-client";
+import { openList, type ListOptions } from "../issues/test-driver";
+
+const inAll = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openList({ ...options, stand: options.stand ?? createStandInClient(), storage: { "issues.view": "all", "issues.layout.all": "tree", ...options.storage } });
 
 const last = <T,>(list: readonly T[]) => list[list.length - 1]!;
 const SEARCH_ROW = 'Search Jira for "retry"';
@@ -24,7 +30,7 @@ async function searchJira(app: Awaited<ReturnType<typeof inAll>>["app"], text = 
 
 test("Jira is never asked while typing: the row at the end of the results is the only way, and a press starts it", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1")]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1")]) });
   await openFind(app);
   for (const text of ["r", "re", "ret", "retr", "retry"]) await typeFind(app, text);
   await app.waitUntil(() => rowNames(app).includes(SEARCH_ROW));
@@ -39,7 +45,7 @@ test("Jira is never asked while typing: the row at the end of the results is the
 
 test("empty text has no Jira row, and Cmd+Enter searches only when there is text", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1")]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1")]) });
   await openFind(app);
   await app.waitUntil(() => findRows(app).length > 0);
   expect(rowNames(app).some((name) => name.startsWith("Search Jira"))).toBe(false);
@@ -54,7 +60,7 @@ test("empty text has no Jira row, and Cmd+Enter searches only when there is text
 
 test("the Jira results are their own section, 'From Jira' is in each name, and the number loaded is never a total", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1"), jiraRow("2")], { more: true, moreText: "Load more from Jira" });
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1"), jiraRow("2")], { more: true, moreText: "Load more from Jira" }) });
   await openFind(app);
   await searchJira(app);
   await app.waitFor("id:find-jira-loaded");
@@ -67,8 +73,8 @@ test("the Jira results are their own section, 'From Jira' is in each name, and t
 
 test("the next page loads only when asked, and the rows stay", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1")], { more: true, moreText: "Load more from Jira" });
-  stand.find.jira.more = () => jiraRead(1, [jiraRow("1"), jiraRow("2")]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1")], { more: true, moreText: "Load more from Jira" }) });
+  await stand.script("moreJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1"), jiraRow("2")]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).includes("Load more from Jira"));
@@ -82,7 +88,7 @@ test("the next page loads only when asked, and the rows stay", async () => {
 
 test("a saved result opens in the tree like a quick find result", async () => {
   const { app, stand } = await inAll({ storage: { "issues.closed.all": JSON.stringify(["170"]) } });
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("174", { key: "APP-174", title: "Show the skipped rows in a list", saved: true, projectKey: "APP" })]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("174", { key: "APP-174", title: "Show the skipped rows in a list", saved: true, projectKey: "APP" })]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).some((name) => name.includes("From Jira, saved here.")));
@@ -92,7 +98,7 @@ test("a saved result opens in the tree like a quick find result", async () => {
 
 test("a result that is not saved opens only in Jira, or has its key copied, and never in the details pane", async () => {
   const { app, stand, opened, copied } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1", { key: "ZED-1" }), jiraRow("2", { key: "ZED-2" })]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1", { key: "ZED-1" }), jiraRow("2", { key: "ZED-2" })]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).some((name) => name.startsWith("ZED-1")));
@@ -115,7 +121,7 @@ test("a result that is not saved opens only in Jira, or has its key copied, and 
 
 test("every outcome shows Rust's sentence, and the rows that were loaded stay", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1")], { more: true, moreText: "Load more from Jira" });
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1")], { more: true, moreText: "Load more from Jira" }) });
   const cases: [JiraRead["outcome"], string][] = [
     ["offline", "Jira cannot be reached. Check your network connection and `site`, then search again."],
     ["noPermission", "No access to the projects. Ask a Jira admin."],
@@ -126,7 +132,7 @@ test("every outcome shows Rust's sentence, and the rows that were loaded stay", 
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).includes("Load more from Jira"));
   for (const [outcome, text] of cases) {
-    stand.find.jira.more = () => jiraRead(1, [jiraRow("1")], { outcome, text, more: true, moreText: "Load more from Jira" });
+    await stand.script("moreJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1")], { outcome, text, more: true, moreText: "Load more from Jira" }) });
     await app.press("label:Load more from Jira");
     await app.waitFor("id:find-jira-text");
     expect(app.texts()).toContain(text);
@@ -137,7 +143,7 @@ test("every outcome shows Rust's sentence, and the rows that were loaded stay", 
 
 test("a search with no match shows Rust's sentence and offers no second search", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [], { outcome: "noMatches", text: "Jira found no match in the saved projects." });
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [], { outcome: "noMatches", text: "Jira found no match in the saved projects." }) });
   await openFind(app);
   await searchJira(app);
   await app.waitFor("id:find-jira-text");
@@ -147,7 +153,7 @@ test("a search with no match shows Rust's sentence and offers no second search",
 
 test("a failed first search offers the search again", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [], { outcome: "offline", text: "Jira cannot be reached." });
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [], { outcome: "offline", text: "Jira cannot be reached." }) });
   await openFind(app);
   await searchJira(app);
   await app.waitFor("id:find-jira-text");
@@ -155,22 +161,21 @@ test("a failed first search offers the search again", async () => {
 });
 
 test("new text, Escape and closing cancel the search, and a late answer is dropped", async () => {
-  const gate = hold<JiraRead>();
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => gate.promise;
+  await stand.script("startJiraSearch", { kind: "hold" });
   await openFind(app);
   await searchJira(app);
   await app.waitFor("id:find-jira-busy");
   await typeFind(app, "retry loop"); // new text cancels
   await app.waitUntil(() => stand.find.calls.cancels === 1);
-  gate.resolve(jiraRead(1, [jiraRow("9")]));
+  await stand.release("startJiraSearch", jiraRead(1, [jiraRow("9")]));
   await app.waitUntil(() => !app.shows("id:find-jira-busy"));
   expect(rowNames(app).some((name) => name.includes("From Jira,"))).toBe(false);
   // Closing the window cancels too.
   await app.keyboard.press("escape");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:find-command"));
-  stand.find.jira.start = () => jiraRead(2, [jiraRow("3")]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(2, [jiraRow("3")]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).some((name) => name.includes("From Jira,")));
@@ -180,12 +185,12 @@ test("new text, Escape and closing cancel the search, and a late answer is dropp
 
 test("a new revision asks Rust again which Jira results are saved, by ID, without asking Jira", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1", { key: "ZED-1" })]);
-  stand.find.jira.recheck = () => jiraRead(1, [jiraRow("1", { key: "ZED-1", saved: true })]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1", { key: "ZED-1" })]) });
+  await stand.script("recheckJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1", { key: "ZED-1", saved: true })]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => rowNames(app).some((name) => name.includes("not saved here")));
-  stand.change(SAMPLES, 9);
+  await stand.change(SAMPLES, 9);
   await app.waitUntil(() => stand.find.calls.rechecks.length >= 1);
   await app.waitUntil(() => rowNames(app).some((name) => name.includes("From Jira, saved here.")));
   expect(stand.find.calls.starts.length).toBe(1);
@@ -194,7 +199,7 @@ test("a new revision asks Rust again which Jira results are saved, by ID, withou
 test("text from Jira is shown as plain text, never as Markdown or HTML", async () => {
   const { app, stand } = await inAll();
   const title = "**bold** <b>x</b> [link](https://example.test) `code`";
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1", { title })]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1", { title })]) });
   await openFind(app);
   await searchJira(app);
   await app.waitUntil(() => app.texts().includes(title));
@@ -203,7 +208,7 @@ test("text from Jira is shown as plain text, never as Markdown or HTML", async (
 
 test("no result shows twice, and the rows of the two sections have different ids", async () => {
   const { app, stand } = await inAll();
-  stand.find.jira.start = () => jiraRead(1, [jiraRow("1"), jiraRow("143", { key: "APP-143", saved: true }), jiraRow("2")]);
+  await stand.script("startJiraSearch", { kind: "answer", value: jiraRead(1, [jiraRow("1"), jiraRow("143", { key: "APP-143", saved: true }), jiraRow("2")]) });
   await openFind(app);
   await typeFind(app, "APP-143");
   await app.waitUntil(() => rowNames(app).some((name) => name.startsWith("APP-143")));

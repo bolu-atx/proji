@@ -671,8 +671,8 @@ pub fn save(
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )?;
-        // Only a full sync describes the projects and the scope of the full sync. Rows of projects
-        // that left the settings stay in `projects`.
+        // Only a full sync describes the projects and the scope of the full sync. A full sync also
+        // deletes the rows of projects that left the settings (docs/architecture.md, story 3.3).
         let (projects, full_at, full_projects) = if delta {
             (old_projects, old_full_at, old_full_projects)
         } else {

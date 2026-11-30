@@ -125,7 +125,7 @@ const closedOf = (query: ViewQuery) => new Set(isFiltering(query.filters) ? quer
 
 function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>): ViewRow {
   const mark = marksOf(marks, sample);
-  const spoken = [mark.blocked, mark.unknown, mark.blocking].map((m) => (m === null ? "" : ` ${m.tip}.`)).join("");
+  const spoken = [mark.blocked, mark.unknown, mark.blocking, row.belowBlocked ?? null].map((m) => (m === null ? "" : ` ${m.tip}.`)).join("");
   return {
     id: sample.id,
     kind: "issue",

@@ -8,8 +8,11 @@ import { expect, test } from "nsh/test";
 import type { ViewQuery } from "jira";
 
 import { SAMPLES } from "./sample-data";
-import { createStandIn } from "./stand-in";
-import { openList } from "./test-driver";
+import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
+import { openList as openListDriver, type ListOptions } from "./test-driver";
+
+const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
+  openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 const TREE = { "issues.view": "all", "issues.layout.all": "tree" };
 const STATUS = { "issues.view": "all", "issues.layout.all": "status" };
@@ -175,7 +178,7 @@ test("saved Blocked choices: old filters without the list load, new ones apply, 
   expect(last(bad.stand.queries).filters.blocked).toEqual([]);
   expect(bad.app.shows("id:filter-chips")).toBe(false);
   // A choice that Rust does not know is kept, listed as no longer available, and can be removed.
-  const gone = await openList({ storage: { ...TREE, "issues.filters.all": JSON.stringify({ blocked: ["blocked:gone"] }) } });
+  const gone = await openList({ wait: "id:state:empty", storage: { ...TREE, "issues.filters.all": JSON.stringify({ blocked: ["blocked:gone"] }) } });
   await gone.app.waitFor("id:filter-chips");
   expect(gone.app.texts()).toContain("Blocked: Unknown choice (no longer available)");
 });

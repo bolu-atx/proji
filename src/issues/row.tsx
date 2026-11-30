@@ -109,7 +109,7 @@ function IssueRow(props: RowProps) {
       </If>
       <Markers row={props.row} />
       <If when={props.issues.labelsShown()}>
-        <View class="shrink-0 flex-row items-center gap-1">
+        <View class="w-32 shrink-0 flex-row items-center justify-end gap-1 overflow-hidden">
           <Each of={props.row().labels} key={(label) => label}>
             {(label) => <Label text={label()} />}
           </Each>

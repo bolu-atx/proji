@@ -4,13 +4,18 @@
 // mouse and palette, what is drawn for each kind of row, the saved choices, the filters, blockers, the details
 // pane and the states. Every sentence is made up by the stand-in.
 
-import { expect, test } from "nsh/test";
+import { expect, test, type AccessibilityNode } from "nsh/test";
 
 import { SAMPLES, } from "../issues/sample-data";
-import { createStandIn, NO_NETWORK } from "../issues/stand-in";
+import { createStandInClient as createStandIn } from "../issues/bridge-client";
+import { NO_NETWORK } from "../issues/stand-in";
 import { sampleStatus } from "../issues/sample-data";
-import { hold, openList } from "../issues/test-driver";
+import { openList as openListDriver, type ListOptions } from "../issues/test-driver";
+import type { StandInClient } from "../issues/bridge-client";
 import { lastFrame, openGantt, rowsShown, selectedRow, viaPalette } from "./test-driver";
+
+/** The app with a stand-in that lives in the app: the test's, or a new one. */
+const openList = (options: Omit<ListOptions, "stand"> & { stand?: StandInClient } = {}) => openListDriver({ ...options, stand: options.stand ?? createStandIn() });
 
 test("Cmd+4, g t and the rail show the timeline, Cmd+1 and the rail come back, with one session and one sync", async () => {
   const { app, stand, opens } = await openGantt();
@@ -36,10 +41,9 @@ test("Cmd+4, g t and the rail show the timeline, Cmd+1 and the rail come back, w
 });
 
 test("a switch never waits for Rust: with every prepare held, the timeline shows again at once from its own state", async () => {
-  let hang = false;
-  const stand = createStandIn({ holdTimeline: () => (hang ? new Promise<void>(() => {}) : null) });
+  const stand = createStandIn();
   const { app } = await openGantt({ stand });
-  hang = true;
+  await stand.script("prepareTimeline", { kind: "hold" }); // every prepare from now on is held, and never answered
   await app.keyboard.press("mod+1");
   await app.waitFor("id:view-title"); // the Issues view, from its own state
   await app.keyboard.press("mod+4");
@@ -55,6 +59,16 @@ test("the last view is saved and shown at the next start, and a saved view that 
   await again.app.waitFor("id:gantt-body");
   const bad = await openGantt({ storage: { "app.view": "planning" } });
   expect(bad.app.shows("id:gantt-body")).toBe(true); // openGantt pressed Cmd+4 itself; a bad value did not stop it
+});
+
+test("the saved last view and the saved board choice open Planning of that board at the next start, with no key", async () => {
+  // Saving: `planning.test.tsx` ("choosing a board ... saves the choice", "g p and Cmd+2 ... the last view is remembered"). Restoring: `nsh test`
+  // gives each run its own Storage, so the start below reads the keys that the first run wrote, as a test can give them to `open`.
+  const { app } = await openList({ wait: "none", storage: { "boards.project": "APP", "boards.board.APP": "7", "app.view": "planning" } });
+  await app.waitFor("id:row:sprint:1");
+  expect(app.shows("id:gantt-body")).toBe(false);
+  expect(app.accessibility("id:rail:planning")?.selected).toBe(true);
+  expect(app.storage()["boards.board.APP"]).toBe("7");
 });
 
 test("each view keeps its own state, and the selected issue follows into the other view when it has it", async () => {
@@ -77,7 +91,7 @@ test("each view keeps its own state, and the selected issue follows into the oth
 });
 
 test("with no project the timeline offers the saved projects, and a press chooses one", async () => {
-  const { app } = await openGantt({ storage: { "gantt.project": "none" } });
+  const { app } = await openGantt({ wait: "body", storage: { "gantt.project": "" } }); // "" is no project (choices.ts parseProject); "none" would be a project ID
   await app.waitFor("id:state:choose");
   expect(app.texts()).toContain("Choose a project to see its timeline.");
   await app.press("id:choose:project:2");
@@ -193,6 +207,7 @@ test("every timeline action runs by its key, its button and the palette", async 
   const zoom = () => lastFrame(stand).zoom;
   const position = () => lastFrame(stand).position;
   expect(zoom()).toBe("month");
+  const today = position(); // the first time a project shows, it shows today at the left edge; the zoom steps below move it (the range is clamped)
   // Zoom out and in: key, button, palette.
   await app.keyboard.press("minus");
   await app.waitUntil(() => zoom() === "quarter");
@@ -214,15 +229,15 @@ test("every timeline action runs by its key, its button and the palette", async 
   await app.keyboard.press("shift+left");
   await app.waitUntil(() => position() < start);
   await app.keyboard.press(".");
-  await app.waitUntil(() => Math.abs(position() - start) < 0.5);
+  await app.waitUntil(() => Math.abs(position() - today) < 0.5);
   await app.keyboard.press("shift+right");
   await app.press("id:today");
-  await app.waitUntil(() => Math.abs(position() - start) < 0.5);
+  await app.waitUntil(() => Math.abs(position() - today) < 0.5);
   await viaPalette(app, "Go to today");
   // `z` goes to the selected issue's dates.
   await app.press("id:row:151");
   await app.keyboard.press("z");
-  await app.waitUntil(() => Math.abs(position() - start) > 1);
+  await app.waitUntil(() => Math.abs(position() - today) > 1);
   // `b` shows and hides all blocker lines: key, button and palette.
   expect(lastFrame(stand).showAllBlockers).toBe(false);
   await app.keyboard.press("b");
@@ -248,7 +263,12 @@ test("the buttons for zoom, today and filters show their shortcuts", async () =>
   const { app } = await openGantt();
   for (const [button, label] of [["zoom-out", "Zoom out"], ["zoom-in", "Zoom in"], ["blockers", "Show or hide all blocker lines"], ["filter-button", "Filter issues"]] as const) {
     expect(app.accessibility(`id:${button}`)?.label).toBe(label);
-    expect(app.accessibility(`id:${button}`)?.description ?? "").toContain("Shortcut");
+    // The shortcut is the button's tooltip (`accessibilityHint` is not in the test's accessibility tree): the label, then the key.
+    await app.hover(`id:${button}`);
+    await app.waitFor(`id:${button}:tooltip`);
+    const tip = app.accessibility(`id:${button}:tooltip`)?.name ?? "";
+    expect(tip.startsWith(`${label} `)).toBe(true);
+    expect(tip.length).toBeGreaterThan(label.length + 1);
   }
   expect(app.accessibility("id:today")).not.toBeNull();
 });
@@ -322,7 +342,7 @@ test("the filter menu offers label and epic only, and a chosen label keeps the p
 });
 
 test("a filter that nothing matches says so and offers to clear it", async () => {
-  const { app } = await openGantt({ storage: { "gantt.filters.1": JSON.stringify({ labels: ["label:nothing"] }) } });
+  const { app } = await openGantt({ wait: "body", storage: { "gantt.filters.1": JSON.stringify({ labels: ["label:nothing"] }) } });
   await app.waitFor("id:state:empty");
   expect(app.texts()).toContain("No issues match these filters");
   await app.press("id:state:action");
@@ -335,11 +355,13 @@ test("blocker lines, markers and a date conflict: lines for the selected issue, 
   await app.waitFor("id:line:APP-144:APP-151");
   expect(app.shows("id:conflict:APP-151")).toBe(true); // an icon next to the bar, with a tooltip
   await app.keyboard.press("b");
-  // APP-31 is in another project: a marker with its key, not a line. APP-999 is not saved: a marker too.
-  await app.waitUntil(() => app.texts().includes("APP-31"));
-  expect(app.shows("id:line:APP-31:APP-120")).toBe(false);
+  // OPS-31 (sample-data.ts: id 31) is in another project: a marker, not a line. It has no text of its own: its accessible name says why.
+  const labels = (node: AccessibilityNode | null): string[] => (node === null ? [] : [node.label ?? "", ...node.children.flatMap(labels)]);
+  const marker = () => labels(app.accessibility()).includes("OPS-31 is in another project");
+  await app.waitUntil(marker);
+  expect(app.shows("id:line:OPS-31:APP-120")).toBe(false);
   await app.keyboard.press("b");
-  await app.waitUntil(() => !app.texts().includes("APP-31"));
+  await app.waitUntil(() => !marker());
 });
 
 test("Enter opens the details, with the dates and the conflicts as text, and Esc closes them and returns the focus", async () => {
@@ -390,12 +412,11 @@ test("at 1000x640 the sidebar starts hidden in the timeline, unless the person c
 });
 
 test("loading: the rows are not there until Rust has prepared them", async () => {
-  const gate = hold<void>();
-  const stand = createStandIn({ holdTimeline: () => gate.promise });
+  const stand = createStandIn({ scripts: { prepareTimeline: { kind: "hold" } } });
   const { app } = await openGantt({ stand, wait: "body" });
   await app.waitFor("id:state:loading");
   expect(app.shows("id:row:100")).toBe(false);
-  gate.resolve();
+  await stand.release("prepareTimeline"); // Rust's own answer
   await app.waitFor("id:row:100");
 });
 
@@ -436,12 +457,11 @@ test("with nothing saved and a setup problem, the setup screen shows even if the
 });
 
 test("a prepare that fails shows Rust's sentence and a button to read again", async () => {
-  let fail = true;
-  const stand = createStandIn({ failTimeline: () => fail });
+  const stand = createStandIn({ scripts: { prepareTimeline: { kind: "fail", message: "The saved issues could not be read. Try again." } } });
   const { app } = await openGantt({ stand, wait: "body" });
   await app.waitFor("id:state:failed");
   expect(app.texts()).toContain("The saved issues could not be read. Try again.");
-  fail = false;
+  await stand.script("prepareTimeline", null);
   await app.press("id:state:action");
   await app.waitFor("id:row:100");
 });
@@ -453,7 +473,7 @@ test("a background update keeps the selection, the date position and the first v
   await app.waitFor("id:row:151");
   const before = lastFrame(stand).position;
   const selected = selectedRow(app);
-  stand.change(SAMPLES.map((sample) => (sample.id === "133" ? { ...sample, title: "Show sync errors, again" } : sample)));
+  await stand.change(SAMPLES.map((sample) => (sample.id === "133" ? { ...sample, title: "Show sync errors, again" } : sample)));
   await app.waitUntil(() => app.texts().includes("Show sync errors, again"));
   expect(selectedRow(app)).toBe(selected);
   expect(lastFrame(stand).position).toBe(before);
@@ -463,6 +483,6 @@ test("a background update keeps the selection, the date position and the first v
 test("a change of day asks Rust again without a restart", async () => {
   const { app, stand } = await openGantt();
   const prepares = stand.timeline.calls.prepare;
-  stand.change(SAMPLES);
+  await stand.change(SAMPLES);
   await app.waitUntil(() => stand.timeline.calls.prepare > prepares);
 });
