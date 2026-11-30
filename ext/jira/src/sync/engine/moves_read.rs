@@ -8,14 +8,17 @@
 //! - **After an unclear move** ([`Engine::read_to_check_move`]): the complete lists of the target
 //!   and of the old places that the check needs, started AFTER the request ended.
 //!
-//! **Requests of a move that is sent:** `/myself` (1), the board configuration (1), the open
-//! sprints (1, plus one for each extra page), one issue list for each distinct place that an issue
-//! came from, plus the target's list when an anchor is given and no issue came from it (1 or more
-//! pages each). The minimum for one sprint to another sprint with no anchor is 4 reads plus the
-//! move: the account must be the one that saved the issues (a kept check can be 5 minutes old), the
-//! configuration says that the board exists and gives its ranking field, the open sprints say that
-//! the target sprint is open on this board, and each old place's list says that the issues are
-//! still where the person saw them. Moving more issues, in more groups, adds only the move requests.
+//! **Requests of a move that is sent:** `/myself` twice, or once when `Engine::ready` reuses its
+//! kept check (younger than five minutes): `ready` checks the account and then
+//! `read_before_move` checks it again, fresh. Then the board configuration (1), the open sprints
+//! (1, plus one for each extra page), one issue list for each distinct place that an issue came
+//! from, plus the target's list when an anchor is given and no issue came from it (1 or more pages
+//! each). The minimum for one sprint to another sprint with no anchor is 5 reads plus one move
+//! request for each group: the account twice (`ready`, then the fresh check), the configuration,
+//! the open sprints, and the old place's list. With a kept check younger than five minutes it is 4
+//! reads. The account must be the one that saved the issues, the configuration says that the board
+//! exists and gives its ranking field, the open sprints say that the target sprint is open on this
+//! board, and each old place's list says that the issues are still where the person saw them.
 
 use std::sync::Arc;
 

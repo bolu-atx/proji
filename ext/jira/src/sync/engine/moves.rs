@@ -14,7 +14,7 @@
 //! | 3 | recover orphans, no other open move for these issues, no hold | rows made final |
 //! | 4 | FRESH reads: the account, the board, the open sprints, one complete list per place (`moves_read.rs`), then `check_before_send` | nothing |
 //! | 5 | save every issue as `Saved` | all `Saved`: at the next start `NotSent` |
-//! | 6 | for each group, in order: `gate_groups`, then the hold and the stop signal | the group's parts `Saved` |
+//! | 6 | for each group, in order: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: at the next start `NotSent` |
 //! | 7 | save the group's parts (and only those) as `Sending` | `Sending`: at the next start `Unclear`. Later groups `Saved`: `NotSent` |
 //! | 8 | gate again | same as 7 |
 //! | 9 | send ONE request for the group | same as 7 |
@@ -248,12 +248,11 @@ impl Engine {
         let Ok(loaded) = loaded else {
             return stop(say::outbox_unavailable(), true);
         };
-        if loaded
-            .unreadable
-            .iter()
-            .any(|row| row.field == "move" && moved.issues.contains(&row.issue_id))
-        {
-            return stop(crate::pending::words::bad_input(), false);
+        // A saved move that cannot be read may be for ANY issue: its issues are not known. So it
+        // stops every new move, not only one of the issues that its row names (the first issue).
+        // A status, assignee or comment row keeps its own rule (`writes.rs`).
+        if loaded.unreadable.iter().any(|row| row.field == "move") {
+            return stop(move_words::unreadable_move(), false);
         }
         if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, false) {
             return stop(words_of(&error), false);

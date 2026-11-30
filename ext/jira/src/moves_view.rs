@@ -270,7 +270,8 @@ mod tests {
     use super::*;
     use crate::pending::change::fixtures::*;
     use crate::pending::groups::IssueResult;
-    use crate::pending::transitions::{mark_sending, settle_group};
+    use crate::pending::transitions::{mark_sending, mark_unclear, settle_group};
+    use crate::pending::{FieldCheck, apply_field_check};
 
     #[test]
     fn a_refusal_says_nothing_was_sent_for_every_issue() {
@@ -331,8 +332,8 @@ mod tests {
     }
 
     #[test]
-    fn the_whole_outcome_follows_the_issues() {
-        let outcome = |results: &[IssueResult]| {
+    fn every_mix_of_done_rejected_not_sent_and_unclear_has_the_right_outcome() {
+        let answer_of = |results: &[IssueResult]| {
             let ids: Vec<String> = (0..results.len())
                 .map(|n| (10_001 + n).to_string())
                 .collect();
@@ -340,19 +341,90 @@ mod tests {
             let change = moved("m", &refs, "sprint-1");
             let sending = mark_sending(&change, 0..results.len()).unwrap();
             let settled = settle_group(&sending, 0..results.len(), results, 5).unwrap();
-            MoveAnswer::of_change(&settled, &vec![None; results.len()], None, 1).outcome
+            MoveAnswer::of_change(&settled, &vec![None; results.len()], None, 1)
         };
-        assert_eq!(outcome(&[IssueResult::Done; 2]), MoveOutcome::Done);
-        assert_eq!(outcome(&[IssueResult::Rejected; 2]), MoveOutcome::Rejected);
-        assert_eq!(outcome(&[IssueResult::NotSent; 2]), MoveOutcome::NotSent);
-        assert_eq!(outcome(&[IssueResult::Unclear; 2]), MoveOutcome::Unclear);
-        assert_eq!(
-            outcome(&[IssueResult::Unclear, IssueResult::Rejected]),
-            MoveOutcome::Unclear
+        for (results, outcome, summary) in [
+            (
+                &[IssueResult::Done, IssueResult::NotSent],
+                MoveOutcome::Partial,
+                "2 issues: 1 done, 1 not sent",
+            ),
+            (
+                &[IssueResult::Done, IssueResult::Rejected],
+                MoveOutcome::Partial,
+                "2 issues: 1 done, 1 rejected",
+            ),
+            (
+                &[IssueResult::Rejected, IssueResult::NotSent],
+                MoveOutcome::Rejected,
+                "2 issues: 1 rejected, 1 not sent",
+            ),
+            (
+                &[IssueResult::Unclear, IssueResult::NotSent],
+                MoveOutcome::Unclear,
+                "2 issues: 1 not known, 1 not sent",
+            ),
+            (
+                &[IssueResult::Done, IssueResult::Unclear],
+                MoveOutcome::Partial,
+                "2 issues: 1 done, 1 not known",
+            ),
+        ] {
+            let answer = answer_of(results);
+            assert_eq!(answer.outcome, outcome, "{results:?}");
+            assert!(
+                answer.summary.starts_with(summary),
+                "{results:?}: {}",
+                answer.summary
+            );
+        }
+    }
+
+    #[test]
+    fn a_checked_move_that_partly_moved_is_partial_and_names_both_results() {
+        let change = moved("m", &["10001", "10002", "10003"], "sprint-1");
+        let sending = mark_sending(&change, 0..3).unwrap();
+        let unclear = mark_unclear(&sending, 0..3, 100).unwrap();
+        let first = apply_field_check(&unclear, 0, &FieldCheck::Done, 200).unwrap();
+        let next = apply_field_check(&first, 1, &FieldCheck::NotMade, 200).unwrap();
+        // Issue 3 stays unclear.
+        let answer = MoveAnswer::of_change(&next, &[None; 3], None, 1);
+        assert_eq!(answer.outcome, MoveOutcome::Partial);
+        assert!(
+            answer
+                .summary
+                .starts_with("3 issues: 1 done, 1 not known, 1 not made"),
+            "{}",
+            answer.summary
         );
+        let kinds: Vec<AnswerKind> = answer.issues.iter().map(|r| r.kind).collect();
         assert_eq!(
-            outcome(&[IssueResult::Done, IssueResult::Unclear]),
-            MoveOutcome::Partial
+            kinds,
+            [AnswerKind::Done, AnswerKind::NotMade, AnswerKind::Unclear]
+        );
+        // Done and NotMade only: both are known, and not all of them moved.
+        let change = moved("m", &["10001", "10002"], "sprint-1");
+        let sending = mark_sending(&change, 0..2).unwrap();
+        let unclear = mark_unclear(&sending, 0..2, 100).unwrap();
+        let first = apply_field_check(&unclear, 0, &FieldCheck::Done, 200).unwrap();
+        let mixed = apply_field_check(&first, 1, &FieldCheck::NotMade, 200).unwrap();
+        let answer = MoveAnswer::of_change(&mixed, &[None, None], None, 1);
+        assert_eq!(answer.outcome, MoveOutcome::Partial);
+        assert!(
+            answer.summary.starts_with("2 issues: 1 done, 1 not made"),
+            "{}",
+            answer.summary
+        );
+        // NotMade with an issue that is still unclear: not everything is known.
+        let one = apply_field_check(&unclear, 0, &FieldCheck::NotMade, 200).unwrap();
+        let answer = MoveAnswer::of_change(&one, &[None, None], None, 1);
+        assert_eq!(answer.outcome, MoveOutcome::Unclear);
+        assert!(
+            answer
+                .summary
+                .starts_with("2 issues: 1 not known, 1 not made"),
+            "{}",
+            answer.summary
         );
     }
 }

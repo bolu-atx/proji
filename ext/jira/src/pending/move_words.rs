@@ -50,6 +50,15 @@ pub fn board_missing() -> Words {
     }
 }
 
+/// A saved move could not be read. Its issues are not known, so no move can be sent.
+pub fn unreadable_move() -> Words {
+    Words {
+        title: "A saved move cannot be read",
+        what_to_do: "A saved move is damaged, and it may be for any issue. proji cannot tell where those issues are. Nothing was sent. Restart proji and try again.",
+        screen_name: "Saved move unreadable, nothing sent",
+    }
+}
+
 /// The account of the token is not the account of the saved issues.
 pub fn account_changed() -> Words {
     Words {
@@ -145,6 +154,7 @@ mod tests {
             order_not_proved(),
             nothing_to_move(),
             no_column_change(),
+            unreadable_move(),
         ] {
             assert!(
                 !words.title.is_empty() && words.title.len() <= 60,
@@ -161,6 +171,7 @@ mod tests {
             account_changed(),
             bad_move(),
             nothing_to_move(),
+            unreadable_move(),
         ] {
             assert!(words.what_to_do.contains("Nothing was sent"), "{words:?}");
         }

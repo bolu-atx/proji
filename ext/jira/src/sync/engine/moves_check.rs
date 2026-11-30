@@ -35,10 +35,19 @@ struct Counts {
 }
 
 fn answer_of(local_id: &str, issue_id: &str, counts: &Counts) -> WriteAnswer {
-    let kind = if counts.unclear > 0 || (counts.done == 0 && counts.not_made == 0) {
+    let known = counts.done + counts.not_made;
+    // A mix of `Done` and `NotMade` is not `Done`: the check settled every issue, and some did not
+    // move. `AnswerKind` has no `Partial`, and `NotMade` is the closest: the check is not all done
+    // and every result is known (`Unclear` would say that the result is not known). The title and
+    // the text give both counts.
+    let kind = if counts.unclear > 0 || known == 0 {
         AnswerKind::Unclear
     } else if counts.done > 0 {
-        AnswerKind::Done
+        if counts.not_made > 0 {
+            AnswerKind::NotMade
+        } else {
+            AnswerKind::Done
+        }
     } else {
         AnswerKind::NotMade
     };
@@ -46,12 +55,16 @@ fn answer_of(local_id: &str, issue_id: &str, counts: &Counts) -> WriteAnswer {
         "{} moved, {} not made, {} still not known",
         counts.done, counts.not_made, counts.unclear
     );
-    let what_to_do = match kind {
-        AnswerKind::Unclear => {
-            "The check could not tell for some issues. Look at the board in Jira, or close them."
-        }
-        AnswerKind::NotMade => "Start a new move if the issues still need it.",
-        _ => "The check found the issues where you sent them.",
+    let what_to_do = if counts.unclear > 0 {
+        "The check could not tell for some issues. Look at the board in Jira, and start a new move for any issue that was not made, or close them."
+    } else if counts.done > 0 && counts.not_made > 0 {
+        "Some issues moved and some were not made. Check the board, then start a new move for the issues that still need it."
+    } else if counts.done > 0 {
+        "The check found the issues where you sent them."
+    } else if counts.not_made > 0 {
+        "Start a new move if the issues still need it."
+    } else {
+        "The check could not tell. Look at the board in Jira, or close the issues."
     };
     WriteAnswer {
         kind,
@@ -84,14 +97,20 @@ impl Engine {
                 false,
             );
         };
-        let board: u32 = moved.board.parse().unwrap_or(0);
+        // A board that cannot be named is not refreshed (there is no board to ask about).
+        let board: Option<u32> = moved.board.parse().ok();
         let lists = self.read_to_check_move(&ready.client, &row.change).await;
         let verdicts = check_unclear(&row.change, &lists, started);
+        // At least one issue was proved where it was sent: the board should read again (rule 8).
+        // The kind of the answer is not `Done` when other issues were not made.
+        let any_done = verdicts
+            .iter()
+            .any(|verdict| verdict.check == FieldCheck::Done);
         let answer = self
             .apply_move_verdicts(scope, row, &verdicts, started)
             .await;
         self.changes_updated();
-        if answer.kind == AnswerKind::Done {
+        if let (true, Some(board)) = (any_done, board) {
             self.ask_board(board).await;
         }
         answer
@@ -284,5 +303,83 @@ mod tests {
         assert_eq!(kind(counts(1, 0, 1)), AnswerKind::Unclear);
         assert_eq!(kind(counts(0, 0, 3)), AnswerKind::Unclear);
         assert_eq!(kind(counts(0, 0, 0)), AnswerKind::Unclear);
+    }
+
+    /// Every mix of the three results a check can give. `Done` is never said when an issue was not
+    /// made; a mix is `NotMade` (the no-`Partial` choice); the title gives every count and the text
+    /// gives the results that the person has to act on.
+    #[test]
+    fn every_mix_of_done_not_made_and_unclear_says_what_happened() {
+        for (done, not_made, unclear) in [
+            (1, 0, 0),
+            (0, 1, 0),
+            (0, 0, 1),
+            (2, 1, 0),
+            (1, 2, 0),
+            (1, 0, 1),
+            (0, 1, 1),
+            (1, 1, 1),
+            (0, 0, 0),
+        ] {
+            let counts = Counts {
+                done,
+                not_made,
+                unclear,
+            };
+            let answer = answer_of("l", "1", &counts);
+            let case = format!("{done}/{not_made}/{unclear}");
+            assert!(
+                answer.title.contains(&format!("{done} moved")),
+                "{case}: {}",
+                answer.title
+            );
+            assert!(
+                answer.title.contains(&format!("{not_made} not made")),
+                "{case}: {}",
+                answer.title
+            );
+            assert!(
+                answer.title.contains(&format!("{unclear} still not known")),
+                "{case}: {}",
+                answer.title
+            );
+            let expect = if unclear > 0 || done + not_made == 0 {
+                AnswerKind::Unclear
+            } else if done == 0 {
+                AnswerKind::NotMade
+            } else if not_made == 0 {
+                AnswerKind::Done
+            } else {
+                // Done and NotMade together: known, and not all done. No `Partial` kind exists.
+                AnswerKind::NotMade
+            };
+            assert_eq!(answer.kind, expect, "{case}");
+            if not_made > 0 {
+                assert_ne!(answer.kind, AnswerKind::Done, "{case}");
+                assert!(
+                    !answer
+                        .what_to_do
+                        .contains("found the issues where you sent them"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+            if done > 0 && not_made > 0 && unclear == 0 {
+                assert!(
+                    answer
+                        .what_to_do
+                        .contains("Some issues moved and some were not made"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+            if unclear > 0 {
+                assert!(
+                    answer.what_to_do.contains("could not tell for some issues"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+        }
     }
 }

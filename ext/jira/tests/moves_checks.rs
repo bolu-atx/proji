@@ -18,20 +18,31 @@ fn go(opened: &Opened, request: IssueMoveRequest) -> MoveAnswer {
     block_on(opened.engine.move_issues(request))
 }
 
-/// A refusal that sent nothing and saved nothing.
+/// What a refusal must not change: the requests sent and the rows saved before it was tried. A
+/// test takes one before its first attempt, so that it also works after an earlier move.
+fn snapshot(w: &World, opened: &Opened, wire: &Wire) -> (usize, usize) {
+    (wire.count(), rows(w, &opened.engine).rows.len())
+}
+
+/// A refusal that sent nothing and saved nothing: the counts and rows are as they were before.
 fn refused(
     w: &World,
     opened: &Opened,
     wire: &Wire,
     answer: &MoveAnswer,
     words: jira::pending::Words,
+    before: (usize, usize),
 ) {
     assert_eq!(answer.outcome, MoveOutcome::NotSent, "{answer:?}");
     assert_eq!(answer.title, words.title, "{answer:?}");
     assert!(answer.issues.iter().all(|r| r.title == words.title));
     assert!(!answer.unavailable);
-    assert_eq!(wire.count(), 0, "nothing was sent");
-    assert!(rows(w, &opened.engine).rows.is_empty(), "nothing was saved");
+    assert_eq!(wire.count(), before.0, "nothing was sent");
+    assert_eq!(
+        rows(w, &opened.engine).rows.len(),
+        before.1,
+        "nothing was saved"
+    );
 }
 
 fn to_sprint(to: &str, issues: &[String], after: Option<&str>) -> IssueMoveRequest {
@@ -67,8 +78,16 @@ fn the_account_is_read_again_and_a_different_one_stops_the_move() {
 fn a_board_that_is_gone_stops_the_move() {
     let (w, opened, wire) = world();
     w.fake.with(|s| s.boards.boards.clear());
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::board_missing());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_missing(),
+        before,
+    );
 }
 
 #[test]
@@ -79,31 +98,61 @@ fn a_sprint_that_is_closed_missing_or_on_another_board_cannot_be_the_target() {
         other = other.with_sprint(FakeSprint::new(20, "active"), &[]);
         s.boards.boards.push(other);
     });
+    let before = snapshot(&w, &opened, &wire);
     for sprint in ["sprint-10", "sprint-99", "sprint-20"] {
         let answer = go(&opened, to_sprint(sprint, &ids(10, 1), None));
-        refused(&w, &opened, &wire, &answer, move_words::sprint_not_open());
+        refused(
+            &w,
+            &opened,
+            &wire,
+            &answer,
+            move_words::sprint_not_open(),
+            before,
+        );
     }
 }
 
 #[test]
 fn an_issue_that_is_not_where_it_was_seen_stops_the_move() {
     let (w, opened, wire) = world();
+    let before = snapshot(&w, &opened, &wire);
     // Issue 10 is in the backlog, not in sprint 11.
     let answer = go(
         &opened,
         ask(1, &ids(10, 1), "sprint-11", "sprint-12", None, None),
     );
-    refused(&w, &opened, &wire, &answer, move_words::board_changed());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_changed(),
+        before,
+    );
     // It left every list.
     w.fake.with(|s| s.boards.boards[0].backlog.clear());
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::board_changed());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_changed(),
+        before,
+    );
     // It came from a sprint that is closed now.
     let answer = go(
         &opened,
         ask(1, &ids(10, 1), "sprint-10", "sprint-12", None, None),
     );
-    refused(&w, &opened, &wire, &answer, move_words::board_changed());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_changed(),
+        before,
+    );
 }
 
 #[test]
@@ -116,17 +165,33 @@ fn an_issue_that_is_in_the_target_place_already_contradicts_the_board() {
             .insert(12, vec!["10".to_owned(), "11".to_owned()]);
     });
     // Issue 10 is in the backlog AND in sprint 12 (the anchor makes proji read sprint 12).
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), Some("11")));
-    refused(&w, &opened, &wire, &answer, move_words::board_changed());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_changed(),
+        before,
+    );
 }
 
 #[test]
 fn an_anchor_that_is_not_in_the_target_list_stops_the_move() {
     let (w, opened, wire) = world();
+    let before = snapshot(&w, &opened, &wire);
     // 99 is nowhere; 13 is in the backlog, not in sprint 12.
     for anchor in ["99", "13"] {
         let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), Some(anchor)));
-        refused(&w, &opened, &wire, &answer, move_words::anchor_missing());
+        refused(
+            &w,
+            &opened,
+            &wire,
+            &answer,
+            move_words::anchor_missing(),
+            before,
+        );
     }
     // A change of order next to an issue of another sprint.
     w.fake.with(|s| {
@@ -138,7 +203,14 @@ fn an_anchor_that_is_not_in_the_target_list_stops_the_move() {
         &opened,
         ask(1, &ids(12, 1), "sprint-11", "sprint-11", Some("10"), None),
     );
-    refused(&w, &opened, &wire, &answer, move_words::anchor_missing());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::anchor_missing(),
+        before,
+    );
 }
 
 #[test]
@@ -153,21 +225,24 @@ fn a_list_that_is_not_complete_sends_nothing() {
     // A list of the issues fails.
     let (w, opened, wire) = world();
     w.fake.with(|s| s.boards.fail.push(fail("/backlog", 400)));
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::not_read());
+    refused(&w, &opened, &wire, &answer, move_words::not_read(), before);
     // The second page of a list fails: the first page alone is not the list.
     let (w, opened, wire) = world();
     w.fake.with(|s| {
         s.boards.page_size = 1;
         s.boards.fail.push(fail("nextPageToken", 400));
     });
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::not_read());
+    refused(&w, &opened, &wire, &answer, move_words::not_read(), before);
     // The list of the sprints fails.
     let (w, opened, wire) = world();
     w.fake.with(|s| s.boards.fail.push(fail("/sprint?", 400)));
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::not_read());
+    refused(&w, &opened, &wire, &answer, move_words::not_read(), before);
     // A list that keeps moving while it is read (an item repeats on the second page), also after the
     // two reads again.
     let (w, opened, wire) = world();
@@ -175,8 +250,9 @@ fn a_list_that_is_not_complete_sends_nothing() {
         s.boards.page_size = 1;
         s.boards.repeat_on.insert("/backlog".to_owned());
     });
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::not_read());
+    refused(&w, &opened, &wire, &answer, move_words::not_read(), before);
 }
 
 #[test]
@@ -191,8 +267,68 @@ fn the_board_data_that_is_saved_is_never_used_instead_of_a_fresh_read() {
     );
     // Jira changes after that: the saved data still says that issue 10 is in the backlog.
     w.fake.with(|s| s.boards.boards[0].backlog.clear());
+    let before = snapshot(&w, &opened, &wire);
     let answer = go(&opened, to_sprint("sprint-12", &ids(10, 1), None));
-    refused(&w, &opened, &wire, &answer, move_words::board_changed());
+    refused(
+        &w,
+        &opened,
+        &wire,
+        &answer,
+        move_words::board_changed(),
+        before,
+    );
+}
+
+#[test]
+fn an_unreadable_saved_move_stops_every_new_move_because_its_issues_are_not_known() {
+    let (w, opened, wire) = world();
+    let engine = &opened.engine;
+    // A move of [10, 11] is saved and done.
+    assert_eq!(
+        go(&opened, to_sprint("sprint-12", &ids(10, 2), None)).outcome,
+        MoveOutcome::Done
+    );
+    // Its row can no longer be read. The row names only its first issue (10), but it may hold any.
+    outbox(&w, engine)
+        .store()
+        .write(|tx| {
+            tx.execute("UPDATE changes SET kind = ?1", ["{\"t\":\"nope\"}"])?;
+            Ok(())
+        })
+        .unwrap();
+    let loaded = rows(&w, engine);
+    assert_eq!(
+        (loaded.rows.len(), loaded.unreadable.len()),
+        (0, 1),
+        "the only row is unreadable"
+    );
+    assert_eq!(loaded.unreadable[0].field, "move");
+    assert_eq!(loaded.unreadable[0].issue_id, "10");
+    let before = snapshot(&w, &opened, &wire);
+    // [11, 12] shares an issue with the damaged row; [13] shares none. Both are stopped, and the
+    // stop comes before any read.
+    let request = |issues: &[&str], places: &[&str]| IssueMoveRequest {
+        board: 1,
+        issues: issues.iter().map(|id| (*id).to_owned()).collect(),
+        from_places: places.iter().map(|place| (*place).to_owned()).collect(),
+        to_place: "sprint-12".to_owned(),
+        before: None,
+        after: None,
+    };
+    for one in [
+        request(&["11", "12"], &["sprint-12", "backlog"]),
+        request(&["13"], &["backlog"]),
+    ] {
+        let answer = go(&opened, one);
+        refused(
+            &w,
+            &opened,
+            &wire,
+            &answer,
+            move_words::unreadable_move(),
+            before,
+        );
+    }
 }
 
 #[test]

@@ -1091,16 +1091,20 @@ restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
 | 3 | `Outbox::recover`, no other open change for these issues, no hold | rows made final |
 | 4 | fresh reads (account, board, open sprints, one COMPLETE list per place), then `check_before_send` | nothing |
 | 5 | save every issue as `Saved` | `S S S` > `N N N` |
-| 6 | for each group: `gate_groups`, then the hold and the stop signal | the group's parts `Saved` (`G S S` > `U N N`) |
-| 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` |
-| 8 | gate again | `G S S` > `U N N` |
-| 9 | send ONE request for the group | `G S S` > `U N N` |
-| 10 | save each issue's result, before the next group is marked | `D S S` > `D N N`; a failed save: `D G S` > `D U N` |
+| 6 | for each group: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: `S S S` > `N N N` for the first group, `D S S` > `D N N` for the second |
+| 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` for the first group; `D G S` > `D U N` for the second |
+| 8 | gate again | same as 7 |
+| 9 | send ONE request for the group | same as 7 |
+| 10 | save each issue's result, before the next group is marked | `D S S` > `D N N`; for the second group `D D S` > `D D N`; a save that fails leaves the file saying `Sending` (`G S S` > `U N N`, or `D G S` > `D U N` for the second group) |
 
 A group after one that is not completely `Done` is held (`gate_groups`): it is saved `NotSent` and never sent,
 because its anchor would not be certain. A `Retry-After` sets the shared hold and a 401 pauses (`write_result_
 effects`), and the later groups are then not sent. Nothing is retried, sent twice or sent by itself: a
 `Sending` row becomes `Unclear` at the next start and only a READ (the check below) can settle it.
+
+A saved move that cannot be read (field `move`) may hold ANY issue, because the row names only its first
+issue: it stops every new move, with words, before any read or request. A status, assignee or comment row that
+cannot be read keeps its own rule: it stops only the issue that it names.
 
 **Which request** (`pending::moves::request_kind`): to a sprint when an issue comes from another place,
 `move_to_sprint` (204 only); to the backlog, `move_to_backlog_board` (the board endpoint, the only backlog one
@@ -1109,12 +1113,16 @@ request uses issue IDs. `plan_steps` chains the groups with `rank_plan`: the fir
 later group after the LAST issue of the group before it, and an anchor is never an issue that moves (a move whose
 anchor is one of its issues is refused as input).
 
-**Before sending**, from reads taken now and not from the cache: the account of the token (1), the board and
-its ranking field (1), the open sprints the board shows (1 or more), and one complete list for each place an
-issue comes from, plus the target's list when an anchor is given (1 or more pages each). A list that is not
-complete (a page failed, a list kept moving across pages) or an issue that is not where the person saw it stops
-the move with the words to refresh the board. **Subtasks** are not special-cased: the specs say nothing that
-stops one from moving by itself, so Jira answers and its answer is that issue's result.
+**Before sending**, from reads taken now and not from the cache: the account of the token (twice, or once
+when `Engine::ready` reuses its kept check from the last five minutes: `ready` checks it, then
+`read_before_move` reads it again), the board and its ranking field (1), the open sprints the board shows
+(1 or more), and one complete list for each place an issue comes from, plus the target's list when an anchor
+is given (1 or more pages each). The minimum for a move from one sprint to another with no anchor is 5 reads
+(4 when the kept account check is reused: 1 `/myself`, the configuration, the open sprints, the old list) and
+then one move request for each group. A list that is not complete (a page failed, a list kept moving across
+pages) or an issue that is not where the person saw it stops the move with the words to refresh the board.
+**Subtasks** are not special-cased: the specs say nothing that stops one from moving by itself, so Jira
+answers and its answer is that issue's result.
 
 **An unclear move** (`moves_check.rs`) is checked by reading only, under the same rules as the other changes
 (a person at any time; by itself once for each run of the app, at least 60 s after the LATEST end of its unclear
