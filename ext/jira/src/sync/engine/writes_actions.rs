@@ -14,7 +14,7 @@ use crate::store::outbox::{DraftSave, Extra};
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
     AllowedChangeRow, AllowedChanges, AnswerKind, DraftRead, DraftSaved, PeoplePage, PersonRow,
-    WriteAnswer, say,
+    QuestionKind, WriteAnswer, say,
 };
 
 /// Who an assignment is for.
@@ -161,6 +161,31 @@ impl Engine {
             changes: rows,
             text: known.is_none().then(|| sentence(say::old_unknown())),
         }
+    }
+
+    /// The allowed status changes of one issue that lead into one board column (story 8.4):
+    /// `status_ids` are the status IDs of that column. It is `allowed_status_changes` (a fresh read,
+    /// the same list number, the same kept list), with only the changes whose new status is one of
+    /// them. Read-only. A column move is then sent with `change_status` and the same `list`, so it
+    /// has the same checks: the list must be recent, the change must be in it, available and need no
+    /// fields, and the old status must be known and differ from the new one.
+    pub async fn column_moves(
+        self: &Arc<Self>,
+        issue_id: String,
+        status_ids: Vec<String>,
+    ) -> AllowedChanges {
+        let mut found = self.allowed_status_changes(issue_id).await;
+        // `list` is 0 when the list could not be read: its `text` says why.
+        if found.list == 0 {
+            return found;
+        }
+        found
+            .changes
+            .retain(|change| status_ids.contains(&change.to_id));
+        if found.changes.is_empty() && found.text.is_none() {
+            found.text = Some(sentence(crate::pending::move_words::no_column_change()));
+        }
+        found
     }
 
     /// Changes the status with a change from the list that `allowed_status_changes` returned
@@ -396,7 +421,7 @@ impl Engine {
                 edit_no: u32::try_from(current).unwrap_or(u32::MAX),
                 stale: true,
                 too_long: false,
-                text: None,
+                text: Some(sentence(say::draft_stale())),
             },
             Ok(DraftSave::TooLong) => DraftSaved {
                 issue_id,
@@ -474,13 +499,15 @@ impl Engine {
             Err(error) => {
                 self.read_failed_effects(error);
                 if !accept_unchecked {
-                    return answer(
+                    let mut unchecked = answer(
                         AnswerKind::NeedsConfirmation,
                         None,
                         &issue_id,
                         say::comments_unchecked(),
                         false,
                     );
+                    unchecked.question = Some(QuestionKind::Unchecked);
+                    return unchecked;
                 }
                 None
             }

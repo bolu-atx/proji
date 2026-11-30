@@ -46,6 +46,8 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 ## Planning and Sprint
 
+**Open changes (story 8, written, not run).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). A card never moves to another lane for it: the lanes, limits, totals, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
+
 These views are read-only at first and come after the first release. Story 8.4
 adds moving issues, after the other write features.
 

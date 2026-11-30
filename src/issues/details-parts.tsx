@@ -19,6 +19,7 @@ import type { Details } from "./details-state";
 export type Item =
   | { kind: "head"; key: "head"; head: HeadData }
   | { kind: "state"; key: "state" }
+  | { kind: "changes"; key: "changes"; issueId: string }
   | { kind: "notes"; key: "notes"; lines: readonly string[] }
   | { kind: "dates"; key: "dates"; dates: TimelineDates }
   | { kind: "facts"; key: "facts"; row: DetailsRow }
@@ -70,6 +71,15 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
         <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
         <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
       </View>
+      <If when={props.issues.changes?.()}>
+        {() => (
+          <View testID="details:changes-buttons" class="flex-row flex-wrap gap-2">
+            <Button testID="details:status" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
+            <Button testID="details:assignee" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
+            <Button testID="details:comment" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
+          </View>
+        )}
+      </If>
     </View>
   );
 }

@@ -23,6 +23,7 @@ pub mod finder;
 pub mod folders;
 pub mod issue;
 pub mod library;
+pub mod moves_view;
 pub mod onboarding;
 pub mod overlay;
 pub mod pending;

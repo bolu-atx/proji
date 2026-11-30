@@ -10,7 +10,9 @@
 //! and [`settle`] move parts between states, [`refuse`] stops a second open
 //! change, [`show`] decides what the screen shows, [`check`] and
 //! [`check_comment`] read the later evidence, [`groups`] gates move groups,
-//! and [`words`] holds every user-facing sentence.
+//! [`moves`] holds the rules of moves and ranks (story 8.4: which request, the checks before
+//! sending, the proof of an unclear move), [`place`] names a sprint or the backlog, and [`words`]
+//! and [`move_words`] hold every user-facing sentence.
 //!
 //! State table for one part (a step that is not listed is refused):
 //!
@@ -41,7 +43,10 @@ pub mod change;
 pub mod check;
 pub mod check_comment;
 pub mod groups;
+pub mod move_words;
+pub mod moves;
 pub mod parts;
+pub mod place;
 pub mod refuse;
 pub mod settle;
 pub mod show;
@@ -58,6 +63,7 @@ pub use check_comment::{
 };
 pub use groups::{GroupGate, GroupInput, IssueResult, gate_groups, group_issues, undo_issues};
 pub use parts::Part;
+pub use place::Place;
 pub use refuse::refuse_if_open;
 pub use settle::{apply_comment_check, apply_field_check};
 pub use show::{
@@ -65,8 +71,8 @@ pub use show::{
     shown_status,
 };
 pub use transitions::{
-    after_restart, close_unclear, mark_done, mark_not_sent, mark_rejected, mark_sending,
-    mark_unclear, settle_group,
+    after_restart, close_all_unclear, close_unclear, mark_done, mark_not_sent, mark_rejected,
+    mark_sending, mark_unclear, settle_group,
 };
 pub use words::Words;
 
@@ -106,6 +112,22 @@ pub fn is_open(state: PendingState) -> bool {
     )
 }
 
+/// Why a change was refused, as data. TSX never compares words: it reads the answer's `question`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefuseReason {
+    /// A change for the same issue and field is saved or sending.
+    Duplicate,
+    /// A post of the same draft that is not known to have been made: posting again needs its warning
+    /// accepted, and the warning is about `unclear`, the local ID of that unclear change.
+    Repost { unclear: String },
+    /// An unclear change stands in the way of this one.
+    Unclear,
+    /// Closing an unclear change needs its warning accepted first.
+    CloseWarning,
+    /// No reason a screen acts on: bad input, or a step that this state does not take.
+    Plain,
+}
+
 /// A refused step. Holds only ready-made words: never Jira's reply, comment
 /// text, a name, an email or a token.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,15 +138,23 @@ pub struct PendingError {
     pub what_to_do: &'static str,
     /// The name screen readers announce.
     pub screen_name: &'static str,
+    /// Why, as data.
+    pub reason: RefuseReason,
 }
 
 impl PendingError {
-    /// Builds an error from ready-made words.
+    /// Builds an error from ready-made words, with no reason a screen acts on.
     pub fn new(words: Words) -> Self {
+        Self::with_reason(words, RefuseReason::Plain)
+    }
+
+    /// Builds an error from ready-made words and the reason for it.
+    pub fn with_reason(words: Words, reason: RefuseReason) -> Self {
         Self {
             title: words.title,
             what_to_do: words.what_to_do,
             screen_name: words.screen_name,
+            reason,
         }
     }
 }

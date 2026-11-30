@@ -1,0 +1,386 @@
+//! The check of an unclear move (story 8.4). It is a READ only: the complete lists of the target
+//! place and of the old places that the check needs, started AFTER the request ended
+//! (`moves_read.rs`). `pending::moves::check_unclear` decides for each unclear issue; this file
+//! applies the verdicts under the write lock, on the freshest row.
+//!
+//! The same rules as the other changes: a person can check at any time (also during a pause, never
+//! during a hold), and by itself ONCE for each run of the app, after a sync that worked, at least
+//! 60 seconds after the request ended (`check_due`). A check that proves nothing leaves the issue
+//! unclear. A check never sends a request that changes anything, and never goes through
+//! `apply_verdict` (which settles part 0 only).
+//!
+//! - A place move: in the target and not in the old place is done. In the old place and not in the
+//!   target is "not made", only after the 60 seconds. Anything else stays unclear.
+//! - A change of order only: done only if a complete list shows exactly the wanted order next to the
+//!   anchor. Every other result stays unclear, never "not made".
+//! - A place move with an anchor is done by its place. If the list does not prove the order, the
+//!   change keeps a message that says so.
+
+use std::sync::Arc;
+
+use super::Engine;
+use super::writes::{Ready, Scope, on_outbox, take_lock};
+use crate::pending::moves::check_unclear;
+use crate::pending::words::{self, Words};
+use crate::pending::{ChangeKind, FieldCheck, PendingChange, apply_field_check, move_words};
+use crate::store::outbox::{Message, Row, WriteStep};
+use crate::writes_view::{AnswerKind, WriteAnswer, say};
+
+/// How many unclear issues a check settled.
+#[derive(Default)]
+struct Counts {
+    done: usize,
+    not_made: usize,
+    unclear: usize,
+}
+
+fn answer_of(local_id: &str, issue_id: &str, counts: &Counts) -> WriteAnswer {
+    let known = counts.done + counts.not_made;
+    // A mix of `Done` and `NotMade` is not `Done`: the check settled every issue, and some did not
+    // move. `AnswerKind` has no `Partial`, and `NotMade` is the closest: the check is not all done
+    // and every result is known (`Unclear` would say that the result is not known). The title and
+    // the text give both counts.
+    let kind = if counts.unclear > 0 || known == 0 {
+        AnswerKind::Unclear
+    } else if counts.done > 0 {
+        if counts.not_made > 0 {
+            AnswerKind::NotMade
+        } else {
+            AnswerKind::Done
+        }
+    } else {
+        AnswerKind::NotMade
+    };
+    let title = format!(
+        "{} moved, {} not made, {} still not known",
+        counts.done, counts.not_made, counts.unclear
+    );
+    let what_to_do = if counts.unclear > 0 {
+        "The check could not tell for some issues. Look at the board in Jira, and start a new move for any issue that was not made, or close them."
+    } else if counts.done > 0 && counts.not_made > 0 {
+        "Some issues moved and some were not made. Check the board, then start a new move for the issues that still need it."
+    } else if counts.done > 0 {
+        "The check found the issues where you sent them."
+    } else if counts.not_made > 0 {
+        "Start a new move if the issues still need it."
+    } else {
+        "The check could not tell. Look at the board in Jira, or close the issues."
+    };
+    WriteAnswer {
+        question: None,
+        kind,
+        local_id: Some(local_id.to_owned()),
+        issue_id: issue_id.to_owned(),
+        screen_name: title.clone(),
+        title,
+        what_to_do: what_to_do.to_owned(),
+        unavailable: false,
+    }
+}
+
+impl Engine {
+    /// Checks the unclear issues of one move. `started` is when the check began, before any read:
+    /// every read starts at or after it, and `check_move_issue` needs it to be after the end.
+    pub(super) async fn check_move(
+        self: &Arc<Self>,
+        scope: &Scope,
+        ready: &Ready,
+        row: Row,
+        started: i64,
+    ) -> WriteAnswer {
+        let issue_id = row.change.issue_id().to_owned();
+        let ChangeKind::Move(moved) = row.change.kind() else {
+            return crate::sync::engine::writes::answer(
+                AnswerKind::Unclear,
+                None,
+                &issue_id,
+                words::wrong_state(),
+                false,
+            );
+        };
+        // A board that cannot be named is not refreshed (there is no board to ask about).
+        let board: Option<u32> = moved.board.parse().ok();
+        let lists = self.read_to_check_move(&ready.client, &row.change).await;
+        let verdicts = check_unclear(&row.change, &lists, started);
+        // At least one issue was proved where it was sent: the board should read again (rule 8).
+        // The kind of the answer is not `Done` when other issues were not made.
+        let any_done = verdicts
+            .iter()
+            .any(|verdict| verdict.check == FieldCheck::Done);
+        let answer = self
+            .apply_move_verdicts(scope, row, &verdicts, started)
+            .await;
+        self.changes_updated();
+        if let (true, Some(board)) = (any_done, board) {
+            self.ask_board(board).await;
+        }
+        answer
+    }
+
+    /// Applies the verdicts under the write lock, on the freshest row. A part that is no longer
+    /// unclear (another window checked it) keeps its state.
+    async fn apply_move_verdicts(
+        self: &Arc<Self>,
+        scope: &Scope,
+        row: Row,
+        verdicts: &[crate::pending::moves::MoveVerdict],
+        started: i64,
+    ) -> WriteAnswer {
+        let issue_id = row.change.issue_id().to_owned();
+        let outbox = &scope.outbox;
+        let held = take_lock(outbox).await;
+        let Ok(Some(held)) = held else {
+            return crate::sync::engine::writes::answer(
+                AnswerKind::NotSent,
+                None,
+                &issue_id,
+                say::busy(),
+                false,
+            );
+        };
+        let (site, account, id) = (
+            scope.site.clone(),
+            scope.account.clone(),
+            row.change.local_id().to_owned(),
+        );
+        let fresh = on_outbox(outbox, move |outbox| outbox.load(&site, &account))
+            .await
+            .ok()
+            .and_then(|loaded| loaded.rows.into_iter().find(|r| r.change.local_id() == id));
+        let Some(fresh) = fresh else {
+            drop(held);
+            return crate::sync::engine::writes::answer(
+                AnswerKind::NotSent,
+                None,
+                &issue_id,
+                say::no_such_change(),
+                false,
+            );
+        };
+        let (next, counts, message) = settle(&fresh.change, verdicts, started);
+        if next != fresh.change {
+            let now = self.now_secs();
+            let saved = on_outbox(outbox, move |outbox| {
+                outbox.save(WriteStep::Result, &next, message.as_ref(), now, None)
+            })
+            .await;
+            if saved.is_err() {
+                drop(held);
+                return crate::sync::engine::writes::answer(
+                    AnswerKind::NotSent,
+                    None,
+                    &issue_id,
+                    say::save_failed(),
+                    false,
+                );
+            }
+        }
+        drop(held);
+        answer_of(fresh.change.local_id(), &issue_id, &counts)
+    }
+}
+
+/// Applies each verdict to the part that it is for, if that part is still unclear. Returns the new
+/// change, how many issues each verdict settled, and the message to keep (if any).
+fn settle(
+    change: &PendingChange,
+    verdicts: &[crate::pending::moves::MoveVerdict],
+    started: i64,
+) -> (PendingChange, Counts, Option<Message>) {
+    let mut next = change.clone();
+    let mut counts = Counts::default();
+    let mut message: Option<Words> = None;
+    for verdict in verdicts {
+        // `StillUnclear` returns the change as it is. A part that is not unclear is refused: skip.
+        let Ok(applied) = apply_field_check(&next, verdict.index, &verdict.check, started) else {
+            continue;
+        };
+        next = applied;
+        match &verdict.check {
+            FieldCheck::Done => {
+                counts.done += 1;
+                if verdict.order_unproved && message.is_none() {
+                    message = Some(move_words::order_not_proved());
+                }
+            }
+            FieldCheck::NotMade => {
+                counts.not_made += 1;
+                message = Some(words::not_made());
+            }
+            FieldCheck::ChangedElsewhere { .. } => {
+                counts.unclear += 1;
+                message = Some(words::changed_elsewhere());
+            }
+            FieldCheck::StillUnclear => counts.unclear += 1,
+        }
+    }
+    (next, counts, message.map(Message::of))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pending::PendingState;
+    use crate::pending::change::fixtures::*;
+    use crate::pending::moves::MoveVerdict;
+    use crate::pending::transitions::{mark_sending, mark_unclear};
+
+    fn unclear(issues: &[&str]) -> PendingChange {
+        let change = moved("m", issues, "sprint-1");
+        let sending = mark_sending(&change, change.all_parts()).unwrap();
+        mark_unclear(&sending, sending.all_parts(), 100).unwrap()
+    }
+
+    fn verdict(index: usize, check: FieldCheck) -> MoveVerdict {
+        MoveVerdict {
+            index,
+            check,
+            order_unproved: false,
+        }
+    }
+
+    #[test]
+    fn each_verdict_settles_its_own_part_and_the_rest_stay_unclear() {
+        let change = unclear(&["10001", "10002", "10003"]);
+        let verdicts = [
+            verdict(0, FieldCheck::Done),
+            verdict(1, FieldCheck::NotMade),
+            verdict(2, FieldCheck::StillUnclear),
+        ];
+        let (next, counts, message) = settle(&change, &verdicts, 500);
+        let states: Vec<_> = next.parts().iter().map(|p| p.state).collect();
+        assert_eq!(
+            states,
+            [
+                PendingState::Done,
+                PendingState::NotMade,
+                PendingState::Unclear
+            ]
+        );
+        assert_eq!((counts.done, counts.not_made, counts.unclear), (1, 1, 1));
+        assert_eq!(message.unwrap().title, words::not_made().title);
+        assert_eq!(next.parts()[0].fresh_from, Some(500));
+    }
+
+    #[test]
+    fn a_part_that_is_not_unclear_any_more_is_skipped() {
+        let change = unclear(&["10001", "10002"]);
+        let (first, _, _) = settle(&change, &[verdict(0, FieldCheck::Done)], 500);
+        // Another window settled part 0 already: a second Done for it changes nothing.
+        let (next, counts, _) = settle(
+            &first,
+            &[verdict(0, FieldCheck::Done), verdict(1, FieldCheck::Done)],
+            600,
+        );
+        assert_eq!(next.parts()[0], first.parts()[0]);
+        assert_eq!(next.parts()[1].state, PendingState::Done);
+        assert_eq!(counts.done, 1);
+    }
+
+    #[test]
+    fn a_place_move_done_without_a_proved_order_keeps_a_message_that_says_so() {
+        let change = unclear(&["10001"]);
+        let verdict = MoveVerdict {
+            index: 0,
+            check: FieldCheck::Done,
+            order_unproved: true,
+        };
+        let (next, counts, message) = settle(&change, &[verdict], 500);
+        assert_eq!(next.state(), PendingState::Done);
+        assert_eq!(counts.done, 1);
+        assert_eq!(message.unwrap().title, move_words::order_not_proved().title);
+    }
+
+    #[test]
+    fn the_answer_says_done_only_when_nothing_is_left_unclear() {
+        let counts = |done, not_made, unclear| Counts {
+            done,
+            not_made,
+            unclear,
+        };
+        let kind = |c: Counts| answer_of("l", "1", &c).kind;
+        assert_eq!(kind(counts(2, 0, 0)), AnswerKind::Done);
+        assert_eq!(kind(counts(0, 2, 0)), AnswerKind::NotMade);
+        assert_eq!(kind(counts(1, 0, 1)), AnswerKind::Unclear);
+        assert_eq!(kind(counts(0, 0, 3)), AnswerKind::Unclear);
+        assert_eq!(kind(counts(0, 0, 0)), AnswerKind::Unclear);
+    }
+
+    /// Every mix of the three results a check can give. `Done` is never said when an issue was not
+    /// made; a mix is `NotMade` (the no-`Partial` choice); the title gives every count and the text
+    /// gives the results that the person has to act on.
+    #[test]
+    fn every_mix_of_done_not_made_and_unclear_says_what_happened() {
+        for (done, not_made, unclear) in [
+            (1, 0, 0),
+            (0, 1, 0),
+            (0, 0, 1),
+            (2, 1, 0),
+            (1, 2, 0),
+            (1, 0, 1),
+            (0, 1, 1),
+            (1, 1, 1),
+            (0, 0, 0),
+        ] {
+            let counts = Counts {
+                done,
+                not_made,
+                unclear,
+            };
+            let answer = answer_of("l", "1", &counts);
+            let case = format!("{done}/{not_made}/{unclear}");
+            assert!(
+                answer.title.contains(&format!("{done} moved")),
+                "{case}: {}",
+                answer.title
+            );
+            assert!(
+                answer.title.contains(&format!("{not_made} not made")),
+                "{case}: {}",
+                answer.title
+            );
+            assert!(
+                answer.title.contains(&format!("{unclear} still not known")),
+                "{case}: {}",
+                answer.title
+            );
+            let expect = if unclear > 0 || done + not_made == 0 {
+                AnswerKind::Unclear
+            } else if done == 0 {
+                AnswerKind::NotMade
+            } else if not_made == 0 {
+                AnswerKind::Done
+            } else {
+                // Done and NotMade together: known, and not all done. No `Partial` kind exists.
+                AnswerKind::NotMade
+            };
+            assert_eq!(answer.kind, expect, "{case}");
+            if not_made > 0 {
+                assert_ne!(answer.kind, AnswerKind::Done, "{case}");
+                assert!(
+                    !answer
+                        .what_to_do
+                        .contains("found the issues where you sent them"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+            if done > 0 && not_made > 0 && unclear == 0 {
+                assert!(
+                    answer
+                        .what_to_do
+                        .contains("Some issues moved and some were not made"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+            if unclear > 0 {
+                assert!(
+                    answer.what_to_do.contains("could not tell for some issues"),
+                    "{case}: {}",
+                    answer.what_to_do
+                );
+            }
+        }
+    }
+}

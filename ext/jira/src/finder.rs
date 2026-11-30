@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use nsh_core::prelude::*;
 
 use crate::find::{self, FindIndex, IssueInput, MAX_QUERY_CHARS};
+use crate::overlay::Overlay;
 use crate::store::{Store, StoreError};
 use crate::views::StatusKind;
 use crate::views::load;
@@ -261,6 +262,37 @@ pub fn jira_row_text(text: &str) -> String {
 
 /// Searches the index and makes the answer. Pure: no store, no clock.
 pub fn answer(built: &Built, text: &str) -> FindRead {
+    answer_with(built, text, None)
+}
+
+/// Puts the open changes on the ROWS of an answer, in words (`In Progress (pending)`). The kept index is
+/// never changed, and the order and the matching come from it, so they never depend on a status or an
+/// assignee that a person changed and Jira has not confirmed.
+fn show_changes(rows: &mut [FoundRow], overlay: &Overlay) {
+    for row in rows {
+        let Some(over) = overlay.status.get(&row.id) else {
+            continue;
+        };
+        let Some(name) = &over.name else {
+            continue;
+        };
+        let words = format!("{name} ({})", over.label);
+        row.name = row.name.replacen(
+            &format!("Status: {}.", row.status_name),
+            &format!("Status: {words}."),
+            1,
+        );
+        row.meta = meta(
+            &words,
+            row.project_key.as_deref(),
+            row.parent_key.as_deref(),
+        );
+        row.status_name = words;
+    }
+}
+
+/// [`answer`], with the open changes of the current site and account on the rows.
+pub fn answer_with(built: &Built, text: &str, overlay: Option<&Overlay>) -> FindRead {
     let text = clean(text);
     let found = built.index.search(&text, LIMIT);
     let rows: Vec<FoundRow> = found
@@ -289,6 +321,10 @@ pub fn answer(built: &Built, text: &str) -> FindRead {
             }
         })
         .collect();
+    let mut rows = rows;
+    if let Some(overlay) = overlay {
+        show_changes(&mut rows, overlay);
+    }
     let no_saved = built.is_empty();
     let empty_text = if no_saved {
         Some("No issues are saved yet. They appear after the first sync.".to_owned())
@@ -314,5 +350,8 @@ pub fn answer(built: &Built, text: &str) -> FindRead {
 
 /// Reads the index of the current revision and searches it. Blocking: call it inside `blocking(...)`.
 pub fn read(service: &Service, store: &Store, text: &str) -> Result<FindRead, StoreError> {
-    Ok(answer(&*service.index(store)?, text))
+    let built = service.index(store)?;
+    // After the index: the open changes are read each time and never kept with it.
+    let overlay = Overlay::for_store(store);
+    Ok(answer_with(&built, text, overlay.as_ref()))
 }

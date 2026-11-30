@@ -5,7 +5,7 @@ proji is a keyboard-first macOS app for Jira Cloud. It is built with
 `com.boluatx.proji`. Do not change the ID: saved data (and keychain items, if the
 app ever uses the keychain again) can depend on it.
 
-**Status:** stories 5.1 to 5.3 added the project timeline (Gantt, `Cmd+4`, written and compiled, not run). Before that: foundation, the action list, the app layout, the Jira setup check, the issue store with the first
+**Status:** the change screens (stories 8.1 to 8.3: `s`, `a`, `c`, pending and unclear changes, open changes on Planning, Sprint and quick find) are written and compile, not run. Stories 5.1 to 5.3 added the project timeline (Gantt, `Cmd+4`, written and compiled, not run). Before that: foundation, the action list, the app layout, the Jira setup check, the issue store with the first
 sync (story 2.4), and the Issues view (stories 2.5 and 2.6): the saved issues as a tree or a status list, with the
 sidebar, a details summary and the sync status, and first-run onboarding, now connected: `App.tsx` mounts
 `src/start/start-app.tsx`, which shows onboarding or the Issues view. Stories 3.1 to 3.4 added background sync in
@@ -13,7 +13,10 @@ Rust (the schedule, the delta sync, retries and `Retry-After`, removal, the queu
 written: `startSyncing()` at startup, `Cmd+R` and the sidebar sync status (written, not run). Story 4.3 adds sort and filter
 (Rust and TSX, written, not run; migration 3 asks for a full sync). Story 7.1 adds board sync in Rust only
 (boards, sprints, their order and board issues; written, not run; migration 5 asks for a full sync; no screen reads it yet,
-see [docs/architecture.md](docs/architecture.md#boards-and-sprints-story-71)). All of this
+see [docs/architecture.md](docs/architecture.md#boards-and-sprints-story-71)). Story 8.4 adds moving and ranking issues in
+Rust only (the send protocol in groups of up to 50, the checks before sending and after an unclear move; written,
+not run; no screen reads it yet, see
+[docs/architecture.md](docs/architecture.md#moving-and-ranking-issues-story-84-rust-half)). All of this
 compiles, but **its tests have not been run**. The docs describe the target unless they say that something works today.
 
 ## Read first
@@ -73,6 +76,7 @@ seconds.
 | `App.tsx` | App entry and main window |
 | `App.test.tsx` | Headless UI test |
 | `src/shortcuts/` | Action list types and checks, key bindings, sequences, test app |
+| `src/changes/` | The screens for changes to Jira (stories 8.1 to 8.3, written, not run): status menu `s`, assignee menu `a`, comment editor `c`, the changes of the shown issue, the list of open changes. Local test server only |
 | `src/app-actions.ts` | The app's action list |
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
@@ -84,7 +88,7 @@ seconds.
 | `src/settings/` | The Settings view (story 6.3): state, actions, screen, stand-in and test app. Rust: `ext/jira/src/settings/`, called as `Session` members |
 | `src/boards/` | Planning and Sprint (stories 7.2 and 7.3, written, not run): the shared board choice, the two states, the lists, lanes, cards, the sidebars, the actions and a stand-in. Rust side: `ext/jira/src/agile/` (rules), `ext/jira/src/agile_view/` (what crosses), `ext/jira/src/store/boards/view.rs` (the one read) |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
-| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `writes_view.rs`, `library/changes.rs` | Changes to Jira (stories 8.1 to 8.3, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words. See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
+| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `sync/engine/moves*.rs`, `pending/moves.rs`, `moves_view.rs`, `writes_view.rs`, `library/changes.rs`, `library/moves.rs` | Changes to Jira (stories 8.1 to 8.4, local test server only, written, not run): the outbox file, the send protocol, the display overlay, the words, and moving/ranking issues in groups of 50 (no screen yet). See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

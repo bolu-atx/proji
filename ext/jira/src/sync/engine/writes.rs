@@ -38,15 +38,15 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::{
-    ChangeKind, CommentChange, Owner, PendingChange, PendingError, Words, mark_done, mark_not_sent,
-    mark_rejected, mark_sending, mark_unclear, refuse_if_open,
+    ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
+    mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
 use crate::store::{StoreError, name, read};
 use crate::sync::{SyncError, Where, lock};
 use crate::writes::{WriteClient, WriteOutcome, WriteResult};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 use super::Engine;
 use super::details::{Flow, Mode, on_blocking};
@@ -72,6 +72,8 @@ pub struct Ready {
     pub client: Client,
     /// The write client. Only a test server gives one.
     pub writer: WriteClient,
+    /// Made before the client: it says if the settings or the token were saved since.
+    pub mine: Arc<crate::sync::cancel::Cancel>,
 }
 
 /// What to write.
@@ -96,6 +98,7 @@ pub fn answer(
 ) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: local_id.map(str::to_owned),
         issue_id: issue_id.to_owned(),
         title: words.title.to_owned(),
@@ -109,6 +112,7 @@ pub fn answer(
 pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &str) -> WriteAnswer {
     WriteAnswer {
         kind,
+        question: None,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: title.to_owned(),
@@ -119,8 +123,14 @@ pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &s
 }
 
 fn refused(issue_id: &str, error: &PendingError) -> WriteAnswer {
+    // Only the one exact confirmation becomes a question. Everything else is a plain refusal.
+    let (kind, question) = match error.reason {
+        RefuseReason::Repost { .. } => (AnswerKind::NeedsConfirmation, Some(QuestionKind::Repost)),
+        _ => (AnswerKind::NotSent, None),
+    };
     WriteAnswer {
-        kind: AnswerKind::NotSent,
+        kind,
+        question,
         local_id: None,
         issue_id: issue_id.to_owned(),
         title: error.title.to_owned(),
@@ -140,7 +150,7 @@ pub async fn on_outbox<T: Send + 'static>(
 }
 
 /// Takes the write lock without waiting. `Ok(None)`: someone else sends.
-async fn take_lock(outbox: &Arc<Outbox>) -> Result<Option<lock::SyncLock>, StoreError> {
+pub(super) async fn take_lock(outbox: &Arc<Outbox>) -> Result<Option<lock::SyncLock>, StoreError> {
     let path = outbox.path().to_path_buf();
     on_blocking(move || lock::try_lock(&path))
         .await
@@ -181,6 +191,8 @@ impl Engine {
         }
         let outbox = Arc::new(outbox);
         self.prune_outbox(&outbox);
+        // What the screens show of the changes now, so the first check after this start can tell what changed.
+        self.seed_shown(&outbox);
         // Every reader of this store now shows the open changes (see `overlay.rs`).
         self.store
             .set_overlay(crate::overlay::source(outbox.clone(), self.db_name.clone()));
@@ -307,6 +319,7 @@ impl Engine {
             scope,
             client,
             writer,
+            mine,
         })
     }
 
@@ -321,7 +334,7 @@ impl Engine {
 
     /// A hold or a pause from the result of a write. A `Retry-After` sets the shared hold (the later
     /// end wins); a 401 pauses as a sync's 401 does.
-    fn write_result_effects(&self, result: &WriteResult) {
+    pub(super) fn write_result_effects(&self, result: &WriteResult) {
         let error = match (result.wait, result.status) {
             (Some(wait), _) => Some(ApiError::RateLimited { wait }),
             (None, Some(401)) => Some(ApiError::Unauthorized),
@@ -334,6 +347,17 @@ impl Engine {
 
     /// Runs one change with the protocol of the module text. Never panics. Sends at most once.
     pub(super) async fn run_change(self: &Arc<Self>, ready: Ready, plan: Plan) -> WriteAnswer {
+        // A move has its own flow (`moves.rs`): several groups, a result for each issue. It never
+        // goes down this path, which settles ONE part.
+        if matches!(plan.kind, ChangeKind::Move(_)) {
+            return answer(
+                AnswerKind::NotSent,
+                None,
+                "",
+                crate::pending::words::bad_input(),
+                false,
+            );
+        }
         let scope = &ready.scope;
         let local = self.new_local_id();
         let owner = Owner {
@@ -371,6 +395,13 @@ impl Engine {
             // the change is still done.
             let _ = self.refresh_details(issue_id, Mode::Explicit).await;
             self.changes_updated();
+            // This `Done` may still wait for a newer read (the refresh failed, or the clock went back). Record what
+            // the screens show, so that the next sync's check only tells them when it changes.
+            let (site, account) = (scope.site.clone(), scope.account.clone());
+            let loaded = on_outbox(&scope.outbox, move |outbox| outbox.load(&site, &account)).await;
+            if let Ok(loaded) = loaded {
+                self.remember_shown(&loaded);
+            }
         }
         answer
     }
@@ -522,6 +553,7 @@ impl Engine {
         }
         WriteAnswer {
             kind,
+            question: None,
             local_id: Some(local),
             issue_id,
             title: result.title.to_owned(),
@@ -558,7 +590,7 @@ impl Engine {
     }
 }
 
-fn plain(result: &WriteResult) -> Message {
+pub(super) fn plain(result: &WriteResult) -> Message {
     Message::plain(result.title, result.what_to_do)
 }
 
@@ -580,9 +612,10 @@ async fn send(writer: &WriteClient, change: &PendingChange) -> WriteResult {
                 .add_comment_adf(&comment.issue_id, &comment.body)
                 .await
         }
+        // Never reached: `run_change` refuses a move before anything is saved.
         ChangeKind::Move(_) => WriteResult::not_sent(
-            "Moves are not available yet",
-            "Moving issues comes in a later story. Nothing was sent.",
+            "Not a change of one issue",
+            "A move is sent by its own flow. Nothing was sent.",
         ),
     }
 }

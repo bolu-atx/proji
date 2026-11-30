@@ -26,11 +26,25 @@ pub enum AnswerKind {
     Closed,
 }
 
+/// Which yes a `needsConfirmation` answer needs. TSX never compares words: this field says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum QuestionKind {
+    /// The comment cannot be checked later: posting again needs that accepted.
+    Unchecked,
+    /// An earlier post of the same comment is unclear: posting again needs that warning accepted.
+    Repost,
+    /// Closing an unclear change without a check needs its warning accepted.
+    Close,
+}
+
 /// The answer to a request to change something.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct WriteAnswer {
     /// How it ended.
     pub kind: AnswerKind,
+    /// The one question this answer asks, if any. Set only with `needsConfirmation`, and only where
+    /// that exact question is needed: every other answer has `None`.
+    pub question: Option<QuestionKind>,
     /// The local ID of the change, if one was saved. Use it to check or close the change.
     pub local_id: Option<String>,
     /// The issue it was for.
@@ -253,6 +267,16 @@ pub struct DraftSaved {
     pub text: Option<String>,
 }
 
+/// Whether changes to Jira can be made here. A screen says so before a person types a comment.
+/// It decides nothing about sending: the checks before every request are in the write engine.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct ChangesAvailable {
+    /// True only for a local test server with a usable outbox.
+    pub available: bool,
+    /// When not available: why, in words. `None` when available.
+    pub text: Option<String>,
+}
+
 /// The changes were updated: read them again.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct ChangesEvent {
@@ -400,6 +424,15 @@ pub mod say {
             title: "This person cannot be chosen",
             what_to_do: "Search again and choose an active person from the list. Nothing was sent.",
             screen_name: "Person cannot be chosen",
+        }
+    }
+
+    /// A newer draft is saved (by another window or another copy of the app).
+    pub fn draft_stale() -> Words {
+        Words {
+            title: "A newer draft is saved",
+            what_to_do: "Another window saved a newer text of this comment. Read it, or keep this text instead. Nothing was posted.",
+            screen_name: "A newer draft is saved",
         }
     }
 

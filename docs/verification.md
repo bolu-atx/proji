@@ -352,6 +352,10 @@ fixture is `fixtures/jira-writes.json`: one change that needs no fields, two tha
 is not available, two people with the same name (one inactive), a person with no account ID, comments,
 and a Scrum board with two active and two future sprints and a backlog.
 
+The `changes` scenario (stories 8.1 to 8.3, written, not run) uses this fixture with the real app: step 1 changes a status, assigns an issue and posts a comment; its `client.py`
+(an extra step `expectWrites`) asks `GET /__e2e/writes` that each write arrived exactly once; a `drop: true` rule makes the next assignee write unclear; the app restarts and
+the client checks again that nothing was sent. The test-only app is not needed: the real one does it all.
+
 Scenario rules work here with the existing keys (`status`, `body`, `headers`, `times`, `delay`,
 `bad_json`, `when`, which may name `issue`, `board` or `sprint`) and three write keys: `apply: false`
 validates and changes nothing (for a chosen status, a 429 or 503 with `Retry-After`, or a redirect),

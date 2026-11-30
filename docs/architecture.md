@@ -973,6 +973,37 @@ outbox is opened, before anything is saved, and before any request (not even `/m
 
 Drafts of comments, and reading the changes, still work for a real site (no request).
 
+### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
+
+**Written and compiled, not run.** `src/changes/`: `session.ts` (the 15 members of the `Session` that the screens use, `ChangesSession`, part of
+`SessionLike` and passed on by `library-gate.ts`), `stand-in.ts` (made-up data, held or failed calls, a record of the calls; the check script
+`scripts/check-app-opens.py` requires a stand-in for each member and no value import from `jira`), `changes-state.ts` (the one controller: the layer,
+the kept target, the single `onChanges` listener, the changes of the shown issue and of every issue), `status-state.ts`, `assignee-state.ts`,
+`comment-state.ts` (the draft rules) and the drawing files. Rules and where they are:
+
+- **Which issue.** `target()` of each view (`changeTarget`, `target.ts`) is the issue that `o` acts on: the shown issue while the focus is in the details, else the
+  selected one. A screen reads it once, when it opens, and keeps the ID. Not saved (`notSavedText`) or no key: no target.
+- **One listener.** Rust keeps one `onChanges` listener for each session, and a stop clears the slot. `createChanges` adds it once (`registered`). The event
+  calls `issues.notifyChanges` (the list reads again and every view hears it like a committed change: a view that is not on screen is only marked as old,
+  and the find window asks again), `shown.reload()` (relationships) and `details.reread()` (saved details) of each view. TSX applies no open change: every reader
+  applies Rust's overlay.
+- **Draft.** `readDraft` before any edit (a failed read is a state with "Read the draft again" and never lets the editor save). Edit numbers only grow: loaded number
+  plus 1, then +1 for each save, `max(loaded, kept for the issue)` after a post (Rust deletes a posted draft and reads it back as 0, ours keep growing), and a `stale` save moves
+  the counter to Rust's number. Saves go out one at a time and in order after 700 ms of no typing, on close, when the view changes, when the window closes and before a
+  post. A post waits for the newest text to be saved (also edits made meanwhile); a failed, `stale` or `tooLong` save posts nothing and shows Rust's words.
+- **Post.** A second press is ignored. A `needsConfirmation` answer carries Rust's typed `question` (`QuestionKind`: `unchecked`, `repost`, `close`), and TSX asks only that
+  question: a yes sets that one flag of that editor object and that post (`attempt`), never kept; the words are never compared. Every other answer has `question: null` and is a
+  plain refusal. Only a `done` answer clears the editor, and only if the text was not edited since it was sent.
+- **Quit and close.** The quit listeners all start at the same moment (nsh-core 0.7.2 `Core::start_quit`), and the engine allows 200 ms for all of them (`quit.rs`
+  `QUIT_TIMEOUT`); a window's `cleanup` promise is not awaited and may not run on quit. So ONE quit listener in `issues-app.tsx` saves the draft and then closes the session, each
+  step with its own limit (150 ms to save the draft, 40 ms to close), and `issues-state.ts` does the same order in its cleanup (flush, then close). A second listener that closed would race the flush.
+- **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
+  made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
+- **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
+  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. The status ID and the status category
+  stay the synced ones, so a card never changes lane for a pending, unclear or waiting status, and the lanes, limits, totals, points, epic progress and blocked states use synced values.
+  Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee.
+
 ### The outbox
 
 A SEPARATE SQLite file next to the issue cache: `changes-<site>.sqlite` (the cache is `jira-<site>.sqlite`),
@@ -1033,6 +1064,10 @@ nothing. A check or a close takes the same lock for its save.
 - After `Done`, the engine refreshes that issue by ID with the safe details code. If that fails the change is
   still `Done`. The details save does not write the status or assignee of the `issues` row: the next sync does
   (a delta every 30 seconds). Until then the pane and rows say "changed in Jira, waiting for the next sync".
+- The changes event is sent only when something a screen shows changed: the engine keeps the local IDs of the
+  `Done` changes that still wait for a newer read (`overlay::needed_for_display`) in its write state (`State.shown`),
+  seeded when the outbox opens, recorded after a `Done` write, and compared after each good sync (`check_due`). A
+  row that ended long ago no longer makes every check send one.
 
 ### Checks of unclear changes (`sync/engine/writes_check.rs`)
 
@@ -1071,10 +1106,86 @@ A sync never changes an open change. Per issue, the start of the read that made 
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
 never bring the old value back. Syncs run one at a time, so a later sync is never older than the stored one.
 
-### Not done
+### Moving and ranking issues (story 8.4, Rust half)
 
-Moves (story 8.4) are refused with words and nothing is sent; the engine does not make them harder. There is no
-TSX screen, no end-to-end scenario, no new `SessionLike` method.
+**Written, not yet run. Local test server only**, under the same five layers (a move is refused before the
+outbox is opened, before anything is saved and before any request). The rules are pure functions in
+`pending/moves.rs` (`request_kind`, `plan_steps`, `check_before_send`, `check_unclear`, `issue_results`), a
+place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pending/move_words.rs`, the flow is
+`sync/engine/moves.rs`, its reads `moves_read.rs`, its check `moves_check.rs`, and TSX gets
+`moves_view.rs`. One move is at most 1,000 issues (`MAX_MOVE_ISSUES`), in groups of at most 50.
+
+**One request per group, one lock for the whole move.** The order, and what a crash right after each step
+leaves in the outbox (`S` = `Saved`, `G` = `Sending`, `D` = `Done`, `N` = `NotSent`, `U` = `Unclear`; after a
+restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
+
+| # | Step | A crash right after leaves |
+| --- | --- | --- |
+| 1 | check the input, then `Engine::ready` (local, the account, no hold) | nothing |
+| 2 | take the write lock (`change-<site>.sqlite.lock`, held to the last save) | nothing |
+| 3 | `Outbox::recover`, no other open change for these issues, no hold | rows made final |
+| 4 | fresh reads (account, board, open sprints, one COMPLETE list per place), then `check_before_send` | nothing |
+| 5 | save every issue as `Saved` | `S S S` > `N N N` |
+| 6 | for each group: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: `S S S` > `N N N` for the first group, `D S S` > `D N N` for the second |
+| 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` for the first group; `D G S` > `D U N` for the second |
+| 8 | gate again | same as 7 |
+| 9 | send ONE request for the group | same as 7 |
+| 10 | save each issue's result, before the next group is marked | `D S S` > `D N N`; for the second group `D D S` > `D D N`; a save that fails leaves the file saying `Sending` (`G S S` > `U N N`, or `D G S` > `D U N` for the second group) |
+
+A group after one that is not completely `Done` is held (`gate_groups`): it is saved `NotSent` and never sent,
+because its anchor would not be certain. A `Retry-After` sets the shared hold and a 401 pauses (`write_result_
+effects`), and the later groups are then not sent. Nothing is retried, sent twice or sent by itself: a
+`Sending` row becomes `Unclear` at the next start and only a READ (the check below) can settle it.
+
+A saved move that cannot be read (field `move`) may hold ANY issue, because the row names only its first
+issue: it stops every new move, with words, before any read or request. A status, assignee or comment row that
+cannot be read keeps its own rule: it stops only the issue that it names.
+
+**Which request** (`pending::moves::request_kind`): to a sprint when an issue comes from another place,
+`move_to_sprint` (204 only); to the backlog, `move_to_backlog_board` (the board endpoint, the only backlog one
+that takes a rank); a new order only, `rank_issues`. `move_to_backlog` and `move_to_board` are not used. Every
+request uses issue IDs. `plan_steps` chains the groups with `rank_plan`: the first goes next to the anchor, each
+later group after the LAST issue of the group before it, and an anchor is never an issue that moves (a move whose
+anchor is one of its issues is refused as input).
+
+**Before sending**, from reads taken now and not from the cache: the account of the token (twice, or once
+when `Engine::ready` reuses its kept check from the last five minutes: `ready` checks it, then
+`read_before_move` reads it again), the board and its ranking field (1), the open sprints the board shows
+(1 or more), and one complete list for each place an issue comes from, plus the target's list when an anchor
+is given (1 or more pages each). The minimum for a move from one sprint to another with no anchor is 5 reads
+(4 when the kept account check is reused: 1 `/myself`, the configuration, the open sprints, the old list) and
+then one move request for each group. A list that is not complete (a page failed, a list kept moving across
+pages) or an issue that is not where the person saw it stops the move with the words to refresh the board.
+**Subtasks** are not special-cased: the specs say nothing that stops one from moving by itself, so Jira
+answers and its answer is that issue's result.
+
+**An unclear move** (`moves_check.rs`) is checked by reading only, under the same rules as the other changes
+(a person at any time; by itself once for each run of the app, at least 60 s after the LATEST end of its unclear
+parts, after a good sync, never during a hold or a pause), with reads that START after the request ended and
+complete lists of the target and the old places. In the target and not in the old place is `Done`; in the old
+place and not in the target is `NotMade`, only after the same 60 s; anything else (both, neither, a list that is
+missing) stays `Unclear`. A change of ORDER only is proved only by a complete list that shows exactly the
+wanted order next to the anchor: the place proves nothing and the answer is never `NotMade`, because other
+people change orders. A place move with an anchor is done by its place, and the message says the order was not
+checked. Closing an unclear move needs the same warning (`close_all_unclear`). A move never goes through
+`check_change`'s part-0 path or `apply_verdict`: `check_change` hands a move to `check_move` before it.
+
+**After a move with a `Done` issue**, the board is asked to be read again with the existing
+`Engine::refresh_board`; the move does not wait for it and a failure changes nothing. What a later job can use
+to know whether a board read is newer than a move: the move stores its board and, for each issue, its old and
+new place (`MoveChange.board`, `from_place`, `to_place`) and each part stores its request end
+(`Part.request_ended`, seconds); a board read stores `boards.data.started_at` (a UTC stamp taken BEFORE its
+reads). No migration was needed, and nothing else stores the start of a board read. Nothing drops an open move
+today.
+
+**Column moves** (`Engine::column_moves`): for one issue and a column's status IDs it returns the entries of
+`allowed_status_changes` whose new status is in that column, with the same list number; `changeStatus` then
+sends the chosen one, with the same checks. It is a read only.
+
+The outbox format gained one field for a move (`board` in `store/outbox/codec.rs`). A move row saved without
+it is not restored, and is kept and never sent; the app never wrote one, so no migration was added.
+
+**Not done:** the screens, what boards show for an open move, an end-to-end scenario, and running any of it.
 
 ## Reference code in ghit
 

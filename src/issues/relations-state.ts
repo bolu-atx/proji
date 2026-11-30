@@ -253,6 +253,15 @@ export function createShown(options: {
     relations,
     /** What an opened entry said about the issue, until its own relationships arrive. */
     provisional: provisional as () => RelEntry | null,
+    /** Reads the relationships of the shown issue again (an open change was made, checked or closed). A pane that is off reads once when it turns on. */
+    reload() {
+      if (!on()) {
+        missedRevision = true;
+        return;
+      }
+      const id = untracked(shownId);
+      if (id !== null) void load(id);
+    },
     /** Every entry in order. */
     entries,
     /** The entry ID with the cursor. */

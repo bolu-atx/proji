@@ -10,6 +10,7 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { BoardCard, BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, SprintQuery, SprintRead } from "jira";
 
+import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDetails } from "../issues/details-state";
 import type { DetailsRow } from "../issues/details-host";
@@ -348,6 +349,10 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     hasShownKey: () => targetKey("shown") !== null,
     hasIssue: () => selectedIssue() !== null,
     hasTarget: () => targetKey() !== null,
+    /** The issue the change screens act on, like "Open in Jira": saved, with a key (stories 8.1 to 8.3). */
+    target: (of?: "shown") => changeTarget(targetId(of), targetKey(of), shown),
+    /** The window's change screens: the pane draws the changes of its shown issue from them. */
+    changes: issues.changes,
     hasFilters: () => hasFilters(filters()),
     canToggle: () => false,
     canRefresh: () => targetId() !== null,

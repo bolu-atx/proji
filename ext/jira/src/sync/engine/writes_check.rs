@@ -27,14 +27,15 @@ use super::Engine;
 use super::details::Mode;
 use super::writes::{answer, on_outbox, text_answer};
 use crate::detail::Doc;
+use crate::pending::moves::unclear_end;
 use crate::pending::{
     ChangeField, ChangeKind, CommentCheck, CommentCheckInput, CommentFact, FieldCheck,
-    PendingState, apply_comment_check, apply_field_check, check_comment, check_field,
-    close_unclear,
+    PendingState, RefuseReason, apply_comment_check, apply_field_check, check_comment, check_field,
+    close_all_unclear,
     words::{self},
 };
 use crate::store::outbox::{CommentDone, Message, Row, WriteStep};
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 /// Seconds after the end of a request before a check may run by itself.
 pub const AUTO_CHECK_AFTER: i64 = 60;
@@ -88,6 +89,11 @@ impl Engine {
         })
         .await;
         let started = self.now_secs();
+        // A move has several parts and its own read (the lists of its places). It never goes down
+        // the path below, which settles part 0 only.
+        if matches!(row.change.kind(), ChangeKind::Move(_)) {
+            return self.check_move(&scope, &ready, row, started).await;
+        }
         let check = match row.change.kind() {
             ChangeKind::Comment(comment) => {
                 let found = ready.client.all_comments(&issue_id).await;
@@ -337,12 +343,21 @@ impl Engine {
             return answer(AnswerKind::NotSent, None, "", say::no_such_change(), false);
         };
         let issue_id = row.change.issue_id().to_owned();
-        let next = match close_unclear(&row.change, row.change.all_parts(), warning_accepted) {
+        // Every unclear part closes; a move may also hold done and rejected issues, which stay.
+        let next = match close_all_unclear(&row.change, warning_accepted) {
             Ok(next) => next,
             Err(error) => {
                 drop(held);
-                let kind = AnswerKind::NeedsConfirmation;
-                return text_answer(kind, &issue_id, error.title, error.what_to_do);
+                // Only the missing warning asks a question. Every other error is a plain refusal.
+                let (kind, question) = match error.reason {
+                    RefuseReason::CloseWarning => {
+                        (AnswerKind::NeedsConfirmation, Some(QuestionKind::Close))
+                    }
+                    _ => (AnswerKind::NotSent, None),
+                };
+                let mut no = text_answer(kind, &issue_id, error.title, error.what_to_do);
+                no.question = question;
+                return no;
             }
         };
         let message = Message::of(words::closed_unknown());
@@ -413,15 +428,15 @@ impl Engine {
         else {
             return 0;
         };
-        // The sync may have confirmed a `Done` change without a new revision (someone changed the value
-        // back, so the saved values are the same). The screens must still read again.
-        if !loaded.rows.is_empty() {
-            self.changes_updated();
-        }
+        // A sync can confirm a `Done` change (it waited for a newer read) without a new revision: the saved values
+        // are the same. The screens must read again then, and only then: the event goes when the `Done` changes that
+        // still wait for a newer read differ from what the screens were last told, never for a row that ended long
+        // ago. It is sent before the checks below, so a check that runs never loses it.
+        self.shown_after_sync(&loaded);
         let (boot, now) = (self.writes().boot.clone(), self.now_secs());
         let mut checked = 0;
         for row in loaded.rows {
-            let ended = row.change.parts().first().and_then(|p| p.request_ended);
+            let ended = unclear_end(&row.change);
             let due = row.change.state() == PendingState::Unclear
                 && row.auto_boot.as_deref() != Some(boot.as_str())
                 && ended.is_some_and(|ended| now >= ended.saturating_add(AUTO_CHECK_AFTER));

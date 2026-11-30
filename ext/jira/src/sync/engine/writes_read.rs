@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use super::Engine;
 use super::writes::on_outbox;
-use crate::pending::{ChangeField, ChangeKind, PendingState, is_open};
+use crate::pending::moves::change_text;
+use crate::pending::{ChangeField, ChangeKind, PendingChange, PendingState, is_open};
 use crate::store::outbox::Row;
 use crate::writes_view::{
     ChangeInfo, ChangesRead, FieldView, MessageView, StateView, say, state_text, state_view,
@@ -17,6 +18,14 @@ fn field_view(field: ChangeField) -> FieldView {
         ChangeField::Assignee => FieldView::Assignee,
         ChangeField::Comment => FieldView::Comment,
         ChangeField::Move => FieldView::Move,
+    }
+}
+
+/// True if the change is for this issue. A move is for every issue that it holds.
+fn involves(change: &PendingChange, issue: &str) -> bool {
+    match change.kind() {
+        ChangeKind::Move(moved) => moved.issues.iter().any(|id| id == issue),
+        _ => change.issue_id() == issue,
     }
 }
 
@@ -32,7 +41,8 @@ pub fn info_of(row: &Row) -> ChangeInfo {
                 "Unassigned".to_owned()
             }
         })),
-        ChangeKind::Comment(_) | ChangeKind::Move(_) => None,
+        ChangeKind::Comment(_) => None,
+        ChangeKind::Move(_) => Some(change_text(&row.change)),
     };
     let unclear = row.change.state() == PendingState::Unclear;
     let message = row
@@ -90,7 +100,7 @@ impl Engine {
             .iter()
             .filter(|row| match &issue_id {
                 Some(issue) => {
-                    row.change.issue_id() == issue
+                    involves(&row.change, issue)
                         && (row.change.is_open() || (row.message.is_some() && !row.dismissed))
                 }
                 None => row.change.parts().iter().any(|p| is_open(p.state)),

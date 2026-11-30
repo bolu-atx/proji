@@ -290,3 +290,63 @@ fn an_assignment_check_reads_the_assignee_by_id() {
         AnswerKind::Done
     );
 }
+
+// ---- too many events (story 8.3's review) ---------------------------------------------------------------------
+
+/// The "the changes were updated" events: the number of them in the wakes.
+fn change_events(wakes: &[jira::sync::engine::Wake]) -> usize {
+    wakes
+        .iter()
+        .filter(|wake| matches!(wake, jira::sync::engine::Wake::Changes(_)))
+        .count()
+}
+
+#[test]
+fn a_check_where_nothing_a_screen_shows_changed_sends_no_event() {
+    let moving = Moving::default();
+    let (w, mut opened, wire) = write_world(moving_options(&moving));
+    let engine = &opened.engine;
+    // A row that ended long ago is still in the outbox: it used to make every check send an event.
+    wire.script(Rule::refuse(503));
+    change(engine, "10", "21");
+    assert_eq!(state_of(&w, engine, "10"), PendingState::Unclear);
+    drain(&mut opened.wakes);
+    // Too early for the automatic check, so no check runs and nothing can change.
+    advance(&moving, &w.fake, 30);
+    assert_eq!(block_on(engine.check_due()), 0);
+    assert_eq!(change_events(&drain(&mut opened.wakes)), 0);
+    // A second check at the same time is the same: still nothing.
+    assert_eq!(block_on(engine.check_due()), 0);
+    assert_eq!(change_events(&drain(&mut opened.wakes)), 0);
+}
+
+#[test]
+fn a_done_change_confirmed_with_the_same_values_sends_exactly_one_event() {
+    let moving = Moving::default();
+    let (w, mut opened, wire) = write_world(moving_options(&moving));
+    let engine = &opened.engine;
+    // The change is made, but the read that would confirm it at once fails: the `Done` change then waits for the
+    // next sync of the issue to carry the new value.
+    let list = block_on(engine.allowed_status_changes("10".to_owned()));
+    w.fake.with(|s| {
+        s.fail_next.push(common::fake_jira::FailRule {
+            kind: "detail".to_owned(),
+            status: 500,
+            remaining: 1,
+            retry_after: None,
+        })
+    });
+    wire.script(Rule::ok());
+    let answer = block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned()));
+    assert_eq!(answer.kind, AnswerKind::Done);
+    assert_eq!(state_of(&w, engine, "10"), PendingState::Done);
+    drain(&mut opened.wakes);
+    // The next sync reads the issue with the change's own values: the same values as before, no new revision, and
+    // the change stops waiting for a read. Exactly one event says so.
+    sync(&opened.engine);
+    let wakes = drain(&mut opened.wakes);
+    assert_eq!(change_events(&wakes), 1, "{wakes:?}");
+    // The next check has nothing new to say.
+    assert_eq!(block_on(engine.check_due()), 0);
+    assert_eq!(change_events(&drain(&mut opened.wakes)), 0);
+}
