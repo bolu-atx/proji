@@ -52,6 +52,7 @@ mod failure;
 pub mod moves;
 pub mod moves_check;
 pub mod moves_read;
+pub mod real;
 pub mod reset;
 pub mod search;
 pub mod writes;
@@ -105,6 +106,11 @@ pub struct Options {
     pub board_hook: Option<boards::BoardHook>,
     /// A hook that runs at each step of a change to Jira. For tests: it can only fail or wait.
     pub write_hook: Option<crate::store::outbox::WriteHook>,
+    /// Reads the permission for changes on a real site (story 8.6). `None`: there is none, except
+    /// that `open_with` reads the file in the config folder.
+    pub permission: Option<real::PermissionSource>,
+    /// What is asked of Jira right before a change on a real site. `None`: it is asked of Jira.
+    pub real_reads: Option<Arc<dyn real::RealReads>>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -172,6 +178,9 @@ pub struct Engine {
     /// The outbox and the state of the change flows (stories 8.1 to 8.3).
     writes: Mutex<writes_state::State>,
     write_hook: Option<crate::store::outbox::WriteHook>,
+    /// The saved permission for changes on a real site (`real.rs`).
+    permission_source: real::PermissionSource,
+    real_reads: Arc<dyn real::RealReads>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -260,6 +269,10 @@ impl Engine {
             saved_generation: AtomicU64::new(0),
             writes: Mutex::new(writes_state::State::default()),
             write_hook: options.write_hook,
+            permission_source: options.permission.unwrap_or_else(|| Arc::new(|| Ok(None))),
+            real_reads: options
+                .real_reads
+                .unwrap_or_else(|| Arc::new(real::FromJira)),
         });
         Ok((engine, receiver))
     }

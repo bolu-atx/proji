@@ -29,6 +29,8 @@ use common::fake_writes::*;
 use common::world::*;
 use common::{EMAIL, FAKE_TOKEN, block_on};
 
+/// What a real site with no permission answers (story 8.6).
+const NOT_ALLOWED: &str = "Changes are not allowed on this site";
 const NOT_AVAILABLE: &str = "Changes to Jira are not available yet";
 
 fn db_name(engine: &Engine) -> String {
@@ -175,12 +177,12 @@ fn a_real_site_name_stops_every_write_before_prepare_the_outbox_or_any_request()
     for answer in every_write_action(&engine) {
         assert_eq!(answer.kind, AnswerKind::NotSent);
         assert!(answer.unavailable);
-        assert_eq!(answer.title, NOT_AVAILABLE);
+        assert_eq!(answer.title, NOT_ALLOWED);
     }
     let list = block_on(engine.allowed_status_changes("10".to_owned()));
-    assert!(list.text.unwrap().starts_with(NOT_AVAILABLE));
+    assert!(list.text.unwrap().starts_with(NOT_ALLOWED));
     let people = block_on(engine.search_people("10".to_owned(), "a".to_owned(), 0));
-    assert!(people.text.unwrap().starts_with(NOT_AVAILABLE));
+    assert!(people.text.unwrap().starts_with(NOT_ALLOWED));
     assert_eq!(
         prepared.load(Ordering::SeqCst),
         0,

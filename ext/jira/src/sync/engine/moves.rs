@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use super::Engine;
 use super::details::{Mode, on_blocking};
-use super::writes::{Ready, on_outbox, plain, take_lock};
+use super::writes::{Need, Ready, Sender, on_outbox, plain, take_lock};
 use crate::api::ApiError;
 use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::pending::groups::group_inputs;
@@ -181,7 +181,7 @@ impl Engine {
             return refuse(move_words::bad_move(), false);
         }
         let first = moved.issues.first().cloned().unwrap_or_default();
-        let ready = match self.ready(&first, Mode::Explicit).await {
+        let ready = match self.ready(&first, Mode::Explicit, Need::Move).await {
             Ok(ready) => ready,
             Err(no) => {
                 return MoveAnswer::refused_with(
@@ -192,6 +192,10 @@ impl Engine {
                     no.unavailable,
                 );
             }
+        };
+        // `ready` refuses a move on a real site. A move is only ever sent by a test server's client.
+        let Sender::Test(writer) = &ready.sender else {
+            return refuse(say::moves_local(), true);
         };
         let local = self.new_local_id();
         let owner = Owner {
@@ -209,7 +213,7 @@ impl Engine {
             Ok(None) => return refuse(say::busy(), false),
             Err(_) => return refuse(say::outbox_unavailable(), true),
         };
-        let run = self.locked_move(&ready, candidate, &moved).await;
+        let run = self.locked_move(&ready, writer, candidate, &moved).await;
         drop(held);
         self.changes_updated();
         if run.any_done {
@@ -229,6 +233,7 @@ impl Engine {
     async fn locked_move(
         self: &Arc<Self>,
         ready: &Ready,
+        writer: &WriteClient,
         candidate: PendingChange,
         moved: &MoveChange,
     ) -> Run {
@@ -285,7 +290,7 @@ impl Engine {
             return stop(say::save_failed(), false);
         }
         self.changes_updated();
-        self.send_groups(ready, candidate, moved, fresh.rank_field)
+        self.send_groups(ready, writer, candidate, moved, fresh.rank_field)
             .await
     }
 
@@ -293,6 +298,7 @@ impl Engine {
     async fn send_groups(
         self: &Arc<Self>,
         ready: &Ready,
+        writer: &WriteClient,
         candidate: PendingChange,
         moved: &MoveChange,
         rank_field: Option<String>,
@@ -359,14 +365,7 @@ impl Engine {
             }
             // 9. Send ONCE. From here on, never "not sent" for a request that may be out.
             let step = &steps[index];
-            let reply = send_group(
-                &ready.writer,
-                kind,
-                &moved.board,
-                rank_field.as_deref(),
-                step,
-            )
-            .await;
+            let reply = send_group(writer, kind, &moved.board, rank_field.as_deref(), step).await;
             let at = self.now_secs();
             let _ = outbox.at(WriteStep::Sent);
             sent += 1;

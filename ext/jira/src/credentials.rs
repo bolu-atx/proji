@@ -191,6 +191,17 @@ pub fn read_raw(dir: &Path) -> Result<Option<Vec<u8>>, CredentialsFailure> {
 }
 
 fn read_raw_as(dir: &Path, euid: u32) -> Result<Option<Vec<u8>>, CredentialsFailure> {
+    read_file_as(dir, FILE_NAME, euid)
+}
+
+/// Opens and checks the private file `name` in `dir` with every rule of the module text, and returns
+/// its bytes. `Ok(None)` means there is no file. The permission for real changes is such a file too
+/// (`permission/file.rs`). Blocking.
+pub(crate) fn read_private(dir: &Path, name: &str) -> Result<Option<Vec<u8>>, CredentialsFailure> {
+    read_file_as(dir, name, geteuid().as_raw())
+}
+
+fn read_file_as(dir: &Path, name: &str, euid: u32) -> Result<Option<Vec<u8>>, CredentialsFailure> {
     // A `/` at the end makes the system follow a link even with `O_NOFOLLOW`. This removes it.
     let dir: PathBuf = dir.components().collect();
     let folder = match open(
@@ -206,7 +217,7 @@ fn read_raw_as(dir: &Path, euid: u32) -> Result<Option<Vec<u8>>, CredentialsFail
     };
     let fd = match openat(
         &folder,
-        FILE_NAME,
+        name,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC,
         Mode::empty(),
     ) {

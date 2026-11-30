@@ -19,12 +19,16 @@ use reqwest::{Method, Url, header};
 use serde_json::Value;
 
 use crate::endpoint::{self, Endpoint};
+use crate::permission::Permit;
 use crate::secret::Secret;
 
 pub use retry::{HOLD_LIMIT, Retry, Sleeper};
 
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 3;
+
+/// The only paths that [`Client::post`] sends: the two reads that Jira takes by POST.
+pub const POST_READS: [&str; 2] = ["/rest/api/3/search/jql", "/rest/api/3/issue/bulkfetch"];
 
 /// The time limits of every request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,14 +252,21 @@ impl Client {
         self.send(Method::GET, path, None).await
     }
 
-    /// `POST path` with a JSON body.
+    /// `POST path` with a JSON body: a READ that Jira takes by POST. Only the two searches in
+    /// [`POST_READS`] are sent. Any other path is refused with [`ApiError::Held`], so that no
+    /// change can go out this way.
     pub async fn post(&self, path: &str, body: &Value) -> Result<Value, ApiError> {
+        if !POST_READS.contains(&path) {
+            return Err(ApiError::Held);
+        }
         self.send(Method::POST, path, Some(body)).await
     }
 
-    /// Sends one write request, exactly once. Only the local-test-server write
-    /// path (`writes`) may call this: it refuses a non-local endpoint itself,
-    /// checks the gate, never retries, and never follows a redirect (it uses
+    /// Sends one write request, exactly once. Only the write path (`writes`) may
+    /// call this. It refuses every address itself unless it is a local test
+    /// server, or `permit` allows exactly this method and `https` address (story
+    /// 8.6, `permission.rs`). The permit is used up. It checks the gate, never
+    /// retries, and never follows a redirect (it uses
     /// the [`Policy::none`] client, so a 301, 302, 303, 307 or 308 comes back
     /// as a status instead of a second send). Any received status, including
     /// 204 (empty), 201, 207 and 3xx, is returned as [`RawReply`] so the caller
@@ -268,10 +279,17 @@ impl Client {
         method: Method,
         path: &str,
         body: Option<&Value>,
+        permit: Option<Permit>,
     ) -> Result<RawReply, OnceFailure> {
-        // The flag AND the address that the request really goes to.
+        // A test server: the flag AND the address that the request really goes to. A real site:
+        // only the permit counts.
         let url = self.endpoint.url(path);
-        if !self.endpoint.local || !endpoint::is_loopback(&url) {
+        let allowed = if self.endpoint.local {
+            endpoint::is_loopback(&url)
+        } else {
+            permit.is_some_and(|permit| permit.allows(&method, &url))
+        };
+        if !allowed {
             return Err(OnceFailure::of(ApiError::Held));
         }
         if self.gate.as_ref().is_some_and(|open| !open()) {
@@ -542,6 +560,7 @@ mod tests {
             Method::POST,
             "/rest/api/3/issue/1/transitions",
             Some(&serde_json::json!({})),
+            None,
         ))
         .unwrap_err();
         assert_eq!(failed.error, ApiError::Held);
@@ -552,7 +571,7 @@ mod tests {
     fn send_once_checks_the_gate_before_sending() {
         let client = local_client(false);
         let failed =
-            block_on(client.send_once(Method::GET, "/rest/api/3/myself", None)).unwrap_err();
+            block_on(client.send_once(Method::GET, "/rest/api/3/myself", None, None)).unwrap_err();
         assert_eq!(failed.error, ApiError::Held);
         assert!(!failed.is_connect);
     }

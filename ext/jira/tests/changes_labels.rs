@@ -403,3 +403,22 @@ fn a_waiting_change_and_a_newer_one_both_show_and_a_sync_never_overwrites_them()
         .unwrap();
     assert_eq!(labels.value, "first, second (unclear)");
 }
+
+/// Story 8.6: on a local test server the permission for real sites counts for nothing, whether the
+/// file allows nothing here or cannot be read at all.
+#[test]
+fn a_test_server_ignores_the_permission_file() {
+    let (w, opened, wire) = write_world(moving_options(&Moving::default()));
+    let engine = &opened.engine;
+    let file = w.config_dir().join("real-changes.toml");
+    std::fs::write(
+        &file,
+        "site = \"https://example.atlassian.net\"\naccount = \"nobody\"\nproject_id = \"999\"\n\
+         project_key = \"NONE\"\nactions = [\"status\"]\n",
+    )
+    .unwrap();
+    assert_eq!(add(engine, "10", "one").kind, AnswerKind::Done);
+    std::fs::write(&file, "not a permission").unwrap();
+    assert_eq!(add(engine, "10", "two").kind, AnswerKind::Done);
+    assert_eq!(wire.writes().len(), 2);
+}

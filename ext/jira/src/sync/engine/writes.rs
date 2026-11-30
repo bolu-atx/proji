@@ -1,12 +1,29 @@
-//! The send protocol for changes to Jira (stories 8.1 to 8.3), for the LOCAL TEST SERVER ONLY.
-//! A live write is NOT approved. Layers, every one checked again before a request:
+//! The send protocol for changes to Jira (stories 8.1 to 8.6).
 //!
-//! 1. `name::is_test_name(db_name)`: the data file belongs to a test server. A real site stops
-//!    here, BEFORE the outbox is opened, anything is saved, or any request (even `/myself`) is sent.
+//! A change goes to a local test server, or, only with the person's permission, to a real site.
+//!
+//! **A test server.** Layers, every one checked again before a request:
+//!
+//! 1. `name::is_test_name(db_name)`: the data file belongs to a test server.
 //! 2. `prepared.client.endpoint().local`.
-//! 3. `WriteClient::for_test_server` (the only constructor of a write client).
+//! 3. `WriteClient::for_test_server`.
 //! 4. Each `WriteClient` method checks `endpoint().local` again.
-//! 5. `Client::send_once` refuses a non-local endpoint.
+//! 5. `Client::send_once` takes a test server only at a loopback address.
+//!
+//! **A real site** (story 8.6, `real.rs`, `permission.rs`). The data file is not a test one and the
+//! endpoint is not local. With no readable permission nothing happens at all: the outbox is not
+//! used, nothing is saved and no request goes out, not even `/myself`. Then:
+//!
+//! 1. before anything is saved: the permission names this site, account, project of the saved issue
+//!    and action;
+//! 2. after "Sending" is saved, right before the request: the file is read again, Jira is asked who
+//!    is signed in and which project the issue is in, and everything must match, with no hold and no
+//!    change of the settings;
+//! 3. `WriteClient::with_permit` takes the permit for this one request;
+//! 4. `Client::send_once` takes a real address only with a permit for exactly its method and path.
+//!
+//! A move or a rank never has a permit. Checking an unclear change only reads, and needs the same
+//! site and account, not the permission. A local test server ignores the permission.
 //!
 //! The order of one change (each step is a durable commit unless it says otherwise):
 //!
@@ -41,6 +58,7 @@ use crate::pending::{
     ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
     mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
+use crate::permission::{Action, Refusal};
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
 use crate::store::{StoreError, name, read};
@@ -50,6 +68,7 @@ use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 use super::Engine;
 use super::details::{Flow, Mode, on_blocking};
+use super::real::Real;
 
 /// The outbox, the site and the account that a flow works in.
 #[derive(Clone)]
@@ -70,10 +89,33 @@ pub struct Ready {
     pub scope: Scope,
     /// The kept client, with the engine's gate. Its account was checked.
     pub client: Client,
-    /// The write client. Only a test server gives one.
-    pub writer: WriteClient,
+    /// How the change is sent.
+    pub sender: Sender,
     /// Made before the client: it says if the settings or the token were saved since.
     pub mine: Arc<crate::sync::cancel::Cancel>,
+}
+
+/// How a ready change is sent.
+pub enum Sender {
+    /// To a local test server.
+    Test(WriteClient),
+    /// To a real site: checked again, and permitted, right before the request.
+    Real(Real),
+    /// Nothing is sent: a check of an unclear change on a real site only reads.
+    ReadOnly,
+}
+
+/// What the caller wants to be ready for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need {
+    /// The check of an unclear change. It only reads.
+    Check,
+    /// A list for a menu: the choices of one action.
+    Read(Action),
+    /// A change.
+    Write(Action),
+    /// A move or a rank.
+    Move,
 }
 
 /// What to write.
@@ -236,24 +278,32 @@ impl Engine {
     }
 
     /// Everything a write needs, or the answer that says why not. See the layers in the module
-    /// text. The only request that can go out here is `/myself`, and only after layers 1 and 2.
+    /// text. The only request that can go out here is `/myself`, and only after the first checks.
     pub(super) async fn ready(
         self: &Arc<Self>,
         issue_id: &str,
         mode: Mode,
+        need: Need,
     ) -> Result<Ready, Box<WriteAnswer>> {
         let no = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, false);
+        let not_here = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, true);
         if self.cancel.is_set() {
             return Err(Box::new(no(say::gate_closed())));
         }
-        if !name::is_test_name(&self.db_name) {
-            return Err(Box::new(answer(
-                AnswerKind::NotSent,
-                None,
-                issue_id,
-                say::live_unavailable(),
-                true,
-            )));
+        let test = name::is_test_name(&self.db_name);
+        // A real site, before anything: a move never, and a change only with a permission. A check
+        // of an unclear change only reads.
+        if !test && need != Need::Check {
+            if need == Need::Move {
+                return Err(Box::new(not_here(say::moves_local())));
+            }
+            match self.permission().await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    return Err(Box::new(not_here(say::real_refused(Refusal::NoPermission))));
+                }
+                Err(words) => return Err(Box::new(not_here(words))),
+            }
         }
         let prepare = self.prepare.clone();
         let prepared = on_blocking(move || prepare())
@@ -270,14 +320,9 @@ impl Engine {
                 )));
             }
         };
-        if !prepared.client.endpoint().local {
-            return Err(Box::new(answer(
-                AnswerKind::NotSent,
-                None,
-                issue_id,
-                say::live_unavailable(),
-                true,
-            )));
+        // A test data file goes only to a test server, and a real one only to its site.
+        if prepared.client.endpoint().local != test {
+            return Err(Box::new(not_here(say::live_unavailable())));
         }
         if self.hold().is_some() {
             return Err(Box::new(no(say::gate_closed())));
@@ -293,6 +338,19 @@ impl Engine {
                 unavailable,
             ))
         })?;
+        // What is allowed on a real site is checked with the saved data, before any request.
+        let action = match need {
+            Need::Read(action) | Need::Write(action) => Some(action),
+            Need::Check | Need::Move => None,
+        };
+        if !test && let Some(action) = action {
+            let checked = self
+                .real_before(&prepared.client, &scope.account, issue_id, action)
+                .await;
+            if let Err(words) = checked {
+                return Err(Box::new(not_here(words)));
+            }
+        }
         let mine = self.new_cancel();
         let client = match self.details_client(&scope.account, None, mode, &mine).await {
             Ok((client, _)) => self.gated(&client, mode),
@@ -306,19 +364,31 @@ impl Engine {
                 )));
             }
         };
-        let Some(writer) = WriteClient::for_test_server(&client) else {
-            return Err(Box::new(answer(
-                AnswerKind::NotSent,
-                None,
-                issue_id,
-                say::live_unavailable(),
-                true,
-            )));
+        let sender = if test {
+            match WriteClient::for_test_server(&client) {
+                Some(writer) => Sender::Test(writer),
+                None => return Err(Box::new(not_here(say::live_unavailable()))),
+            }
+        } else if client.endpoint().local {
+            // The kept client must be one for the real site too.
+            return Err(Box::new(not_here(say::live_unavailable())));
+        } else if let Some(action) = action {
+            let source = self.settings_source.clone();
+            let Some(settings) = on_blocking(move || source())
+                .await
+                .ok()
+                .and_then(Result::ok)
+            else {
+                return Err(Box::new(no(say::read_failed())));
+            };
+            Sender::Real(Real { action, settings })
+        } else {
+            Sender::ReadOnly
         };
         Ok(Ready {
             scope,
             client,
-            writer,
+            sender,
             mine,
         })
     }
@@ -482,7 +552,10 @@ impl Engine {
         self.changes_updated();
         // 5. Sending, saved durably BEFORE the request.
         let Ok(sending) = mark_sending(&candidate, candidate.all_parts()) else {
-            return self.settle_not_sent(outbox, &candidate, &issue_id).await;
+            let words = say::gate_closed();
+            return self
+                .settle_not_sent(outbox, &candidate, &issue_id, words)
+                .await;
         };
         let change = sending.clone();
         let saved = on_outbox(outbox, move |outbox| {
@@ -491,14 +564,47 @@ impl Engine {
         .await;
         if saved.is_err() {
             // The row stays `Saved` (a crash makes it `NotSent`). Try to say so at once.
-            return self.settle_not_sent(outbox, &candidate, &issue_id).await;
+            let words = say::gate_closed();
+            return self
+                .settle_not_sent(outbox, &candidate, &issue_id, words)
+                .await;
         }
-        // 6. The gate again, just before the request.
+        // 6. Just before the request: on a real site every check again, and the permit for this one
+        // request. Then the gate.
+        let writer = match &ready.sender {
+            Sender::Test(writer) => writer.clone(),
+            Sender::Real(real) => {
+                let permit = self
+                    .real_permit(&ready.client, &scope.account, &issue_id, real, &ready.mine)
+                    .await;
+                let writer = permit.and_then(|permit| {
+                    WriteClient::with_permit(&ready.client, permit)
+                        .ok_or_else(say::live_unavailable)
+                });
+                match writer {
+                    Ok(writer) => writer,
+                    Err(words) => {
+                        return self
+                            .settle_not_sent(outbox, &sending, &issue_id, words)
+                            .await;
+                    }
+                }
+            }
+            Sender::ReadOnly => {
+                let words = say::live_unavailable();
+                return self
+                    .settle_not_sent(outbox, &sending, &issue_id, words)
+                    .await;
+            }
+        };
         if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
-            return self.settle_not_sent(outbox, &sending, &issue_id).await;
+            let words = say::gate_closed();
+            return self
+                .settle_not_sent(outbox, &sending, &issue_id, words)
+                .await;
         }
         // 7. Send ONCE. From here on, never "not sent" for a request that may be out.
-        let result = send(&ready.writer, &sending).await;
+        let result = send(&writer, &sending).await;
         let at = self.now_secs();
         let _ = outbox.at(WriteStep::Sent);
         self.write_result_effects(&result);
@@ -570,9 +676,9 @@ impl Engine {
         outbox: &Arc<Outbox>,
         change: &PendingChange,
         issue_id: &str,
+        words: Words,
     ) -> WriteAnswer {
         if let Ok(next) = mark_not_sent(change, change.all_parts()) {
-            let words = say::gate_closed();
             let message = Message::of(words);
             let now = self.now_secs();
             let _ = on_outbox(outbox, move |outbox| {
@@ -584,7 +690,7 @@ impl Engine {
             AnswerKind::NotSent,
             Some(change.local_id()),
             issue_id,
-            say::gate_closed(),
+            words,
             false,
         )
     }

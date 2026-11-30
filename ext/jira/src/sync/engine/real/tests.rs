@@ -1,0 +1,405 @@
+//! Story 8.6: the engine on a real site. The site is a `.invalid` name, which never resolves, so
+//! nothing can leave this Mac. "Reached the network" means that every check passed and the one
+//! request was tried: it ends as a connection that failed. The two questions to Jira are answered
+//! here, not by a network.
+
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use super::super::details::Mode;
+use super::super::writes::{Need, Plan, Ready, Sender};
+use super::super::writes_actions::Target;
+use super::super::{Engine, Options};
+use super::*;
+use crate::api::ApiError;
+use crate::moves_view::IssueMoveRequest;
+use crate::pending::{ChangeKind, CommentChange};
+use crate::permission::{ACTIONS, Refusal};
+use crate::store::outbox::Extra;
+use crate::sync::open::{SharedEnv, open_with, prepare_with};
+use crate::writes::outcome::not_sent_transport;
+use crate::writes_view::AnswerKind;
+
+const SITE: &str = "https://proji-test.invalid";
+const ME: &str = "acc-1";
+
+type Saved = Result<Option<Permission>, file::Failure>;
+
+/// What the fake Jira answers right before a send.
+#[derive(Clone)]
+struct Answers {
+    signed_in: Result<String, ApiError>,
+    project: Result<Project, ApiError>,
+}
+
+struct Fake(Arc<Mutex<Answers>>);
+
+impl RealReads for Fake {
+    fn signed_in<'a>(&'a self, _: &'a Client) -> Reading<'a, String> {
+        let answer = self.0.lock().unwrap().signed_in.clone();
+        Box::pin(async move { answer })
+    }
+
+    fn project<'a>(&'a self, _: &'a Client, _: &'a str) -> Reading<'a, Project> {
+        let answer = self.0.lock().unwrap().project.clone();
+        Box::pin(async move { answer })
+    }
+}
+
+fn app() -> Project {
+    Project {
+        id: "10".to_owned(),
+        key: "APP".to_owned(),
+    }
+}
+
+fn all() -> Permission {
+    Permission {
+        site: SITE.to_owned(),
+        account_id: ME.to_owned(),
+        project: app(),
+        actions: ACTIONS.to_vec(),
+    }
+}
+
+struct World {
+    _root: tempfile::TempDir,
+    engine: Arc<Engine>,
+    permission: Arc<Mutex<Saved>>,
+    answers: Arc<Mutex<Answers>>,
+    /// How often a client for Jira was made. Without one, no request can go out.
+    prepares: Arc<AtomicUsize>,
+}
+
+fn world(permission: Saved) -> World {
+    let root = tempfile::tempdir().unwrap();
+    let (config, data) = (root.path().join("config"), root.path().join("data"));
+    std::fs::create_dir(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        format!("site = \"{SITE}\"\nemail = \"you@example.com\"\nprojects = [\"APP\"]\n"),
+    )
+    .unwrap();
+    let vars: HashMap<&str, OsString> = [
+        ("PROJI_CONFIG_DIR", config.into_os_string()),
+        ("PROJI_DATA_DIR", data.into_os_string()),
+        ("JIRA_API_TOKEN", OsString::from("not-a-token")),
+        ("PROJI_HTTP_TIMEOUT_MS", OsString::from("2000")),
+    ]
+    .into_iter()
+    .collect();
+    let env: SharedEnv = Arc::new(move |name| vars.get(name).cloned());
+    let prepares = Arc::new(AtomicUsize::new(0));
+    let inner = prepare_with(env.clone(), None);
+    let counted = prepares.clone();
+    let prepare: super::super::Prepare = Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        inner()
+    });
+    let permission = Arc::new(Mutex::new(permission));
+    let answers = Arc::new(Mutex::new(Answers {
+        signed_in: Ok(ME.to_owned()),
+        project: Ok(app()),
+    }));
+    let source = permission.clone();
+    let options = Options {
+        permission: Some(Arc::new(move || *Box::new(source.lock().unwrap().clone()))),
+        real_reads: Some(Arc::new(Fake(answers.clone()))),
+        ..Options::default()
+    };
+    let opened = open_with(env, None, prepare, options).unwrap_or_else(|p| panic!("{p:?}"));
+    let engine = opened.engine;
+    assert!(!engine.changes_here(), "not test data");
+    engine
+        .store()
+        .write(|tx| {
+            tx.execute("UPDATE sync_state SET account_id = ?1", [ME])?;
+            for (id, key, project, project_key) in
+                [("101", "APP-1", "10", "APP"), ("201", "OPS-1", "11", "OPS")]
+            {
+                tx.execute(
+                    "INSERT INTO issues (id, key, project_id, project_key, fetched_at)
+                     VALUES (?1, ?2, ?3, ?4, '2027-01-01T00:00:00Z')",
+                    [id, key, project, project_key],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    World {
+        _root: root,
+        engine,
+        permission,
+        answers,
+        prepares,
+    }
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+impl World {
+    /// The saved changes of an issue.
+    fn changes(&self, issue: &str) -> usize {
+        block_on(self.engine.read_changes(Some(issue.to_owned())))
+            .changes
+            .len()
+    }
+
+    /// The answer's title for one label change of an issue.
+    fn label(&self, issue: &str) -> (AnswerKind, String) {
+        let engine = self.engine.clone();
+        let answer = block_on(engine.change_label(issue.to_owned(), "ready".to_owned(), true));
+        (answer.kind, answer.title)
+    }
+
+    fn moved(&self) -> String {
+        let engine = self.engine.clone();
+        block_on(engine.move_issues(IssueMoveRequest {
+            board: 7,
+            issues: vec!["101".to_owned()],
+            from_places: vec!["backlog".to_owned()],
+            to_place: "sprint-1".to_owned(),
+            before: None,
+            after: None,
+        }))
+        .title
+    }
+}
+
+fn refused(refusal: Refusal) -> String {
+    say::real_refused(refusal).title.to_owned()
+}
+
+/// Every way to change or to open a menu of changes, with the title it answers.
+fn every_way(world: &World) -> Vec<String> {
+    let id = || "101".to_owned();
+    let engine = || world.engine.clone();
+    block_on(async {
+        vec![
+            engine()
+                .allowed_status_changes(id())
+                .await
+                .text
+                .unwrap_or_default(),
+            engine().change_status(id(), 1, "11".to_owned()).await.title,
+            engine()
+                .search_people(id(), String::new(), 0)
+                .await
+                .text
+                .unwrap_or_default(),
+            engine().assign(id(), Target::Nobody).await.title,
+            engine().post_comment(id(), false, false).await.title,
+            engine()
+                .change_label(id(), "ready".to_owned(), true)
+                .await
+                .title,
+        ]
+    })
+}
+
+#[test]
+fn with_no_permission_nothing_is_made_asked_or_saved() {
+    for (saved, title) in [
+        (Ok(None), refused(Refusal::NoPermission)),
+        (
+            Err(file::Failure::Format),
+            say::permission_unreadable().title.to_owned(),
+        ),
+    ] {
+        let world = world(saved);
+        for answer in every_way(&world) {
+            assert!(answer.starts_with(&title), "{answer}");
+        }
+        assert_eq!(world.moved(), say::moves_local().title);
+        assert_eq!(
+            world.prepares.load(Ordering::SeqCst),
+            0,
+            "no client, so no request"
+        );
+        assert_eq!(world.changes("101"), 0);
+    }
+}
+
+#[test]
+fn a_move_is_refused_with_every_permission_there_is() {
+    let world = world(Ok(Some(all())));
+    assert_eq!(world.moved(), say::moves_local().title);
+    assert_eq!(world.prepares.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn what_is_not_allowed_is_refused_before_anything_is_saved_or_asked() {
+    let mut other_site = all();
+    other_site.site = "https://other.invalid".to_owned();
+    let mut other_account = all();
+    other_account.account_id = "acc-2".to_owned();
+    let mut status_only = all();
+    status_only.actions = vec![crate::permission::Action::Status];
+    for (permission, issue, refusal) in [
+        (all(), "201", Refusal::OtherProject),
+        (all(), "999", Refusal::ProjectUnknown),
+        (other_site, "101", Refusal::OtherSite),
+        (other_account, "101", Refusal::OtherAccount),
+        (status_only, "101", Refusal::NotAllowed),
+    ] {
+        let world = world(Ok(Some(permission)));
+        assert_eq!(world.label(issue), (AnswerKind::NotSent, refused(refusal)));
+        assert_eq!(world.changes(issue), 0);
+    }
+}
+
+#[test]
+fn what_is_allowed_gets_as_far_as_asking_jira_who_is_signed_in() {
+    let world = world(Ok(Some(all())));
+    let (kind, title) = world.label("101");
+    assert_eq!(
+        (kind, title.as_str()),
+        (AnswerKind::NotSent, "Jira could not be checked")
+    );
+    assert_eq!(world.changes("101"), 0);
+}
+
+#[test]
+fn checking_an_unclear_change_needs_no_permission() {
+    let world = world(Ok(None));
+    let checked = block_on(world.engine.ready("101", Mode::Explicit, Need::Check));
+    // It goes on to ask Jira who is signed in: the permission is not asked for.
+    assert_eq!(
+        checked.err().map(|no| no.title),
+        Some("Jira could not be checked".to_owned())
+    );
+}
+
+/// Runs one comment from "ready" to its end, as `post_comment` does after its own reads. `between`
+/// changes the world after the checks of "ready" would have passed.
+fn comment(world: &World, between: impl FnOnce(&World, &Ready)) -> (AnswerKind, String) {
+    block_on(async {
+        let engine = world.engine.clone();
+        let scope = engine.scope().await.ok().unwrap();
+        let prepared = (engine.prepare)().ok().unwrap();
+        let ready = Ready {
+            scope,
+            client: engine.gated(&prepared.client, Mode::Explicit),
+            sender: Sender::Real(Real {
+                action: crate::permission::Action::Comment,
+                settings: (engine.settings_source)().ok().unwrap(),
+            }),
+            mine: engine.new_cancel(),
+        };
+        between(world, &ready);
+        let kind =
+            ChangeKind::Comment(CommentChange::from_text("101", "101", "Hello", None).unwrap());
+        let plan = Plan {
+            kind,
+            extra: Extra {
+                to_name: None,
+                to_category: None,
+            },
+            draft_edit: None,
+            warning: false,
+        };
+        let answer = engine.run_change(ready, plan).await;
+        (answer.kind, answer.title)
+    })
+}
+
+#[test]
+fn a_permitted_change_is_saved_and_sent_once_to_the_network() {
+    let world = world(Ok(Some(all())));
+    let reached = not_sent_transport(false).title.to_owned();
+    assert_eq!(comment(&world, |_, _| {}), (AnswerKind::NotSent, reached));
+    assert_eq!(world.changes("101"), 1, "saved before it was sent");
+}
+
+#[test]
+fn right_before_the_request_each_change_in_the_world_refuses_by_itself() {
+    type Between = fn(&World, &Ready);
+    let cases: [(&str, Between, Refusal); 9] = [
+        (
+            "the permission is gone",
+            |w, _| *w.permission.lock().unwrap() = Ok(None),
+            Refusal::NoPermission,
+        ),
+        (
+            "the permission no longer names comments",
+            |w, _| {
+                let mut fewer = all();
+                fewer.actions = vec![crate::permission::Action::Status];
+                *w.permission.lock().unwrap() = Ok(Some(fewer));
+            },
+            Refusal::NotAllowed,
+        ),
+        (
+            "another account is signed in",
+            |w, _| w.answers.lock().unwrap().signed_in = Ok("acc-2".to_owned()),
+            Refusal::OtherAccount,
+        ),
+        (
+            "Jira does not say who",
+            |w, _| w.answers.lock().unwrap().signed_in = Err(ApiError::BadReply),
+            Refusal::AccountUnknown,
+        ),
+        (
+            "the issue moved to another project",
+            |w, _| {
+                let moved = Project {
+                    id: "11".to_owned(),
+                    key: "OPS".to_owned(),
+                };
+                w.answers.lock().unwrap().project = Ok(moved);
+            },
+            Refusal::OtherProject,
+        ),
+        (
+            "Jira does not say the project",
+            |w, _| w.answers.lock().unwrap().project = Err(ApiError::Network),
+            Refusal::ProjectUnknown,
+        ),
+        (
+            "the saved issue is in another project now",
+            |w, _| {
+                w.engine
+                    .store()
+                    .write(|tx| {
+                        tx.execute("UPDATE issues SET project_id = '11' WHERE id = '101'", [])?;
+                        Ok(())
+                    })
+                    .unwrap();
+            },
+            Refusal::OtherProject,
+        ),
+        (
+            "the change was stopped",
+            |_, ready| ready.mine.cancel(),
+            Refusal::Changed,
+        ),
+        (
+            "the sign-in is paused",
+            |w, _| w.engine.read_failed_effects(ApiError::Unauthorized),
+            Refusal::Held,
+        ),
+    ];
+    for (what, between, refusal) in cases {
+        let world = world(Ok(Some(all())));
+        let answer = comment(&world, between);
+        assert_eq!(answer, (AnswerKind::NotSent, refused(refusal)), "{what}");
+    }
+}
+
+#[test]
+fn an_unreadable_permission_right_before_the_request_sends_nothing() {
+    let world = world(Ok(Some(all())));
+    let answer = comment(&world, |w, _| {
+        *w.permission.lock().unwrap() = Err(file::Failure::Format);
+    });
+    let title = say::permission_unreadable().title.to_owned();
+    assert_eq!(answer, (AnswerKind::NotSent, title));
+}
