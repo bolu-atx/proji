@@ -95,14 +95,14 @@ const TONES = {
 /** The color token of an icon (default `foreground`). */
 export type IconTone = keyof typeof TONES;
 
-/** A Lucide icon, colored with a theme token. It is 16 points, or 14 with `small` (rows). It is
- * hidden from screen readers: the control around it carries the name. */
-export function Icon(props: { name: IconName; tone?: IconTone; small?: boolean }) {
+/** A Lucide icon, colored with a theme token. It is 16 points, 14 with `small` (rows) or 20 with
+ * `large` (the app rail). It is hidden from screen readers: the control around it carries the name. */
+export function Icon(props: { name: IconName; tone?: IconTone; small?: boolean; large?: boolean }) {
   return (
     <Image
       src={ICONS[props.name]}
       accessibilityElementsHidden
-      class={`${props.small ? "size-3.5" : "size-4"} ${TONES[props.tone ?? "foreground"]}`}
+      class={`${props.large ? "size-5" : props.small ? "size-3.5" : "size-4"} ${TONES[props.tone ?? "foreground"]}`}
     />
   );
 }

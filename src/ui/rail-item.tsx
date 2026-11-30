@@ -35,7 +35,7 @@ export function RailItem(props: {
         <If when={props.selected}>
           <View testID={props.testID === undefined ? undefined : `${props.testID}:current`} class="absolute inset-y-2 left-0 w-0.5 rounded-full bg-foreground" />
         </If>
-        <Icon name={props.icon} tone={props.selected ? "foreground" : "muted"} />
+        <Icon name={props.icon} tone={props.selected ? "foreground" : "muted"} large />
         <Text class={`text-[11px] ${props.selected ? "font-medium text-sidebar-accent-foreground" : "text-sidebar-foreground"}`}>{props.label}</Text>
       </BaseButton>
     </FocusEnd>
