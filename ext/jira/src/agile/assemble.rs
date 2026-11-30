@@ -17,6 +17,7 @@ use crate::blockers::{BlockerIndex, IssueInput, LinkInput, end_state_of, is_bloc
 use crate::boards::issues::Estimate;
 use crate::boards::{BoardColumn, ConstraintType, Estimation, EstimationType, Sprint, SprintState};
 use crate::day::Day;
+use crate::issue::unknown;
 use crate::store::boards::read::{EstimateState, IssueSource, SprintRaw};
 use crate::store::boards::view::ViewData;
 use crate::views::blocks::Block;
@@ -173,7 +174,8 @@ impl Assembled {
         let mut assignee_ids = HashMap::new();
         for (place, &at) in chosen.iter().enumerate() {
             let issue = &raw.issues[at];
-            let assignee = if issue.partial {
+            let not_known = |bit: u8| issue.unknown_fields & u32::from(bit) != 0;
+            let assignee = if issue.partial || not_known(unknown::ASSIGNEE) {
                 Assignee::Unknown
             } else {
                 match (&issue.assignee_name, &issue.assignee_account_id) {
@@ -201,6 +203,13 @@ impl Assembled {
                 assignee,
                 labels: issue.labels.clone(),
                 due: issue.due_date.as_deref().and_then(day),
+                // A `partial` issue has only what a child named: an empty field there is not "none".
+                due_known: !not_known(unknown::DUE)
+                    && !issue.partial
+                    && (issue.due_date.is_none()
+                        || issue.due_date.as_deref().and_then(day).is_some()),
+                labels_known: !not_known(unknown::LABELS) && !issue.partial,
+                labels_note: None,
                 estimate: estimates
                     .get(issue.id.as_str())
                     .copied()

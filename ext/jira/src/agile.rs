@@ -61,6 +61,7 @@ pub mod board;
 pub mod columns;
 pub mod days;
 pub mod epics;
+pub mod fields;
 pub mod filters;
 pub mod limits;
 pub mod planning;
@@ -157,6 +158,12 @@ pub struct AgileIssue {
     pub labels: Vec<String>,
     /// The due day, if the issue has one.
     pub due: Option<Day>,
+    /// False when `due` is `None` because it is not known, not because there is none.
+    pub due_known: bool,
+    /// False when the labels are not known.
+    pub labels_known: bool,
+    /// Words for an open change of the labels (`pending`, `unclear`, ...).
+    pub labels_note: Option<String>,
     /// The estimate on this board. An issue on two boards has one of these for
     /// each board, so each board's totals use its own.
     pub estimate: Estimate,

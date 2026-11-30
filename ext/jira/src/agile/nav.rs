@@ -117,6 +117,7 @@ mod tests {
             key: format!("APP-{id}"),
             title: String::new(),
             status: String::new(),
+            fields: Default::default(),
             blocked: None,
             blocked_unknown: None,
             blocking: None,

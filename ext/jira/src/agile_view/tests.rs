@@ -64,6 +64,7 @@ fn issue(id: &str, source: IssueSource, status: &str, category: &str) -> BoardIs
         source,
         member: true,
         partial: false,
+        unknown_fields: 0,
         project_key: Some("APP".to_owned()),
         summary: Some(format!("Issue {id}")),
         status_id: Some(status.to_owned()),

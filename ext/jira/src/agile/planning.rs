@@ -18,6 +18,7 @@
 //!   done by the board's done column (`columns`). A status that is not known is
 //!   named separately.
 
+use super::fields::{self, BoardFields};
 use std::collections::{HashMap, HashSet};
 
 use crate::agile::days::{Dates, Times};
@@ -88,6 +89,8 @@ pub struct PlanRow {
     pub issue_id: String,
     /// The status name, or empty for an issue that is not available.
     pub status: String,
+    /// The assignee, due date and labels, shown if a person chose them.
+    pub fields: BoardFields,
     /// The issue key, or empty for an issue that is not available.
     pub key: String,
     /// The title, or `Not available`.
@@ -343,6 +346,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
             id,
             issue_id: issue_id.to_owned(),
             status: String::new(),
+            fields: BoardFields::default(),
             key: String::new(),
             title: NOT_AVAILABLE.to_owned(),
             blocked: None,
@@ -363,6 +367,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
         id,
         issue_id: issue.id.clone(),
         status: text::status_text(issue),
+        fields: fields::of(issue, index.this_year()),
         key: issue.key.clone(),
         title: issue.title.clone(),
         blocked: issue.blockers.blocked.clone(),

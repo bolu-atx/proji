@@ -23,6 +23,11 @@ pub(crate) struct Index<'a> {
 }
 
 impl<'a> Index<'a> {
+    /// The year that a date of this year leaves out of its words.
+    pub fn this_year(&self) -> i32 {
+        self.times.this_year()
+    }
+
     /// Prepares one read. An issue ID that appears twice is found at its first
     /// entry.
     pub(crate) fn new(

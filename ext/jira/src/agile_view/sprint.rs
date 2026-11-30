@@ -283,6 +283,7 @@ pub fn build(
                     epic: card.epic.clone(),
                     points: card.points.clone(),
                     assignee: card.assignee.clone(),
+                    fields: card.fields.clone(),
                     unavailable,
                     move_note: card.move_note.clone(),
                     lane: u32::try_from(card.lane).unwrap_or(u32::MAX),
