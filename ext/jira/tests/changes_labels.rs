@@ -349,9 +349,9 @@ fn the_choices_come_from_the_saved_issues_and_follow_the_open_change() {
     let found = choices("min");
     let mine = found.rows.iter().find(|r| r.label == "Mine").unwrap();
     assert!(mine.on, "{found:?}");
-    assert_eq!(found.new_label.as_deref(), Some("min"));
+    assert!(found.rows.iter().any(|r| r.new && r.label == "min"));
     let spaced = choices("two words");
-    assert!(spaced.new_label.is_none());
+    assert!(spaced.rows.iter().all(|r| !r.new));
     assert!(spaced.new_problem.unwrap().contains("spaces"));
     let missing = block_on(engine.label_choices("999".to_owned(), String::new()));
     assert!(missing.text.is_some());

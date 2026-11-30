@@ -12,53 +12,74 @@ use crate::store::outbox::Extra;
 use crate::writes::labels::{change_problem, label_problem};
 use crate::writes_view::{AnswerKind, LabelChoices, LabelRow, WriteAnswer, say};
 
-/// The most rows the picker shows. A longer search narrows them.
+/// The most labels to add that the picker shows. A longer search narrows them. The issue's own
+/// labels are never cut off.
 pub const LABEL_ROWS: usize = 50;
 
-/// The choices for one search. `current` is what the issue shows now, `all` every saved label.
-/// Matching ignores case; the labels themselves are kept as spelled, because Jira tells them
-/// apart. An exact match comes first, then the issue's labels, then the others, each in
-/// alphabetical order.
-pub fn choices(issue_id: &str, query: &str, current: &[String], all: &[String]) -> LabelChoices {
-    let typed = query.trim();
-    let wanted = typed.to_lowercase();
-    let mut found: Vec<(bool, bool, String, &String)> = current
-        .iter()
-        .map(|label| (true, label))
-        .chain(
-            all.iter()
-                .filter(|label| !current.contains(label))
-                .map(|label| (false, label)),
-        )
-        .filter(|(_, label)| label.to_lowercase().contains(&wanted))
-        .map(|(on, label)| (label != typed, !on, label.to_lowercase(), label))
+fn row(label: &str, on: bool, new: bool) -> LabelRow {
+    let (action, screen_name) = match (on, new) {
+        (true, _) => ("Remove", format!("Remove the label {label}")),
+        (false, false) => ("Add", format!("Add the label {label}")),
+        (false, true) => ("Add as a new label", format!("Add the new label {label}")),
+    };
+    LabelRow {
+        label: label.to_owned(),
+        on,
+        new,
+        action: action.to_owned(),
+        screen_name,
+    }
+}
+
+/// The labels of `list` that hold `wanted` (ignoring case), each once, in alphabetical order.
+fn matching<'a>(list: impl Iterator<Item = &'a String>, wanted: &str) -> Vec<&'a String> {
+    let mut found: Vec<(String, &String)> = list
+        .map(|label| (label.to_lowercase(), label))
+        .filter(|(lower, _)| lower.contains(wanted))
         .collect();
     found.sort();
     found.dedup();
-    let more = found.len() > LABEL_ROWS;
-    let rows = found
-        .into_iter()
-        .take(LABEL_ROWS)
-        .map(|(_, off, _, label)| LabelRow {
-            label: label.clone(),
-            on: !off,
-            screen_name: if off {
-                format!("Add the label {label}")
-            } else {
-                format!("Remove the label {label}")
-            },
-        })
-        .collect();
+    found.into_iter().map(|(_, label)| label).collect()
+}
+
+/// The choices for one search. `current` is what the issue shows now, `all` every saved label.
+/// Matching ignores case; the labels themselves are kept as spelled, because Jira tells them
+/// apart. The order is in [`LabelChoices::rows`].
+pub fn choices(issue_id: &str, query: &str, current: &[String], all: &[String]) -> LabelChoices {
+    let typed = query.trim();
+    let wanted = typed.to_lowercase();
+    let on = matching(current.iter(), &wanted);
+    let mut off = matching(all.iter().filter(|label| !current.contains(label)), &wanted);
+    // The exact text goes first, so a cut never loses it.
+    off.sort_by_key(|label| label.as_str() != typed);
+    let more = off.len() > LABEL_ROWS;
+    off.truncate(LABEL_ROWS);
     let known = current.iter().chain(all).any(|label| label == typed);
     let problem = (!typed.is_empty() && !known)
         .then(|| label_problem(typed))
         .flatten();
+    let new = (!typed.is_empty() && !known && problem.is_none()).then(|| row(typed, false, true));
+    let exact = |label: &&&String| label.as_str() == typed;
+    let adds = off.iter().map(|label| row(label, false, false));
+    let removes = |keep: bool| {
+        on.iter()
+            .filter(move |label| exact(label) == keep)
+            .map(|label| row(label, true, false))
+    };
+    let rows = if typed.is_empty() {
+        removes(false).chain(adds).collect()
+    } else {
+        removes(true)
+            .chain(adds)
+            .chain(new)
+            .chain(removes(false))
+            .collect()
+    };
     LabelChoices {
         issue_id: issue_id.to_owned(),
         query: query.to_owned(),
         rows,
         more,
-        new_label: (!typed.is_empty() && !known && problem.is_none()).then(|| typed.to_owned()),
         new_problem: problem.map(|problem| sentence(say::label_not_allowed(problem))),
         text: None,
     }
@@ -100,7 +121,6 @@ impl Engine {
                 query,
                 rows: Vec::new(),
                 more: false,
-                new_label: None,
                 new_problem: None,
                 text: Some("The saved labels of this issue could not be read.".to_owned()),
             },
@@ -155,55 +175,75 @@ mod tests {
         list.iter().map(|w| (*w).to_owned()).collect()
     }
 
-    fn shown(found: &LabelChoices) -> Vec<(&str, bool)> {
+    fn shown(found: &LabelChoices) -> Vec<(&str, &str)> {
         found
             .rows
             .iter()
-            .map(|r| (r.label.as_str(), r.on))
+            .map(|r| (r.label.as_str(), r.action.as_str()))
             .collect()
     }
 
     #[test]
-    fn the_issues_labels_come_first_and_an_exact_match_before_them() {
-        let (current, all) = (words(&["zeta", "Beta"]), words(&["alpha", "Beta", "gamma"]));
+    fn with_no_text_the_issues_labels_come_first() {
+        let (current, all) = (words(&["zeta", "Beta"]), words(&["gamma", "Beta", "alpha"]));
         let open = choices("1", "", &current, &all);
         assert_eq!(
             shown(&open),
             [
-                ("Beta", true),
-                ("zeta", true),
-                ("alpha", false),
-                ("gamma", false)
+                ("Beta", "Remove"),
+                ("zeta", "Remove"),
+                ("alpha", "Add"),
+                ("gamma", "Add")
             ]
         );
         assert_eq!(open.rows[0].screen_name, "Remove the label Beta");
         assert_eq!(open.rows[2].screen_name, "Add the label alpha");
-        assert!(open.new_label.is_none() && open.new_problem.is_none() && !open.more);
-        // "a" is in every one of the four; the exact label "gamma" goes first when typed.
-        let exact = choices("1", " gamma ", &current, &all);
-        assert_eq!(shown(&exact), [("gamma", false)]);
-        assert!(exact.new_label.is_none(), "it exists");
+        assert!(open.new_problem.is_none() && !open.more);
+    }
+
+    #[test]
+    fn a_partly_typed_label_of_the_issue_is_never_the_first_row() {
+        let (current, all) = (words(&["frontend"]), words(&["frontend", "front-page"]));
+        let found = choices("1", "front", &current, &all);
+        assert_eq!(
+            shown(&found),
+            [
+                ("front-page", "Add"),
+                ("front", "Add as a new label"),
+                ("frontend", "Remove")
+            ]
+        );
+        // The whole name of the issue's label: removing it is what was typed.
+        let exact = choices("1", " frontend ", &current, &all);
+        assert_eq!(shown(&exact), [("frontend", "Remove")]);
     }
 
     #[test]
     fn matching_ignores_case_but_labels_keep_their_spelling() {
-        let found = choices("1", "BET", &words(&[]), &words(&["Beta"]));
-        assert_eq!(shown(&found), [("Beta", false)]);
-        assert_eq!(found.new_label.as_deref(), Some("BET"));
+        let found = choices("1", "BET", &[], &words(&["Beta"]));
+        assert_eq!(
+            shown(&found),
+            [("Beta", "Add"), ("BET", "Add as a new label")]
+        );
         // Another spelling is another label in Jira, so it can be added.
-        let other = choices("1", "beta", &words(&[]), &words(&["Beta"]));
-        assert_eq!(other.new_label.as_deref(), Some("beta"));
+        let other = choices("1", "beta", &[], &words(&["Beta"]));
+        assert_eq!(
+            shown(&other),
+            [("Beta", "Add"), ("beta", "Add as a new label")]
+        );
     }
 
     #[test]
-    fn a_long_list_is_cut_and_the_exact_match_stays() {
+    fn a_long_list_is_cut_but_not_the_exact_match_or_the_issues_labels() {
         let all: Vec<String> = (0..80)
             .map(|n| format!("a{n:02}"))
-            .chain(["a".to_owned()])
+            .chain(["za".to_owned(), "a".to_owned()])
             .collect();
-        let found = choices("1", "a", &[], &all);
-        assert_eq!(found.rows.len(), LABEL_ROWS);
+        let current = words(&["za"]);
+        let found = choices("1", "a", &current, &all);
         assert!(found.more);
-        assert_eq!(found.rows[0].label, "a");
+        assert_eq!(found.rows.len(), LABEL_ROWS + 1);
+        assert_eq!(shown(&found)[0], ("a", "Add"));
+        assert_eq!(shown(&found)[LABEL_ROWS], ("za", "Remove"));
     }
 }

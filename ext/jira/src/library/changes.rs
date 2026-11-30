@@ -98,7 +98,6 @@ impl Session {
             query: query.clone(),
             rows: Vec::new(),
             more: false,
-            new_label: None,
             new_problem: None,
             text: Some(sentence(say::outbox_unavailable())),
         };

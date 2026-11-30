@@ -228,13 +228,17 @@ pub struct PeoplePage {
     pub text: Option<String>,
 }
 
-/// One saved label that can be chosen for an issue.
+/// One label that can be chosen for an issue.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct LabelRow {
     /// The label.
     pub label: String,
     /// True if the issue shows it now: choosing the row removes it.
     pub on: bool,
+    /// True for the typed text as a label that no saved issue has.
+    pub new: bool,
+    /// The words at the end of the row: `Add`, `Remove` or `Add as a new label`.
+    pub action: String,
     /// What choosing the row does, for screen readers.
     pub screen_name: String,
 }
@@ -246,12 +250,12 @@ pub struct LabelChoices {
     pub issue_id: String,
     /// The search text.
     pub query: String,
-    /// The labels of the issue that match, then other saved labels that match.
+    /// The rows, in the order to draw them. With no search text: the issue's labels, then the
+    /// others. With text: an exact match, the labels to add, the new label, then the issue's
+    /// other labels that match, so that Return never removes a label that was only partly typed.
     pub rows: Vec<LabelRow>,
     /// True if more labels match than the rows show.
     pub more: bool,
-    /// The typed text, if it can be added as a label that no saved issue has.
-    pub new_label: Option<String>,
     /// Why the typed text cannot be a new label, in words.
     pub new_problem: Option<String>,
     /// Why the labels could not be read, in words.
