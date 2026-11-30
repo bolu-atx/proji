@@ -1,7 +1,9 @@
 //! One sync for each database across processes: an OS file lock (`flock`).
 //!
-//! The lock belongs to the open file, so it is released when the [`SyncLock`] is dropped, and by
-//! the system when the process dies. It stays correct if proji crashes in the middle of a sync.
+//! The lock belongs to the open file. Dropping the [`SyncLock`] unlocks it, and the system frees it
+//! when the process dies. It stays correct if proji crashes in the middle of a sync. The drop must
+//! unlock: closing the file is not enough, because a process that another thread is starting holds
+//! a copy of the file until it runs its program, and the lock would stay held for that moment.
 
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,7 +17,14 @@ use crate::store::StoreError;
 /// A held lock. Dropping it releases the lock.
 #[derive(Debug)]
 pub struct SyncLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for SyncLock {
+    fn drop(&mut self) {
+        // If this fails, closing the file still frees the lock.
+        let _ = flock(&self.file, FlockOperation::Unlock);
+    }
 }
 
 /// The lock file of the database at `db`.
@@ -48,7 +57,7 @@ pub fn try_lock(db: &Path) -> Result<Option<SyncLock>, StoreError> {
     };
     crate::store::check_meta(&file.metadata()?, rustix::process::geteuid().as_raw())?;
     match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(Some(SyncLock { _file: file })),
+        Ok(()) => Ok(Some(SyncLock { file })),
         Err(error) if error == Errno::WOULDBLOCK => Ok(None),
         Err(error) => Err(StoreError::Io {
             what: format!("lock failed ({})", error.raw_os_error()),
@@ -68,6 +77,32 @@ mod tests {
         assert!(try_lock(&db).unwrap().is_none(), "held: no second lock");
         drop(first);
         assert!(try_lock(&db).unwrap().is_some(), "released when dropped");
+    }
+
+    #[test]
+    fn a_dropped_lock_is_free_while_other_threads_start_processes() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("x.sqlite");
+        let stop = AtomicBool::new(false);
+        let refused = std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !stop.load(Ordering::SeqCst) {
+                        let _ = std::process::Command::new("/usr/bin/true").status();
+                    }
+                });
+            }
+            let refused = (0..3000)
+                .filter(|_| {
+                    drop(try_lock(&db).unwrap());
+                    try_lock(&db).unwrap().is_none()
+                })
+                .count();
+            stop.store(true, Ordering::SeqCst);
+            refused
+        });
+        assert_eq!(refused, 0);
     }
 
     #[test]
