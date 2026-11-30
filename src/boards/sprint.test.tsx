@@ -116,7 +116,8 @@ test("a hidden Sprint prepares nothing; Planning has its own state and its own d
 
 test("Refresh this board works from Sprint too, and the board choice is the one of Planning", async () => {
   const { app, stand } = await openSprint();
-  await viaPalette(app, "Refresh this board");
+  await viaPalette(app, "Refresh this board"); // the palette runs it a frame after it closes
+  await app.waitUntil(() => stand.boards.calls.refresh.length > 0);
   expect(stand.boards.calls.refresh).toEqual([7]);
   await app.keyboard.press("mod+2");
   await app.waitFor("id:row:sprint:1");
