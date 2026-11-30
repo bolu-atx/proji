@@ -88,7 +88,8 @@ pub struct MoveOver {
     pub fresh_from: Option<i64>,
     /// The short reason when the part ended without moving, if not dismissed.
     pub message: Option<String>,
-    /// True once a person dismissed the message.
+    /// True if the change has no message left: a person dismissed it, or it never had one. Then
+    /// nothing can be dismissed, so an ended part shows no words (as for a status change).
     pub dismissed: bool,
     /// The order of the change among the loaded rows: oldest first. The newest entry wins, except
     /// that an unclear entry is never hidden by a newer pending one.
@@ -271,9 +272,13 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
     }
     for (seq, row) in loaded.rows.iter().enumerate() {
         if let ChangeKind::Move(moved) = row.change.kind() {
-            // A move row that cannot be read is already in `unreadable` below: its issues are not
-            // known, so it gives no per-issue words and never hides the board.
+            // A move row that cannot be read is in `unreadable` below: only its first issue is known,
+            // and that issue gets the note. It never hides the board or the words of other issues.
             let board = moved.board.clone();
+            // A change keeps ONE message for all its groups: the last one saved. It fits an issue
+            // only if every issue ended the same way. Otherwise each issue shows its own result.
+            let parts = row.change.parts();
+            let same_end = parts.windows(2).all(|pair| pair[0].state == pair[1].state);
             for (index, issue) in moved.issues.iter().enumerate() {
                 let Some(part) = row.change.parts().get(index) else {
                     continue;
@@ -281,7 +286,7 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                 let message = row
                     .message
                     .as_ref()
-                    .filter(|_| !row.dismissed)
+                    .filter(|_| same_end && !row.dismissed)
                     .map(|message| message.title.clone());
                 table
                     .moves
@@ -299,25 +304,18 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                         request_ended: part.request_ended,
                         fresh_from: part.fresh_from,
                         message,
-                        dismissed: row.dismissed,
+                        dismissed: row.dismissed || row.message.is_none(),
                         seq,
                     });
             }
         }
     }
     for lost in &loaded.unreadable {
-        // An unreadable move names only its first issue but may hold any issue (the row stores only
-        // the first), so it gives no per-issue words anywhere: not on boards, and not on the list
-        // either. The board keeps showing synced places. Sending is still refused elsewhere
-        // (`pending::moves` guards and `refuse_if_open`).
-        if lost.field != "move" {
-            add_note(
-                &mut table.notes,
-                &lost.issue_id,
-                "A saved change for this issue cannot be read. It is kept and never sent."
-                    .to_owned(),
-            );
-        }
+        add_note(
+            &mut table.notes,
+            &lost.issue_id,
+            "A saved change for this issue cannot be read. It is kept and never sent.".to_owned(),
+        );
     }
     table
 }
@@ -430,6 +428,20 @@ impl Overlay {
     }
 }
 
+/// The source that the engine sets on its store: the outbox of one site, read for the account of
+/// the saved issues.
+pub fn source(outbox: Arc<Outbox>, site: String) -> OverlaySource {
+    Arc::new(move |store| {
+        let account = read::state(store).ok()?.account_id?;
+        let loaded = outbox.load(&site, &account).ok()?;
+        if loaded.rows.is_empty() && loaded.unreadable.is_empty() {
+            return None;
+        }
+        let table = build(&loaded, &|id| read_started(store, id));
+        (!table.is_empty()).then_some(table)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,7 +523,7 @@ mod tests {
     }
 
     #[test]
-    fn an_unreadable_move_gives_no_words_anywhere() {
+    fn an_unreadable_move_warns_on_its_first_issue_and_makes_no_entry() {
         let mut full = loaded(Vec::new());
         full.unreadable.push(Unreadable {
             local_id: "u".to_owned(),
@@ -520,11 +532,7 @@ mod tests {
         });
         let table = build(&full, &|_| None);
         assert!(table.moves.is_empty());
-        assert!(
-            table.notes.is_empty(),
-            "not even on the list: issues unknown"
-        );
-        assert!(table.is_empty());
+        assert!(table.notes["1"].contains("cannot be read"));
     }
 
     #[test]
@@ -556,18 +564,4 @@ mod tests {
         assert!(!move_still_showing(Some(500), Some(200)));
         assert!(move_still_showing(Some(500), None));
     }
-}
-
-/// The source that the engine sets on its store: the outbox of one site, read for the account of
-/// the saved issues.
-pub fn source(outbox: Arc<Outbox>, site: String) -> OverlaySource {
-    Arc::new(move |store| {
-        let account = read::state(store).ok()?.account_id?;
-        let loaded = outbox.load(&site, &account).ok()?;
-        if loaded.rows.is_empty() && loaded.unreadable.is_empty() {
-            return None;
-        }
-        let table = build(&loaded, &|id| read_started(store, id));
-        (!table.is_empty()).then_some(table)
-    })
 }

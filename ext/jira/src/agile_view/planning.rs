@@ -568,21 +568,6 @@ impl PreparedPlanning {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::group_place;
-
-    #[test]
-    fn group_places_are_exact_move_places_and_never_closed() {
-        // Planning groups hold only active sprints, future sprints and the backlog, so every
-        // group can be a target and none is closed. The place text is what `moveIssues` sends as
-        // `from_places` and `to_place`: the group ID uses a colon, the place a dash.
-        assert_eq!(group_place("backlog"), "backlog");
-        assert_eq!(group_place("sprint:15"), "sprint-15");
-        assert_eq!(group_place("sprint:1"), "sprint-1");
-    }
-}
-
 /// The answer when the store is not open: a board that is not saved.
 pub fn closed(
     times: &Times,
@@ -599,4 +584,19 @@ pub fn closed(
         times,
         filters,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::group_place;
+
+    #[test]
+    fn group_places_are_exact_move_places_and_never_closed() {
+        // Planning groups hold only active sprints, future sprints and the backlog, so every
+        // group can be a target and none is closed. The place text is what `moveIssues` sends as
+        // `from_places` and `to_place`: the group ID uses a colon, the place a dash.
+        assert_eq!(group_place("backlog"), "backlog");
+        assert_eq!(group_place("sprint:15"), "sprint-15");
+        assert_eq!(group_place("sprint:1"), "sprint-1");
+    }
 }

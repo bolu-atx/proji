@@ -161,10 +161,8 @@ fn pick(
             | PendingState::NotSent
             | PendingState::NotMade
             | PendingState::ClosedUnknown => {
-                if !entry.dismissed && entry.message.is_some() {
-                    terminal = Some(entry);
-                } else if !entry.dismissed {
-                    // A terminal part with no message still names its outcome, until dismissed.
+                // With no message of its own (a mixed change), it shows the result of its part.
+                if !entry.dismissed {
                     terminal = Some(entry);
                 }
             }
