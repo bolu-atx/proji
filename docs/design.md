@@ -140,8 +140,8 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   and also sets `minSize` to 1000x640. It spans the window and holds the sidebar
   button, the project and the signed-in person ([views.md](views.md#title-bar)).
   Headless tests check its layout. On 2026-11-30 the user saw the sidebar button
-  over the window buttons in the app. The native test failed before the fix and
-  passes now. Dragging, full screen and the minimum size are not checked in the
+  over the window buttons in the app. `native/title-bar.test.tsx` (not in the
+  gate) checks this. It passed on `a504d65`. Dragging, full screen and the minimum size are not checked in the
   app yet.
 - Keep surfaces solid. Do not use blurred or see-through sidebars.
 
