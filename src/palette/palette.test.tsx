@@ -5,7 +5,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { openRealApp } from "../setup/open-app";
+import { openStart, StartClient } from "../start/start-bridge-client";
 import { focusView, focuses, frame, lastRun, openHelp, openPalette, ready, row, rows, runs, SEARCH, SMALL, where } from "./test-driver";
 
 /** The labels the palette must show, with a query that finds each one alone. */
@@ -237,8 +237,8 @@ test("the hint bar has a ? at its right end that opens the help", async () => {
 });
 
 test("the real app's window has the palette and the help, with its own actions", async () => {
-  const app = await openRealApp("../../App.tsx");
-  await app.waitFor("id:hint-bar");
+  // The same `StartApp` and layout as App.tsx, with a stand-in session that holds saved issues (`test-start-app.tsx`).
+  const app = await openStart(new StartClient({ stands: [{}] }), { wait: "id:hint-bar" });
   await openPalette(app);
   // A keyless action of the real list, and one from the issues list.
   await app.type(SEARCH.palette, "Sync now");
@@ -256,7 +256,8 @@ test("the real app's window has the palette and the help, with its own actions",
   await app.waitUntil(() => !app.shows("id:palette-command"));
   await openHelp(app);
   await app.clear(SEARCH.help);
-  await app.type(SEARCH.help, "Sync now");
+  // "Sync now" has Cmd+R (`issue-actions.ts`, `sync.now`), so the help lists it: a keyless action of the real list is used.
+  await app.type(SEARCH.help, "Sort by updated");
   // No key: the help leaves it out, and says so.
   await app.waitUntil(() => app.shows("id:help-empty"));
   expect(app.texts()).toContain("No shortcuts match.");

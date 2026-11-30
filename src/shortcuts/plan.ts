@@ -97,7 +97,8 @@ export function planBindings(actions: readonly Action[], context: Context, layer
     // `when: "always"` fires while a text input has the focus, even when the input uses the
     // keystroke itself (NSH's `When::Auto` stays out of the way of such keys). It is only honored
     // for keystrokes that never type text: a plain key must never run while the person types.
-    const always = entry.single?.when === "always" && !typesText(keystroke);
+    // Escape types nothing, and NSH counts it as a key that edits text: with `always` it still fires in a focused field.
+    const always = entry.single?.when === "always" && (!typesText(keystroke) || keystroke === "escape");
     const options: KeyBindingOptions = {
       // A sequence starts with a plain key. A key that a focused `Tree` takes for typeahead must
       // still start it.

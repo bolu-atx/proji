@@ -184,8 +184,8 @@ export function createStandIn(options: StandInOptions = {}) {
   };
 }
 
-/** A session whose store could not open: the status is `closed` and every read has the problem. */
-export function closedStandIn(problem: Problem = CONFIG_MISSING) {
+/** The plain data of a session whose store could not open (what Rust's `Library.open` gives, `ext/jira/src/library.rs`): status `closed`, no issues. */
+export function closedData(problem: Problem = CONFIG_MISSING) {
   const status = sampleStatus({
     state: "closed",
     summary: `The saved issues cannot be used. ${problem.title}`,
@@ -195,9 +195,10 @@ export function closedStandIn(problem: Problem = CONFIG_MISSING) {
     revision: 0,
     problem,
   });
-  return createStandIn({
-    status,
-    samples: [],
-    attention: { problem, setup: problem.code === "configMissing" },
-  });
+  return { status, samples: [] as Sample[], attention: { problem, setup: problem.code === "configMissing" } };
+}
+
+/** A session whose store could not open: the status is `closed` and every read has the problem. */
+export function closedStandIn(problem: Problem = CONFIG_MISSING) {
+  return createStandIn(closedData(problem));
 }

@@ -1,43 +1,35 @@
-// The setup screen, with `Setup.check` replaced by a stand-in (src/setup/open-app.ts). NONE OF THESE TESTS
-// HAVE BEEN RUN. Every text about the result comes from the stand-in here and from Rust in the app:
+// The setup screen, with `Setup.check` answered inside the app by a script (`src/start/test-start-app.tsx`: the same
+// `StartApp` as App.tsx). Every text about the result comes from the stand-in here and from Rust in the app:
 // these tests check that TSX draws it, in Rust's order, and keeps the state straight. The real Rust
 // texts are checked by tests/e2e (scripts/e2e/run.sh).
 
 import { expect, test } from "nsh/test";
 import type { Problem, Report } from "jira";
 
-import { openRealApp, type CheckStandIn } from "./open-app";
+import type { CheckStep } from "../start/start-bridge-protocol";
+import { openStart, StartClient } from "../start/start-bridge-client";
 import { ACCOUNT_ID, badProjectReport, goodReport, manyProblemsReport, noConfigReport } from "./sample-reports";
 
 const CHECKING = "Checking the Jira setup…";
 
 type Step = Report | Error | "pending";
 
-/** A stand-in that follows a script, one step for each call, and counts the calls. A `"pending"` call
- * waits until `settle`. After the script it repeats the last step. */
-function scripted(steps: Step[]) {
-  const waiting: { resolve: (report: Report) => void; reject: (error: Error) => void }[] = [];
-  const state = { calls: 0 };
-  const check: CheckStandIn = () => {
-    const step = steps[Math.min(state.calls, steps.length - 1)]!;
-    state.calls += 1;
-    if (step === "pending") return new Promise((resolve, reject) => waiting.push({ resolve, reject }));
-    return step instanceof Error ? Promise.reject(step) : Promise.resolve(step);
-  };
-  return {
-    check,
-    state,
-    settle(result: Report | Error) {
-      for (const one of waiting.splice(0)) result instanceof Error ? one.reject(result) : one.resolve(result);
-    },
-  };
-}
-
+/** Opens the start window (`src/start/test-start-app.tsx`, the same `StartApp` as App.tsx) with `Setup.check` following a
+ * script, one step for each call: a `"pending"` call waits until `settle`. After the script it repeats the last step.
+ * The store does not open: a `closed` session, so the setup screen shows. */
 async function openScripted(steps: Step[], options: { width?: number; height?: number; colorScheme?: "light" | "dark" } = {}) {
-  const stand = scripted(steps);
-  const app = await openRealApp("../../App.tsx", { ...options, check: stand.check });
+  const check: CheckStep[] = steps.map((step) =>
+    step === "pending" ? { kind: "hold" } : step instanceof Error ? { kind: "error", message: step.message } : { kind: "report", report: step },
+  );
+  const client = new StartClient({ check });
+  const app = await openStart(client, options);
   await app.waitFor("id:setup-summary");
-  return { app, ...stand };
+  return {
+    app,
+    state: client.checks,
+    settle: (result: Report | Error) => client.settleCheck(result),
+    client,
+  };
 }
 
 const texts = (app: Awaited<ReturnType<typeof openScripted>>["app"]) => app.texts();
@@ -158,7 +150,7 @@ test("a recheck keeps the old result on screen until the new one arrives", async
   expect(app.enabled("id:setup-check")).toBe(false);
   expect(app.accessibility("id:setup-status")?.label).toBe(CHECKING);
   const next = badProjectReport();
-  settle(next);
+  await settle(next);
   await app.waitUntil(() => texts(app).includes(next.summary));
   expect(app.shows("id:setup-rechecking")).toBe(false);
   expect(texts(app)).not.toContain(first.summary);
@@ -176,20 +168,19 @@ test("a second press during a check starts no second check", async () => {
   await app.press("id:setup-check").catch(() => undefined);
   await app.press("id:setup-check").catch(() => undefined);
   expect(state.calls).toBe(2); // the first check, and one recheck
-  settle(goodReport());
+  await settle(goodReport());
   await app.waitUntil(() => app.enabled("id:setup-check"));
   expect(state.calls).toBe(2);
 });
 
 test("the keyboard rechecks: F6 to the main area, Tab to the button, then Return", async () => {
-  // F6 goes details, sidebar, main (the sidebar shows). In the main area Tab stops at the two layout
-  // buttons of the view header (the open-all and close-all buttons are off with no rows), the setup
-  // screen's scroll view, and then the button. Counted from the source: the Tab count is the part of
-  // this test to check first if it fails.
+  // F6 goes details, sidebar, main (the sidebar shows). In the main area Tab stops at the filter button and the sort button
+  // (story 4.3), the two layout buttons of the view header (the open-all and close-all buttons are off with no rows), the
+  // setup screen's scroll view, and then the button: six stops, measured by trying 1 to 6 Tabs (only 6 rechecks).
   const { app, state } = await openScripted([goodReport()]);
   await app.waitFor("id:setup-report");
   for (let i = 0; i < 3; i++) await app.keyboard.press("f6");
-  for (let i = 0; i < 4; i++) await app.keyboard.press("tab");
+  for (let i = 0; i < 6; i++) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitUntil(() => state.calls === 2);
   await app.waitUntil(() => app.enabled("id:setup-check"));
@@ -222,6 +213,6 @@ test("the action is in the one list: no shortcut and no hint, and the button run
 
 test("a result that ends after the window is gone does nothing", async () => {
   const { app, settle } = await openScripted(["pending"]);
-  app.dispose();
-  settle(goodReport()); // must not throw
+  await app.window("main").pressClose();
+  await settle(goodReport()); // must not throw
 });
