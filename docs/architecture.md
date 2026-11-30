@@ -528,7 +528,8 @@ schedule: the launch sync (full if one is due, else a delta), then deltas and fu
 so the setup check does not run at startup. It runs when Rust reports a setup problem (`attention.setup`: missing or bad
 settings or token, a project or start field that cannot be used) and there are no saved issues to show: the setup screen is
 reused. With saved issues the same problem shows in a banner, and its button runs the check. A failed sync never hides saved
-issues. Each window has one `Session`, closed with the window and when the app quits.
+issues. Each opening of the window has one `Session`, closed with the window and when the app quits. The Dock icon opens the
+window again, and its session waits for the old one to close (`src/start/app-window.tsx`).
 
 **Sync status and Cmd+R (TSX side, written, not run).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
 the presence of `lastFailure` or `paused` changes: a quiet delta (`running`, not `busy`) causes no read, and a commit comes through `onChange`. The "syncing"

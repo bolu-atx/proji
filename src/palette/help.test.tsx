@@ -83,10 +83,10 @@ test("a search that matches nothing says so", async () => {
 test("the help scrolls with the keyboard: a row past the visible ones comes into view", async () => {
   const app = await ready();
   await openHelp(app);
-  // The list is shorter than its rows, so the native list makes only the ones in view.
-  expect(app.shows("text:Pin the note")).toBe(false);
+  // The list is shorter than its rows. It makes some rows past the visible ones, so `clipped` says what is in view.
+  expect(app.layout("text:Pin the note")?.clipped).toBe(true);
   for (let i = 0; i < 2; i++) await app.keyboard.press("pagedown");
-  await app.waitFor("text:Pin the note");
+  await app.waitUntil(() => app.layout("text:Pin the note")?.clipped === false);
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:help-command"));
 });

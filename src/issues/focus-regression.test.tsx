@@ -51,3 +51,36 @@ test("a desktop pane's letters work before any menu and after closing types dire
   await app.keyboard.press("f");
   expect(app.shows("id:filter-types")).toBe(true);
 });
+
+/** Opens the filter menu with `f` from the list, and chooses the first type with the keyboard alone: the focus is in the list of types. */
+async function chooseFirstTypeByKeyboard(app: Awaited<ReturnType<typeof open>>) {
+  await app.keyboard.press("f");
+  await app.waitFor("id:filter-types");
+  await app.keyboard.press("down");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:filter-choices");
+}
+
+test("the keyboard works each time the filter menu opens: after Escape, after the button and after a press outside", async () => {
+  const app = await open("./test-app.tsx", desktop);
+  await app.waitFor("id:list");
+  await app.keyboard.press("shift+f6");
+  await app.keyboard.press("f6");
+  await chooseFirstTypeByKeyboard(app); // the first opening
+  await app.keyboard.press("escape"); // clear or go back to the types
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape"); // closed
+  await app.waitUntil(() => !app.shows("id:filter-types") && !app.shows("id:filter-choices"));
+  await chooseFirstTypeByKeyboard(app); // the second opening
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:filter-types") && !app.shows("id:filter-choices"));
+  await app.keyboard.press("f"); // closed by its button
+  await app.waitFor("id:filter-types");
+  await app.press("id:filter-button");
+  await app.waitUntil(() => !app.shows("id:filter-types"));
+  await app.keyboard.press("shift+f6");
+  await app.keyboard.press("f6");
+  await chooseFirstTypeByKeyboard(app);
+});

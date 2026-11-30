@@ -51,6 +51,8 @@ export function AppLayout(props: {
   detailsShown?: () => boolean;
   /** Whether a view starts with its sidebar hidden, given the width of the panes together. */
   sidebarHiddenAtStart?: (view: string, groupWidth: number) => boolean;
+  /** How the saved sidebar choices are read (default: NSH `Storage`). Only the layout test app gives it. */
+  readItem?: (key: string) => Promise<string | null>;
   main?: (shortcuts: Shortcuts, focusMain: () => void, layout: Layout) => JSX.Element;
   sidebar?: JSX.Element;
   details?: JSX.Element;
@@ -66,6 +68,7 @@ export function AppLayout(props: {
     mainContext: props.mainContext,
     detailsShown: props.detailsShown,
     sidebarHiddenAtStart: props.sidebarHiddenAtStart,
+    readItem: props.readItem,
     detailsContext: props.detailsContext,
   });
   props.onContext?.(layout.context);

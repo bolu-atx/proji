@@ -71,6 +71,9 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "view.all", label: "Go to All Issues", group: "View", keys: ["g a"], contexts: ["global"], run: () => issues.goTo("all") },
     move("list.next", "Go to the next issue", ["j", "down"], 1),
     move("list.previous", "Go to the previous issue", ["k", "up"], -1),
+    // Early in the list: the hint bar shows only five actions, and Enter is the way into the details.
+    // Enter needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Enter.
+    { id: "details.open", label: "Open issue details", group: "Issues", keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint"], enabled: () => issues.hasIssue(), run: () => issues.openDetails() },
     { id: "list.toggle", label: "Open or close the row", group: "Issues", keys: ["space"], contexts: ["list", "timeline", "planning"], enabled: () => issues.canToggle(), run: () => issues.toggle() },
     { id: "list.right", label: "Open the row or go to its first child", group: "Issues", keys: ["right"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.right() },
     { id: "list.left", label: "Close the row or go to its parent", group: "Issues", keys: ["left"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.left() },
@@ -94,8 +97,6 @@ export function issueActions(issues: IssueControls): Action[] {
     // it can run while no sync can start (a full sync runs or is queued): `syncNow` starts a sync only if
     // `canSync` and never a second one.
     { id: "sync.now", label: "Sync now", group: "Sync", keys: ["mod+r"], contexts: ["global"], enabled: () => issues.canSync() || issues.canRefresh(), run: () => issues.syncNow() },
-    // Enter needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Enter.
-    { id: "details.open", label: "Open issue details", group: "Issues", keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint"], enabled: () => issues.hasIssue(), run: () => issues.openDetails() },
     // Esc cancels an open sequence first (the shortcut code), and no layer or search exists yet. In the timeline the details can open
     // over the dates, inside the main pane, so Esc also works in the `timeline` context: it closes them and returns the focus.
     { id: "details.back", label: "Go back to the list", group: "Issues", keys: ["escape"], contexts: ["details", "timeline", "planning", "sprint"], run: () => issues.closeDetails() },

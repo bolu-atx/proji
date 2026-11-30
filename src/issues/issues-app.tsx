@@ -323,7 +323,11 @@ export function IssuesApp(props: {
     openFirstBlocker: () => shownOf().openFirstBlocker(),
     canOpenFirstBlocker: () => paneOpen() && shownOf().canOpenFirstBlocker(),
   };
+  const relationActions = relationsActions(relations);
+  // Only the focused relationships' own actions (Enter, Esc) come first: the hint bar shows five, and "Open in Jira" must not push them out.
+  const inRelations = (action: { contexts: readonly string[] }) => action.contexts.every((context) => context === "relations");
   const actions = [
+    ...relationActions.filter(inRelations),
     ...issueActions(controls),
     ...boardActions(boards),
     ...moveActions({
@@ -347,7 +351,7 @@ export function IssuesApp(props: {
       openColumn: sprint.controls.openColumn,
       canColumn: sprint.canColumn,
     }),
-    ...relationsActions(relations),
+    ...relationActions.filter((action) => !inRelations(action)),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
     ...settingsActions(settings, { leaveTo: () => {} }),
     ...changeActions({

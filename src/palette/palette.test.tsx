@@ -5,7 +5,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { openRealApp } from "../setup/open-app";
+import { openStart, StartClient } from "../start/start-bridge-client";
 import { focusView, focuses, frame, lastRun, openHelp, openPalette, ready, row, rows, runs, SEARCH, SMALL, where } from "./test-driver";
 
 /** The labels the palette must show, with a query that finds each one alone. */
@@ -45,7 +45,8 @@ test("the palette lists every action that is not for a dialog alone, also one wi
     await app.clear(SEARCH.palette);
     await app.type(SEARCH.palette, label);
     await app.waitUntil(() => app.shows("id:palette-empty"));
-    expect(app.texts()).not.toContain(label);
+    // The hint bar still shows "Open command palette" (the layer allows it) and the stand-in dialog's action: not rows of the palette.
+    expect(row(app, label)).toBeUndefined();
   }
   // The search matches the group as well as the name.
   await app.clear(SEARCH.palette);
@@ -76,7 +77,9 @@ test("changing a key in the list changes the palette, the help and the tooltips"
   expect(app.texts()).toContain("⇧⌘1");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:help-command"));
-  // The same key, from the action list, in a tooltip: the rail item's.
+  // The same key, from the action list, in a tooltip: the rail item's. NSH shows no keyboard tooltip after a dialog
+  // closed until the mouse was used and then a key (docs/nsh.md, "Tooltips after a dialog"), so the mouse moves first.
+  await app.hover("id:rail:issues");
   for (let i = 0; i < 8 && !app.shows("id:rail:issues:tooltip"); i++) await app.keyboard.press("tab");
   await app.waitFor("id:rail:issues:tooltip");
   expect(app.texts()).toContain("⇧⌘1");
@@ -236,8 +239,8 @@ test("the hint bar has a ? at its right end that opens the help", async () => {
 });
 
 test("the real app's window has the palette and the help, with its own actions", async () => {
-  const app = await openRealApp("../../App.tsx");
-  await app.waitFor("id:hint-bar");
+  // The same `StartApp` and layout as App.tsx, with a stand-in session that holds saved issues (`test-start-app.tsx`).
+  const app = await openStart(new StartClient({ stands: [{}] }), { wait: "id:hint-bar" });
   await openPalette(app);
   // A keyless action of the real list, and one from the issues list.
   await app.type(SEARCH.palette, "Sync now");
@@ -255,7 +258,8 @@ test("the real app's window has the palette and the help, with its own actions",
   await app.waitUntil(() => !app.shows("id:palette-command"));
   await openHelp(app);
   await app.clear(SEARCH.help);
-  await app.type(SEARCH.help, "Sync now");
+  // "Sync now" has Cmd+R (`issue-actions.ts`, `sync.now`), so the help lists it: a keyless action of the real list is used.
+  await app.type(SEARCH.help, "Sort by updated");
   // No key: the help leaves it out, and says so.
   await app.waitUntil(() => app.shows("id:help-empty"));
   expect(app.texts()).toContain("No shortcuts match.");

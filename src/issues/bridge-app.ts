@@ -54,7 +54,7 @@ const SCRIPTS: readonly { target: BridgeTarget; method: string; record: (stand: 
 ];
 
 /** A stand-in made from plain data, with named scripts a test replaces and releases by command. */
-export function createBridgeStandIn(data: BridgeData = {}) {
+export function createBridgeStandIn(data: BridgeData = {}, notify?: () => void) {
   const gate = createBoardsGate();
   const stand = createStandIn({
     boards: { ...data.boards, ...gate.options },
@@ -128,7 +128,9 @@ export function createBridgeStandIn(data: BridgeData = {}) {
     if (typeof value !== "function") continue;
     session[key] = (...args: never[]) => {
       const out = value(...args);
-      post({ name: BRIDGE_SNAPSHOT, data: snapshot() });
+      // A window that holds several stand-ins (`src/start/start-bridge-app.ts`) posts one snapshot for all of them.
+      if (notify === undefined) post({ name: BRIDGE_SNAPSHOT, data: snapshot() });
+      else notify();
       return out;
     };
   }
