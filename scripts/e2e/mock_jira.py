@@ -685,8 +685,6 @@ def main():
                         status, payload = 400, {"error": problem}
                 elif path == "/__e2e/writes":
                     status, payload = 200, {"writes": mock_writes.records(fixture)}
-                elif path == "/__e2e/shutdown":
-                    threading.Thread(target=lambda: holder["server"].shutdown()).start()
             else:
                 if not authorized(header, fixture.data["auth"]):
                     status, payload = 401, {"errorMessages": ["You are not authenticated"]}
@@ -743,6 +741,10 @@ def main():
                 self.wfile.write(encoded)
             except (BrokenPipeError, ConnectionResetError):
                 pass
+            if self.command == "POST" and path == "/__e2e/shutdown":
+                # Only after the reply: the process can end as soon as the server stops, and that
+                # would cut off a reply that this thread is still writing.
+                threading.Thread(target=lambda: holder["server"].shutdown()).start()
 
         do_GET = handle_request
         do_POST = handle_request
