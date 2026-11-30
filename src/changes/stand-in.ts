@@ -173,18 +173,19 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     },
     saveDraft(issueId, text, editNo) {
       calls.push({ name: "saveDraft", issueId, length: text.length, editNo });
+      // Rust (store/outbox/drafts.rs `save_draft`): a higher number replaces the draft. An equal number is `saved` only if the text is the same too, and
+      // keeps the old text; a lower one, or an equal one with other text, is `stale`.
+      const kept = drafts.get(issueId);
+      const higher = kept === undefined || editNo > kept.editNo;
+      const same = kept !== undefined && kept.editNo === editNo && kept.text === text;
       if (script.saveDraft !== undefined) {
-        // A scripted answer that says "saved" is a draft that Rust keeps: a later read finds it. A lower number never replaces a higher one.
         return Promise.resolve(script.saveDraft(issueId, text.length, editNo)).then((saved) => {
-          const kept = drafts.get(issueId);
-          if (saved.saved && (kept === undefined || kept.editNo <= editNo)) drafts.set(issueId, { text, editNo });
+          if (saved.saved && higher) drafts.set(issueId, { text, editNo });
           return saved;
         });
       }
-      const kept = drafts.get(issueId);
-      // Rust: a lower edit number never replaces a higher one.
-      if (kept !== undefined && editNo < kept.editNo) return Promise.resolve({ issueId, saved: false, editNo: kept.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
-      drafts.set(issueId, { text, editNo });
+      if (!higher && !same) return Promise.resolve({ issueId, saved: false, editNo: kept!.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
+      if (higher) drafts.set(issueId, { text, editNo });
       return Promise.resolve({ issueId, saved: true, editNo, stale: false, tooLong: false, text: null });
     },
     readDraft(issueId) {

@@ -117,3 +117,29 @@ test("an answer with no saved issue never starts a Jira search for a waiting Ent
   expect(app.shows("id:find-command")).toBe(true);
   expect(selected(app, TREE)).toBe(before);
 });
+
+test("an error cancels the waiting Enter: a later good answer opens nothing", async () => {
+  const { app, stand, before, base } = await held();
+  await typeFind(app, "retry");
+  await app.waitUntil(() => stand.find.calls.finds.includes("retry"));
+  await app.keyboard.press("enter");
+  await finds_fail(stand, base);
+  await app.waitFor("id:find-error");
+  await stand.script("find", null);
+  await app.press("id:find-retry"); // a good answer for the same text
+  await app.waitUntil(() => !app.shows("id:find-error") && rowNames(app).some((name) => name.startsWith("APP-151")));
+  await app.wait(300);
+  expect(app.shows("id:find-command")).toBe(true);
+  expect(selected(app, TREE)).toBe(before);
+});
+
+/** Rejects the newest held "retry" and releases the older held asks (their answers are dropped: a newer text was typed). */
+async function finds_fail(stand: Awaited<ReturnType<typeof held>>["stand"], from: number) {
+  const now = stand.find.calls.finds.length;
+  const last = stand.find.calls.finds.lastIndexOf("retry");
+  for (let call = from; call < now; call++) {
+    // The held calls are in call order; `release` and `fail` take the index among those still held.
+    if (call === last) await stand.fail("find", "The saved issues cannot be read now.", 0);
+    else await stand.release("find", undefined, 0);
+  }
+}
