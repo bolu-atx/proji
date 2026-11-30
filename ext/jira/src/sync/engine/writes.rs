@@ -73,7 +73,7 @@ pub struct Ready {
     /// The write client. Only a test server gives one.
     pub writer: WriteClient,
     /// Made before the client: it says if the settings or the token were saved since.
-    pub mine: Arc<Cancel>,
+    pub mine: Arc<crate::sync::cancel::Cancel>,
 }
 
 /// What to write.
