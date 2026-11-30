@@ -20,11 +20,11 @@ test("a column shows only if the titles keep their room: an added column hides b
   expect(fitting(ALL, 0)).toEqual(NONE); // not measured yet
   expect(fitting(ALL, 559)).toEqual(NONE);
   expect(fitting(ALL, 560)).toEqual({ assignee: false, due: false, labels: true });
-  expect(fitting(ALL, 679)).toEqual({ assignee: false, due: false, labels: true });
-  expect(fitting(ALL, 680)).toEqual({ assignee: true, due: false, labels: true });
-  expect(fitting(ALL, 799)).toEqual({ assignee: true, due: false, labels: true });
+  expect(fitting(ALL, 671)).toEqual({ assignee: false, due: false, labels: true });
+  expect(fitting(ALL, 672)).toEqual({ assignee: true, due: false, labels: true }); // the list of a window 1280 points wide
+  expect(fitting(ALL, 783)).toEqual({ assignee: true, due: false, labels: true });
   expect(fitting({ ...ALL, labels: false }, 560)).toEqual({ ...NONE, assignee: true });
-  expect(fitting(ALL, 800)).toEqual(ALL);
+  expect(fitting(ALL, 784)).toEqual(ALL);
   expect(fitting(DEFAULT_SHOWN.issues, 560)).toEqual(DEFAULT_SHOWN.issues); // the labels alone, as before
   expect(fitting(DEFAULT_SHOWN.issues, 559)).toEqual(NONE);
   expect(fitting({ ...NONE, due: true }, 2000)).toEqual({ ...NONE, due: true }); // never a field that was not chosen

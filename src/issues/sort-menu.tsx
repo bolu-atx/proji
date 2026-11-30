@@ -54,6 +54,7 @@ export function SortMenu(props: { issues: Issues; shortcuts: Shortcuts }) {
         items={items()}
         marks="tick"
         autoFocus
+        tall
         footer={info()?.text}
         onSelect={(id) => {
           props.shortcuts.run(id.startsWith("group.") ? `list.${id}` : `list.sort.${id}`);

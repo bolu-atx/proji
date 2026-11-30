@@ -80,3 +80,13 @@ test("grouped by due date, the list reads again when the day ends", async () => 
   const { app } = await openList({ stand, storage: STORAGE });
   await app.waitUntil(() => stand.queries.length >= 3);
 });
+
+test("every choice of the sort menu shows at once, also in the smallest window", async () => {
+  const { app } = await openList({ width: 1000, height: 640, stand: createStandInClient(), storage: { ...STORAGE, "issues.layout.all": "status" } });
+  await app.press("id:sort-button");
+  await app.waitFor("label:Group by status");
+  for (const choice of ["Sort by updated", "Reverse the sort order", "Group by status", "Group by label"]) {
+    const row = app.layout(`label:${choice}`)!;
+    expect({ choice, clipped: row.clipped, inside: row.y + row.height <= 640 }).toEqual({ choice, clipped: false, inside: true });
+  }
+});

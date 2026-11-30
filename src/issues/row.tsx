@@ -66,6 +66,8 @@ function Label(props: { text: string }) {
 function IssueRow(props: RowProps) {
   const selected = () => props.issues.selectedId() === props.row().id;
   const tree = () => props.issues.layout() === "tree";
+  /** A column that a person added shows: then the title keeps at least some room. */
+  const added = () => props.issues.columns().assignee || props.issues.columns().due;
   return (
     <View
       testID={`row:${props.row().id}`}
@@ -91,7 +93,7 @@ function IssueRow(props: RowProps) {
       <If when={tree()}>
         <Key row={props.row} issues={props.issues} />
       </If>
-      <Text testID={`title:${props.row().id}`} class={`flex-1 truncate text-[13px] text-foreground ${props.row().canOpen ? "font-medium" : ""}`}>{props.row().title}</Text>
+      <Text testID={`title:${props.row().id}`} class={`flex-1 truncate text-[13px] text-foreground ${props.row().canOpen ? "font-medium" : ""}`} classList={{ "min-w-24": added() }}>{props.row().title}</Text>
       <If when={props.row().warning}>
         {(warning) => (
           <View class="shrink-0 flex-row items-center gap-1">
@@ -109,8 +111,8 @@ function IssueRow(props: RowProps) {
         )}
       </If>
       <If when={props.issues.columns().labels}>
-        {/* Beside an added column, the labels keep to their own column, so that long ones never take the title's room. */}
-        <View testID={`label-column:${props.row().id}`} class="shrink-0 flex-row items-center justify-end gap-1" classList={{ "w-28 overflow-hidden": props.issues.columns().assignee || props.issues.columns().due }}>
+        {/* Beside an added column, the labels keep to their own column and give way, so that they never take the title's room. */}
+        <View testID={`label-column:${props.row().id}`} class="flex-row items-center justify-end gap-1" classList={{ "shrink-0": !added(), "w-28 min-w-0 shrink overflow-hidden": added() }}>
           <Each of={props.row().labels} key={(label) => label}>
             {(label) => <Label text={label()} />}
           </Each>
@@ -121,10 +123,10 @@ function IssueRow(props: RowProps) {
       </If>
       <Markers row={props.row} />
       <If when={props.issues.columns().assignee}>
-        <Text testID={`assignee:${props.row().id}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
+        <Text testID={`assignee:${props.row().id}`} class="w-26 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
       </If>
       <If when={props.issues.columns().due}>
-        <Text testID={`due:${props.row().id}`} class="w-28 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground">{props.row().dueColumn}</Text>
+        <Text testID={`due:${props.row().id}`} class="w-26 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground">{props.row().dueColumn}</Text>
       </If>
       <Text testID={`date:${props.row().id}`} class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
     </View>
