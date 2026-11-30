@@ -117,6 +117,8 @@ fn blank(
             backlog: Vec::new(),
             issues: Vec::new(),
             assignee_ids: HashMap::new(),
+            // A board that shows no board has no open move to guard either.
+            move_waiting: crate::agile::MoveWaiting::default(),
         }),
         members: Vec::new(),
         year: times.this_year(),

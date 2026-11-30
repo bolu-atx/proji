@@ -15,6 +15,7 @@ use jira::pending::{PendingState, words};
 use jira::store::StoreError;
 use jira::store::outbox::WriteStep;
 use jira::sync::engine::Options;
+use jira::writes_view::AnswerKind;
 
 use common::block_on;
 use common::fake_moves::*;
@@ -297,4 +298,91 @@ fn a_failed_result_save_stops_the_later_groups_and_is_not_known() {
     assert_eq!(next.outcome, MoveOutcome::NotSent);
     assert_eq!(heads(&states(&w, &opened.engine)), [U, N, N]);
     assert_eq!(wire.count(), 1);
+}
+
+/// A world where the FIRST result save of a move fails (and later ones work), with one issue moved
+/// to sprint 12: the file is left saying `Sending`, exactly as a failed result save leaves it.
+fn sending_move() -> (World, jira::sync::open::Opened, Arc<Wire>, String) {
+    let moving = ids(10, 1);
+    let seen = Arc::new(AtomicUsize::new(0));
+    let hook: jira::store::outbox::WriteHook = Arc::new(move |step| {
+        if step == WriteStep::Result && seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            Err(StoreError::Injected("result".to_owned()))
+        } else {
+            Ok(())
+        }
+    });
+    let (w, opened, wire) = move_world_lists(
+        Options {
+            write_hook: Some(hook),
+            ..options()
+        },
+        1,
+        &[],
+        &[],
+        &moving,
+    );
+    let answer =
+        block_on(
+            opened
+                .engine
+                .move_issues(ask(1, &moving, "backlog", "sprint-12", None, None)),
+        );
+    assert_eq!(answer.outcome, MoveOutcome::Unclear, "{answer:?}");
+    let local = answer.local_id.clone().expect("the change was saved");
+    assert_eq!(states(&w, &opened.engine), [G], "the file says Sending");
+    (w, opened, wire, local)
+}
+
+#[test]
+fn a_check_recovers_a_sending_move_under_the_lock_before_it_reads_the_row() {
+    // "Check again" on a move whose result could not be saved used to be refused as "not open":
+    // the row was still `Sending`. It now runs the SAME recovery as the start and before a send,
+    // under the SAME write lock, and only then looks at the row. It never sends.
+    let (w, opened, wire, local) = sending_move();
+    let before = wire.count();
+    let checked = block_on(opened.engine.check_change(local, true));
+    assert_ne!(
+        checked.kind,
+        AnswerKind::NotSent,
+        "the row is recovered, not refused: {checked:?}"
+    );
+    assert_ne!(
+        checked.title,
+        jira::writes_view::say::no_such_change().title,
+        "{checked:?}"
+    );
+    // The recovery ends the part at the recovery second and the check reads in that same second,
+    // so it can prove nothing: the part is `Unclear`, never `Sending`.
+    assert_eq!(states(&w, &opened.engine), [U]);
+    assert_eq!(checked.kind, AnswerKind::Unclear, "{checked:?}");
+    assert_eq!(wire.count(), before, "a check sends no request");
+}
+
+#[test]
+fn a_check_refuses_while_another_process_may_still_be_sending() {
+    // The write lock is what proves that no one is sending. While it is taken, a `Sending` row may
+    // still be going out, so the check refuses instead of calling it unclear.
+    let (w, opened, wire, local) = sending_move();
+    let held = jira::sync::lock::try_lock(outbox(&w, &opened.engine).path())
+        .expect("the lock file opens")
+        .expect("the lock is free");
+    let checked = block_on(opened.engine.check_change(local.clone(), true));
+    assert_eq!(checked.kind, AnswerKind::NotSent, "{checked:?}");
+    assert_eq!(checked.title, jira::writes_view::say::busy().title);
+    assert_eq!(
+        states(&w, &opened.engine),
+        [G],
+        "nothing was recovered under another process's lock"
+    );
+    assert_eq!(wire.count(), 1, "the check never sent");
+    drop(held);
+    // With the lock free, the same check recovers the row and reads.
+    let again = block_on(opened.engine.check_change(local, true));
+    assert_ne!(
+        again.title,
+        jira::writes_view::say::busy().title,
+        "{again:?}"
+    );
+    assert_eq!(states(&w, &opened.engine), [U]);
 }

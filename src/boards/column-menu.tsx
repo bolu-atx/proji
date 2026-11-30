@@ -21,7 +21,9 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
       .targets()
       .map((target) => ({
         id: String(target.lane),
-        label: target.title,
+        // The accessible name says what the row does. A lane's own title is used by the lane behind
+        // the menu (its list's label), so the plain title would be ambiguous to a screen reader.
+        label: `Move to ${target.title}`,
         text: target.title,
         detail: null,
         checked: false,
@@ -35,8 +37,10 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
       detail: row.reason ?? null,
       end: row.openInJira ? "Open in Jira" : row.toName,
       checked: false,
-      // A change that proji cannot make and that is not an "Open in Jira" row cannot be chosen. A press while a choice runs does nothing.
-      disabled: column().choosing() || (!row.canChoose && !row.openInJira),
+      // A change that proji cannot make and that is not an "Open in Jira" row cannot be chosen. A
+      // press while a choice runs stays possible and says that a change is being sent
+      // (`column-state.ts`), so the mouse, the keyboard and the palette all get the same words.
+      disabled: !row.canChoose && !row.openInJira,
     })),
   );
   const title = () => {

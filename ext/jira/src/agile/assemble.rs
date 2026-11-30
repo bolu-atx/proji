@@ -12,7 +12,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::agile::{AgileIssue, Assignee, BoardSettings};
+use crate::agile::{AgileIssue, Assignee, BoardSettings, MoveWaiting};
 use crate::blockers::{BlockerIndex, IssueInput, LinkInput, end_state_of, is_blocker_type};
 use crate::boards::issues::Estimate;
 use crate::boards::{BoardColumn, ConstraintType, Estimation, EstimationType, Sprint, SprintState};
@@ -36,6 +36,9 @@ pub struct Assembled {
     pub issues: Vec<AgileIssue>,
     /// The account ID of the assignee of each issue (by issue ID), for the assignee filter.
     pub assignee_ids: HashMap<String, String>,
+    /// The open moves of this board, for the safety rule of `planning_move`. It covers the members
+    /// that are not saved too, which `issues` leaves out.
+    pub move_waiting: MoveWaiting,
 }
 
 fn sprint_state(text: &str) -> SprintState {
@@ -217,6 +220,7 @@ impl Assembled {
             backlog,
             issues,
             assignee_ids,
+            move_waiting: crate::agile::MoveWaiting::default(),
         };
         // Open changes: words and the assignee filter only. Lanes, limits, groups, totals and
         // the order keep synced values. `board_started` is from the same snapshot as the rows, so a

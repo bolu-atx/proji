@@ -1,5 +1,13 @@
 //! Checks of unclear changes, closing them, and dismissing messages (stories 8.1 to 8.3).
 //!
+//! **The recovery comes first, under the write lock.** Before a check looks at any row it runs
+//! `Outbox::recover` while it holds the change file's write lock, exactly as the engine does at
+//! start and before a send: with the lock held no live process is sending, so a `Sending` row is a
+//! dead process's row and becomes `Unclear` (ended at the recovery second), and a `Saved` row
+//! becomes `NotSent`. Without it, a move whose result could not be saved stayed `Sending` and its
+//! "Check again" was refused as "not open". A recovery never sends, and a check whose lock is taken
+//! refuses with "busy" (it never treats a change that is still going out as unclear).
+//!
 //! A change is unclear when it may or may not have been made. A check is a READ by issue ID (or a
 //! complete comment list) that STARTS after the request ended. `pending::check_field` and
 //! `pending::check_comment` decide. A check that proves nothing leaves the change unclear: not
@@ -25,7 +33,7 @@ use serde_json::Value;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{answer, on_outbox, text_answer};
+use super::writes::{answer, on_outbox, take_lock, text_answer};
 use crate::detail::Doc;
 use crate::pending::moves::unclear_end;
 use crate::pending::{
@@ -49,7 +57,35 @@ impl Engine {
             Err(words) => return answer(AnswerKind::NotSent, None, "", words, true),
         };
         let (site, account) = (scope.site.clone(), scope.account.clone());
-        let loaded = on_outbox(&scope.outbox, move |outbox| outbox.load(&site, &account)).await;
+        // A row that one process is sending is never treated as "not known" while it may still be
+        // going out: that would tell the person a change is unclear when it is about to land, and
+        // hide it from the result. So the recovery that `Engine` already runs at every start runs
+        // here too, under the SAME write lock and BEFORE the row is looked at: with the lock held,
+        // no live process sends, so every `Saved` and `Sending` row belongs to a process that is
+        // gone (`Outbox::recover`: `Saved` becomes `NotSent`, `Sending` becomes `Unclear`, ended at
+        // the recovery second). It only changes rows: it never sends a request. A process that is
+        // sending keeps the lock, so this refuses with "busy" instead.
+        let at = self.now_secs();
+        let held = match take_lock(&scope.outbox).await {
+            Ok(Some(held)) => held,
+            Ok(None) => return answer(AnswerKind::NotSent, None, "", say::busy(), false),
+            Err(_) => {
+                return answer(
+                    AnswerKind::NotSent,
+                    None,
+                    "",
+                    say::outbox_unavailable(),
+                    true,
+                );
+            }
+        };
+        let (site, account) = (site.clone(), account.clone());
+        let loaded = on_outbox(&scope.outbox, move |outbox| {
+            outbox.recover(at)?;
+            outbox.load(&site, &account)
+        })
+        .await;
+        drop(held);
         let Ok(loaded) = loaded else {
             return answer(
                 AnswerKind::NotSent,

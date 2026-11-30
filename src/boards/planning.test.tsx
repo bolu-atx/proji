@@ -280,17 +280,32 @@ test("shift+up sends one move built by planningMove, for the highlighted row whe
   await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved")));
 });
 
-test("the menu sends the rows it opened with, even when the selection changed behind it", async () => {
-  const { app, stand } = await openPlanning();
-  await app.keyboard.press("j"); // sprint:1/1
-  await app.keyboard.press("x");
-  await app.keyboard.press("m");
+test("the menu sends the rows it opened with, even when a background read changes them behind it", async () => {
+  // A read that started BEFORE the menu opened ends after it. It was asked with sprint:1/1
+  // selected, the person moved the highlight to sprint:1/2 while it ran, so Rust's own answer puts
+  // the highlight back on sprint:1/1 behind the open menu. That really happens (`apply` keeps the
+  // person's selection only when it is the one the read was asked with).
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = false;
+  const { app, stand } = await openPlanning({ stand: createStandIn({ boards: { hold: () => (hold ? held : null) } }) });
+  await app.keyboard.press("j"); // sprint:1/1: the row the held read is asked with
+  hold = true;
+  stand.boards.bump();
+  stand.change([], stand.boards.revision()); // the read starts and is held
+  await app.waitUntil(() => stand.boards.calls.planning.length >= 2);
+  await app.keyboard.press("j"); // sprint:1/2: the highlight moves while the read runs
+  await app.keyboard.press("m"); // the menu saves the rows it opened with (sprint:1/2, no selection)
   await app.waitFor("id:move-menu");
-  await app.press("id:select:sprint:1/2"); // the selection grows behind the open menu
-  await app.press("id:choose-backlog");
+  release();
+  await app.waitUntil(() => selectedItem(app) === "sprint:1/1"); // the highlight changed behind the menu
+  await app.press("label:Backlog"); // a Command row has no test ID: its accessible name finds it
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
   const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
-  expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["1"], toPlace: "backlog" }); // never the newer, larger selection
+  // Exactly the saved row (sprint:1/2), never the highlight that changed behind the menu.
+  expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["2"], toPlace: "backlog" });
 });
 
 test("an unavailable row is never chosen: x refuses it, and a move refuses with words and sends nothing", async () => {
@@ -387,7 +402,7 @@ test("m opens the other groups, and a choice moves the rows there", async () => 
   expect(app.texts().some((text) => text.includes("Sprint 15"))).toBe(true);
   expect(app.texts().some((text) => text.includes("Backlog"))).toBe(true);
   expect(app.texts().some((text) => text.includes("Sprint 14"))).toBe(false); // never its own group, never a closed sprint
-  await app.press("id:choose-backlog");
+  await app.press("label:Backlog"); // the row's accessible name: a Command row has no test ID
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
   const sent = stand.changes.calls.filter((call) => call.name === "moveIssues");
   expect(sent.at(-1)).toEqual({ name: "moveIssues", issues: ["1"], toPlace: "backlog" });
@@ -432,4 +447,88 @@ test("an open move shows its words on the row, with no color-only meaning", asyn
   await app.keyboard.press("j");
   await app.keyboard.press("shift+down");
   await app.waitUntil(() => app.texts().some((text) => text.includes("Issues moved") || text.includes("Not known")));
+});
+
+/** An unclear move answer, with one result for each issue: the banner shows it until dismissed. */
+const unclearAnswer = (request: { issues: string[] }) => ({
+  outcome: "unclear" as const,
+  localId: `move-${request.issues[0]}`,
+  summary: "Not known whether the issues moved",
+  title: "Not known whether the issues moved",
+  whatToDo: "The request may have reached Jira. Check the board. proji will not send it again.",
+  screenName: "Not known whether the issues moved",
+  issues: request.issues.map((issueId) => ({ issueId, kind: "unclear" as const, title: "May have moved", whatToDo: "Check the board.", screenName: "May have moved" })),
+  laterNotSent: false,
+  requestsSent: 1,
+  unavailable: false,
+});
+
+test("a failed read after a move keeps moves locked, says why, and only a good newer read unlocks them", async () => {
+  let failReads = false;
+  const { app, stand } = await openPlanning({ stand: createStandIn({ boards: { fail: () => failReads } }) });
+  failReads = true;
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("j"); // sprint:1/2
+  await app.keyboard.press("shift+up"); // sends once; the read that follows the answer fails
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "moveIssues"));
+  await app.waitFor("id:read-problem");
+  // The sentence says why moves do nothing, next to the failed read it belongs to.
+  expect(app.texts().some((text) => text.includes("Moves stay locked"))).toBe(true);
+  // The old order is on screen: nothing more is sent, from the key or the palette.
+  await app.keyboard.press("shift+up");
+  await app.wait(300);
+  expect(stand.changes.calls.filter((call) => call.name === "moveIssues").length).toBe(1);
+  // The banner offers the existing read action: "Refresh this board".
+  const refreshes = stand.boards.calls.refresh.length;
+  await app.press("id:read-problem-action");
+  expect(stand.boards.calls.refresh.length).toBe(refreshes + 1);
+  expect(stand.boards.calls.refresh.at(-1)).toBe(7);
+  // A good, newer read (the change event that a real refresh ends with) unlocks the moves.
+  failReads = false;
+  stand.boards.bump();
+  stand.change([], stand.boards.revision());
+  await app.waitUntil(() => !app.shows("id:read-problem"));
+  await app.keyboard.press("shift+down");
+  await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 2);
+});
+
+test("a move result belongs to its board: another board never shows it, and going back keeps it until dismissed", async () => {
+  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { moveIssues: (request) => unclearAnswer(request) } }) });
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("shift+down");
+  await app.waitFor("id:move-result");
+  // Another board: the result of board 7 is not its result.
+  await app.keyboard.press("b");
+  await app.waitFor("id:board-menu");
+  await app.press("label:Offline board. The last try at 10:00 failed: Jira could not be reached. No data is saved for this board yet.");
+  await app.waitUntil(() => stand.boards.calls.planning.at(-1)?.board === 12);
+  expect(app.shows("id:move-result")).toBe(false);
+  // Back on board 7: the result is still there, until the person dismisses it.
+  await app.keyboard.press("b");
+  await app.waitFor("id:board-menu");
+  await app.press("label:App board. Synced at 10:00.");
+  await app.waitUntil(() => stand.boards.calls.planning.at(-1)?.board === 7);
+  await app.waitFor("id:move-result");
+  expect(app.shows("id:move-result")).toBe(true);
+});
+
+test("the move result's check, close and dismiss are actions: the palette and the banner run the same code", async () => {
+  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { moveIssues: (request) => unclearAnswer(request) } }) });
+  await app.keyboard.press("j"); // sprint:1/1
+  await app.keyboard.press("shift+down");
+  await app.waitFor("id:move-result");
+  // The palette runs the check action for the move's local ID, exactly as the banner's button does.
+  await viaPalette(app, "Check the move's change again");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "checkChange" && call.localId === "move-1"));
+  // Closing never skips Rust's warning: the first call refuses without the yes and asks the question.
+  await viaPalette(app, "Close the move's change without checking");
+  await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.localId === "move-1" && call.warningAccepted === false));
+  await app.waitFor("id:close-question");
+  expect(stand.changes.calls.some((call) => call.name === "closeUnclearChange" && call.warningAccepted === true)).toBe(false);
+  // Dismiss removes the result and the message of its change.
+  await app.keyboard.press("escape"); // the question first
+  await app.waitUntil(() => !app.shows("id:close-question"));
+  await viaPalette(app, "Dismiss the move result");
+  await app.waitUntil(() => !app.shows("id:move-result"));
+  expect(stand.changes.calls.some((call) => call.name === "dismissChangeMessage" && call.localId === "move-1")).toBe(true);
 });
