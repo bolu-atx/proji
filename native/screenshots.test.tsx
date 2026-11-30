@@ -1,9 +1,10 @@
 // NOT IN THE GATE, and not run by the author. It takes screenshots of the rail test app, of the
 // setup screen (every state), of the issue list (every main state, both layouts) and of the project timeline (Gantt) at 1280x800 and
-// 1000x640, in light and dark, for the visual checks of stories 2.2, 2.3, 2.5 and 2.6. Its name has no `.test.`, so `scripts/verify.sh` does not find it. Run it from the
+// 1000x640, in light and dark, for the visual checks of stories 2.2, 2.3, 2.5 and 2.6. Its name has `.test.`,
+// so `nsh test` finds it, but `scripts/verify.sh` skips `native/`. Run it from the
 // repository root in a real macOS window, then look at every image:
 //
-//   nsh test --target macos native/screenshots.native.tsx
+//   nsh test --target macos native/screenshots.test.tsx
 //
 // The images go to `.nsh/shots/` (ignored by git). Look for the checks listed in docs/design.md,
 // "Review", and for these: the Inter font (not the system font), crisp icons that follow the text

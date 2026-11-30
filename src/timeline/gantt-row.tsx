@@ -141,34 +141,21 @@ function Shape(props: Props) {
   );
 }
 
-/** The part of the lane that does not move: the words of a row without a bar, and the icon of dates that
- * are outside the dates shown. */
-function LaneText(props: Props) {
-  const row = () => props.row();
+/** The icon of dates that are outside the dates shown. It does not move sideways. */
+function OutOfRange(props: Props) {
   return (
-    <>
-      <If when={row().shape === "noDates"}>
-        <Text testID={`nodates:${row().id}`} class="absolute left-3 text-xs text-muted-foreground" style={{ top: ROW_H / 2 - 8 }}>{row().text}</Text>
-      </If>
-      <If when={row().shape === "invalid"}>
-        <View testID={`invalid:${row().id}`} class="absolute left-3 flex-row items-center gap-1" style={{ top: ROW_H / 2 - 8 }}>
-          <Icon name="triangle-alert" tone="warning" small />
-          <Text class="text-xs text-warning">{row().text}</Text>
+    <If when={props.row().outOfRange}>
+      {(text) => (
+        <View
+          testID={`range:${props.row().id}`}
+          tooltip={<TextTooltip text={text()} />}
+          class="absolute"
+          style={text().startsWith("Dates after") ? { right: 8, top: ROW_H / 2 - 8 } : { left: 8, top: ROW_H / 2 - 8 }}
+        >
+          <Icon name={text().startsWith("Dates after") ? "arrow-right-to-line" : "arrow-left-to-line"} tone="warning" small />
         </View>
-      </If>
-      <If when={row().outOfRange}>
-        {(text) => (
-          <View
-            testID={`range:${row().id}`}
-            tooltip={<TextTooltip text={text()} />}
-            class="absolute"
-            style={text().startsWith("Dates after") ? { right: 8, top: ROW_H / 2 - 8 } : { left: 8, top: ROW_H / 2 - 8 }}
-          >
-            <Icon name={text().startsWith("Dates after") ? "arrow-right-to-line" : "arrow-left-to-line"} tone="warning" small />
-          </View>
-        )}
-      </If>
-    </>
+      )}
+    </If>
   );
 }
 
@@ -195,7 +182,7 @@ export function GanttRow(props: { at: () => number; timeline: Timeline }) {
               <View class="absolute" style={{ left: 0, top: 0, width: timeline.frame()?.contentWidth ?? 0, height: ROW_H, transform: [{ translateX: -timeline.offset() }] }}>
                 <Shape row={shown} timeline={timeline} />
               </View>
-              <LaneText row={shown} timeline={timeline} />
+              <OutOfRange row={shown} timeline={timeline} />
             </View>
           </View>
         )}

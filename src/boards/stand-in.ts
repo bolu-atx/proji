@@ -134,6 +134,33 @@ export interface BoardsStandInOptions {
 
 const marker = (text: string) => ({ label: "1", tip: `1 open blocker. ${text}` });
 
+/** `1 issue`, `5 issues`, like Rust's `views::text::issues`. */
+const issuesText = (count: number) => (count === 1 ? "1 issue" : `${count} issues`);
+
+/** The words for a group's state, like Rust's `GroupKind::state_text`: future sprints say `Planned`. */
+const groupStateText = (kind: "active" | "future" | "backlog") => (kind === "active" ? "Active" : kind === "future" ? "Planned" : "");
+
+/** `1 issue has no estimate`, `3 issues have no estimate`, like Rust's points note. */
+const missingText = (count: number) => (count === 1 ? "1 issue has no estimate" : `${count} issues have no estimate`);
+
+/** The numeric points of a made-up issue, or `null` when it has no estimate. */
+function numericPoints(world: BoardWorld, id: string): number | null {
+  const issue = world.issues[id];
+  if (issue === undefined || issue.column === "unavailable") return null;
+  if (issue.points === undefined || issue.points === null) return null;
+  const value = Number(issue.points);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** The points of a list of issues, like Rust's `PointsUnit::Field`: the matching amount of the whole
+ * amount when a filter is on, else the whole amount, with what is missing. */
+function pointsText(world: BoardWorld, matching: readonly string[], all: readonly string[], filtered: boolean): string {
+  const sum = (ids: readonly string[]) => ids.reduce((total, id) => total + (numericPoints(world, id) ?? 0), 0);
+  const missing = all.filter((id) => world.issues[id] !== undefined && world.issues[id]!.column !== "unavailable" && numericPoints(world, id) === null).length;
+  const amounts = filtered ? `${sum(matching)} of ${sum(all)}` : `${sum(all)}`;
+  return `${amounts} Story Points${missing > 0 ? `, ${missingText(missing)}` : ""}`;
+}
+
 /** The stand-in. `session` has the board calls; the rest is for the test. */
 export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   const world = options.world ?? sampleWorld();
@@ -208,11 +235,20 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     order = [];
     const groups: string[] = [];
     const show = screen.kind === "ready";
+    const filtered = query.filters.labels.length + query.filters.assignees.length + query.filters.epics.length > 0;
+    const matchingIds = new Set<string>();
     const make = (id: string, title: string, kind: "active" | "future" | "backlog", ids: string[]) => {
       groups.push(id);
       const collapsed = query.collapsed.includes(id);
       const rows = ids.filter((one) => world.issues[one] === undefined || world.issues[one]!.column === "unavailable" || matches(world.issues[one]!, query.filters));
-      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, kind, title, metaText: `${kind === "backlog" ? "" : "Active · "}${rows.length} of ${ids.length} issues`, pointsText: "8 of 12 Story Points", collapsed, name: `${title}. ${ids.length} issues.` }, row: null, text: null });
+      rows.forEach((one) => matchingIds.add(one));
+      const count = filtered ? `${rows.length} of ${issuesText(ids.length)}` : issuesText(ids.length);
+      const state = groupStateText(kind);
+      const dates = kind === "backlog" ? "" : "Nov 23 – Dec 2";
+      const metaText = [state, dates, count].filter((part) => part !== "").join(" · ");
+      const points = pointsText(world, rows, ids, filtered);
+      const name = `${[title, state, dates, count, points, collapsed ? "Collapsed" : "Expanded"].filter((part) => part !== "").join(". ")}.`;
+      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, kind, title, metaText, pointsText: points, collapsed, name }, row: null, text: null });
       order.push(id);
       if (collapsed) return;
       if (rows.length === 0) {
@@ -233,6 +269,8 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     }
     const selectable = order.filter((id) => items.get(id)!.kind !== "empty");
     const selected = query.selected !== null && query.selected !== undefined && selectable.includes(query.selected) ? query.selected : (selectable[Math.min(query.selectedIndex ?? 0, selectable.length - 1)] ?? null);
+    const members = new Set([...world.sprints.flatMap((sprint) => sprint.issues), ...world.backlog]);
+    const countText = filtered ? `${matchingIds.size} of ${issuesText(members.size)}` : issuesText(members.size);
     return {
       prepared: planningId,
       revision,
@@ -249,7 +287,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       selected,
       selectedIssue: selected === null ? null : (items.get(selected)?.issueId ?? null),
       selectedIndex: selected === null ? null : order.indexOf(selected),
-      countText: "7 issues",
+      countText,
       dayEndsInMs: 3_600_000,
     };
   }
@@ -316,11 +354,11 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       id: one.id,
       title: one.title,
       note: one.kind === "column" ? null : `These issues are ${one.id}.`,
-      countText: `${one.ids.length} issues`,
+      countText: issuesText(one.ids.length),
       limitText: one.max === undefined ? "" : `Max ${one.max}`,
       verdict: one.max !== undefined && chosen.issues.filter((id) => world.issues[id]?.column === one.lane).length > one.max ? "broken" : "passed",
       warning: one.max !== undefined && chosen.issues.filter((id) => world.issues[id]?.column === one.lane).length > one.max ? `${one.title} has more issues than its maximum of ${one.max}` : null,
-      name: `${one.title}. ${one.ids.length} issues.`,
+      name: `${one.title}. ${issuesText(one.ids.length)}.`,
       cards: one.ids,
     }));
     for (const lane of lanes) {
@@ -332,13 +370,22 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     }
     const first = lanes.find((lane) => lane.cards.length > 0)?.cards[0] ?? null;
     const selected = query.selected !== null && query.selected !== undefined && cards.has(query.selected) ? query.selected : first;
+    const available = chosen.issues.filter((id) => world.issues[id] !== undefined && world.issues[id]!.column !== "unavailable");
+    const donePoints = available.filter((id) => world.issues[id]!.kind === "done").reduce((total, id) => total + (numericPoints(world, id) ?? 0), 0);
+    const allPoints = available.reduce((total, id) => total + (numericPoints(world, id) ?? 0), 0);
+    const missingEstimates = available.filter((id) => numericPoints(world, id) === null).length;
+    const points = `${donePoints} of ${allPoints} Story Points done${missingEstimates > 0 ? `, ${missingText(missingEstimates)}` : ""}`;
+    const blockedCount = available.filter((id) => world.issues[id]!.blocked === true).length;
+    const blocked = blockedCount === 0 ? "No issue is blocked" : blockedCount === 1 ? "1 issue blocked" : `${blockedCount} issues blocked`;
+    const daysLeft = chosen.state === "active" ? "3 days left" : "";
+    const closedWarning = chosen.state === "closed" ? "This sprint is closed. These totals may not match Jira's report." : null;
     return {
       ...base,
       sprints,
       notice: null,
       emptyText: chosen.issues.length === 0 ? "This sprint has no issues." : cards.size === 0 ? "No issue of this sprint matches the filters." : null,
       sprint: chosen.id,
-      header: { title: chosen.name, datesText: "Nov 23 – Dec 2", daysLeftText: chosen.state === "active" ? "3 days left" : "", pointsText: "2 of 10 Story Points done", blockedText: "1 blocked", closedWarning: chosen.state === "closed" ? "This sprint is closed. These totals may not match Jira's report." : null, notAvailableText: null, name: `${chosen.name}. 3 days left.` },
+      header: { title: chosen.name, datesText: "Nov 23 – Dec 2", daysLeftText: daysLeft, pointsText: points, blockedText: blocked, closedWarning, notAvailableText: null, name: `${[chosen.name, "Nov 23 – Dec 2", daysLeft, points, blocked, closedWarning].filter((part) => part !== "" && part !== null).join(". ")}.` },
       lanes,
       selected,
       selectedIssue: selected === null ? null : (cards.get(selected)?.issueId ?? null),

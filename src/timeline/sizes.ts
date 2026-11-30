@@ -3,8 +3,8 @@
 import { ROW_H } from "../issues/sizes";
 
 export { ROW_H };
-/** The height of the date headings. */
-export const HEADING_H = 32;
+/** The height of the date headings: "Today" on the first line, the dates on the second. */
+export const HEADING_H = 44;
 /** The height of the timeline's header (title, count, buttons): the same as the other views. */
 export const HEADER_H = 44;
 /** The height of a bar, and its top inside a row. */

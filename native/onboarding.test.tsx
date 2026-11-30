@@ -1,9 +1,10 @@
 // NOT IN THE GATE, and not run by the author. It takes screenshots of every onboarding step, with
 // made-up data and a fake token that is never stored (src/onboarding/fake-controls.ts), at 1280x800
-// and 1000x640, in light and dark. Its name has no `.test.`, so `scripts/verify.sh` does not find it.
-// Run it from the repository root in a real macOS window, then look at every image:
+// and 1000x640, in light and dark. Its name has `.test.`, so `nsh test` finds it, but
+// `scripts/verify.sh` skips `native/`. Run it from the repository root in a real macOS window,
+// then look at every image:
 //
-//   nsh test --target macos native/onboarding.native.tsx
+//   nsh test --target macos native/onboarding.test.tsx
 //
 // The images go to `.nsh/shots/` (ignored by git). Look for the checks in docs/design.md, "Review",
 // and for these: Inter, not the system font; the title and lead are the first things you read; the

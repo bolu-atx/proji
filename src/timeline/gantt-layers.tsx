@@ -12,7 +12,7 @@ import type { WireLine, WireMarker } from "jira";
 
 import { Icon } from "../ui/icon";
 import { TextTooltip } from "../ui/text-tooltip";
-import { ROW_H } from "./sizes";
+import { HEADING_H, ROW_H } from "./sizes";
 import type { Timeline } from "./timeline-state";
 
 /** The box of the date lane: from the end of the name column to the right edge. */
@@ -104,6 +104,32 @@ function Marker(props: { marker: () => WireMarker; timeline: Timeline }) {
   );
 }
 
+/** The words of a row without a bar. They sit in front of today's line, so the line never crosses them,
+ * and follow the List's own scroll offset like the lines and markers do. They take no press: a click
+ * goes to the row below. Their background is the row's own, also when it is selected. */
+function LaneWords(props: { timeline: Timeline; height: () => number }) {
+  const timeline = props.timeline;
+  return (
+    <View testID="lane-words" class="absolute" style={{ left: 0, top: 0, right: 0, height: props.height(), transform: [{ translateY: -timeline.scrollY() }], pointerEvents: "none" }}>
+      <Each of={timeline.frame()?.rows ?? []} key={(row) => row.row}>
+        {(row) => (
+          <>
+            <If when={row().shape === "noDates"}>
+              <Text testID={`nodates:${row().id}`} class="absolute left-3 text-xs text-muted-foreground" classList={{ "bg-accent": row().selected, "bg-background": !row().selected }} style={{ top: row().row * ROW_H + ROW_H / 2 - 8 }}>{row().text}</Text>
+            </If>
+            <If when={row().shape === "invalid"}>
+              <View testID={`invalid:${row().id}`} class="absolute left-3 flex-row items-center gap-1" classList={{ "bg-accent": row().selected, "bg-background": !row().selected }} style={{ top: row().row * ROW_H + ROW_H / 2 - 8 }}>
+                <Icon name="triangle-alert" tone="warning" small />
+                <Text class="text-xs text-warning">{row().text}</Text>
+              </View>
+            </If>
+          </>
+        )}
+      </Each>
+    </View>
+  );
+}
+
 /** Today's line, the blocker lines and the markers, in front of the rows. */
 export function LaneFront(props: { timeline: Timeline }) {
   const timeline = props.timeline;
@@ -122,6 +148,7 @@ export function LaneFront(props: { timeline: Timeline }) {
           />
         )}
       </If>
+      <LaneWords timeline={timeline} height={height} />
       <If when={frame()?.leftOutText}>
         {(text) => (
           <View testID="left-out" role="group" accessibilityLabel={text()} class="absolute bottom-2 right-3 flex-row items-center gap-1 rounded-md border border-border bg-popover px-2 py-1" style={{ pointerEvents: "none" }}>
@@ -156,22 +183,22 @@ export function Headings(props: { timeline: Timeline }) {
   const timeline = props.timeline;
   const frame = () => timeline.frame();
   return (
-    <View testID="headings" class="shrink-0 flex-row border-b border-border" style={{ height: 32 }}>
+    <View testID="headings" class="shrink-0 flex-row border-b border-border" style={{ height: HEADING_H }}>
       <View class="shrink-0 justify-center border-r border-border pl-3" style={{ width: timeline.settings().names }}>
         <Text class="text-xs font-medium text-muted-foreground">Issue</Text>
       </View>
       <View class="flex-1 overflow-hidden">
-        <View class="absolute" style={{ left: 0, top: 0, width: frame()?.contentWidth ?? 0, height: 32, transform: [{ translateX: -timeline.offset() }] }}>
+        <View class="absolute" style={{ left: 0, top: 0, width: frame()?.contentWidth ?? 0, height: HEADING_H, transform: [{ translateX: -timeline.offset() }] }}>
           <Each of={frame()?.headings ?? []} key={(heading) => heading.x}>
             {(heading) => (
-              <View class="absolute justify-center border-l border-border pl-2" style={{ left: heading().x, top: 0, width: heading().width, height: 32 }}>
+              <View class="absolute justify-end border-l border-border pb-1 pl-2" style={{ left: heading().x, top: 0, width: heading().width, height: HEADING_H }}>
                 <Text class="text-xs tabular-nums text-muted-foreground">{heading().label}</Text>
               </View>
             )}
           </Each>
           <If when={frame()?.todayX}>
             {(x) => (
-              <View class="absolute items-center" style={{ left: x() - 20, top: 2, width: 40 }}>
+              <View testID="today-label" class="absolute items-center bg-background" style={{ left: x() - 20, top: 2, width: 40 }}>
                 <Text class="text-[11px] font-medium text-primary">Today</Text>
               </View>
             )}
