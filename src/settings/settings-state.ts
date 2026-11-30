@@ -16,6 +16,7 @@ import { cleanup, computed, signal, untracked } from "nsh";
 import type { ChangeReview, DisconnectOutcome, DisconnectPlan, JiraChoices, SettingsCopy, SettingsView, TokenCheck } from "jira";
 
 import type { SettingsSession } from "./controls";
+import { createRealChanges } from "./real-state";
 
 /** What runs now. At most one thing at a time, so that a double press does nothing. */
 export type Busy = "loading" | "choices" | "check" | "save" | "tokenCheck" | "tokenSave" | "plan" | "disconnect";
@@ -44,6 +45,8 @@ export function createSettings(options: {
   openLink: (url: string) => Promise<unknown>;
   /** The connection was removed. The app shows onboarding. */
   onDisconnected: () => void;
+  /** What is allowed on a real site may have changed. */
+  onRealChanged?: () => void;
 }) {
   const open = signal(false);
   const copy = signal<SettingsCopy | null>(null);
@@ -87,6 +90,7 @@ export function createSettings(options: {
   }
 
   const current = () => options.session();
+  const real = createRealChanges({ session: current, changed: () => options.onRealChanged?.() });
 
   /** The edits differ from what is saved, or a token is typed or checked. */
   const dirty = computed(() => {
@@ -146,12 +150,14 @@ export function createSettings(options: {
     place.set(at);
     open.set(true);
     void read(mine());
+    real.load();
   }
 
   /** Closes the view and forgets everything that is held: the typed token, a checked token, a review. */
   function close() {
     serial++;
     forget();
+    real.reset();
     open.set(false);
     view.set(null);
     choices.set(null);
@@ -461,6 +467,7 @@ export function createSettings(options: {
     cancelPlan: () => plan.set(null),
     confirmDisconnect,
     openLink,
+    real,
   };
 }
 

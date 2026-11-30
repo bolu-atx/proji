@@ -52,6 +52,8 @@ export function AppLayout(props: {
   projectName?: () => string | null;
   /** The name of the person who is signed in, at the right of the title bar. */
   accountName?: () => string | null;
+  /** While changes go to a real Jira site: Rust's short words, such as `Real changes: APP` (story 8.6). */
+  realBadge?: () => string | null;
   /** Whether the details pane shows. Default: always. */
   detailsShown?: () => boolean;
   /** Whether a view starts with its sidebar hidden, given the width of the panes together. */
@@ -104,6 +106,10 @@ export function AppLayout(props: {
         <Text testID="title-project" class="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
           {props.projectName?.() ?? ""}
         </Text>
+        {/* Plain text too: it says in words, not only by color, that changes go to a real site. */}
+        <If when={props.realBadge?.()}>
+          {(badge) => <Text testID="title-real" class="shrink-0 pr-3 text-xs font-medium text-warning">{badge()}</Text>}
+        </If>
         <If when={props.accountName?.()}>
           {(name) => (
             <View testID="title-account" accessible role="group" accessibilityLabel={`Signed in as ${name()}`} class="max-w-64 min-w-0 flex-row items-center gap-2">

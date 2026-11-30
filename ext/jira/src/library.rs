@@ -436,7 +436,7 @@ impl Session {
         })
     }
 
-    /// Whether changes to Jira can be made here (only against a local test server). Read only: it sends
+    /// Whether changes to Jira can be made here (a test server, or a permitted real site). Read only: it sends
     /// nothing and decides nothing about sending, because the checks in the write engine stay as they are.
     pub fn changes_available(&self) -> ChangesAvailable {
         Self::changes_available_now(self.engine.as_ref())
@@ -455,7 +455,7 @@ impl Session {
         .await
     }
 
-    /// Reads the status changes that Jira allows now. Changes to Jira work only against a local test server.
+    /// Reads the status changes that Jira allows now. See `writes.rs` for where changes can go.
     pub async fn allowed_status_changes(
         this: Instance<Self>,
         issue_id: String,

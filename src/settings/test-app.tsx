@@ -12,7 +12,7 @@ import { Window } from "nsh/desktop";
 import { MIN_WINDOW } from "../layout/sizes";
 import "../ui/fonts";
 import { bindShortcuts } from "../shortcuts/bind";
-import { createSettingsStandIn, failed, samplePlan, sampleReview, sampleSettings, type SettingsScript } from "./sample-settings";
+import { createSettingsStandIn, failed, samplePlan, sampleReal, sampleReview, sampleSettings, type SettingsScript } from "./sample-settings";
 import { settingsActions } from "./settings-actions";
 import { SettingsMain } from "./settings-screen";
 import { createSettings } from "./settings-state";
@@ -45,6 +45,9 @@ function script(): SettingsScript {
   if (param("saveToken") === "fail") out.saveToken = () => failed("credentials.json changed after you agreed", "Check the token again.", "credentials.json");
   if (param("disconnect") === "fail") out.disconnect = () => ({ done: false, problem: { code: "saveFailed", title: "Disconnect stopped part way", fix: "The saved issues could not be removed.", setting: null, project: null }, removed: [{ what: "The saved token (credentials.json)", path: "/made-up/credentials.json" }], left: [{ what: "The settings (config.toml)", path: "/made-up/config.toml" }], text: "Disconnect did not finish.", notes: [], plan: null });
   if (param("disconnect") === "slow") out.disconnect = () => later(() => ({ done: true, problem: null, removed: [], left: [], text: "The connection is removed.", notes: [], plan: null })) as never;
+  // `real`: `on` changes are allowed already; `local` a test server, where nothing can be allowed.
+  if (param("real") === "on") out.real = (request) => sampleReal(request, request.step !== "off");
+  if (param("real") === "local") out.real = (request) => ({ ...sampleReal(request), canAllow: false, on: false, text: "A test server replaces Jira. Changes go there, and there is nothing to allow.", projects: [], review: null });
   const plan = param("plan");
   if (plan === "warn" || plan === "changed") out.plan = () => samplePlan({ warnings: WARNINGS, fingerprint: "fp-warn" });
   if (plan === "changed")

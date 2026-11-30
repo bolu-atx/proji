@@ -961,21 +961,56 @@ nobody can see answers 404.
 
 ## Changes to Jira (stories 8.1 to 8.3, Rust half)
 
-**Local test server only.** A live write is NOT approved. No setting, flag,
-environment variable, build option or test hook makes one possible. For a real site every write
-action is unavailable, with Rust's words ("Changes to Jira are not available yet"), before the
-outbox is opened, before anything is saved, and before any request (not even `/myself`).
+A change goes to a local test server, or to a real site only with the permission of
+[story 8.6](#changes-on-a-real-site-story-86). No change on a real site has been approved: nobody has made one.
 
-**Layers that keep a write local** (each is checked again right before a request):
+**Layers on a test server** (each is checked again right before a request):
 
 1. `store::name::is_test_name(db_name)` in `Engine::ready` (`sync/engine/writes.rs`): the data file belongs to
-   a test server (`JIRA_API_BASE` made its name). A real site stops here, before `prepare()`.
-2. `prepared.client.endpoint().local` in `Engine::ready`.
-3. `WriteClient::for_test_server` (`writes.rs`), the only constructor of a write client.
-4. Every `WriteClient` method checks `endpoint().local` again (`writes/apply.rs`).
-5. `Client::send_once` refuses a non-local endpoint, never retries, never follows a redirect.
+   a test server (`JIRA_API_BASE` made its name).
+2. `prepared.client.endpoint().local` in `Engine::ready`, the same as the file name says.
+3. `WriteClient::for_test_server` (`writes.rs`).
+4. Every `WriteClient` method checks again (`writes/apply.rs`).
+5. `Client::send_once` takes a test server only at a loopback address, never retries, never follows a redirect.
 
-Drafts of comments, and reading the changes, still work for a real site (no request).
+Drafts of comments, and reading the changes, work for a real site with no request.
+
+### Changes on a real site (story 8.6)
+
+Off by default. The only actions are: change the status (also by moving a Sprint card to another column), change the
+assignee, add a comment, and add or remove one label. **Moves between sprints or the backlog, and reordering, are never
+sent to a real site.**
+
+**The permission** (`permission.rs`, `permission/file.rs`) is `real-changes.toml` in the config folder: one site, one
+account ID, one project (ID and key) and a list of actions. It is read as strictly as the token file (owner, mode, no
+link, small, exactly its five keys). Missing or unreadable means no. Only Settings writes it (`settings/real.rs`):
+a person chooses one synced project and the actions, reads a review, and says yes to its fingerprint. "Turn off"
+removes it. Disconnect removes it first.
+
+**The checks** (`sync/engine/real.rs`), for a data file and an endpoint that are not a test server's:
+
+1. With no readable permission a change is refused at once: no client, no request, nothing saved. A move or a rank is
+   always refused there.
+2. Before anything is saved: the permission names the site of the endpoint and of the data file, the account of the
+   saved issues, the project of the saved issue and the action.
+3. After "Sending" is saved, right before the request: Jira is asked who is signed in and which project the issue is
+   in, the file is read again, the saved project is read again, and all of it must match, with no hold, no pause, no
+   stop and no change of the settings. A question with no answer means no.
+4. `permission::grant` then makes a `Permit` for one method and one `https` address. Only it can make one.
+   `WriteClient::with_permit` holds it, and `Client::send_once` takes a real address only with a permit for exactly
+   that request. Sending uses it up. The move and rank methods ask for a test server themselves.
+5. `Client::post` (reads by POST) sends only the two search paths.
+
+Checking an unclear change only reads. It needs the same site and account, not the permission, so turning the
+permission off never leaves a change that cannot be checked. A local test server ignores the file.
+
+**Left open:** Jira could move an issue to another project between the question and the request. A loopback tunnel in
+`JIRA_API_BASE` counts as a test server, as before. Jira sends its usual notifications for a change. No request to a
+real site has been made: the tests use a `.invalid` name, which never resolves.
+
+**Screens.** While changes are allowed, the title bar says `Real changes: <KEY>` and each change menu says the site and
+the project (`ChangesAvailable.badge` and `note`, from the permission as it was last read or saved). These words
+decide nothing.
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 
@@ -1140,8 +1175,8 @@ never bring the old value back. Syncs run one at a time, so a later sync is neve
 
 ### Moving and ranking issues (story 8.4, Rust half)
 
-**Local test server only**, under the same five layers (a move is refused before the
-outbox is opened, before anything is saved and before any request). The rules are pure functions in
+**Local test server only**, under the same five layers. On a real site a move is refused before anything is
+saved and before any request. The rules are pure functions in
 `pending/moves.rs` (`request_kind`, `plan_steps`, `check_before_send`, `check_unclear`, `issue_results`), a
 place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pending/move_words.rs`, the flow is
 `sync/engine/moves.rs`, its reads `moves_read.rs`, its check `moves_check.rs`, and TSX gets

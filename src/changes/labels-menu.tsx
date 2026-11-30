@@ -28,7 +28,7 @@ export function LabelsMenu(props: { changes: Changes }) {
     return subject === null ? "Change the labels" : `Change the labels of ${subject.key}`;
   };
   return (
-    <ChangeDialog testID="labels-menu" name={title()} title={title()} open={props.changes.menu() === "labels"} onCancel={props.changes.controls.escape}>
+    <ChangeDialog testID="labels-menu" note={props.changes.real()?.note} name={title()} title={title()} open={props.changes.menu() === "labels"} onCancel={props.changes.controls.escape}>
       <If when={menu.unavailable()}>
         <NoteLine testID="labels-unavailable" text={menu.text() ?? ""} />
       </If>

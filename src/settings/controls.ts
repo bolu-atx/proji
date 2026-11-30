@@ -8,6 +8,8 @@ import type {
   DisconnectOutcome,
   DisconnectPlan,
   JiraChoices,
+  RealRequest,
+  RealView,
   SaveOutcome,
   SettingsChange,
   SettingsCopy,
@@ -33,6 +35,8 @@ export interface SettingsSession {
   saveToken(confirmed: boolean): Promise<SaveOutcome>;
   /** Forgets a checked token and a reviewed change, and stops the request that runs. */
   forgetSettings(): void;
+  /** The permission for changes on this Jira site (story 8.6): look, review a choice, allow what was reviewed, or turn it off. Files only. */
+  realChanges(request: RealRequest): Promise<RealView>;
   /** What Disconnect would remove and what stays. It changes nothing. */
   disconnectPlan(): Promise<DisconnectPlan>;
   /** Disconnects. `shown` is the person's yes: the `fingerprint` of the plan that the panel shows. If Rust finds other

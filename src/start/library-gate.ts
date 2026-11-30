@@ -66,6 +66,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       checkToken: (token) => session.checkToken(token),
       saveToken: (confirmed) => session.saveToken(confirmed),
       forgetSettings: () => session.forgetSettings(),
+      realChanges: (request) => session.realChanges(request),
       disconnectPlan: () => session.disconnectPlan(),
       disconnect: (shown) => session.disconnect(shown),
       onChanges: (listener) => session.onChanges(listener),

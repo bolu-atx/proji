@@ -38,7 +38,8 @@ test("Cmd+, and a click open Settings, which starts no sync and no check, and th
   expect(app.accessibility("id:rail:settings")?.selected).toBe(true);
   expect(app.shows("id:list")).toBe(false);
   expect(app.shows("id:pane:details")).toBe(false);
-  expect(await calls(client, app)).toBe("readSettings");
+  // Both read files only: the settings, and what is allowed on this site (story 8.6).
+  expect(await calls(client, app)).toBe("readSettings\nrealChanges view -  -");
   expect(client.stand(0).calls.startSyncing).toBe(syncing);
   expect(client.stand(0).calls.startSync).toBe(syncs);
   expect(checks.calls).toBe(0);

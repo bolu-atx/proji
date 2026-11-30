@@ -34,7 +34,7 @@ export function AssigneeMenu(props: { changes: Changes }) {
     return subject === null ? "Change the assignee" : `Change the assignee of ${subject.key}`;
   };
   return (
-    <ChangeDialog testID="assignee-menu" name={title()} title={title()} open={props.changes.menu() === "assignee"} onCancel={props.changes.controls.escape}>
+    <ChangeDialog testID="assignee-menu" note={props.changes.real()?.note} name={title()} title={title()} open={props.changes.menu() === "assignee"} onCancel={props.changes.controls.escape}>
       <If when={menu.unavailable()}>
         <NoteLine testID="assignee-unavailable" text={menu.text() ?? ""} />
       </If>

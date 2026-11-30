@@ -7,6 +7,7 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { CheckboxRow } from "../ui/checkbox-row";
 import { TextField } from "../ui/text-field";
+import { RealSection } from "./real-section";
 import { Fact, Live, Lines, ProblemBox, Section } from "./settings-parts";
 import type { Settings } from "./settings-state";
 import { DisconnectSection, DiscardPanel, TokenSection } from "./settings-token";
@@ -186,6 +187,7 @@ export function SettingsMain(props: { settings: Settings; shortcuts: Shortcuts }
               <ReviewPart settings={s} shortcuts={props.shortcuts} />
             </Section>
             <TokenSection settings={s} shortcuts={props.shortcuts} />
+            <RealSection real={s.real} shortcuts={props.shortcuts} />
             <PathsSection settings={s} />
             <DisconnectSection settings={s} shortcuts={props.shortcuts} />
           </View>
