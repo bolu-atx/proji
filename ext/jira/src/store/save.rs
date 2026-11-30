@@ -122,12 +122,12 @@ const UPSERT: &str = "
 INSERT INTO issues (id, key, project_id, project_key, summary, status_name, status_category,
     type_id, type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
     assignee_name, created, updated, due_date, start_date, start_field, is_context, fetched_at,
-    priority_id, priority_name, fix_versions, status_id)
+    priority_id, priority_name, fix_versions, status_id, unknown_fields)
 VALUES (:id, :key, :project_id, :project_key, :summary, :status_name, :status_category,
     :type_id, :type_name, :type_level, :type_subtask, :parent_id, :labels, :assignee_account_id,
     :assignee_name, :created, :updated, :due_value, :start_value,
     CASE WHEN :start_mode = 1 THEN :start_field END, :context, :fetched_at,
-    :priority_id, :priority_name, :fix_versions, :status_id)
+    :priority_id, :priority_name, :fix_versions, :status_id, :unknown)
 ON CONFLICT (id) DO UPDATE SET
     key = excluded.key,
     project_id = CASE WHEN :has_project THEN excluded.project_id ELSE issues.project_id END,
@@ -151,6 +151,8 @@ ON CONFLICT (id) DO UPDATE SET
     created = COALESCE(excluded.created, issues.created),
     updated = COALESCE(excluded.updated, issues.updated),
     due_date = CASE WHEN :due_mode = 1 THEN :due_value ELSE issues.due_date END,
+    unknown_fields = (excluded.unknown_fields & 3)
+        | CASE WHEN :due_mode = 1 THEN 0 ELSE issues.unknown_fields & 4 END,
     start_date = CASE WHEN :start_mode = 1 THEN :start_value
         WHEN issues.start_field IS :start_field THEN issues.start_date END,
     start_field = CASE WHEN :start_mode = 1 THEN :start_field
@@ -275,6 +277,7 @@ pub(crate) fn upsert_with(
         ":updated": issue.updated,
         ":due_mode": due_mode,
         ":due_value": due_value,
+        ":unknown": issue.unknown | if due_mode == 1 { 0 } else { crate::issue::unknown::DUE },
         ":start_mode": start_mode,
         ":start_value": start_value,
         ":start_field": start_field,

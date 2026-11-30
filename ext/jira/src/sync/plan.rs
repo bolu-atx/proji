@@ -75,6 +75,7 @@ mod tests {
             links: Field::Absent,
             labels: Vec::new(),
             assignee: None,
+            unknown: 0,
             created: None,
             updated: updated.map(str::to_owned),
             due: DateField::Absent,
