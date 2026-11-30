@@ -381,27 +381,24 @@ fn inline_children(node: &Value, depth: usize, state: &mut State) -> String {
     let Some(kids) = node.get("content").and_then(Value::as_array) else {
         return escape_text(scalar_text(node));
     };
-    let mut text = String::new();
+    let (mut text, mut after_block) = (String::new(), false);
     for kid in kids {
-        if is_block(kind(kid)) {
-            let piece = inline_children(kid, depth + 1, state);
-            if piece.is_empty() {
-                continue;
-            }
-            // Block children of a cell or unknown wrapper stay on one line.
-            if !text.is_empty() && !text.ends_with(' ') && !text.ends_with('\n') {
-                text.push(' ');
-            }
-            text.push_str(&piece);
-        } else {
-            let piece = inline(kid, depth + 1, state);
+        let block = is_block(kind(kid));
+        let read = if block { inline_children } else { inline };
+        let piece = read(kid, depth + 1, state);
+        if piece.is_empty() {
+            continue;
+        }
+        // Block children of a cell or unknown wrapper stay on one line, with a space on each side.
+        if (block || after_block) && !text.is_empty() && !text.ends_with([' ', '\n']) {
+            text.push(' ');
+        } else if text.ends_with('`') && piece.starts_with('`') {
             // Two code spans side by side would join their fences into one run. Then a span can
             // lose its end, and its text becomes live. A zero-width space keeps them apart.
-            if text.ends_with('`') && piece.starts_with('`') {
-                text.push_str("&#8203;");
-            }
-            text.push_str(&piece);
+            text.push_str("&#8203;");
         }
+        text.push_str(&piece);
+        after_block = block;
     }
     text
 }

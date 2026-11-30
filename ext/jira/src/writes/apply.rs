@@ -258,7 +258,7 @@ impl WriteClient {
                 if id == "-1" || !is_account_id(id) {
                     return WriteResult::not_sent(
                         "Bad account",
-                        "Assign by account ID only: never -1 or a name.",
+                        "Assign only by an account ID that Jira gave.",
                     );
                 }
                 json!({"accountId": id})

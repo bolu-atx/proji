@@ -270,7 +270,7 @@ test("a change that the person asked for scrolls the selected issue into view on
   await app.scroll("id:list", 4000);
   await stand.change(SAMPLES); // a background update with the same rows
   await app.waitUntil(() => stand.queries.length >= 3);
-  expect(app.layout("id:row:176") === null || (app.layout("id:row:176")?.y ?? 0) < 0 || !app.shows("id:row:176")).toBe(true); // it did not scroll back
+  expect(app.layout("id:row:176")?.clipped ?? true).toBe(true); // out of view: it did not scroll back
 });
 
 test("a row closed while a filter is on is not saved, and clearing the filter brings back the saved closed rows", async () => {

@@ -321,6 +321,12 @@ fn warnings_that_change_between_the_plan_and_the_yes_remove_nothing_and_show_the
         (plain(&after.0), plain(&after.1)),
         "only SQLite's own files may differ"
     );
+    for name in after.1.iter().filter(|name| name.ends_with("-wal")) {
+        if !before.1.contains(name) {
+            let new = bytes(&d.data.join(name));
+            assert!(new.is_empty(), "{name} is new, so nothing may be written");
+        }
+    }
     for (name, body) in &before_bytes {
         assert_eq!(&bytes(&d.data.join(name)), body, "{name} changed");
     }

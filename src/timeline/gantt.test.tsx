@@ -261,14 +261,13 @@ test("every timeline action runs by its key, its button and the palette", async 
 
 test("the buttons for zoom, today and filters show their shortcuts", async () => {
   const { app } = await openGantt();
-  for (const [button, label] of [["zoom-out", "Zoom out"], ["zoom-in", "Zoom in"], ["blockers", "Show or hide all blocker lines"], ["filter-button", "Filter issues"]] as const) {
+  for (const [button, label, key] of [["zoom-out", "Zoom out", "-"], ["zoom-in", "Zoom in", "="], ["blockers", "Show or hide all blocker lines", "B"], ["filter-button", "Filter issues", "F"]] as const) {
     expect(app.accessibility(`id:${button}`)?.label).toBe(label);
-    // The shortcut is the button's tooltip (`accessibilityHint` is not in the test's accessibility tree): the label, then the key.
+    // The shortcut is the button's tooltip (`accessibilityHint` is not in the test's accessibility tree): the label, then the key (docs/shortcuts.md).
     await app.hover(`id:${button}`);
     await app.waitFor(`id:${button}:tooltip`);
     const tip = app.accessibility(`id:${button}:tooltip`)?.name ?? "";
-    expect(tip.startsWith(`${label} `)).toBe(true);
-    expect(tip.length).toBeGreaterThan(label.length + 1);
+    expect(tip).toBe(`${label} ${key}`);
   }
   expect(app.accessibility("id:today")).not.toBeNull();
 });
