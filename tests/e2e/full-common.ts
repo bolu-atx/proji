@@ -45,6 +45,9 @@ export async function filterByLabel(app: E2eApp, label: string, count: number) {
   await app.press("label:Label");
   await app.waitFor("id:filter-choices");
   await app.type("id:filter-choices", label);
+  // The narrowed choices arrive from Rust after the keystrokes settle: wait for the row before
+  // pressing it. (A long list only draws the rows near the viewport, so the row is missing until then.)
+  await app.waitFor(`label:${label}, ${count} ${count === 1 ? "issue" : "issues"}`, { timeout: 30000 });
   await app.press(`label:${label}, ${count} ${count === 1 ? "issue" : "issues"}`);
   await app.waitUntil(() => app.texts().includes(`${count} of ${FULL_ISSUES} issues`), { timeout: 30000 });
   await app.keyboard.press("escape");

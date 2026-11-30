@@ -14,7 +14,8 @@ async function openApp() {
   const app = await openReal();
   await app.waitFor("id:view-title", { timeout: 60000 });
   await app.keyboard.press("mod+4"); // the timeline
-  await app.waitFor("id:state:choose", { timeout: 120000 });
+  // The projects arrive with the first sync: wait for the button, not just the choose state.
+  await app.waitFor("id:choose:project:10001", { timeout: 120000 });
   await app.press("id:choose:project:10001"); // App Platform
   await app.waitFor("id:row:20001", { timeout: 60000 });
   return app;

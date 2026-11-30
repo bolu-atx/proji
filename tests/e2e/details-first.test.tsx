@@ -13,7 +13,9 @@ test("the details of APP-2 show with both pages of comments, in Rust's words, an
   await app.waitFor("id:details:title", { timeout: 10000 });
   expect(showsText(app, "Store issues by ID")).toBe(true);
   // Rust waits 300 ms, checks the account, reads the issue and both pages, and saves them in one transaction.
-  await app.waitFor("id:details:updated", { timeout: 60000 });
+  // The row summary already draws `id:details:updated` with the saved values, so wait for fresh
+  // content (the saved priority is Unknown) instead of the element.
+  await app.waitUntil(() => showsText(app, "High"), { timeout: 60000 });
   expect(showsText(app, "Updated at")).toBe(true);
   expect(app.shows("id:details:prop:priority")).toBe(true);
   expect(showsText(app, "High")).toBe(true);

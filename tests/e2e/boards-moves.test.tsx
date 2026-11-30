@@ -16,6 +16,7 @@ test("a Planning rank move and a Sprint column move each go out once, and the no
   await app.waitFor("id:row:sprint:61", { timeout: 120000 });
   // Rank: the first row of Sprint 1 (APP-1) goes down, past the next shown issue.
   await app.press("id:row:sprint:61/9001");
+  expect(app.accessibility("id:row:sprint:61/9001")?.selected).toBe(true);
   await app.keyboard.press("shift+down");
   await app.waitUntil(() => showsText(app, "New order"), { timeout: 30000 }); // the row's note, in Rust's words
   // Column: the same card goes to the next column.

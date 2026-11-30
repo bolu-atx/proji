@@ -6,7 +6,14 @@ import { expectNoToken, openReal, showsText } from "./common";
 
 test("after a restart with no server the saved board shows the same groups, its age, and why a try failed", async () => {
   const app = await openReal();
-  await app.waitFor("id:row:sprint:42", { timeout: 60000 }); // the last view was Planning, the board was saved
+  // Headless NSH Storage starts empty in every `nsh test` run, so the last view and the board
+  // choice are not restored: go back to Planning and choose the saved board again (its data and
+  // the wanted flag survive in SQLite, and choosing reads nothing until the board read runs).
+  await app.waitFor("id:view-title", { timeout: 60000 });
+  await app.keyboard.press("mod+2");
+  await app.waitFor("id:state:chooseBoard", { timeout: 120000 });
+  await app.press("id:choose-board:11"); // Apollo: a scrum board
+  await app.waitFor("id:row:sprint:42", { timeout: 60000 }); // the saved board, offline
   expect(app.shows("id:row:sprint:44")).toBe(true);
   expect(app.shows("id:row:backlog")).toBe(true);
   expect(app.texts().some((text) => text.startsWith("Saved data from"))).toBe(true);
