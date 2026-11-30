@@ -1,26 +1,9 @@
 # Architecture
 
-**Written, not yet run:** story 2.3 added the settings file, the token sources, the Jira client
-(`reqwest`, with timeouts), search and lookup by ID, and `Setup.check()`. Its Rust tests and
-end-to-end scenarios exist, but the coordinator has not run them yet. Nothing here has been
-tried against a real Jira site or a real `credentials.json`.
-
-**Written, not yet run:** story 2.4 added the SQLite store, the first full sync and the `Library`
-module (`ext/jira/src/{store,sync,library}*`). Its Rust tests and end-to-end scenarios exist, but the
-coordinator has not run them. Nothing here has been tried against a real Jira site.
-
-**Written, not yet run:** stories 3.1 to 3.4 added the Rust half of background sync: the schedule,
-the delta sync, retries and `Retry-After`, removal, and the queue for "sync now" (see "Background
-sync" below). Their Rust tests and end-to-end scenarios exist, but nobody has run them. The TSX
-half (the sidebar, `Cmd+R`) comes later. Nothing here has been tried against a real Jira site.
-
-**Written, not yet run:** stories 8.1 to 8.3 (status, assignee, comments) added the Rust half of changes to
-Jira, for a LOCAL TEST SERVER ONLY (see "Changes to Jira" below). Their Rust tests exist
-(`ext/jira/tests/changes_*.rs`). Nobody has run them. No TSX screen exists. No end-to-end scenario exists yet.
-
-**Works today:** TSX calls a synchronous Rust function. In `probes/list` (story
-1.2), a Rust thread saves to SQLite and updates the UI. Everything else here is
-the target design. The last section lists what is still not tested.
+**Works today, with made-up data and a mock Jira:** the settings, the token sources, the Jira client, the setup check, the
+store, full and delta sync, board sync, all the views, and changes to Jira (a LOCAL TEST SERVER ONLY). The gate runs
+their tests. No results from a real Jira site or a real `credentials.json` have been recorded. "NSH risks to test first"
+lists what is still not tested.
 
 ```
 TSX UI ── async calls ──> ext/jira ──> SQLite
@@ -138,7 +121,7 @@ Include the time to send results to TSX, or say that it is left out.
 
 ## Store and full sync (story 2.4)
 
-Written, not yet run. Files: `store.rs` and `store/` (open, schema, save, read), `sync.rs` and
+Files: `store.rs` and `store/` (open, schema, save, read), `sync.rs` and
 `sync/` (jql, fetch, plan, engine, lock, status, problem, open), `library.rs` (the TSX module).
 
 **Store.** One SQLite file for each site in the data folder (`folders.rs`; no fallback). The name
@@ -216,7 +199,7 @@ site, to find the file: no network, no token. Results and errors carry a stable 
 
 ## Blocked markers and the Blocked filter (story 4.5)
 
-Written and compiled, **not run**. The rules are in `blockers.rs` and are never copied. `views/blocks.rs` reads them: it turns
+The rules are in `blockers.rs` and are never copied. `views/blocks.rs` reads them: it turns
 an `IssueReport` into the three markers of a row (`blocked`, `blocked_unknown`, `blocking`, each a `Marker` with a short label
 and Rust's words) and into the `Flags` that the filter reads, so a row and a filter cannot disagree. A done issue has no blocked
 or unknown marker. Blocking means "blocks unfinished (open) work"; a blocked issue whose state is unknown does not count.
@@ -239,7 +222,7 @@ the list through `store/change.rs`: it already hashes every column of `links`, a
 
 ## Sort and filter (story 4.3)
 
-Written and compiled, **not run**. Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which
+Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which
 take plain data), `views/choices.rs` (the values to choose from, the chips, the words), `priorities.rs` (the read of the site's
 priority order), and changes in `views.rs`, `views/{load,tree,status}.rs`, `issue.rs`, `store/{save,schema,change}.rs`
 and `sync/{fetch,delta}.rs`. TSX: `src/issues/list-filter-state.ts`, `filter-menu.tsx`, `sort-menu.tsx`,
@@ -299,9 +282,9 @@ palette (story 4.4) adds its own layer: combine the two in the one `layer: () =>
 
 ## Background sync (stories 3.1 to 3.4, Rust half)
 
-Written, not yet run. Files: `api/retry.rs`, `sync/{kind,schedule,delta,removal}.rs`,
+Files: `api/retry.rs`, `sync/{kind,schedule,delta,removal}.rs`,
 `store/{remove,change}.rs`, `search/confirm.rs`, and changes in `sync/engine.rs`, `sync/fetch.rs`,
-`sync/status.rs` and `store/save.rs`. The TSX half is a later story.
+`sync/status.rs` and `store/save.rs`. The TSX half is in `src/issues/` (see "Sync status and Cmd+R" below).
 
 **Requests (3.2).** A `Client` retries only if it holds a `Retry` policy (`api/retry.rs`). The setup
 check and onboarding never do. The sync turns it on, because every request of a sync only reads data
@@ -395,7 +378,7 @@ number from 7 to 365 (default 90, story 6.3). Onboarding keeps valid old values 
 
 ## Issue details (story 4.1)
 
-Written and compiled, **not yet run**. Rust: `detail.rs` (the client: one issue by its ID, then every comment page),
+Rust: `detail.rs` (the client: one issue by its ID, then every comment page),
 `detail_view.rs` (what TSX gets, with every text), `store/details.rs` and migration 3 (`details`, `comments`),
 `sync/engine/details.rs` (the rules below) and three `Session` methods: `readDetails(id)`, `refreshDetails(id,
 explicit)` and `cancelDetails()`. TSX: `src/issues/details*.ts(x)` and `src/ui/rich-text.tsx`. Never tried against a real
@@ -436,7 +419,7 @@ Jira site.
   (it opens nothing: `nsh-base` `text_view/view.rs` `link_press` is the only `open_url` call and needs `links="open"`), and
   `RichText` opens a link only through the app's `openUrl` and only for http and https. The pane is one `List` (only the rows
   near the viewport exist, so many comments keep selection quick) that is focusable and scrolls with the keyboard.
-- **Relationships (story 4.2, written and compiled, not run).** They are NOT a field of `DetailsView`. `Session.readRelations(id)`
+- **Relationships (story 4.2).** They are NOT a field of `DetailsView`. `Session.readRelations(id)`
   (`relations.rs`, `relations/read.rs`) is its own read: one SQLite read transaction, no network, no token, no migration. It
   uses only indexes (`issues` and `link_targets` by primary key, children by `issues_parent`, links by `links_source` and
   `links_target`; plan tests in `ext/jira/tests/relations.rs`), and `blockers.rs` for every blocker rule and order. The pane
@@ -454,8 +437,6 @@ Jira site.
   gives oldest first on every site; the look of the pane (screenshots are written, not taken).
 
 ## Quick find and Jira search (stories 6.1 and 6.2)
-
-**Status:** written and compiled. **Not run:** no test of either story has been run.
 
 `Cmd+F` ("Find an issue", global, in the palette) opens one window, a layer like the palette (`src/palette/layers.ts`, `src/find/`).
 Rust owns everything else.
@@ -492,7 +473,7 @@ Rust owns everything else.
 
 ## The issue list (stories 2.5 and 2.6)
 
-Written and compiled, **not yet run**. Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
+Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
 `select`, `attention`, `url`). TSX files: `src/issues/`.
 
 **One read gives rows that are ready to draw.** `Session.readView(query)` takes the choices (the view `mine`, `all` or
@@ -531,7 +512,7 @@ reused. With saved issues the same problem shows in a banner, and its button run
 issues. Each opening of the window has one `Session`, closed with the window and when the app quits. The Dock icon opens the
 window again, and its session waits for the old one to close (`src/start/app-window.tsx`).
 
-**Sync status and Cmd+R (TSX side, written, not run).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
+**Sync status and Cmd+R (TSX side).** `src/issues/issues-state.ts` keeps the `SyncStatus`. `onStatus` asks for a new read only when `busy`,
 the presence of `lastFailure` or `paused` changes: a quiet delta (`running`, not `busy`) causes no read, and a commit comes through `onChange`. The "syncing"
 main screen needs `busy` (a first sync is full, so it is busy). `sync.now` (`Cmd+R`, the sidebar button) calls `startSync()`; it is off when there is no status,
 the store is closed, a full sync runs or one is queued. For `queued` and for `alreadyRunning` with a busy status TSX adds no message: the sidebar
@@ -543,7 +524,7 @@ site. TSX opens it with `openUrl`. TSX copies with `Clipboard.writeText`. `Views
 
 ## The project timeline (stories 5.1 to 5.3)
 
-**Written and compiled, not run.** The date, range, scroll and blocker rules are in `ext/jira/src/timeline*` (stories 1.4
+The date, range, scroll and blocker rules are in `ext/jira/src/timeline*` (stories 1.4
 and the rules story). `ext/jira/src/timeline_view.rs` and `timeline_view/` are the service over them, and the `Session`
 exports it (`ext/jira/src/library.rs`).
 
@@ -650,7 +631,7 @@ Story 2.3 built this (`ext/jira/src/{config,token,credentials,endpoint,api}.rs`)
 
 ## Onboarding
 
-**Connected to the app (written, not run).** `App.tsx` mounts `src/start/start-app.tsx`. The Rust and TSX tests are written and have not been run.
+**Connected to the app.** `App.tsx` mounts `src/start/start-app.tsx`.
 The user asked for it on 2026-11-29: on first start the app asks for a token, with links that say how
 to get one, and (later) a second way with device OAuth. OAuth is not built and has no button.
 
@@ -749,7 +730,7 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
 
 ## Settings (story 6.3)
 
-**Written and compiled, not run.** `Session` has the calls (`ext/jira/src/library.rs`, code in `ext/jira/src/settings/`):
+`Session` has the calls (`ext/jira/src/library.rs`, code in `ext/jira/src/settings/`):
 `settingsCopy`, `readSettings`, `loadSettingsChoices`, `checkSettings`, `saveSettings`, `checkToken`, `saveToken`,
 `forgetSettings`, `disconnectPlan`, `disconnect`. They are members of the session on purpose: a test that replaces
 `Library.open` replaces all of them, and `scripts/check-app-opens.py` checks that the stand-in covers each one. TSX
@@ -780,7 +761,7 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
   already used only those. The `boards` rows of a removed project follow the 7-day rule of the board list. The review says "at most N saved
   issues" for removed projects (exact upper bound) and never a number for a shorter period (Jira decides). A config that lists no project is
   refused by `config.rs`, so an empty list never reaches a sync.
-  **The generation rule** (written, not run). Every request that uses a token notes the generation from BEFORE it made its client: a sync
+  **The generation rule**. Every request that uses a token notes the generation from BEFORE it made its client: a sync
   (`Engine::run`, handed to the board step in `boards::Context::generation`), a board step that follows no sync (read at its start), and a
   details, search or change request (`Cancel::at`, read by `Engine::new_cancel`). When the generation has moved on: the **board step**'s gate
   closes (no further request with the old client, also for a board that a person asked for); an answer that comes after is dropped (nothing is
@@ -839,7 +820,7 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
 
 ## Boards and sprints (story 7.1)
 
-Written, compiled, **not run**. Rust only: no screen reads this yet (Planning is 7.2, Sprint is 7.3).
+This is the Rust half. Planning (7.2) and Sprint (7.3) show this data.
 Files: `boards.rs` and `boards/issues.rs` (the client), `store/boards.rs` and `store/boards/{list,data,read}.rs`
 (the store), `sync/boards.rs` (the network read of one board, the limits), `sync/engine/boards.rs` (the
 step, the locks, the API of the engine), `boards_view.rs` (the words), `library.rs` (the Session).
@@ -958,7 +939,7 @@ nobody can see answers 404.
 
 ## Changes to Jira (stories 8.1 to 8.3, Rust half)
 
-**Written, not yet run. Local test server only.** A live write is NOT approved. No setting, flag,
+**Local test server only.** A live write is NOT approved. No setting, flag,
 environment variable, build option or test hook makes one possible. For a real site every write
 action is unavailable, with Rust's words ("Changes to Jira are not available yet"), before the
 outbox is opened, before anything is saved, and before any request (not even `/myself`).
@@ -976,7 +957,7 @@ Drafts of comments, and reading the changes, still work for a real site (no requ
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 
-**Written and compiled, not run.** `src/changes/`: `session.ts` (the 15 members of the `Session` that the screens use, `ChangesSession`, part of
+`src/changes/`: `session.ts` (the 15 members of the `Session` that the screens use, `ChangesSession`, part of
 `SessionLike` and passed on by `library-gate.ts`), `stand-in.ts` (made-up data, held or failed calls, a record of the calls; the check script
 `scripts/check-app-opens.py` requires a stand-in for each member and no value import from `jira`), `changes-state.ts` (the one controller: the layer,
 the kept target, the single `onChanges` listener, the changes of the shown issue and of every issue), `status-state.ts`, `assignee-state.ts`,
@@ -1115,7 +1096,7 @@ never bring the old value back. Syncs run one at a time, so a later sync is neve
 
 ### Moving and ranking issues (story 8.4, Rust half)
 
-**Written, not yet run. Local test server only**, under the same five layers (a move is refused before the
+**Local test server only**, under the same five layers (a move is refused before the
 outbox is opened, before anything is saved and before any request). The rules are pure functions in
 `pending/moves.rs` (`request_kind`, `plan_steps`, `check_before_send`, `check_unclear`, `issue_results`), a
 place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pending/move_words.rs`, the flow is
@@ -1198,7 +1179,7 @@ sends the chosen one, with the same checks. It is a read only.
 The outbox format gained one field for a move (`board` in `store/outbox/codec.rs`). A move row saved without
 it is not restored, and is kept and never sent; the app never wrote one, so no migration was added.
 
-**What boards show for an open move (Rust half, written, not run).** Planning rows (`BoardRow.move_note`) and
+**What boards show for an open move (Rust half).** Planning rows (`BoardRow.move_note`) and
 Sprint cards (`BoardCard.move_note`) carry the words, and the screen reader names hold the same string. The wire
 adds one call for TSX logic: `planningMove` (a sync `Session` member, from memory, in
 `agile_view/planning_move.rs`) takes the prepared number, the revision, the selected row IDs and what to do
@@ -1223,13 +1204,13 @@ Sprint lane carries its `status_ids` for `columnMoves`; for a column move TSX se
 A `Done` move row is pruned like a `Done` status change (after a week, once `needed_for_display` is false for its
 board), and a terminal message lives until dismissed; nothing else drops an open move.
 
-**Not done:** running any of it. Planning has its selection, keys, "Move to…" menu, send path (one request at a
+**The screens:** Planning has its selection, keys, "Move to…" menu, send path (one request at a
 time, the summary as words, the boards read again), move results with check/close/dismiss by local ID, and the
 thrown-error banner; Sprint has "Move to column…" (column, then Rust's list, then the choice, sent with
-`changeStatus`); the `boards-moves` end-to-end scenario ranks a row and moves a card on the mock. All written,
-not run.
+`changeStatus`); the `boards-moves` end-to-end scenario ranks a row and moves a card on the mock. Dragging
+is not built.
 
-**The TSX half of a move's lock and result (story 8.4, written, not run).** A move result and a thrown error
+**The TSX half of a move's lock and result (story 8.4).** A move result and a thrown error
 belong to the board the move was built for: they show only on that board and are kept when the person switches
 away and back. A new answer replaces the board's results that are not unclear. An unclear result stays until the
 person dismisses it, or until a later `done` move and a fresh read show that its change is settled (`move-result.ts`).
@@ -1271,7 +1252,7 @@ Do not copy these behaviors:
 - Requests without timeouts or retries
 - A 500-row cap with no way to get the remaining rows
 
-## Planning and Sprint (stories 7.2 and 7.3, written and compiled, not run)
+## Planning and Sprint (stories 7.2 and 7.3)
 
 `agile/assemble.rs` turns one board read (`store/boards/view.rs`, one SQLite read transaction) into the plain input of the rules in `agile/*.rs`: a saved normal issue wins over a context issue, which wins over a board-only issue; an issue that Jira says is not available is no issue (its places stay as "not available" rows); the blocked markers use `blockers.rs` with every copy and both link tables; the read writes nothing. `agile/filters.rs` is the filter (epic, label, assignee) and its choices, over the same matching code as the list. `agile_view/` prepares Planning or Sprint in `blocking` (`prepare`), keeps one answer per view in memory, and answers `planningItem`, `sprintCard`, the steps, the facts and the choices from it with sync calls. The read to TSX holds IDs, not rows. TSX state is in `src/boards/` (one board choice, one state for each view); the window has one session and one sync schedule. A `simple` (team-managed) board works like a Scrum board: no code checks the board type, only the saved board state. The text for a board with no sprints is Rust's (problem code `no_sprints`).
 
@@ -1281,11 +1262,11 @@ Do not copy these behaviors:
 | --- | --- |
 | Background updates | **Works in story 1.2's functional tests:** the channel pattern in [nsh.md](nsh.md#sending-background-updates-to-the-ui), without moving the user's scroll position, selection, focus or typed text. Not done yet: speed tests, the 10-minute run, and real trackpad momentum |
 | List performance | A 5,000-issue tree and grouped list feel fast, using the targets in [vision.md](vision.md) as guidance |
-| Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design. **Built in stories 5.1 to 5.3 (written and compiled, not run);** see [The project timeline](#the-project-timeline-stories-51-to-53). Speed is not measured yet |
+| Timeline | Issue names stay in place while dates scroll sideways. Rows stay lined up, and it meets agreed targets with 5,000 issues. A failure here means we review only the timeline design. **Built in stories 5.1 to 5.3;** see [The project timeline](#the-project-timeline-stories-51-to-53). Speed is not measured yet |
 | List keyboard use | NSH's `Tree` uses letter keys to select rows. These must not conflict with our shortcuts. Selection, collapse, `j`/`k` and left/right tree keys work. The NSH docs we read do not describe them for `List` |
 | Shortcuts | Headless tests pass in `probes/packaged` for `g i`, typing, wrong keys, `Space` and `Return` on a focused button, timeout, `Esc`, `Cmd` keys, focus, dialogs (the probe removes its bindings while one is open) and leaving the app. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. `Dialog` does not block `keymap.bind`. `Cmd+Q`, `Cmd+H` and `Cmd+M` cannot cancel a sequence through a binding |
 | Packaged app | SQLite (and the probe's keychain code) worked in the packaged probe of story 1.3, including after a rebuild. The user reported on 2026-11-29 that story 1.3 is okay. There are no notes for each step. The main app does not use the keychain for now |
-| `reqwest` in `background` | **Read in the source, not run yet** (story 2.3). `Setup.check()` runs its requests in `background(...)` and the end-to-end scenarios call it. See [nsh.md](nsh.md#what-we-learned-in-story-23) |
+| `reqwest` in `background` | **Works with the mock server** (story 2.3). `Setup.check()` runs its requests in `background(...)`, and the end-to-end scenarios call it. No results with a real site have been recorded. See [nsh.md](nsh.md#what-we-learned-in-story-23) |
 
 If background updates or list performance fail, review this design before
 building features on it.

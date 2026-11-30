@@ -146,10 +146,10 @@ app, say so and ask the user to check it.
 
 ## Data checks
 
-**Partly built (stories 2.3 and 2.4, written but not yet run).** The client, token, settings and
+**These run in the gate.** The client, token, settings and
 setup checks (2.3) and the store and first full sync (2.4) have Rust tests and end-to-end
 scenarios. Stories 3.1 to 3.4 (delta sync, retries, removal, the queue for "sync now") have Rust tests and three
-end-to-end scenarios, all written and not yet run. Follow ghit's two test layers. Neither layer calls live Jira.
+end-to-end scenarios. Follow ghit's two test layers. Neither layer calls live Jira.
 
 1. **Rust unit tests** use inline JSON. They cover JQL, parsing, mapping, auth
    and rich text. Copy ghit's tests with the code. Use temporary databases, and
@@ -207,7 +207,7 @@ The runner starts the mock server, `nsh test` and a watchdog each in its own pro
 EXIT, INT, TERM and HUP it stops only those, by ID, and removes its temporary folder. The exit code
 after a signal is 130 (INT), 143 (TERM) or 129 (HUP). It works with macOS Bash 3.2.
 
-**The mock server for sync (stories 3.1 to 3.3, written, not run).** `mock_jira.py` checks the WHOLE JQL for
+**The mock server for sync (stories 3.1 to 3.3).** `mock_jira.py` checks the WHOLE JQL for
 both forms that a sync sends: the full one, and the delta one that adds `AND updated >= "-Dm"` (D from 9 up to
 one day more). It filters by `updated` for a delta. `statuscategorychangedate` is in a reply only if the request
 asked for it (only the removal lookup does). A rule may have `times: N` ("fail N times, then work") and `headers`
@@ -220,7 +220,7 @@ bulk fetch confirms, and an out-of-date search that removes nothing). The Rust t
 `ext/jira/tests/common/fake_jira.rs` cover the rest (`api_retry.rs`, `sync_delta.rs`, `sync_remove.rs`,
 `sync_schedule.rs`, `store_remove.rs`).
 
-**Quick find and Jira search (stories 6.1 and 6.2, written, not run).** Rust tests: `ext/jira/src/finder/tests.rs` (rows, texts, context
+**Quick find and Jira search (stories 6.1 and 6.2).** Rust tests: `ext/jira/src/finder/tests.rs` (rows, texts, context
 issues left out, 5,000 issues counted by rows), `ext/jira/tests/finder.rs` (one index for each revision and shared, a new revision, two searches
 at once, nothing written) and `ext/jira/tests/engine_search.rs` (on request only, saved projects, pages, the 400 rule, special characters, every
 error, 401, pause, account, site, hold and its sidebar text, the gate between two pages, one search at a time, cancel by new text, by closing the
@@ -232,7 +232,7 @@ the two JQL forms above (`project IN (...) AND text ~ "..."` and the `key = "...
 that the app sends, and its page tokens (`find-<digest>-<page>`) only work for the same JQL, never for a sync's `page-N` and never the
 other way around. Screenshots: `native/screenshots.test.tsx` ("find window").
 
-**The relationships (story 4.2, written, not run).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
+**The relationships (story 4.2).** Rust tests: `ext/jira/tests/relations.rs` (every section and its order,
 paths, loops, context and unavailable parents, counts, blockers, both directions, saved data winning, old link data,
 the query plans, 500 children, a delta, no token or email) and `relations_load.rs` (loading an issue that a saved link names,
 under the 4.1 rules). Headless: `src/issues/relations.test.tsx`, `relations-actions.test.ts` and `history.test.ts`.
@@ -240,7 +240,7 @@ End to end: the scenario `relations` (`relations-first`, shutdown, `relations-re
 follows a parent, a child and a blocker link into another project, goes back, and restarts with no server. Screenshots:
 `native/screenshots.test.tsx` ("relationships").
 
-**The mock server for the details (story 4.1, written, not run).** Two more GET routes, by the issue's numeric ID
+**The mock server for the details (story 4.1).** Two more GET routes, by the issue's numeric ID
 only: `/rest/api/3/issue/<ID>` (one query name: `fields`) and `/rest/api/3/issue/<ID>/comment` (the names `startAt`,
 `maxResults` and `orderBy`, which must be `created`). Each name may appear once. A key (`/issue/APP-1`), another query
 name and a repeated one are unknown requests and fail the scenario. A fixture issue may hold a `comments` list (raw
@@ -251,13 +251,13 @@ opens: the mock answers them, so they still pass. The scenario `details` (steps 
 shows the saved details, with Rust's offline sentence above them. The Rust tests are `ext/jira/tests/details_fetch.rs`,
 `details_auto.rs` and `details_store.rs` (with the fake server in `tests/common/{fake_jira,details}.rs`) and the unit
 tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.tsx` and `src/ui/safe-link.test.ts`.
-`native/screenshots.test.tsx` takes the states of the pane. **None of these has been run.**
+`native/screenshots.test.tsx` takes the states of the pane (it is not in the gate).
 
 **The mock server's modules.** `mock_jira.py` owns the routes, the fixture and the scenario rules. The board, sprint and
 board-issue routes are in `mock_boards.py`, the write routes in `mock_writes.py`, the remote text search in `mock_search.py`, and
 the fixture's times (`@now-3h`, `@date+2`) in `mock_times.py`; `mock_jira.py` imports all four.
 
-**The mock server for the boards and sprints (story 7.1, written, not run).** Six GET routes live in
+**The mock server for the boards and sprints (story 7.1).** Six GET routes live in
 `scripts/e2e/mock_boards.py`, which `mock_jira.py` imports and calls; `mock_jira.py` owns no board route of its
 own. The paths and the query names are the ones `ext/jira/src/boards.rs` and `ext/jira/src/boards/issues.rs`
 send, and each name may appear once:
@@ -305,7 +305,7 @@ refuses). The test app `tests/e2e/Sync.tsx` has the buttons "Want board" and "Re
 `Board 11`, `Board 11 lists`, `Board 11 estimates`, `Board 11 issues` and `Board 11 sprints`. **None of this has been
 run.**
 
-**Board tests in Rust (story 7.1, written, not run).** The fake Jira has the board routes
+**Board tests in Rust (story 7.1).** The fake Jira has the board routes
 (`ext/jira/tests/common/fake_boards.rs`: failures at the nth request, a hook between requests, a page that repeats an
 item, estimates by board). The files: `boards_store.rs` (migration 5 from a version 4 file with data, the list of
 boards, wanted boards, boards that disappear), `boards_data.rs` (one board's data, every estimate state, failures at
@@ -318,7 +318,7 @@ timing on an injected clock, a failure at every page and every save step, moved 
 and `boards_engine.rs` (403, 404, 401, `Retry-After`, a short retry, no tight loop, the wrong account, a stop, a
 manual sync during a board read, a delta that is overdue, a restart with no network and no token).
 
-**The mock server for the writes (stories 8.1 to 8.4, written, not run).** The write routes live in
+**The mock server for the writes (stories 8.1 to 8.4).** The write routes live in
 `scripts/e2e/mock_writes.py`, which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist
 **only if the fixture has a `"writes"` object**: without it every one of them is an unknown request, so
 every existing fixture and scenario behaves exactly as before. A live Jira write is not approved; this
@@ -352,9 +352,9 @@ fixture is `fixtures/jira-writes.json`: one change that needs no fields, two tha
 is not available, two people with the same name (one inactive), a person with no account ID, comments,
 and a Scrum board with two active and two future sprints and a backlog.
 
-The `changes` scenario (stories 8.1 to 8.3, written, not run) uses this fixture with the real app: step 1 changes a status, assigns an issue and posts a comment; its `client.py`
+The `changes` scenario (stories 8.1 to 8.3) uses this fixture with the real app: step 1 changes a status, assigns an issue and posts a comment; its `client.py`
 (an extra step `expectWrites`) asks `GET /__e2e/writes` that each write arrived exactly once; a `drop: true` rule makes the next assignee write unclear; the app restarts and
-the client checks again that nothing was sent. The test-only app is not needed: the real one does it all. The `boards-moves` scenario (story 8.4, written, not run)
+the client checks again that nothing was sent. The test-only app is not needed: the real one does it all. The `boards-moves` scenario (story 8.4)
 does the same for one Planning rank move and one Sprint column move: its test ranks a row within its group and sends a card to another column with `columnMoves`
 and `changeStatus`, the notes show on the row, and `expectWrites` asks that exactly one `rank` and one `transition` request arrived.
 
@@ -408,7 +408,7 @@ d="$(mktemp -d)"; cp -R scripts/e2e/scenarios/good/. "$d"; printf '{}\n' > "$d/c
 scripts/e2e/run.sh "$d"; rm -rf "$d"   # "the scenario input must not hold credentials.json"
 ```
 
-**Sync scenarios (story 2.4, written, not run).** Fixture `fixtures/jira-sync.json` makes 750
+**Sync scenarios (story 2.4).** Fixture `fixtures/jira-sync.json` makes 750
 issues from a seed in the mock (`generate`), plus parents, a link, a move and 90-day edge cases. The
 test-only app is `tests/e2e/Sync.tsx` (helpers in `tests/e2e/syncCommon.ts`). The mock's search
 checks the whole JQL (project, filter, order, and a window of 90 days plus the 60 minute margin, at most a day more) and treats any other JQL as unknown. A rule may have
@@ -465,7 +465,7 @@ For Rust tests that need the whole UI, use `nsh_testing::Headless`. See
 
 ## Local Jira
 
-**Written, not run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the real
+**The launcher has not been run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the real
 app on it. Use it to try every relationship, status, date, board and write case by hand. It is not live Jira: it
 proves nothing about a real site.
 
@@ -517,7 +517,7 @@ scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fi
   The app names its database file after the mock's address, port included: a restart finds its data only with the same `--port`.
   A port that is in use is an error.
 
-Scenarios on this fixture (the real app code, written, not run; each folder is in `scripts/e2e/scenarios/`):
+Scenarios on this fixture (the real app code; each folder is in `scripts/e2e/scenarios/`):
 
 | Scenario | What it should catch |
 | --- | --- |
@@ -585,7 +585,7 @@ parts protect the tests:
   can get past it. Review any new test that opens an app.
 - A macOS test window cannot replace a module, so `native/` scripts never open the real `App.tsx`. They use
   `src/setup/test-app.tsx` or `src/issues/test-app.tsx` with scripted results and stand-in sessions. `native/onboarding.test.tsx` takes screenshots of every
-  onboarding step with made-up data (`src/onboarding/fake-controls.ts`); it is not in the gate and was not run.
+  onboarding step with made-up data (`src/onboarding/fake-controls.ts`); it is not in the gate.
   The end-to-end onboarding tests (`tests/e2e/onboarding-*.test.tsx`) open `src/onboarding/test-app.tsx` with
   the real Rust module, refuse to start outside `run.sh`, and run in a test run, which saves no file.
 
@@ -635,7 +635,7 @@ on app identity and signing.)
 crate ignores it on macOS. A variable that is set but unusable is an error. It
 never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
-data. The normal app does not save any data yet.
+data. The normal app saves its data in the user's own folders.
 
 ## Release (read-only)
 
@@ -643,7 +643,7 @@ Story 6.4 prepares a release that only reads. Nothing here publishes,
 uploads, signs or releases anything. Signing, notarization and
 distribution are the user's decisions and are not done. Changes to Jira
 are refused for real sites (writes only target the local test server, in
-stories 8.1 to 8.3, written, not run), so this release is read-only for
+stories 8.1 to 8.4), so this release is read-only for
 them.
 
 ```bash
@@ -714,8 +714,8 @@ in the normal app. The root commands do not cover a probe, so it has its own
   `views` approach draws each visible row's bars as views, and the `canvas`
   approach draws them on one canvas behind the list. Rust owns the dates, the
   tree, the zoom anchor and everything a frame contains; TSX draws and takes
-  input. Its Rust and headless TSX tests are written but **have not been run**,
-  and no speed measurement of it has been run either. It has no `verify.sh` of
+  input. The gate runs its Rust and headless TSX tests. No speed
+  measurement of it has been run. It has no `verify.sh` of
   its own: the root gate checks, builds and tests it like `probes/list`.
 - `probes/packaged` has headless tests for the Rust folder rules, SQLite,
   the keychain seam and shortcut sequences. It fakes the keychain in every test. It is

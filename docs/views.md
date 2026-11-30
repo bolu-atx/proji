@@ -11,17 +11,17 @@ views.
 | Gantt | `Cmd+4` | Project timeline, see [timeline.md](timeline.md) | 5.1 |
 
 **Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2). The Issues view works since
-stories 2.5 and 2.6 (written and compiled, not yet run): the rail shows it, and `Cmd+1` moves the focus to
-the list. **Planning and Sprint exist since stories 7.2 and 7.3 (written and compiled, not run):** `Cmd+2` or `g p`, `Cmd+3` or `g s`. They are read-only (moving cards is story 8.4), and they show a Scrum board or a team-managed board with sprints (Rust's saved board state decides, never a type check in TSX). The code is in `ext/jira/src/agile/` (the rules, plus `assemble.rs` and `filters.rs`), `ext/jira/src/agile_view/` (what crosses to TSX) and `src/boards/`. **Gantt exists since stories 5.1 to
-5.3 (written and compiled, not run):** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
+stories 2.5 and 2.6: the rail shows it, and `Cmd+1` moves the focus to
+the list. **Planning and Sprint exist since stories 7.2 and 7.3:** `Cmd+2` or `g p`, `Cmd+3` or `g s`. People can move issues in them, but only with a local test server (story 8.4). They show a Scrum board or a team-managed board with sprints (Rust's saved board state decides, never a type check in TSX). The code is in `ext/jira/src/agile/` (the rules, plus `assemble.rs` and `filters.rs`), `ext/jira/src/agile_view/` (what crosses to TSX) and `src/boards/`. **Gantt exists since stories 5.1 to
+5.3:** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
 projects. The last view is saved (`app.view`) and shown at the next start. The sidebar starts hidden in Gantt in a window narrower than 1100 points. The
 rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
 it with four views. The sidebar choice is saved for each view in `Storage`, as
 `sidebar.<view>`, and `sidebar.none` while there is no view. The app reads the choices
 of all views once at start. The sidebar does not show until its choice is known, so it
 never shows and then hides. A failed read, or one that takes over 300 ms, shows it, and a
-late result changes nothing. A toggle before then wins. The views
-themselves are not built yet. Story 7.1 saves the board data they need (Rust only, no screen). The user approved the [mockups](mockups/). They use
+late result changes nothing. A toggle before then wins. Story 7.1
+saves the board data that Planning and Sprint show. The user approved the [mockups](mockups/). They use
 made-up data and only show the look. They do not show exact behavior. If a
 mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
@@ -37,7 +37,7 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 ## Rail
 
 - The rail is 64 points wide. Each view has an icon and a label. Settings is at
-  the bottom (story 6.3, written, not run: `Cmd+,`, the palette, and the timeline's closed-issue
+  the bottom (story 6.3: `Cmd+,`, the palette, and the timeline's closed-issue
   notice open it). It has no sidebar and no details pane. Leave space at the top for the macOS window
   buttons.
 - Show a view only when it works. Its keys never change, so Gantt is always
@@ -55,10 +55,10 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 ## Planning and Sprint
 
-**Open changes (story 8, written, not run).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). An open move or rank is only words too (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. A card never moves to another lane or group for it: the lanes, limits, totals, counts, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
+**Open changes (story 8).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). An open move or rank is only words too (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. A card never moves to another lane or group for it: the lanes, limits, totals, counts, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
 
-These views are read-only at first and come after the first release. Story 8.4
-adds moving Planning rows (written, not run): `x` chooses the highlighted row, `Esc` clears the choice,
+With a real site, these views are read-only. With a local test server, story 8.4
+adds moving Planning rows: `x` chooses the highlighted row, `Esc` clears the choice,
 `Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
 card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result
 belongs to the board it was sent from: another board never shows it, and it stays until dismissed. While a
@@ -68,7 +68,7 @@ disabled; a failed read says why, and "Refresh this board" tries again.
 ### Jira data
 
 We checked Jira's public API spec on 2026-11-29 (`handover/session3/reference/jira-spec/boards-extract.json`),
-but not a live site. Story 7.1 (written, compiled, **not run**) built the client and the sync on it. The rules that it
+but not a live site. Story 7.1 built the client and the sync on it. The rules that it
 enforces are in [architecture.md](architecture.md#boards-and-sprints-story-71).
 
 | Data | Endpoint |
@@ -128,7 +128,7 @@ sent (paging follows `isLast`, then `total`).
   nearest parent at the epic level. If Jira does not provide levels, show the
   top-level parent instead.
 - People can filter by epic, label and assignee, using story 4.3's filter code (`ext/jira/src/views/filter.rs`,
-  see [architecture.md](architecture.md#sort-and-filter-story-43)). Planning will need its own epic kind. Not built yet.
+  see [architecture.md](architecture.md#sort-and-filter-story-43)). The epic is one of its kinds.
   With a filter on, totals show both the matching and full amounts.
 - Show sprint dates in this Mac's time zone. If a sprint has no dates, say so.
   Do not calculate days left without an end date.
@@ -182,7 +182,7 @@ sent (paging follows `isLast`, then `total`).
 Kanban boards in the first version of these views, creating or changing
 sprints, burndown charts, velocity, capacity planning and reports.
 
-### How Planning and Sprint work (stories 7.2 and 7.3, written, not run)
+### How Planning and Sprint work (stories 7.2 and 7.3)
 
 - **One board choice for both views.** A project (its key) and a board, remembered for each project (`boards.project`, `boards.board.<key>`). Choosing a board calls `setBoardWanted` (at most five synced boards; Rust's sentence says why a sixth is refused, and the board menu then lists the synced boards with "Stop syncing") and says so. It starts no issue sync: the schedule reads the board, or "Refresh this board" (`refreshBoard`, no key, in the palette and the header). The age of the data shows in the header. States, all with Rust's text: no project, no board, not supported, no permission, not available, never read, the first read running, the first read failed, no sprints (a team-managed board may have none), and a banner above saved data after a failed try. A failure never hides saved data, and a board that was never read never shows as an empty board.
 - **What crosses.** `preparePlanning` and `prepareSprint` read ONE board in ONE SQLite transaction in `blocking`, work everything out with `agile/*.rs`, keep the answer in memory (one for each view) and return a small read: states, groups or lanes, the epic list and the IDs of the items or cards (about 40 KB for a 2,000-issue backlog). Items, cards, keyboard steps, issue facts and filter choices come from that memory through sync calls (`planningItem`, `sprintCard`, `planningStep`, `sprintStep`, `planningFacts`, `sprintFacts`, `planningChoices`, `sprintChoices`). Scrolling asks nothing: a row that a `List` builds costs one lookup.
@@ -201,4 +201,4 @@ sprints, burndown charts, velocity, capacity planning and reports.
 | Sprints | None active, several active, future, closed, no dates, time zones |
 | Points | Each estimate type, missing values, filters, changed field |
 | Sync | Several pages, a failure on a later page, changed order, board-only issues, removal, old search results |
-| Speed | 5,000 issues, a 500-card sprint and a 2,000-issue backlog (counts only are tested in Rust, written, not run; timing waits for the end) |
+| Speed | 5,000 issues, a 500-card sprint and a 2,000-issue backlog (counts only are tested in Rust; timing waits for the end) |

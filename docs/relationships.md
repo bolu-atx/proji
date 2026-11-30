@@ -3,12 +3,11 @@
 Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
-**Status (stories 2.5 and 2.6 and 4.2, written and compiled, not yet run):** the tree and status layouts, counts, context
+**Status (stories 2.5 and 2.6 and 4.2):** the tree and status layouts, counts, context
 parents, "Parent not available" and loop warnings are built in `ext/jira/src/views/` and drawn by `src/issues/`.
-Blockers (story 4.5, written and compiled, not run: see [architecture.md](architecture.md#blocked-markers-and-the-blocked-filter-story-45)), filters and sorting (story 4.3) are. Story 2.3 reads parents, links, issue type levels and IDs from search results
+Blockers (story 4.5: see [architecture.md](architecture.md#blocked-markers-and-the-blocked-filter-story-45)), filters and sorting (story 4.3) are built too. Story 2.3 reads parents, links, issue type levels and IDs from search results
 into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
-issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`; written, not yet run). The tree and blockers
-are not built yet. The rules below that story 2.4 does not build are the target design.
+issues (`ext/jira/src/store/save.rs`, `sync/fetch.rs`).
 
 **What story 2.4 decided.**
 
@@ -63,7 +62,7 @@ and one issue can have many.
   from the other side.
 - We do not know whether a relationship change always updates the `updated`
   time of both issues. The full sync must correct anything a delta sync misses (tested in
-  `ext/jira/tests/sync_delta.rs`, written, not run).
+  `ext/jira/tests/sync_delta.rs`).
 - When a full sync removes an issue (story 3.3), a link stays while its other end is a saved
   issue, and `link_targets` keeps the removed issue's last key, title and status (unless a newer
   copy is there). A link goes if neither end is a saved issue.
@@ -123,13 +122,13 @@ their place.
   not in counts, the status layout or quick find.
 - Refresh context issues during a full sync. Remove one when no saved issue
   needs it. If a synced issue leaves the sync scope but is still needed as a
-  parent, change it to a context issue (story 3.3, written, not run). A delta sync refreshes
+  parent, change it to a context issue (story 3.3). A delta sync refreshes
   none and removes none: it looks up only parents that are new.
 - If Jira confirms that a parent is not available, show its children at the top
   level. Mark them "Parent not available". If a lookup fails for another
   reason, such as a timeout or rate limit, the whole sync fails and saves
   nothing.
-- **Board issues (story 7.1, written, not run).** An issue that a board needs and the sync does not own is not a
+- **Board issues (story 7.1).** An issue that a board needs and the sync does not own is not a
   context issue. It is a **board issue**, saved in `board_issues`, which no list, tree, count, status group, filter,
   quick find or timeline reads. `is_context` keeps its meaning, "only a parent". A board issue that is also needed as a
   parent shows as a context parent, as before: the sync saves it in `issues`, and the board copy goes at once. A
@@ -234,7 +233,7 @@ state. Check what NSH supports in story 1.1.
 ## Issue details
 
 Story 4.1 built the pane's properties, description and comments (see
-[architecture.md](architecture.md#issue-details-story-41)). Story 4.2 adds the sections below (written and compiled, **not run**).
+[architecture.md](architecture.md#issue-details-story-41)). Story 4.2 adds the sections below.
 They are NOT a field of `DetailsView`: `Session.readRelations(issueId)` (`ext/jira/src/relations.rs`, `relations/read.rs`)
 reads them from SQLite in one read transaction, with no network, so they show as soon as the saved issue does, also when its
 details were never fetched. The pane puts them as rows of its `List` between the properties and the description
@@ -297,7 +296,7 @@ between sprints, the backlog and board columns.
 | Sync | Parent and link changes in delta and full syncs. Full sync corrects missed changes. Failures change nothing |
 | Tree | Sorting, filters with parents, counts, saved open rows, selection after an update, hidden selection, switching layouts |
 | Blockers | Open, done, mixed, unknown, not saved locally |
-| Use | Keyboard, mouse, accessibility, offline, back and forward (`src/issues/relations.test.tsx`, `history.test.ts`, `relations-actions.test.ts`; end to end: scenario `relations`. Written, not run) |
+| Use | Keyboard, mouse, accessibility, offline, back and forward (`src/issues/relations.test.tsx`, `history.test.ts`, `relations-actions.test.ts`; end to end: scenario `relations`) |
 | Speed | A 5,000-issue tree with at least 4 levels, one parent with 500 children, and many links |
 
 Add these cases to the mock server's data. ghit's fixture has no parents or

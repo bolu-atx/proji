@@ -4,15 +4,14 @@ The timeline is a Gantt view of one project. It shows when epics, stories and
 subtasks are planned, and what blocks them. People can filter it by label or
 epic. It is read-only, uses saved data and works offline.
 
-**Status (stories 5.1 to 5.3, written and compiled, not run):** the timeline is built. `Cmd+4` or `g t` shows it in the rail's Gantt
+**Status (stories 5.1 to 5.3):** the timeline is built. `Cmd+4` or `g t` shows it in the rail's Gantt
 view: `ext/jira/src/timeline_view*` (the service over the rules, with Rust tests in `ext/jira/tests/timeline_view.rs` and
 `timeline_epics.rs`) and `src/timeline/` (the screen). How it works is in [architecture.md](architecture.md#the-project-timeline-stories-51-to-53). What
 the first version decided or left out is in "What stories 5.1 to 5.3 decided" below.
 
-**Earlier status:** story 2.3 reads `duedate` and the start date field and checks the field list
+**The dates:** story 2.3 reads `duedate` and the start date field and checks the field list
 (`ext/jira/src/{issue,fields,check}.rs`). Story 2.4 saves both dates as days with the ID of the
-field the start date came from (`store/save.rs`; written, not yet run). The timeline itself is not
-built yet. The rules below that story 2.4 does not build are the target design.
+field the start date came from (`store/save.rs`).
 
 **What story 2.4 decided about the start field.** Saved start dates carry their field ID. If the
 configured field changes (or is added or removed), the next sync is a full sync, and the old dates
@@ -42,7 +41,7 @@ dates are cleared.
 - Changing the start field needs a full sync. Until it succeeds, keep the old
   dates and say that they are old. Do not mix dates from two fields. Since story 3.3 the
   saved issues that the sync did not return are looked up by ID in the same lookup that decides
-  removals: one with an error keeps its row and loses its old date (written, not run).
+  removals: one with an error keeps its row and loses its old date.
 - Get both dates in every full and delta sync. Save them with the issue. If a
   date becomes empty in Jira, clear the saved date. A field that is missing from
   the response is unknown, not empty. See "What story 2.3 decided" below.
@@ -105,7 +104,7 @@ setting `closed_issue_days` (7 to 365). Older completed work is missing, so the
 timeline always shows a notice such as "Closed issues older than 90 days are not
 included", with the days of the setting (Rust: `closed_notice`, from the days that the
 engine last read). The notice has a "Change" link that opens Settings at that field
-(action `settings.closedIssues`; story 6.3, written, not run).
+(action `settings.closedIssues`; story 6.3).
 
 ## Layout
 
@@ -153,7 +152,7 @@ My project   Labels: backend   Epic: APP-100        Week [Month] Quarter
   Counts include only matches.
 - Use the filter code from story 4.3 (`ext/jira/src/views/filter.rs`: a pure module over plain data, with
   `FilterKind`, `Filters`, `Facts` and `matches`; choices and the chips are in `views/choices.rs`). Epics and blocked
-  state are new kinds: add a kind and its arms, the matching code stays. Not built yet. Search within long lists of labels and
+  state are kinds too, with the same matching code. Search within long lists of labels and
   epics. Remember the filters for each project. Show active filters above the
   timeline, with a button to clear them.
 - If nothing matches, say so and offer to clear the filters. If a chosen label
