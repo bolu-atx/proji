@@ -106,7 +106,7 @@ export function AppLayout(props: {
         </Text>
         <If when={props.accountName?.()}>
           {(name) => (
-            <View testID="title-account" role="group" accessibilityLabel={`Signed in as ${name()}`} class="max-w-64 min-w-0 flex-row items-center gap-2">
+            <View testID="title-account" accessible role="group" accessibilityLabel={`Signed in as ${name()}`} class="max-w-64 min-w-0 flex-row items-center gap-2">
               <Icon name="user" tone="muted" />
               <Text class="min-w-0 shrink truncate text-xs text-muted-foreground">{name()}</Text>
             </View>

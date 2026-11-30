@@ -151,7 +151,8 @@ test("at the limit of five boards, Rust's sentence shows and the menu offers a w
 
 test("Refresh this board is an action: the palette and the button call refreshBoard for the chosen board", async () => {
   const { app, stand } = await openPlanning();
-  await viaPalette(app, "Refresh this board");
+  await viaPalette(app, "Refresh this board"); // the palette runs it a frame after it closes
+  await app.waitUntil(() => stand.boards.calls.refresh.length > 0);
   expect(stand.boards.calls.refresh).toEqual([7]);
   await app.press("id:board-refresh");
   expect(stand.boards.calls.refresh).toEqual([7, 7]);
