@@ -2,6 +2,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { sampleWorld } from "../boards/stand-in";
 import { createStandInClient as createStandIn } from "./bridge-client";
 import { sampleStatus } from "./sample-data";
 import { openList } from "./test-driver";
@@ -47,8 +48,39 @@ test("a long name is cut off and stays inside the window", async () => {
   expect(account.x + account.width).toBeLessThanOrEqual(bar.x + bar.width);
 });
 
-test("with no account name, nothing shows in its place", async () => {
-  const { app } = await openList({ stand: createStandIn({ status: sampleStatus({ accountName: null }) }), storage: { "issues.view": "all" } });
-  await shows(app, "All projects");
-  expect(app.shows("id:title-account")).toBe(false);
+test("the name goes away when the status has no account name, and comes back", async () => {
+  const stand = createStandIn({ status: sampleStatus() });
+  const { app } = await openList({ stand, storage: { "issues.view": "all" } });
+  await app.waitFor("id:title-account"); // the status has arrived, so "not shown" below is not just "not yet"
+  await stand.setStatus(sampleStatus({ accountName: null }));
+  await app.waitUntil(() => !app.shows("id:title-account"));
+  await stand.setStatus(sampleStatus({ accountName: "Other Person" }));
+  await app.waitUntil(() => app.accessibility("id:title-account")?.label === "Signed in as Other Person");
+});
+
+test("Settings keeps the project of the view behind it", async () => {
+  const { app } = await openList({ stand: createStandIn(), storage: { "issues.view": "project:2" } });
+  await shows(app, "Operations");
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-screen");
+  expect(app.accessibility("id:title-project")?.name).toBe("Operations");
+});
+
+test("a long project name and a long account name stay apart in the smallest window", async () => {
+  const world = sampleWorld();
+  const long = "A name that goes on and on, far past the room that the title bar of any window has for it, and then some more";
+  world.projects = world.projects.map((project) => ({ ...project, name: long }));
+  const stand = createStandIn({ boards: { world }, status: sampleStatus({ accountName: `${long}.` }) });
+  const { app } = await openList({ stand, storage: { "boards.project": "APP", "boards.board.APP": "7" }, width: 1000, height: 640 });
+  await app.keyboard.press("mod+2");
+  await shows(app, long);
+  await app.waitFor("id:title-account");
+  const toggle = app.layout("id:sidebar-toggle")!;
+  const project = app.layout("id:title-project")!;
+  const account = app.layout("id:title-account")!;
+  const bar = app.layout("id:title-bar")!;
+  expect(project.width).toBeGreaterThan(100);
+  expect(project.x).toBeGreaterThanOrEqual(toggle.x + toggle.width);
+  expect(project.x + project.width).toBeLessThanOrEqual(account.x);
+  expect(account.x + account.width).toBeLessThanOrEqual(bar.x + bar.width);
 });
