@@ -57,7 +57,9 @@ Each action has:
   grants no `fs.read`.
 - An action can set `repeat` (only movement does), `overFocused` (its key beats a
   focused `Tree`), `forFocus` (a plain Space or Enter takes the key before a
-  focused control; off by default, so focused buttons keep these keys) and
+  focused control; off by default, so focused buttons keep these keys),
+  `when: "always"` (its key fires while a text input has the focus, even when the
+  input uses the keystroke itself; only for keystrokes that never type text) and
   `replacesGlobal`. `src/shortcuts/check.ts` checks the list, once for each context
   of an action.
 - `run(id)`, which the mouse and the palette use, runs an action only if it could
@@ -144,8 +146,9 @@ text editing shortcuts. Users cannot change shortcuts in the first release.
    ones.
 3. While the user types, single keys and sequences do not run. Use
    `when: "notEditing"`. `Cmd` shortcuts still run unless the text field needs
-   them. The search field and palette handle their own arrow keys, `Enter` and
-   `Esc`.
+   them; when it does (Cmd+Enter in a multiline field), the action sets
+   `when: "always"`. The search field and palette handle their own arrow keys,
+   `Enter` and `Esc`.
 4. `Esc` does one thing at a time: cancel the sequence, close the top layer,
    clear the search, then go back.
 5. Two actions cannot use the same keys in the same context. A single-key

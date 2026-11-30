@@ -37,6 +37,9 @@ test("Cmd+F is a global action named Find an issue, and the rest are dialog acti
   // Typing letters never runs one of them: none is a plain key.
   for (const action of rest) expect(action.keys[0]).toMatch(/^(mod|ctrl)\+/);
   expect(rest.map((action) => action.keys[0])).toEqual(["ctrl+n", "ctrl+p", "mod+enter", "mod+o", "mod+shift+c"]);
+  // "Search Jira" runs on Cmd+Enter while the search field has the focus: it fires while typing.
+  expect(rest.find((action) => action.id === "find.searchJira")?.when).toBe("always");
+  for (const action of rest.filter((action) => action.id !== "find.searchJira")) expect(action.when).toBeUndefined();
 });
 
 test("the list has no key problem with the app's other actions", () => {

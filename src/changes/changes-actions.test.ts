@@ -65,6 +65,8 @@ test("Cmd+Enter posts: a global action that the change layer allows, enabled onl
   const post = changeActions(controls).find((a) => a.id === "changes.post")!;
   expect(post.keys).toEqual(["mod+enter"]);
   expect(post.contexts).toEqual(["global"]);
+  // The key is pressed while the editor's text field has the focus: it fires while typing.
+  expect(post.when).toBe("always");
   const layer: Layer = { id: "changes", allow: ["changes.post"] };
   expect(canRunNow(post, "global", layer)).toBe(true);
   on.post = false;

@@ -35,6 +35,11 @@ export interface Action {
   readonly forFocus?: boolean;
   /** The key beats the keys of a focused component, such as the letters and arrows of a `Tree`. Default: no. */
   readonly overFocused?: boolean;
+  /** The key fires while a text input has the focus, even when the input uses the keystroke itself
+   * (a multiline field takes Cmd+Enter as a line break). Only for keystrokes that never type text
+   * (they hold `mod`, `ctrl` or `alt`): a plain key must never run while the person types. Default:
+   * no, so a binding stays out of the way of text. */
+  readonly when?: "always";
 }
 
 /** A layer, such as a dialog, that is open above the panes. It blocks every action except the

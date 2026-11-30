@@ -40,8 +40,10 @@ function Screen() {
     <View testID="root" class="flex-1 bg-background">
       <View class="h-9" />
       <OnboardingScreen onboarding={onboarding} />
+      {/* The outcome shows as a line of its own: a hidden view has no accessibility entry and is
+        not in the texts, so a test could not read it. This app is test-only. */}
+      <Text testID="outcome" class="px-4 py-2 text-xs text-muted-foreground">{outcome()}</Text>
       <View class="h-0 overflow-hidden">
-        <Text testID="outcome">{outcome()}</Text>
         <Text testID="record">{record()}</Text>
       </View>
     </View>

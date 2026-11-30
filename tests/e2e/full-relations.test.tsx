@@ -10,6 +10,9 @@ import { filterByLabel } from "./full-common";
 
 test("APP-52 shows its parent, child, blockers in the right order, and every other link in its own group", async () => {
   const app = await openAllIssues();
+  // The relations fill more than one window: make room so every group draws at once (the pane only
+  // builds the rows near the viewport).
+  await app.setViewport(1000, 2000);
   await app.waitFor("id:row:20001", { timeout: 120000 });
   // The label lj-rel is on 12 issues, among them the hub APP-52 under APP-2 under APP-1.
   await filterByLabel(app, "lj-rel", 12);
@@ -33,7 +36,9 @@ test("APP-52 shows its parent, child, blockers in the right order, and every oth
   expect(app.accessibility("id:rel:blocks:20053:state")?.name).toBe("Open");
 
   // Other links, grouped by Jira's name for the direction as seen from APP-52, in alphabetical order. The
-  // Relates link has the same words in both directions, so both entries are in one group.
+  // Relates link has the same words in both directions, so both entries are in one group. The last
+  // group draws only once the fresh details answered, so waiting for it waits for all of them.
+  await app.waitFor("id:rel:group:links:relates to", { timeout: 60000 });
   const groups = ["clones", "documents", "duplicates", "is duplicated by", "relates to"];
   for (const group of groups) expect(app.shows(`id:rel:group:links:${group}`)).toBe(true);
   const rows = groups.map((group) => y(`id:rel:group:links:${group}`));
@@ -59,6 +64,7 @@ test("a link to an issue that is not saved opens it with what the link says, loa
   await app.keyboard.press("mod+[");
   await app.waitUntil(() => title() === "Every kind of link", { timeout: 20000 });
   // The unknown blocker WEB-4 is not saved either, and its state stays unknown.
+  await app.waitFor("id:rel:blocked-by:40004", { timeout: 60000 });
   await app.press("id:rel:blocked-by:40004");
   await app.waitUntil(() => title() === "Parked upstream work", { timeout: 30000 });
   expect(showsText(app, "Not saved here")).toBe(true);

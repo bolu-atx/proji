@@ -1,6 +1,7 @@
 // The Settings actions for the one action list (story 6.3). No NSH calls: the state gives the functions, so a test
 // can check the list with stand-ins. Every action works from the keyboard, the mouse (a button runs it by
-// its ID) and the palette. Typing in a field never runs one: the keys have `mod` or are Esc.
+// its ID) and the palette. Typing letters in a field never runs one: the keys have `mod` or are Esc.
+// "Check the settings" runs on Cmd+Enter while a field has the focus (`when: "always"`).
 
 import type { Action } from "../shortcuts/action";
 import type { Settings } from "./settings-state";
@@ -60,6 +61,9 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       group: "Settings",
       keys: ["mod+enter"],
       contexts: inView,
+      // The key is pressed while a settings field has the focus. The field uses it, so the
+      // binding needs `when: "always"` to fire while typing (as the comment editor's Post does).
+      when: "always",
       enabled: () => settings.open() && settings.canEdit(),
       run: () => void settings.check(),
     },

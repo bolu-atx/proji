@@ -11,14 +11,15 @@ import { IconButton } from "../ui/icon-button";
 import { BoardMenu, ProjectMenu } from "./board-menus";
 import type { BoardChoice } from "./board-state";
 
-/** The top of Planning and Sprint: the two choices (project, board), the board's name and how old its data is (Rust's words), the
- * message about the last action, and the buttons that `extra` adds. "Refresh this board" is an action, so its tooltip shows its key. */
+/** The top of Planning and Sprint: the two choices (project, board), the board's name and how old its data is (Rust's words),
+ * and the buttons that `extra` adds. "Refresh this board" is an action, so its tooltip shows its key. The message about
+ * the last action is not here but on its own reserved row below (a `NoticeRow` in each main area): in a narrow window
+ * this bar squeezes a notice to nothing. */
 export function BoardBar(props: {
   choice: BoardChoice;
   shortcuts: Shortcuts;
   screen: () => BoardScreen | null;
   count: () => string;
-  notice: () => string | null;
   extra?: JSX.Element;
 }) {
   const { choice, shortcuts } = props;
@@ -37,9 +38,7 @@ export function BoardBar(props: {
       <Text testID="board-age" class="text-xs text-muted-foreground">
         {props.screen()?.ageText ?? ""}
       </Text>
-      <View testID="notice" role="group" accessibilityLabel={props.notice() ?? ""} accessibilityLiveRegion="polite" class="flex-1">
-        <If when={props.notice()}>{(text) => <Text class="truncate text-xs text-muted-foreground">{text()}</Text>}</If>
-      </View>
+      <View class="flex-1" />
       {props.extra}
       <IconButton
         testID="board-refresh"

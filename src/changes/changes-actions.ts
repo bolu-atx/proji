@@ -41,7 +41,10 @@ export function changeActions(changes: ChangeControls): Action[] {
     { id: "changes.comment", label: "Write a comment", group: "Changes", keys: ["c"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openComment() },
     // The list of open changes works from every view: an issue that is not on screen can be found from it.
     { id: "changes.list", label: "Show the open changes", group: "Changes", keys: [], contexts: ["global"], run: () => changes.openList() },
-    // Cmd+Enter posts. It works over the editor's text field (`overFocused`): a multi-line field keeps a plain Return.
+    // Cmd+Enter posts. It fires while the editor's text field has the focus (`when: "always"`):
+    // a multi-line field uses Cmd+Enter itself, so NSH's default binding stays out of the way while
+    // typing (`overFocused` alone only beats the keys of a focused component, not text editing).
+    // A plain Return still makes a line break.
     {
       id: "changes.post",
       label: "Post the comment",
@@ -49,6 +52,7 @@ export function changeActions(changes: ChangeControls): Action[] {
       keys: ["mod+enter"],
       contexts: ["global"],
       overFocused: true,
+      when: "always",
       enabled: () => changes.commentOpen() && changes.canPost(),
       run: () => changes.post(),
     },

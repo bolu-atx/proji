@@ -16,8 +16,10 @@ test("the find window searches Jira, loads a second page of an unsaved issue, an
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find-command", { timeout: 20000 });
   await app.type("label:Find an issue", "Rotate");
-  // Quick find: the one saved issue whose summary has the word, and the row that asks Jira.
-  await app.waitUntil(() => showsText(app, "Rotate keys"), { timeout: 20000 });
+  // Quick find: the one saved issue whose summary has the word, and the row that asks Jira. Wait
+  // for the row itself: "Rotate keys" alone is already in the unfiltered list, so waiting for it
+  // proves nothing arrived.
+  await app.waitFor('label:Search Jira for "Rotate"', { timeout: 20000 });
   expect(app.texts().join("\n")).not.toContain("Rotate the archive");
   expect(showsText(app, 'Search Jira for "Rotate"')).toBe(true);
 

@@ -20,8 +20,11 @@ test("the details of APP-2 show with both pages of comments, in Rust's words, an
   expect(app.shows("id:details:prop:priority")).toBe(true);
   expect(showsText(app, "High")).toBe(true);
   expect(showsText(app, "Sam Reporter")).toBe(true);
+  // The description is below the fold: the list builds only the rows near the viewport. Scroll it
+  // into view before reading it, then scroll on for the comments.
+  await app.scroll("id:details:list", 600);
+  await app.waitFor("id:details:description", { timeout: 20000 });
   expect(showsText(app, "Keep every issue under its own ID")).toBe(true);
-  // The comments are below the fold: the list builds only the rows near the viewport.
   await app.scroll("id:details:list", 4000);
   await app.waitFor("id:details:comment:5003", { timeout: 20000 });
   expect(app.texts()).toContain("3 comments");

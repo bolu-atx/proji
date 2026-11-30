@@ -29,7 +29,9 @@ test("the epic APP-3 has no dates: a bracket from its children, and one row for 
   await app.press("label:Epic");
   await app.waitFor("id:filter-choices");
   await app.type("id:filter-choices", "Keyboard");
-  // The epic and everything below it: APP-3 and its nine children, so 10 issues.
+  // The epic and everything below it: APP-3 and its nine children, so 10 issues. The choices arrive
+  // from Rust after the keystrokes settle: wait for the row before pressing it.
+  await app.waitFor("label:APP-3 Keyboard everywhere, 10 issues", { timeout: 30000 });
   await app.press("label:APP-3 Keyboard everywhere, 10 issues");
   await app.waitUntil(() => !app.shows("id:row:20002"), { timeout: 30000 });
   await app.keyboard.press("escape");
@@ -60,6 +62,8 @@ test("a child outside its parent's dates, an overdue issue and a blocker line wi
   await app.press("label:Label");
   await app.waitFor("id:filter-choices");
   await app.type("id:filter-choices", "lj-time");
+  // The choices arrive from Rust after the keystrokes settle: wait for the row before pressing it.
+  await app.waitFor("label:lj-time, 5 issues", { timeout: 30000 });
   await app.press("label:lj-time, 5 issues");
   await app.waitUntil(() => !app.shows("id:row:20003"), { timeout: 30000 });
   await app.keyboard.press("escape");

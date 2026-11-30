@@ -186,11 +186,11 @@ fn agile_failure_on_page_two_fails_the_whole_list() {
     let board_page = agile_page(vec![board(1, "scrum")], Some(false), Some(2));
     let sprint_page = agile_page(vec![sprint(1, "closed")], Some(false), Some(2));
     // A real 500 on the second page of each list: odd requests fail, even ones serve a page.
-    let pages = vec![board_page, sprint_page.clone(), sprint_page];
+    let pages = [board_page, sprint_page.clone(), sprint_page];
     let at = Arc::new(AtomicUsize::new(0));
     let server = Server::start(move |_| {
         let n = at.fetch_add(1, Ordering::SeqCst);
-        if n % 2 == 0 {
+        if n.is_multiple_of(2) {
             Reply::ok(&pages[n / 2])
         } else {
             Reply::json(500, "{}")
@@ -513,7 +513,7 @@ fn issue_failure_on_page_two_fails_each_list() {
     let at = Arc::new(AtomicUsize::new(0));
     let server = Server::start(move |_| {
         let n = at.fetch_add(1, Ordering::SeqCst);
-        if n % 2 == 0 {
+        if n.is_multiple_of(2) {
             Reply::ok(&first)
         } else {
             Reply::json(500, "{}")

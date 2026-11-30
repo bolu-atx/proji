@@ -3,6 +3,7 @@ import { Text, View } from "nsh";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
 import { Message } from "../issues/states";
+import { NoticeRow } from "../issues/view-header";
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
@@ -62,7 +63,6 @@ export function SprintMain(props: { sprint: Sprint; issues: Issues; shortcuts: S
         shortcuts={shortcuts}
         screen={() => read()?.screen ?? null}
         count={() => read()?.header?.title ?? ""}
-        notice={() => sprint.choice.notice() ?? props.issues.notice()}
         extra={
           <View role="group" accessibilityLabel="Filter" class="flex-row items-center gap-1">
             <ColumnMenu sprint={sprint} shortcuts={shortcuts} />
@@ -70,6 +70,7 @@ export function SprintMain(props: { sprint: Sprint; issues: Issues; shortcuts: S
           </View>
         }
       />
+      <NoticeRow notice={() => sprint.choice.notice() ?? props.issues.notice()} />
       <BoardBanner screen={() => read()?.screen ?? null} />
       <BoardChips host={sprint} shortcuts={shortcuts} />
       <If when={shows()}>

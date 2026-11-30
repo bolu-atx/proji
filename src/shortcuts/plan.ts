@@ -87,12 +87,17 @@ export function hints(actions: readonly Action[], context: Context, layer: Layer
 export function planBindings(actions: readonly Action[], context: Context, layer: Layer | null): Binding[] {
   const { low, high } = candidates(actions, context, layer);
   return [...entries([...low, ...high])].map(([keystroke, entry]) => {
+    // `when: "always"` fires while a text input has the focus, even when the input uses the
+    // keystroke itself (NSH's `When::Auto` stays out of the way of such keys). It is only honored
+    // for keystrokes that never type text: a plain key must never run while the person types.
+    const always = entry.single?.when === "always" && !typesText(keystroke);
     const options: KeyBindingOptions = {
       // A sequence starts with a plain key. A key that a focused `Tree` takes for typeahead must
       // still start it.
       overFocused: entry.single?.overFocused === true || entry.single === null,
       repeat: entry.single?.repeat === true,
-      ...(typesText(keystroke) ? { when: "notEditing" as const } : {}),
+      ...(always ? { when: "always" as const } : {}),
+      ...(!always && typesText(keystroke) ? { when: "notEditing" as const } : {}),
       // A focused control keeps its Space and Return unless the action asks for them.
       ...(entry.single?.forFocus === true ? { forFocus: true } : {}),
     };

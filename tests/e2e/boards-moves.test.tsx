@@ -25,9 +25,11 @@ test("a Planning rank move and a Sprint column move each go out once, and the no
   await app.press("id:card:9001");
   await app.keyboard.press("m");
   await app.waitFor("id:column-menu", { timeout: 20000 });
-  await app.press("id:choose-1"); // "In Progress"
+  // A ChoiceList row has no test ID: press it by its accessible name, as the change tests do.
+  // APP-1 is To Do: the next column is In Progress.
+  await app.press("label:Move to In Progress");
   await app.waitFor("id:column-list", { timeout: 20000 });
-  await app.press("id:choose-11"); // "Start progress": the one change that needs no fields
+  await app.press("label:Start progress"); // the one change that needs no fields
   await app.waitUntil(() => !app.shows("id:column-menu"), { timeout: 30000 });
   expectNoToken(app);
 });

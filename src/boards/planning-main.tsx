@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
+import { NoticeRow } from "../issues/view-header";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Icon } from "../ui/icon";
@@ -23,7 +24,6 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
         shortcuts={shortcuts}
         screen={() => read()?.screen ?? null}
         count={() => read()?.countText ?? ""}
-        notice={() => planning.choice.notice() ?? props.issues.notice()}
         extra={
           <View role="group" accessibilityLabel="Groups and filter" class="flex-row items-center gap-1">
             <IconButton testID="close-all" icon="chevrons-down-up" label={shortcuts.labelOf("list.closeAll")} keys={shortcuts.keyOf("list.closeAll")} disabled={planning.mode() !== "ready"} onPress={() => shortcuts.run("list.closeAll")} />
@@ -33,6 +33,7 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
           </View>
         }
       />
+      <NoticeRow notice={() => planning.choice.notice() ?? props.issues.notice()} />
       <BoardBanner screen={() => read()?.screen ?? null} />
       <ReadProblem planning={planning} shortcuts={shortcuts} />
       <MoveError planning={planning} />
