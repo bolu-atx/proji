@@ -2,6 +2,7 @@ import { Text, View } from "nsh";
 import { Command, type CommandRef } from "nsh/base";
 
 import { Icon } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** One row of a [`ChoiceList`]. `label` is what screen readers say (it does not say that the row is
  * checked: NSH adds that from `checked`). `text`, `detail` and `end` are what the row draws. */
@@ -46,7 +47,7 @@ export function ChoiceList(props: {
   return (
     <Command
       testID={props.testID}
-      ref={props.ref}
+      ref={forwardRef(props)}
       accessibilityLabel={props.label}
       searchAccessibilityLabel={props.placeholder ?? props.label}
       items={props.items.map((item) => ({ id: item.id, label: item.label, disabled: item.disabled === true, checked: item.checked }))}

@@ -6,6 +6,7 @@ import { keyDescription } from "../shortcuts/labels";
 import { ActionTooltip } from "./action-tooltip";
 import { FocusEnd } from "./focus-end";
 import { Icon, type IconName } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** One view of the app rail: an icon with its name under it. The current view has a filled
  * background, a bar at its left edge and a medium label, so color is not the only sign. Screen
@@ -23,7 +24,7 @@ export function RailItem(props: {
     <FocusEnd>
       <BaseButton
         testID={props.testID}
-        ref={props.ref}
+        ref={forwardRef(props)}
         accessibilityLabel={props.label}
         accessibilityHint={props.keys === undefined ? undefined : `Shortcut ${keyDescription(props.keys)}`}
         selected={props.selected}

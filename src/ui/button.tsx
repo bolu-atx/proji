@@ -6,6 +6,7 @@ import { keyDescription } from "../shortcuts/labels";
 import { ActionTooltip } from "./action-tooltip";
 import { FocusEnd } from "./focus-end";
 import { Icon, type IconName } from "./icon";
+import { forwardRef } from "./forward-ref";
 
 /** How a button looks. Use at most one `primary` in an area. */
 export type ButtonVariant = "primary" | "outline" | "ghost" | "destructive";
@@ -37,7 +38,7 @@ export function Button(props: {
     <FocusEnd>
       <BaseButton
         testID={props.testID}
-        ref={props.ref}
+        ref={forwardRef(props)}
         disabled={props.disabled}
         onPress={props.onPress}
         accessibilityHint={props.keys === undefined ? undefined : `Shortcut ${keyDescription(props.keys)}`}
