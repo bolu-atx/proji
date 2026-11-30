@@ -15,6 +15,8 @@ import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters
 import { unknownResult } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
+import { createDisplay } from "../fields/display-state";
+import { columnsWidth, fitting } from "../fields/fields";
 import { createDetails } from "../issues/details-state";
 import type { DetailsRow } from "../issues/details-host";
 import type { Issues } from "../issues/issues-state";
@@ -525,7 +527,18 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       return open.planningChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: [] } : choice.layer()));
+  // The fields that a row shows (story 7.4), kept for each board.
+  const display = createDisplay({
+    shown: () => saved().planningFields,
+    keep: (next) => {
+      const id = untracked(board);
+      if (id !== null) choice.patch(id, { planningFields: next }, "planningFields");
+    },
+    ready: () => board() !== null,
+    focusList: () => focus.main(),
+  });
+  const columns = computed(() => fitting(display.shown(), listWidth()));
+  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: [] } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
@@ -745,8 +758,11 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     canRefresh: () => targetId() !== null,
     refreshTarget,
     selectIfShown,
-    /** The epic column shows only if there is room for the titles too, like the labels in Issues. */
-    epicsShown: computed(() => listWidth() >= LABELS_MIN_WIDTH),
+    display,
+    /** The chosen columns that a row is wide enough for. */
+    columns,
+    /** The epic column shows only if there is room for the titles too, after the columns that a person chose. */
+    epicsShown: computed(() => listWidth() - columnsWidth(columns()) >= LABELS_MIN_WIDTH),
     setListWidth: (width: number) => listWidth.set(width),
     /** The window carries a selection from another view: it is selected when the first read arrives, if Planning shows it. */
     preselect(issue: string) {

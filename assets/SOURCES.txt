@@ -57,3 +57,6 @@ a9f1a6166c479cd3e546625b09686a7e97322c850a9b146f270f912e886c395c, 9b964be491a821
 
 Added for the title bar, from the same Lucide 1.84.0 archive (zip SHA-256 checked, as above): user.svg
 (SHA-256: eae3b3b2400031ddd5ec869327d127a96014e5f63aa6e06658dd5d4e90661aa8).
+
+Added with the Display menu (story 7.4), from the same Lucide 1.84.0 archive (zip SHA-256 checked before use):
+sliders-horizontal.svg (SHA-256: e43a00e5eb684e6cbb61083bed2528d7a3fa5f265693eb2b5f314cd432aa65f4).

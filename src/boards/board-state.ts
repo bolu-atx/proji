@@ -13,6 +13,7 @@ import type { BoardPicker, Filters } from "jira";
 import type { Issues } from "../issues/issues-state";
 import { createReader } from "../issues/read-loop";
 import type { Layer } from "../shortcuts/action";
+import { saveShown } from "../fields/fields";
 import { defaults, loadSaved, saveBoard, saveClosed, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
 
 const NOTICE_MS = 6000;
@@ -56,13 +57,15 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
   });
   const choicesOf = (id: number | null): BoardChoices => (id === null ? defaults() : (byBoard()[id] ?? defaults()));
 
-  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick") {
+  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick" | "planningFields" | "sprintFields") {
     const now = untracked(() => choicesOf(id));
     const merged = { ...now, ...next };
     byBoard.update((all) => ({ ...all, [id]: merged }));
     if (persist === "closed") saveClosed(id, merged.closed);
     else if (persist === "planningFilters") savePlanningFilters(id, merged.planningFilters);
     else if (persist === "sprintFilters") saveSprintFilters(id, merged.sprintFilters);
+    else if (persist === "planningFields") saveShown("planning", id, merged.planningFields);
+    else if (persist === "sprintFields") saveShown("sprint", id, merged.sprintFields);
     else savePick(id, merged.pick);
   }
 

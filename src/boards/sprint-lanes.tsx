@@ -2,13 +2,14 @@
 // and one `List` of card IDs. Card heights are fixed, so the lane knows where a card is and scrolls to it natively. A lane scrolls up and
 // down by itself. The board scrolls sideways by a swipe or Shift and the wheel. Nothing scrolls while the user scrolls.
 
-import { cleanup, List, type ListRef, Scroll, Text, View } from "nsh";
+import { cleanup, computed, effect, List, type ListRef, Scroll, Text, untracked, View } from "nsh";
 import type { ViewRef } from "nsh/types";
 import type { BoardLane } from "jira";
 
+import { afterFrame } from "../issues/scroll-track";
 import { Icon } from "../ui/icon";
 import { revealItem } from "./reveal";
-import { CARD_H, LANE_GAP, LANE_HEAD_H, LANE_W } from "./sizes";
+import { cardHeight, LANE_GAP, LANE_HEAD_H, LANE_W } from "./sizes";
 import { SprintCard } from "./sprint-card";
 import type { Sprint } from "./sprint-state";
 
@@ -58,7 +59,7 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
         class="flex-1 px-2"
         each={props.lane().cards}
         keyExtractor={(id) => id}
-        estimatedItemSize={CARD_H}
+        estimatedItemSize={cardHeight(props.sprint.display.shown())}
         onScroll={track.userScroll.onScroll}
         onScrollDragStart={track.userScroll.onScrollDragStart}
         onScrollDragEnd={track.userScroll.onScrollDragEnd}
@@ -83,13 +84,30 @@ export function SprintLanes(props: { sprint: Sprint }) {
     if (view === undefined && list === undefined) places.delete(lane);
     else places.set(lane, { view, list, viewport });
   }
+  const height = computed(() => cardHeight(sprint.display.shown()));
   // The selected card stays visible: the lane comes into view sideways, and the card the shortest way up or down.
   sprint.scroll.reveal = (lane, place) => {
     const found = places.get(lane);
     if (found === undefined || sprint.scroll.userScrolling()) return;
     found.view?.reveal({ horizontal: "nearest", animated: false });
-    void revealItem(found.list, sprint.scroll.trackOf(lane), place, CARD_H, found.viewport);
+    void revealItem(found.list, sprint.scroll.trackOf(lane), place, untracked(height), found.viewport);
   };
+  // Taller or lower cards move the cards below: the selected one is shown again when the lists have their new heights. The scroll events
+  // that the new heights make are the app's own, not the user's (`scroll-track.ts`).
+  let before = untracked(height);
+  effect(() => {
+    const now = height();
+    if (now === before) return;
+    before = now;
+    untracked(() => {
+      if (sprint.scroll.userScrolling()) return;
+      const done = sprint.scroll.ownScroll();
+      void afterFrame()
+        .then(() => sprint.revealSelected())
+        .then(afterFrame)
+        .then(done);
+    });
+  });
   cleanup(() => {
     sprint.scroll.reveal = () => {};
   });

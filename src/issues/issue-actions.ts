@@ -4,6 +4,7 @@
 
 import type { SortKey } from "jira";
 
+import type { Field } from "../fields/fields";
 import type { Action } from "../shortcuts/action";
 
 /** What the actions do. `issues-state.ts` makes the real ones. */
@@ -28,6 +29,10 @@ export interface IssueControls {
   reverseSort(): void;
   /** Opens the filter menu. */
   openFilter(): void;
+  /** Opens the menu of the shown fields (story 7.4). */
+  openDisplay(): void;
+  toggleField(field: Field): void;
+  canDisplay(): boolean;
   /** Removes every filter of the view. */
   clearFilters(): void;
   /** Whether a filter is on. */
@@ -85,6 +90,11 @@ export function issueActions(issues: IssueControls): Action[] {
     // Sort and filter (story 4.3). `f` is free: `s`, `a` and `c` stay for the write features.
     { id: "list.filter", label: "Filter issues", group: "Issues", keys: ["f"], contexts: ["list", "timeline", "planning", "sprint"], run: () => issues.openFilter() },
     { id: "list.filter.clear", label: "Clear filters", group: "Issues", keys: [], contexts: ["list", "timeline", "planning", "sprint"], enabled: () => issues.hasFilters(), run: () => issues.clearFilters() },
+    // The shown fields (story 7.4).
+    { id: "list.display", label: "Choose the shown fields", group: "Issues", keys: ["d"], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.openDisplay() },
+    { id: "list.show.assignee", label: "Show or hide the assignee", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("assignee") },
+    { id: "list.show.due", label: "Show or hide the due date", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("due") },
+    { id: "list.show.labels", label: "Show or hide the labels", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("labels") },
     { id: "list.sort.updated", label: "Sort by updated", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("updated") },
     { id: "list.sort.created", label: "Sort by created", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("created") },
     { id: "list.sort.priority", label: "Sort by priority", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("priority") },

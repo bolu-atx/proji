@@ -65,3 +65,18 @@ test("m opens the move menu in Planning: Return chooses", async () => {
   await gone(window, "move-menu");
   expect(window.shows("id:move-menu")).toBe(false);
 });
+
+test("d opens the Display menu: Return chooses, and the focus comes back to the list after Escape", async () => {
+  const window = await start();
+  await window.keyboard.press("d");
+  await window.waitFor("id:display-menu", { timeout: 10000 });
+  await window.keyboard.press("enter"); // the first field, the assignee
+  await window.waitFor("id:assignee:143", { timeout: 10000 });
+  await window.keyboard.press("down");
+  await window.keyboard.press("enter"); // the due date
+  await window.waitFor("id:due:143", { timeout: 10000 });
+  await window.keyboard.press("escape");
+  await gone(window, "display-menu");
+  await window.keyboard.press("d"); // the list has the keys again
+  await window.waitFor("id:display-menu", { timeout: 10000 });
+});

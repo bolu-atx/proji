@@ -7,6 +7,7 @@ import { Image, Text, View } from "nsh";
 import type { ViewRow } from "jira";
 
 import chevron from "../../assets/icons/chevron-right.svg";
+import { spokenName } from "../fields/fields";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
 import { TextTooltip } from "../ui/text-tooltip";
@@ -69,7 +70,7 @@ function IssueRow(props: RowProps) {
     <View
       testID={`row:${props.row().id}`}
       role="treeitem"
-      accessibilityLabel={props.row().name}
+      accessibilityLabel={spokenName(props.row().name, props.issues.display.shown(), { assignee: props.row().assigneeSpoken, due: props.row().dueSpoken })}
       accessibilityLevel={props.row().level}
       accessibilityState={{ selected: selected(), expanded: props.row().canOpen ? props.row().open : undefined }}
       class="flex-row items-center gap-2 px-4"
@@ -107,14 +108,23 @@ function IssueRow(props: RowProps) {
           </View>
         )}
       </If>
-      <If when={props.issues.labelsShown()}>
+      <If when={props.issues.columns().labels}>
         <View class="shrink-0 flex-row items-center gap-1">
           <Each of={props.row().labels} key={(label) => label}>
             {(label) => <Label text={label()} />}
           </Each>
+          <If when={props.row().labelsNote !== ""}>
+            <Text testID={`labels-note:${props.row().id}`} class="text-[11px] text-muted-foreground">{props.row().labelsNote}</Text>
+          </If>
         </View>
       </If>
       <Markers row={props.row} />
+      <If when={props.issues.columns().assignee}>
+        <Text testID={`assignee:${props.row().id}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
+      </If>
+      <If when={props.issues.columns().due}>
+        <Text testID={`due:${props.row().id}`} class="w-28 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground">{props.row().dueColumn}</Text>
+      </If>
       <Text class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
     </View>
   );

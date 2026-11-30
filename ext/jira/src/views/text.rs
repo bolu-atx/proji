@@ -163,6 +163,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         labels_note: labels_note.to_owned(),
         assignee_text: shown.assignee,
         assignee_spoken: shown.assignee_spoken,
+        due_column: shown.due_column,
         due_spoken: shown.due_spoken,
         date_text: date(node.created.as_deref(), ctx),
         updated_text: date(node.updated.as_deref(), ctx),
@@ -181,35 +182,49 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
     }
 }
 
+/// The assignee column of a row whose assignee is not known.
+const ASSIGNEE_UNKNOWN: &str = "Assignee unknown";
+
 /// The assignee and due date of a row, as the columns draw them and as they are said.
 struct Fields {
     assignee: String,
     assignee_spoken: String,
     due: String,
+    due_column: String,
     due_spoken: String,
 }
 
 fn fields(node: &Node, ctx: &Ctx) -> Fields {
     let (assignee, assignee_spoken) = match (&node.assignee_name, &node.assignee_id) {
-        _ if node.unknown & unknown::ASSIGNEE != 0 => {
-            ("Unknown".to_owned(), "Assignee not known.".to_owned())
-        }
+        _ if node.unknown & unknown::ASSIGNEE != 0 => (
+            ASSIGNEE_UNKNOWN.to_owned(),
+            "Assignee not known.".to_owned(),
+        ),
         (Some(name), _) => (name.clone(), format!("Assignee: {name}.")),
-        (None, Some(_)) => ("Unknown".to_owned(), "Assignee not known.".to_owned()),
+        (None, Some(_)) => (
+            ASSIGNEE_UNKNOWN.to_owned(),
+            "Assignee not known.".to_owned(),
+        ),
         (None, None) => ("Unassigned".to_owned(), "Unassigned.".to_owned()),
     };
     let day = date(node.due.as_deref(), ctx);
-    let (due, due_spoken) = if !day.is_empty() {
-        (day.clone(), format!("Due {day}."))
+    let (due, due_column, due_spoken) = if !day.is_empty() {
+        let column = format!("Due {day}");
+        (day, column.clone(), format!("{column}."))
     } else if node.due.is_some() || node.unknown & unknown::DUE != 0 {
-        ("Unknown".to_owned(), "Due date not known.".to_owned())
+        (
+            "Unknown".to_owned(),
+            "Due unknown".to_owned(),
+            "Due date not known.".to_owned(),
+        )
     } else {
-        (String::new(), "No due date.".to_owned())
+        (String::new(), String::new(), "No due date.".to_owned())
     };
     Fields {
         assignee,
         assignee_spoken,
         due,
+        due_column,
         due_spoken,
     }
 }

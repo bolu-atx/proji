@@ -13,6 +13,7 @@ import type { BoardCard, BoardStepRequest, BoardStepResult, ChoiceList, FilterKi
 import { sentence } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
+import { createDisplay } from "../fields/display-state";
 import { createDetails } from "../issues/details-state";
 import type { DetailsRow } from "../issues/details-host";
 import type { Issues } from "../issues/issues-state";
@@ -50,6 +51,12 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   const scroll = {
     trackOf,
     userScrolling: () => [...tracks.values()].some((track) => track.userScrolling()),
+    /** Opens a window in which the scroll events of every lane are the app's own. The function that comes back closes it. */
+    ownScroll(): () => void {
+      const open = [...tracks.values()];
+      open.forEach((track) => track.ownScroll(true));
+      return () => open.forEach((track) => track.ownScroll(false));
+    },
     /** The board registers how it shows a card (lane number and place). */
     reveal: (_lane: number, _place: number): void => {},
   };
@@ -233,6 +240,13 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     return true;
   }
 
+  /** Brings the selected card into view. */
+  function revealSelected() {
+    const lane = untracked(selectedLane);
+    const place = untracked(selectedIndex);
+    if (lane !== null && place !== null) scroll.reveal(lane, place);
+  }
+
   // ---- the sprint and the filters -----------------------------------------------------------------
 
   function chooseSprint(id: number, active: boolean) {
@@ -296,7 +310,17 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       return open.sprintChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: [] } : choice.layer()));
+  // The fields that a card shows (story 7.4), kept for each board.
+  const display = createDisplay({
+    shown: () => saved().sprintFields,
+    keep: (next) => {
+      const id = untracked(board);
+      if (id !== null) choice.patch(id, { sprintFields: next }, "sprintFields");
+    },
+    ready: () => board() !== null,
+    focusList: () => focus.main(),
+  });
+  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: [] } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
@@ -370,6 +394,8 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
 
   return {
     controls,
+    display,
+    revealSelected,
     filter: { controls: filterControls, filterOpen: filterOpen as () => boolean, active: () => hasFilters(filters()), filters: filters as () => Filters, layer },
     filterInfo: () => read()?.filters,
     read: read as () => SprintRead | null,

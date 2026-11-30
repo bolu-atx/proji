@@ -24,17 +24,18 @@ export function BoardBar(props: {
 }) {
   const { choice, shortcuts } = props;
   const width = signal(0);
-  /** With little room, the age goes on a second line, under the name. It never goes away: it says when the data is old. */
+  /** With little room, the age goes on a second line, under the name, and the parts of the bar have less space between and beside them, so
+   * that the buttons leave enough room for the texts. The age never goes away: it says when the data is old. */
   const narrow = () => width() > 0 && width() < LABELS_MIN_WIDTH; // 0: not measured yet
   return (
     <View
       testID="view-header"
-      class="shrink-0 flex-row items-center border-b border-border px-4"
-      classList={{ "gap-3": !narrow(), "gap-1": narrow() }}
+      class="shrink-0 flex-row items-center border-b border-border"
+      classList={{ "gap-3 px-4": !narrow(), "gap-0 px-2": narrow() }}
       style={{ height: VIEW_HEADER_H }}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
-      <View role="group" accessibilityLabel="Project and board" class="flex-row items-center gap-1">
+      <View role="group" accessibilityLabel="Project and board" class="flex-row items-center" classList={{ "gap-1": !narrow(), "gap-0": narrow() }}>
         <ProjectMenu choice={choice} shortcuts={shortcuts} />
         <BoardMenu choice={choice} shortcuts={shortcuts} />
       </View>

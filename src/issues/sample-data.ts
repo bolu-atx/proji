@@ -115,6 +115,9 @@ export const SAMPLES: readonly Sample[] = BASE.map((sample) => ({ ...sample, ...
 
 const MONTH = "Nov";
 const dateText = (day: number) => `${MONTH} ${day}`;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** `2026-12-09` as `Dec 9`, with its year if that is not 2026, as Rust writes a day. */
+const dayText = (day: string) => `${MONTHS[Number(day.slice(5, 7)) - 1]} ${Number(day.slice(8))}${day.startsWith("2026") ? "" : `, ${day.slice(0, 4)}`}`;
 const kindOf = (category: string) => (category === "new" ? "todo" : category === "indeterminate" ? "progress" : category === "done" ? "done" : "unknown");
 const inView = (sample: Sample, view: string) =>
   !sample.context && (view === "mine" ? sample.mine === true : view === "all" ? true : view === `project:${sample.project}`);
@@ -141,7 +144,8 @@ function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>):
     labelsNote: "",
     assigneeText: sample.assignee?.name ?? "Unassigned",
     assigneeSpoken: sample.assignee === undefined ? "Unassigned." : `Assignee: ${sample.assignee.name}.`,
-    dueSpoken: "No due date.",
+    dueColumn: sample.due === undefined ? "" : `Due ${dayText(sample.due)}`,
+    dueSpoken: sample.due === undefined ? "No due date." : `Due ${dayText(sample.due)}.`,
     labelsText: (sample.labels ?? []).join(", "),
     dateText: dateText(sample.day),
     updatedText: dateText(sample.day),
@@ -227,7 +231,7 @@ function statusRows(samples: readonly Sample[], query: ViewQuery, marks: Map<str
     const first = members[0]!;
     const open = !closed.has(id);
     rows.push({
-      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", assigneeText: "", assigneeSpoken: "", dueSpoken: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
+      ...base(first, { id, kind: "group", canOpen: true, open, key: "", title: first.status, dateText: "", updatedText: "", labels: [], labelsText: "", assigneeText: "", assigneeSpoken: "", dueColumn: "", dueSpoken: "", blocked: null, blockedUnknown: null, blocking: null }, marks),
       firstChild: open ? first.id : null,
       countText: String(members.length),
       name: `${first.status}, ${members.length} issues, ${open ? "expanded" : "collapsed"}`,

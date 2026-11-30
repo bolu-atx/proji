@@ -22,6 +22,9 @@ const controls: IssueControls = {
   sortBy: (key) => calls.push(`sort:${key}`),
   reverseSort: () => calls.push("reverse"),
   openFilter: () => calls.push("filter"),
+  openDisplay: () => calls.push("display"),
+  toggleField: (field) => calls.push(`field:${field}`),
+  canDisplay: () => true,
   clearFilters: () => calls.push("clear"),
   hasFilters: () => true,
   syncNow: () => calls.push("sync"),
@@ -65,6 +68,10 @@ test("every action the story names exists, with the keys, contexts and key repea
     expect(keys(id)).toEqual([]);
     expect(list.get(id)?.contexts).toEqual(id === "list.filter.clear" ? ["list", "timeline", "planning", "sprint"] : ["list"]);
   }
+  // Story 7.4: "Display" has `d`. The three fields have no keys. The timeline has no choice.
+  expect(keys("list.display")).toEqual(["d"]);
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) expect(list.get(id)?.contexts).toEqual(["list", "planning", "sprint"]);
+  for (const id of ["list.show.assignee", "list.show.due", "list.show.labels"]) expect(keys(id)).toEqual([]);
   expect(list.get("list.sort.updated")?.label).toBe("Sort by updated");
   expect(list.get("list.sort.reverse")?.label).toBe("Reverse the sort order");
   expect(list.get("list.filter.clear")?.label).toBe("Clear filters");
@@ -84,7 +91,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "back",
   ]);
 });
 
@@ -116,4 +123,12 @@ test("Enter opens the details from the list, and Esc goes back from the details"
   expect(list.get("details.open")).toMatchObject({ keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint"], label: "Open issue details" });
   expect(list.get("details.back")).toMatchObject({ keys: ["escape"], contexts: ["details", "timeline", "planning", "sprint"] });
   expect(list.get("details.open")?.forFocus).toBeUndefined();
+});
+
+test("the display actions run their controls, and are off when there is nothing to choose for", () => {
+  calls.length = 0;
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) issueActions(controls).find((a) => a.id === id)!.run();
+  expect(calls).toEqual(["display", "field:assignee", "field:due", "field:labels"]);
+  const off = issueActions({ ...controls, canDisplay: () => false });
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) expect(off.find((a) => a.id === id)!.enabled!()).toBe(false);
 });

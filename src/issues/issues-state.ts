@@ -18,13 +18,14 @@ import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
 import type { SettingsSession } from "../settings/controls";
 import { DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, loadChoices, NO_FILTERS, saveClosed, saveLayout, saveView } from "./choices";
+import { createDisplay } from "../fields/display-state";
+import { DEFAULT_SHOWN, fitting, saveShown, type Shown } from "../fields/fields";
 import { createDetails, type DetailsSession } from "./details-state";
 import { createListFilter } from "./list-filter-state";
 import { createShown, type RelationsSession } from "./relations-state";
 import { createReader } from "./read-loop";
 import { createScrollHooks } from "./scroll-hooks";
 import { createScrollTrack } from "./scroll-track";
-import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
 export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession, SettingsSession, ChangesSession {
@@ -213,6 +214,19 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     focusList: () => focus.main(),
   });
 
+  // The fields that each view shows (story 7.4), and the menu that changes them.
+  const fields = signal<Record<string, Shown>>({});
+  const display = createDisplay({
+    shown: () => fields()[view()] ?? DEFAULT_SHOWN.issues,
+    keep: (next) => {
+      const here = untracked(view);
+      fields.update((all) => ({ ...all, [here]: next }));
+      saveShown("issues", here, next);
+    },
+    ready: () => true,
+    focusList: () => focus.main(),
+  });
+
   function say(text: string | null) {
     clearTimeout(noticeTimer);
     notice.set(text);
@@ -268,6 +282,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       layouts.set(choices.layouts);
       closedByView.set(choices.closed);
       listFilter.load({ sorts: choices.sorts, filters: choices.filters });
+      fields.set(choices.fields);
     });
     // Listen before the first read, so that no change is missed.
     stops.push(
@@ -635,7 +650,9 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     view: view as () => string,
     readError: readError as () => string | null,
     notice: notice as () => string | null,
-    labelsShown: computed(() => width() >= LABELS_MIN_WIDTH),
+    display,
+    /** The chosen columns that the list is wide enough for. */
+    columns: computed(() => fitting(display.shown(), width())),
     /** The place of a row among the rows on screen. */
     indexOf: (id: string) => untracked(index).get(id),
     select,

@@ -130,10 +130,12 @@ pub struct ViewRow {
     pub labels: Vec<String>,
     /// Said in place of the labels, or after them, when they are not all known, else empty.
     pub labels_note: String,
-    /// The assignee column: a name, `Unassigned` or `Unknown`. Empty for a group.
+    /// The assignee column: a name, `Unassigned` or `Assignee unknown`. Empty for a group.
     pub assignee_text: String,
     /// The assignee for screen readers. The screen adds it to `name` when the column is chosen.
     pub assignee_spoken: String,
+    /// The due date column: `Due Nov 28` or `Due unknown`. Empty if there is none, and for a group.
+    pub due_column: String,
     /// The due date for screen readers. Added to `name` when the column is chosen.
     pub due_spoken: String,
     /// All labels as one text, for the details.

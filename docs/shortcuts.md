@@ -126,6 +126,8 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go back, go forward | `Cmd+[` / `Cmd+]` | Global. Disabled with no step. macOS apps use these for back and forward; the list and details use neither |
 | Open the parent, the first child, the first open blocker | none | List, details, relationships. Each is disabled if Rust has no such issue |
 | Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
+| Choose the shown fields (story 7.4) | `d` | List, Planning, Sprint. Opens the "Display" menu. `Return` checks or unchecks a field, and the menu stays open. `Esc` closes it |
+| Show or hide the assignee, the due date, the labels | No key | List, Planning, Sprint (palette and the menu) |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |
@@ -288,7 +290,7 @@ row, so a second `Return` would otherwise choose another change (`second-return.
 **Focus in a list with no search field.** `ChoiceList` gives such a list the focus itself when `autoFocus` is set,
 one frame after it appears: NSH's `Command` only focuses a search field, and in a real window a dialog or popup takes
 the focus on its first frame. Without this, the arrows and `Return` do nothing in the status, column, move, board,
-project and filter menus. Headless tests cannot see the frame: run `native/menu-keyboard.test.tsx` after a change
+project, filter and Display menus. Headless tests cannot see the frame: run `native/menu-keyboard.test.tsx` after a change
 to a menu's focus. No person has checked it by hand.
 
 ## The layer of the sort and filter menus (story 4.3)
@@ -297,7 +299,8 @@ The menus are NSH `Popover`s, and NSH popups do not block `keymap.bind` (see abo
 (`{ id: "list-menu", allow: [...] }`) while a menu is open, and `AppLayout` takes it as its `layer` prop. The palette and the
 help come before it, so `Cmd+K` does nothing while a menu is open. The layer removes the
 app's bindings, so typing `j`, `g` or `f` in the search field types text and runs nothing. The sort actions and "Clear filters"
-are on the allow list, so the menu rows run them through `shortcuts.run`. `Esc` is the popup's: `closeOnEscape` is off and
+are on the allow list, so the menu rows run them through `shortcuts.run`. The "Display" menu makes the same kind of layer
+(`fields/display-state.ts`), which allows the three "Show or hide" actions. `Esc` is the popup's: `closeOnEscape` is off and
 `filter-menu.tsx` closes one thing at a time. Whether one Escape can reach both the search field and the popover is not known: `filter-menu.tsx` counts one key press once.
 
 ## Hints

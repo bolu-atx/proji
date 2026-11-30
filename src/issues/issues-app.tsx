@@ -257,7 +257,12 @@ export function IssuesApp(props: {
       await within(issues.session()?.close() ?? Promise.resolve(), QUIT_CLOSE_MS);
     }),
   );
+  /** The shown fields of the view on screen. The timeline has no choice. */
+  const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
   const controls: IssueControls = {
+    openDisplay: () => display()?.openMenu(),
+    toggleField: (field) => display()?.toggle(field),
+    canDisplay: () => display()?.ready() === true,
     move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step), () => planning.controls.move(step), () => sprint.controls.move(step)),
     toggle: () => pick(issues.controls.toggle, timeline.controls.toggle, planning.controls.toggle, none),
     right: () => pick(issues.controls.right, timeline.controls.right, planning.controls.right, sprint.controls.right),
@@ -402,7 +407,7 @@ export function IssuesApp(props: {
       projectName={projectName}
       accountName={() => issues.status()?.accountName ?? null}
       actions={actions}
-      layer={() => changes.layer() ?? pick(() => issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}

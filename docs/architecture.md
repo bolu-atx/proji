@@ -150,7 +150,7 @@ since migration 2 the end time of the last FULL sync and the project keys of tha
 target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
 sync is kept in memory only: it writes nothing to the file.
 
-**Fields that are not known (story 7.4, the Rust half; the screens do not offer the fields yet).** Migration 6 adds
+**Fields that are not known (story 7.4; the screens are in `src/fields/`).** Migration 6 adds
 `unknown_fields` to `issues` and `board_issues`: bits for the assignee, the labels and the due date that Jira's reply
 did not give (`issue::unknown`). Not known is never "none". The migration clears the scope of the last full sync, so
 the next sync is a full one. Until then an empty field of an older saved row is not known. Rust writes the words

@@ -1,5 +1,6 @@
 import { Text, View } from "nsh";
 
+import { DisplayMenu } from "../fields/display-menu";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
 import { Message } from "../issues/states";
@@ -66,6 +67,7 @@ export function SprintMain(props: { sprint: Sprint; issues: Issues; shortcuts: S
         extra={
           <View role="group" accessibilityLabel="Filter" class="flex-row items-center gap-1">
             <ColumnMenu sprint={sprint} shortcuts={shortcuts} />
+            <DisplayMenu display={sprint.display} shortcuts={shortcuts} note="Kept for this board. All cards have the same height." />
             <FilterMenu issues={sprint} shortcuts={shortcuts} />
           </View>
         }

@@ -17,6 +17,7 @@ import chevronRight from "../../assets/icons/chevron-right.svg";
 import arrowUpDown from "../../assets/icons/arrow-up-down.svg";
 import list from "../../assets/icons/list.svg";
 import listFilter from "../../assets/icons/list-filter.svg";
+import slidersHorizontal from "../../assets/icons/sliders-horizontal.svg";
 import x from "../../assets/icons/x.svg";
 import zoomIn from "../../assets/icons/zoom-in.svg";
 import zoomOut from "../../assets/icons/zoom-out.svg";
@@ -64,6 +65,8 @@ const ICONS = {
   // Sort and filter (story 4.3): the two header menus, and the remove button of a filter chip.
   "arrow-up-down": arrowUpDown,
   "list-filter": listFilter,
+  // Shown fields (story 7.4).
+  "sliders-horizontal": slidersHorizontal,
   x,
   "triangle-alert": triangleAlert,
   // The project timeline: zoom, issues without dates, blockers, late, dates outside the range, a narrower column.

@@ -15,7 +15,7 @@ pub struct BoardFields {
     pub assignee: String,
     /// The assignee for screen readers.
     pub assignee_spoken: String,
-    /// The due date, `Due unknown`, or empty if there is none.
+    /// The due date as `Due Nov 28`, `Due unknown`, or empty if there is none.
     pub due: String,
     /// The due date for screen readers.
     pub due_spoken: String,
@@ -32,8 +32,8 @@ pub(crate) fn of(issue: &AgileIssue, year: i32) -> BoardFields {
     let assignee_spoken = format!("Assignee: {assignee}.");
     let (due, due_spoken) = match issue.due {
         Some(day) => {
-            let day = date_text(day, year);
-            (day.clone(), format!("Due {day}."))
+            let due = format!("Due {}", date_text(day, year));
+            (due.clone(), format!("{due}."))
         }
         None if issue.due_known => (String::new(), "No due date.".to_owned()),
         None => ("Due unknown".to_owned(), "Due date not known.".to_owned()),
@@ -96,7 +96,8 @@ mod tests {
         one.labels = vec!["a".to_owned(), "b".to_owned()];
         one.labels_note = Some("pending".to_owned());
         let shown = of(&one, 2026);
-        assert_eq!(shown.due, "Mar 4, 2025");
+        assert_eq!(shown.due, "Due Mar 4, 2025");
+        assert_eq!(shown.due_spoken, "Due Mar 4, 2025.");
         assert_eq!(shown.labels, "a, b (pending)");
         assert_eq!(shown.labels_spoken, "Labels: a, b. pending.");
         one.labels.clear();

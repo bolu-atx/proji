@@ -243,7 +243,7 @@ test("in the smallest window every row shows its title, and every button of the 
   const title = app.layout("id:title:sprint:1/1");
   expect(title?.width ?? 0).toBeGreaterThan(100);
   expect(app.layout("id:estimate:sprint:1/4")!.x + app.layout("id:estimate:sprint:1/4")!.width).toBeLessThanOrEqual(right);
-  for (const id of ["close-all", "open-all", "move-button", "filter-button", "board-refresh"]) {
+  for (const id of ["close-all", "open-all", "move-button", "display-button", "filter-button", "board-refresh"]) {
     const button = app.layout(`id:${id}`)!;
     expect(button.width).toBeGreaterThan(20);
     expect(button.x + button.width).toBeLessThanOrEqual(right);
@@ -262,7 +262,7 @@ test("in the smallest window the bar still says how old its data is, and shows t
     expect(text.y).toBeGreaterThanOrEqual(bar.y);
     expect(text.y + text.height).toBeLessThanOrEqual(bar.y + bar.height);
   }
-  expect(app.layout("id:board-age")!.width).toBeGreaterThan(100); // "Saved data from 10:00"
+  expect(app.layout("id:board-age")!.width).toBeGreaterThanOrEqual(134); // "Saved data from 10:00", whole
   const refresh = app.layout("id:board-refresh")!;
   const pane = app.layout("id:pane:main")!;
   expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
