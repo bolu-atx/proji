@@ -173,7 +173,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     },
     saveDraft(issueId, text, editNo) {
       calls.push({ name: "saveDraft", issueId, length: text.length, editNo });
-      if (script.saveDraft !== undefined) return Promise.resolve(script.saveDraft(issueId, text.length, editNo));
+      if (script.saveDraft !== undefined) {
+        // A scripted answer that says "saved" is a draft that Rust keeps: a later read finds it. A lower number never replaces a higher one.
+        return Promise.resolve(script.saveDraft(issueId, text.length, editNo)).then((saved) => {
+          const kept = drafts.get(issueId);
+          if (saved.saved && (kept === undefined || kept.editNo <= editNo)) drafts.set(issueId, { text, editNo });
+          return saved;
+        });
+      }
       const kept = drafts.get(issueId);
       // Rust: a lower edit number never replaces a higher one.
       if (kept !== undefined && editNo < kept.editNo) return Promise.resolve({ issueId, saved: false, editNo: kept.editNo, stale: true, tooLong: false, text: "A newer edit is saved already." });
@@ -188,7 +195,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     },
     postComment(issueId, acceptUnchecked, acceptRepost) {
       calls.push({ name: "postComment", issueId, acceptUnchecked, acceptRepost });
-      if (script.postComment !== undefined) return Promise.resolve(script.postComment(issueId, acceptUnchecked, acceptRepost));
+      if (script.postComment !== undefined) {
+        // Rust deletes the draft in the commit that saves `Done`, only if its edit number is the posted one (docs/architecture.md, outbox rules).
+        const posted = drafts.get(issueId)?.editNo;
+        return Promise.resolve(script.postComment(issueId, acceptUnchecked, acceptRepost)).then((got) => {
+          if (got.kind === "done" && posted !== undefined && drafts.get(issueId)?.editNo === posted) drafts.delete(issueId);
+          return got;
+        });
+      }
       // Rust deletes a draft that was posted: its edit numbers then start again at 0.
       drafts.delete(issueId);
       return Promise.resolve(answer(issueId, "done", "The comment was posted", "Nothing more to do."));
@@ -214,6 +228,8 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     names: () => calls.map((call) => call.name),
     /** The draft that Rust would keep for an issue. */
     draft: (issueId: string) => drafts.get(issueId),
+    /** Every draft's text by issue ID (a test only: the calls never keep a text). */
+    allDrafts: () => Object.fromEntries([...drafts].map(([id, kept]) => [id, kept.text])),
     /** Puts a draft where `readDraft` finds it. */
     setDraft: (issueId: string, text: string, editNo: number) => void drafts.set(issueId, { text, editNo }),
     /** The open changes `readChanges` answers with. */

@@ -5,6 +5,7 @@
 // Commands use app.host.send → host.on (receiving events needs no host capability). Replies use
 // open's Clipboard.write stand-in. Only JSON crosses; no session methods leave the app.
 
+import type { ChangeInfo } from "jira";
 import type { App } from "nsh/test";
 
 import type { BridgeCommand, BridgeData, BridgeMessage, BridgeOp, BridgeScript, BridgeSnapshot, BridgeTarget } from "./bridge-protocol";
@@ -20,7 +21,7 @@ const EMPTY: BridgeSnapshot = {
   timeline: { calls: { prepare: 0, frame: 0, move: 0, step: 0 }, frames: [] },
   find: { calls: { finds: [], starts: [], mores: [], rechecks: [], cancels: 0 } },
   settings: { calls: [], connected: true },
-  changes: { calls: [] },
+  changes: { calls: [], listeners: 0, drafts: {} },
 };
 
 /** A stand-in that lives in the app, driven from the test. `openList` attaches it to the open app. */
@@ -100,6 +101,16 @@ export class StandInClient {
   /** Answers a held call (oldest by default); an index can settle a newer answer first. */
   release(target: BridgeTarget, value?: unknown, index = 0) {
     return this.send({ op: "release", target, value, index });
+  }
+
+  /** Replaces the open changes that `readChanges` answers with. */
+  openChanges(changes: ChangeInfo[]) {
+    return this.send({ op: "openChanges", changes });
+  }
+
+  /** Rejects a held call (oldest by default) with `message`. */
+  fail(target: BridgeTarget, message: string, index = 0) {
+    return this.send({ op: "release", target, index, reject: message });
   }
 
   /** The open changes changed: listeners hear a new revision. */

@@ -2,7 +2,7 @@
 // support only. Plain JSON data both ways, so nothing in it is a function that would be lost when
 // it crosses NSH's host channel. `App.tsx` never imports this file.
 
-import type { Attention, ChoicesQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
+import type { Attention, ChangeInfo, ChangesAvailable, ChoicesQuery, DetailsView, FrameRequest, StartResult, SyncStatus, ViewQuery } from "jira";
 
 import type { ChangesCall } from "../changes/stand-in";
 import type { Sample } from "./sample-data";
@@ -16,12 +16,17 @@ export interface BridgeData {
   staleText?: string | null;
   started?: StartResult;
   details?: Record<string, DetailsView>;
+  /** What `changesAvailable` answers (a real site says no). */
+  changes?: { available?: ChangesAvailable };
   /** Named method behaviour needed before the first render. */
   scripts?: Partial<Record<BridgeTarget, BridgeScript>>;
 }
 
 /** The option functions of `StandInOptions` that a test can script instead of sending code. */
 export type BridgeTarget =
+  | "find"
+  | "readDraft"
+  | "closeUnclearChange"
   | "read"
   | "readChoices"
   | "startSync"
@@ -35,20 +40,24 @@ export type BridgeTarget =
 
 /** A named behaviour, with its data. The app side runs it; no code crosses. */
 export type BridgeScript =
-  /** The call waits: the test settles it with `release`. */
-  | { kind: "hold" }
+  /** The call waits: the test settles it with `release` (for `find`, a release with no value gives the stand-in's own answer to that text). */
+  | { kind: "hold"; /** Holds only the calls whose first argument has these fields (`{ view: "all" }`); the others run as they do without a script. */ match?: Record<string, string> }
   /** The call rejects with `message`. */
   | { kind: "fail"; message?: string }
   /** The call answers `value` instead of the saved data. */
-  | { kind: "answer"; value: unknown };
+  | { kind: "answer"; value: unknown }
+  /** `read` only: the saved answer, without the rows with these IDs (a list that cannot show an issue). */
+  | { kind: "without"; ids: string[] };
 
 /** What a test asks the app-side stand-in to do, after the first plain data. */
 export type BridgeOp =
   | { op: "change"; samples: Sample[]; revision?: number }
   | { op: "status"; status: SyncStatus }
   | { op: "script"; target: BridgeTarget; script: BridgeScript | null }
-  | { op: "release"; target: BridgeTarget; value?: unknown; index: number }
-  | { op: "fireChanges" };
+  | { op: "release"; target: BridgeTarget; value?: unknown; index: number; /** Rejects the held call with this message instead. */ reject?: string }
+  | { op: "fireChanges" }
+  /** Replaces the open changes that `readChanges` answers with. */
+  | { op: "openChanges"; changes: ChangeInfo[] };
 
 /** One command: its `seq` comes back in `stand.done`, so a test knows the app handled it. */
 export type BridgeCommand = { seq: number } & BridgeOp;
@@ -64,7 +73,8 @@ export interface BridgeSnapshot {
   timeline: { calls: { prepare: number; frame: number; move: number; step: number }; frames: FrameRequest[] };
   find: { calls: ReturnType<typeof createFindStandIn>["calls"] };
   settings: { calls: string[]; connected: boolean };
-  changes: { calls: ChangesCall[] };
+  /** `listeners`: how many `onChanges` listeners are on (Rust keeps one). `drafts`: the saved comment drafts by issue ID, as Rust would keep them. */
+  changes: { calls: ChangesCall[]; listeners: number; drafts: Record<string, string> };
 }
 
 /** The name the app posts a snapshot with. */
