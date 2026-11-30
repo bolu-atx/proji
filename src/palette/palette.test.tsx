@@ -77,7 +77,9 @@ test("changing a key in the list changes the palette, the help and the tooltips"
   expect(app.texts()).toContain("⇧⌘1");
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:help-command"));
-  // The same key, from the action list, in a tooltip: the rail item's.
+  // The same key, from the action list, in a tooltip: the rail item's. NSH shows no keyboard tooltip after a dialog
+  // closed until the mouse was used and then a key (docs/nsh.md, "Tooltips after a dialog"), so the mouse moves first.
+  await app.hover("id:rail:issues");
   for (let i = 0; i < 8 && !app.shows("id:rail:issues:tooltip"); i++) await app.keyboard.press("tab");
   await app.waitFor("id:rail:issues:tooltip");
   expect(app.texts()).toContain("⇧⌘1");

@@ -282,6 +282,21 @@ Read in the source and compiled. **None of it has been run.**
   heredoc. Do not write `\u2028` or similar in a regular expression through a command. Compare character codes instead
   (`src/ui/safe-link.ts`).
 
+## Windows and dialogs (found in the final test pass)
+
+- **Closing a window runs no cleanup.** When the person closes a `<Window>`, NSH 0.7.2 does not run the cleanups
+  of its content, and that content's effects still run. A small headless app showed it. A real window has not been
+  tried. On macOS, the app keeps running, and the Dock icon only sends `Application.on("reopen")`. So
+  `src/start/app-window.tsx` controls the window: see its first comment before you change it or add a window.
+- **Tooltips after a dialog.** After a dialog closes, a keyboard focus shows no tooltip until the person uses the
+  mouse and then a key. `restoring_modal_focus` (`nsh-core` `core/classes.rs`) ends only when the input changes
+  between mouse and keys, because `EngineControl::set_input_modality` (`nsh-engine` `lib.rs`) drops a value that is
+  the same as the last one. macOS uses the same call. Nothing in our code can end it.
+- **Never write `ref={props.x}`** for an optional ref. If the caller leaves it out, NSH writes the node into `props`.
+  That can throw (`src/ui/forward-ref.ts`), or keep a closed component and its keys alive
+  (`src/palette/command-dialog.tsx`).
+- `app.shows()` is also true for a list row that was made but is out of view. Use `app.layout(...)?.clipped`.
+
 ## Before you finish
 
 Name these in your report:

@@ -107,7 +107,7 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
     },
     {
       id: "settings.confirmDisconnect",
-      label: "Confirm: disconnect and remove the saved issues",
+      label: "Confirm the disconnect and remove the saved issues",
       group: "Settings",
       keys: [],
       contexts: inView,

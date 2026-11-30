@@ -316,3 +316,27 @@ test("the token is never on screen or in storage, and it goes only to the onboar
   await app.waitFor("id:list");
   expect(everything(app)).not.toContain(FAKE_TOKEN);
 });
+
+test("closing the window closes its session, and the Dock icon opens one new window that waits for that close", async () => {
+  const { app, log, client } = await launch({ stands: [{ holdClose: true }, {}, {}], wait: "id:list" } as never);
+  await app.waitFor("id:list");
+  for (let round = 0; round < 2; round++) {
+    const opens = count(log, "library.open");
+    await app.window("main").pressClose();
+    await app.waitUntil(() => log.includes(`close#${round}`));
+    await app.reopen();
+    if (round === 0) {
+      await app.wait(300);
+      expect(count(log, "library.open")).toBe(opens); // the first session has not finished closing
+      await client.settle("close");
+    }
+    await app.waitFor("id:list");
+    await app.wait(300);
+    expect(count(log, "library.open")).toBe(opens + 1); // one new session for each opening, never one for each old window
+  }
+  const before = count(log, "library.open");
+  await app.reopen(); // the window is open: nothing new opens
+  await app.wait(300);
+  expect(count(log, "library.open")).toBe(before);
+  expect(log.filter((entry) => entry.startsWith("startSyncing#"))).toEqual(["startSyncing#0", "startSyncing#1", "startSyncing#2"]);
+});
