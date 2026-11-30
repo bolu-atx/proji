@@ -82,6 +82,7 @@ fn query(view: &str, layout: Layout) -> ViewQuery {
     ViewQuery {
         view: view.to_owned(),
         layout,
+        group: jira::views::groups::GroupBy::Status,
         closed: Vec::new(),
         sort: jira::views::sort::SortKey::Created,
         reverse: false,

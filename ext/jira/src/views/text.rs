@@ -146,6 +146,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
     let shown = fields(node, ctx);
     ViewRow {
         id: node.id.clone(),
+        issue_id: node.id.clone(),
         kind: RowKind::Issue,
         level: 1,
         indent: 0,
@@ -156,6 +157,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         first_child: None,
         key: node.key.clone(),
         title: node.summary.clone(),
+        icon: true,
         status_kind: status_kind(node.status_category.as_deref()),
         status_name: status,
         labels: node.labels.iter().take(2).cloned().collect(),

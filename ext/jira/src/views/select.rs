@@ -2,8 +2,18 @@
 
 use crate::views::ViewRow;
 
-/// The selected row if it shows. Else `anchor` (the parent or group that hides it). Else the row
-/// in the same place as before, or the last one. With no place: the first row that is not dimmed. Else nothing.
+/// The issue of a row ID: the part after the group for a row of the label grouping
+/// (`<group>/<issue>`), else the ID itself.
+pub fn issue_of(row: &str) -> &str {
+    match row.rsplit_once('/') {
+        Some((group, issue)) if group.starts_with("group:label:") => issue,
+        _ => row,
+    }
+}
+
+/// The selected row if it shows. Else `anchor` (the parent or group that hides it). Else the first
+/// row of the same issue (the grouping or the layout changed). Else the row in the same place as
+/// before, or the last one. With no place: the first row that is not dimmed. Else nothing.
 pub fn pick(
     rows: &[ViewRow],
     selected: Option<&str>,
@@ -16,6 +26,11 @@ pub fn pick(
     }
     if let Some(id) = anchor.filter(|id| shows(id)) {
         return Some(id.to_owned());
+    }
+    if let Some(issue) = selected.map(issue_of)
+        && let Some(row) = rows.iter().find(|row| row.issue_id == issue)
+    {
+        return Some(row.id.clone());
     }
     let last = rows.len().checked_sub(1)?;
     let at = match index {

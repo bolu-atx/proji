@@ -29,6 +29,10 @@ pub struct Node {
     pub labels: Vec<String>,
     /// The assignee's account ID.
     pub assignee_id: Option<String>,
+    /// The reporter's account ID.
+    pub reporter_id: Option<String>,
+    /// The reporter's display name.
+    pub reporter_name: Option<String>,
     /// UTC `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: Option<String>,
     /// UTC `YYYY-MM-DDTHH:MM:SSZ`.
@@ -111,7 +115,7 @@ SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i
        EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
        i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context,
        i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions,
-       i.start_date, i.type_level, i.unknown_fields
+       i.start_date, i.type_level, i.unknown_fields, i.reporter_account_id, i.reporter_name
 FROM issues i LEFT JOIN priorities pr ON pr.id = i.priority_id";
 
 /// The fix versions as saved: a JSON array of `{"id","name"}`. NULL or text that cannot be read is
@@ -218,6 +222,8 @@ pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
                 start: row.get(20)?,
                 type_level: row.get(21)?,
                 unknown: row.get(22)?,
+                reporter_id: row.get(23)?,
+                reporter_name: row.get(24)?,
                 pending: None,
             })
         })?

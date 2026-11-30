@@ -274,6 +274,7 @@ fn a_filter_type_that_a_view_does_not_offer_never_filters_there() {
         &jira::views::ViewQuery {
             view: "project:1".to_owned(),
             layout: jira::views::Layout::Tree,
+            group: jira::views::groups::GroupBy::Status,
             closed: Vec::new(),
             sort: jira::views::sort::SortKey::Created,
             reverse: false,

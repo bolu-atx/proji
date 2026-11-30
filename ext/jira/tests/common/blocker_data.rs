@@ -143,6 +143,7 @@ pub fn query(layout: Layout) -> ViewQuery {
     ViewQuery {
         view: "all".to_owned(),
         layout,
+        group: jira::views::groups::GroupBy::Status,
         closed: Vec::new(),
         sort: SortKey::Created,
         reverse: false,
