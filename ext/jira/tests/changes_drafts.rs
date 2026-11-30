@@ -134,7 +134,7 @@ fn the_same_draft_can_be_posted_again_only_after_the_warning() {
         AnswerKind::Unclear
     );
     let blocked = block_on(engine.post_comment("10".to_owned(), false, false));
-    assert_eq!(blocked.kind, AnswerKind::NotSent);
+    assert_eq!(blocked.kind, AnswerKind::NeedsConfirmation);
     assert_eq!(wire.write_count(), 1);
     let again = block_on(engine.post_comment("10".to_owned(), false, true));
     assert_eq!(again.kind, AnswerKind::Done);

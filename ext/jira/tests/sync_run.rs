@@ -139,6 +139,10 @@ fn the_start_time_is_taken_before_the_first_request() {
         save_hook: None,
         ..Default::default()
     });
+    // Opening reads the clock once (the outbox recovery stamps its time). Count only the sync's
+    // readings, so the first one is the start time.
+    calls.store(0, Ordering::SeqCst);
+    *first_seen.lock().unwrap() = None;
     sync(&opened.engine);
     assert_eq!(
         *first_seen.lock().unwrap(),
@@ -168,11 +172,13 @@ fn changes_during_paging_give_one_row_for_each_id() {
         let done = Arc::new(AtomicBool::new(false));
         s.after_page = Some(Arc::new(move |state, _, _| {
             if !done.swap(true, Ordering::SeqCst) {
-                // An older issue appears after page 1: every later issue moves one place, so the
-                // last issue of page 1 comes again on page 2.
-                let mut older = FakeIssue::new("99", "APP-99", "APP");
-                older.created = days_ago(300);
-                state.issues.push(older);
+                // A new issue appears after page 1, slotting in between two issues that are
+                // already read: every later issue moves one place, but the offset pages still
+                // cover them all once. (An issue older than page 1 would sit before the pages
+                // and no later page could contain it.)
+                let mut middle = FakeIssue::new("99", "APP-99", "APP");
+                middle.created = days_ago(200) + 11 * 60 + 30;
+                state.issues.push(middle);
             }
         }));
     });
@@ -462,7 +468,7 @@ fn reading_a_project_for_longer_than_the_margin_fails_and_saves_nothing() {
 // ---- what the status says ---------------------------------------------------------------------
 
 #[test]
-fn a_sync_counts_only_its_own_projects_and_issues_and_keeps_old_project_rows() {
+fn a_sync_counts_only_its_own_projects_and_issues_and_forgets_a_project_that_left_the_settings() {
     let w = fake_world(&[("1", "APP"), ("2", "OPS")], &["APP", "OPS"], None);
     w.fake.with(|s| {
         s.issues.extend(many("APP", 1, 5));
@@ -496,7 +502,7 @@ fn a_sync_counts_only_its_own_projects_and_issues_and_keeps_old_project_rows() {
         .store()
         .read(|tx| Ok(tx.query_row("SELECT count(*) FROM projects", [], |r| r.get(0))?))
         .unwrap();
-    assert_eq!(rows, 2, "the project rows are not deleted");
+    assert_eq!(rows, 1, "a project that left the settings is forgotten");
 }
 
 #[test]
