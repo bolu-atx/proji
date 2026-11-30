@@ -83,10 +83,12 @@ function Issue(props: Props & { row: () => BoardRow }) {
         <Icon name="circle-question-mark" tone="muted" />
       </If>
       <Text class="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
-      <Text class="flex-1 truncate text-[13px] text-foreground">{props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`}</Text>
+      <Text testID={`title:${props.id()}`} class="flex-1 truncate text-[13px] text-foreground">{props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`}</Text>
       <Markers row={props.row} fixedSlot={false} />
-      <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
-      <Text testID={`estimate:${props.id()}`} class="w-28 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().points ?? ""}</Text>
+      <If when={props.planning.epicsShown()}>
+        <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
+      </If>
+      <Text testID={`estimate:${props.id()}`} classList={{ "w-28": props.planning.epicsShown() }} class="shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().points ?? ""}</Text>
     </View>
   );
 }

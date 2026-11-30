@@ -29,16 +29,15 @@ export function BoardBar(props: {
         <ProjectMenu choice={choice} shortcuts={shortcuts} />
         <BoardMenu choice={choice} shortcuts={shortcuts} />
       </View>
-      <Text testID="view-title" role="header" accessibilityLevel={1} class="text-[13px] font-medium text-foreground">
+      <Text testID="view-title" role="header" accessibilityLevel={1} class="shrink truncate text-[13px] font-medium text-foreground">
         {props.screen()?.name ?? ""}
       </Text>
-      <Text testID="view-count" class="text-xs tabular-nums text-muted-foreground">
+      <Text testID="view-count" class="shrink truncate text-xs tabular-nums text-muted-foreground">
         {props.count()}
       </Text>
-      <Text testID="board-age" class="text-xs text-muted-foreground">
+      <Text testID="board-age" class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {props.screen()?.ageText ?? ""}
       </Text>
-      <View class="flex-1" />
       {props.extra}
       <IconButton
         testID="board-refresh"

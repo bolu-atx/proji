@@ -325,3 +325,15 @@ test("after the find window closed, Esc works in the view behind it", async () =
   await app.keyboard.press("escape"); // back to the list
   await app.waitUntil(() => !app.shows("id:hint:details.back"));
 });
+
+test("every result starts at the same place at the left of the window", async () => {
+  const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": "tree" } });
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find-command");
+  await app.type("label:Find an issue", "retry");
+  await app.waitUntil(() => app.texts().includes("APP-171"));
+  const box = app.layout("id:find-command")!;
+  const starts = ["APP-151", "APP-170", "APP-171"].map((key) => Math.round(app.layout(`id:find-command >> text:${key}`)!.x));
+  expect(new Set(starts).size).toBe(1);
+  expect(starts[0]! - box.x).toBeLessThan(60);
+});

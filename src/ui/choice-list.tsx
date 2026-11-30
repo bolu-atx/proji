@@ -79,8 +79,8 @@ export function ChoiceList(props: {
             </View>
           </If>
           <Text class="flex-1 truncate text-[13px] text-foreground">{find(entry.id)?.text ?? entry.label}</Text>
-          <If when={find(entry.id)?.detail}>{(detail) => <Text class="text-xs text-muted-foreground">{detail()}</Text>}</If>
-          <If when={find(entry.id)?.end}>{(end) => <Text class="text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
+          <If when={find(entry.id)?.detail}>{(detail) => <Text class="shrink truncate text-xs text-muted-foreground">{detail()}</Text>}</If>
+          <If when={find(entry.id)?.end}>{(end) => <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
         </View>
       )}
       onSelect={(event) => props.onSelect(event.id)}

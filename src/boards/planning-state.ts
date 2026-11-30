@@ -24,6 +24,7 @@ import { createScrollHooks } from "../issues/scroll-hooks";
 import { createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
+import { LABELS_MIN_WIDTH } from "../issues/sizes";
 import { addMoveResult, canClearMoveResult, isUnclear } from "./move-result";
 
 /** A move inside the rows' own group. */
@@ -51,6 +52,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
    * each issue's words, until the person dismisses them. A `done` answer clears that board's entry,
    * unless an older banner is still about an unclear change, and only says its summary. A board
    * switch keeps it (the newest one for each board), and it shows only on its own board. */
+  const listWidth = signal(0);
   const moveResults = signal<Record<number, readonly MoveAnswer[]>>({});
   /** One press sends at most one request: while a move runs, no second one starts. A signal, so
    * that every enabled check, button and palette row follows it (the keyboard, the mouse and the
@@ -742,6 +744,9 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     canRefresh: () => targetId() !== null,
     refreshTarget,
     selectIfShown,
+    /** The epic column shows only if there is room for the titles too, like the labels in Issues. */
+    epicsShown: computed(() => listWidth() >= LABELS_MIN_WIDTH),
+    setListWidth: (width: number) => listWidth.set(width),
     /** The window carries a selection from another view: it is selected when the first read arrives, if Planning shows it. */
     preselect(issue: string) {
       if (untracked(read) === null) wanted = issue;

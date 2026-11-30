@@ -453,3 +453,16 @@ test("the screen works in both themes, with the same text and the theme's colors
     expect(app.viewStyle("id:onboarding-screen")?.backgroundColor).not.toBeNull();
   }
 });
+
+test("an error on a field is in view, with the main button, also in the smallest window", async () => {
+  for (const [width, height] of [[1000, 640], [1280, 800]] as const) {
+    const app = await launch({ connect: "unauthorized" }, { width, height });
+    await toConfirm(app);
+    await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-token-error");
+    await app.wait(200);
+    expect(app.layout("id:onboarding-token-error")?.clipped).toBe(false);
+    expect(app.layout("id:onboarding-token")?.clipped).toBe(false);
+    expect(app.layout("id:onboarding-next")?.clipped).toBe(false);
+  }
+});

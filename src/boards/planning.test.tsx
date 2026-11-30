@@ -234,3 +234,19 @@ test("a found issue that the board does not have opens in the Issues list", asyn
   await app.waitUntil(() => !app.shows("id:row:sprint:1"));
   expect(app.storage()["app.view"]).toContain("issues");
 });
+
+test("in the smallest window every row shows its title, and every button of the bar is inside the pane", async () => {
+  const { app } = await openPlanning({ width: 1000, height: 640 });
+  const pane = app.layout("id:pane:main")!;
+  const right = pane.x + pane.width;
+  const title = app.layout("id:title:sprint:1/1");
+  expect(title?.width ?? 0).toBeGreaterThan(100);
+  expect(app.layout("id:estimate:sprint:1/4")!.x + app.layout("id:estimate:sprint:1/4")!.width).toBeLessThanOrEqual(right);
+  for (const id of ["close-all", "open-all", "move-button", "filter-button", "board-refresh"]) {
+    const button = app.layout(`id:${id}`)!;
+    expect(button.width).toBeGreaterThan(20);
+    expect(button.x + button.width).toBeLessThanOrEqual(right);
+  }
+  const wide = await openPlanning();
+  expect(wide.app.texts()).toContain("Faster sync"); // the epic column shows in a wide pane
+});

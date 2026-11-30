@@ -71,6 +71,7 @@ export function PlanList(props: { planning: Planning }) {
       onScrollEnd={track.userScroll.onScrollEnd}
       onLayout={({ bounds }) => {
         viewport = bounds.size.height;
+        planning.setListWidth(bounds.size.width);
       }}
     >
       {(id) => <PlanItemView id={id} planning={planning} />}
