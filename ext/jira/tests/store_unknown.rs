@@ -3,7 +3,7 @@
 
 mod common;
 
-use jira::issue::unknown::{ASSIGNEE, DUE, LABELS};
+use jira::issue::unknown::{ASSIGNEE, DUE, LABELS, REPORTER};
 use jira::store::Store;
 use jira::store::schema;
 use jira::views::Layout;
@@ -11,7 +11,10 @@ use serde_json::{Value, json};
 
 use common::blocker_data::*;
 
-const ALL: u8 = ASSIGNEE | LABELS | DUE;
+/// The fields that migration 6 knows about.
+const V6: u8 = ASSIGNEE | LABELS | DUE;
+/// Every field that can be not known.
+const ALL: u8 = V6 | REPORTER;
 
 fn flags(store: &Store, id: &str) -> (u8, Option<String>) {
     store
@@ -29,7 +32,7 @@ fn flags(store: &Store, id: &str) -> (u8, Option<String>) {
 fn bare(id: &str) -> B {
     let mut issue = mk(id, &format!("APP-{id}"), 1);
     let fields = issue.0["fields"].as_object_mut().unwrap();
-    for name in ["assignee", "labels", "duedate"] {
+    for name in ["assignee", "labels", "duedate", "reporter"] {
         fields.remove(name);
     }
     issue
@@ -40,6 +43,7 @@ fn with(id: &str, assignee: Value, labels: Value, due: Value) -> B {
         .f("assignee", assignee)
         .f("labels", labels)
         .f("duedate", due)
+        .f("reporter", Value::Null)
 }
 
 #[test]
@@ -112,7 +116,7 @@ fn after_migration_6_an_empty_saved_field_is_not_known_until_a_reply_says_none()
                 Ok(rows.collect::<rusqlite::Result<Vec<u8>>>()?)
             })
             .unwrap();
-        assert_eq!(bits, [ALL, 0], "{table}");
+        assert_eq!(bits, [V6, 0], "{table}");
     }
 }
 
@@ -132,7 +136,7 @@ fn migration_6_keeps_every_row_and_asks_for_a_full_sync() {
     .unwrap();
     drop(old);
     let store = Store::open_with(dir.path(), name, &schema::MIGRATIONS[..6], &mut |_| {}).unwrap();
-    assert_eq!(flags(&store, "1"), (ALL, None));
+    assert_eq!(flags(&store, "1"), (V6, None));
     let scope: Option<String> = store
         .read(|tx| Ok(tx.query_row("SELECT full_projects FROM sync_state", [], |row| row.get(0))?))
         .unwrap();

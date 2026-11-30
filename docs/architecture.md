@@ -150,6 +150,11 @@ since migration 2 the end time of the last FULL sync and the project keys of tha
 target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
 sync is kept in memory only: it writes nothing to the file.
 
+**The reporter (story 7.5).** Every search asks for `reporter`. Migration 7 adds `reporter_account_id` and
+`reporter_name` to `issues` and `board_issues`, marks the reporter of every saved row as not known (bit 8 of
+`unknown_fields`) and asks for a full sync. A reply without the field keeps the saved reporter. The save statement is
+in `store/save/upsert.rs`.
+
 **Fields that are not known (story 7.4; the screens are in `src/fields/`).** Migration 6 adds
 `unknown_fields` to `issues` and `board_issues`: bits for the assignee, the labels and the due date that Jira's reply
 did not give (`issue::unknown`). Not known is never "none". The migration clears the scope of the last full sync, so

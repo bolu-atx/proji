@@ -316,8 +316,8 @@ fn save_parent(
             kind.and_then(|k| k.subtask),
             fetched_at,
             status.is_some(),
-            // A child names no assignee, labels or due date: none of them is "none".
-            unknown::ASSIGNEE | unknown::LABELS | unknown::DUE,
+            // A child names no assignee, labels, due date or reporter: none of them is "none".
+            unknown::ASSIGNEE | unknown::LABELS | unknown::DUE | unknown::REPORTER,
         ],
     )?;
     Ok(())

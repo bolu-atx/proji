@@ -23,7 +23,7 @@ use crate::api::ApiError;
 use crate::day::Day;
 
 /// The fields every search asks for, besides the start date field.
-pub const BASE_FIELDS: [&str; 13] = [
+pub const BASE_FIELDS: [&str; 14] = [
     "summary",
     "status",
     "issuetype",
@@ -33,6 +33,7 @@ pub const BASE_FIELDS: [&str; 13] = [
     "project",
     "labels",
     "assignee",
+    "reporter",
     "created",
     "updated",
     "priority",
@@ -271,8 +272,10 @@ pub struct Issue {
     pub labels: Vec<String>,
     /// The assignee, if any.
     pub assignee: Option<Person>,
-    /// Which of `labels` and `assignee` the reply did not give (bits of [`unknown`]). The due date
-    /// says that itself ([`DateField::Absent`]).
+    /// The reporter, if any.
+    pub reporter: Option<Person>,
+    /// Which of `labels`, `assignee` and `reporter` the reply did not give (bits of [`unknown`]).
+    /// The due date says that itself ([`DateField::Absent`]).
     pub unknown: u8,
     /// When it was created, as UTC `YYYY-MM-DDTHH:MM:SSZ`.
     pub created: Option<String>,
@@ -299,6 +302,8 @@ pub mod unknown {
     pub const LABELS: u8 = 2;
     /// The due date.
     pub const DUE: u8 = 4;
+    /// The reporter. A reply that does not give it keeps the saved one.
+    pub const REPORTER: u8 = 8;
 }
 
 fn unknown_fields(fields: &Value) -> u8 {
@@ -314,6 +319,12 @@ fn unknown_fields(fields: &Value) -> u8 {
         .is_some_and(|v| v.is_array() || v.is_null())
     {
         bits |= unknown::LABELS;
+    }
+    if !fields
+        .get("reporter")
+        .is_some_and(|v| v.is_object() || v.is_null())
+    {
+        bits |= unknown::REPORTER;
     }
     bits
 }
@@ -530,6 +541,7 @@ pub fn parse_issue(value: &Value, start_field: Option<&str>) -> Result<Issue, Ap
             .map(str::to_owned)
             .collect(),
         assignee: parse_person(fields.get("assignee")),
+        reporter: parse_person(fields.get("reporter")),
         unknown: unknown_fields(fields),
         created: stamp("created"),
         updated: stamp("updated"),

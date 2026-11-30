@@ -20,6 +20,7 @@ pub const MIGRATIONS: &[&str] = &[
     MIGRATION_4,
     MIGRATION_5,
     MIGRATION_6,
+    MIGRATION_7,
 ];
 
 /// The newest version this code knows.
@@ -410,5 +411,17 @@ UPDATE board_issues SET unknown_fields =
     (assignee_account_id IS NULL AND assignee_name IS NULL)
     + 2 * (labels = '[]')
     + 4 * (due_date IS NULL);
+UPDATE sync_state SET full_projects = NULL;
+";
+
+// Story 7.5. The reporter, for grouping the list. No older version saved it, so it is not known for
+// every row (bit 8 of `unknown_fields`) until a reply gives it. The next sync is a FULL one.
+const MIGRATION_7: &str = "
+ALTER TABLE issues ADD COLUMN reporter_account_id TEXT;
+ALTER TABLE issues ADD COLUMN reporter_name TEXT;
+ALTER TABLE board_issues ADD COLUMN reporter_account_id TEXT;
+ALTER TABLE board_issues ADD COLUMN reporter_name TEXT;
+UPDATE issues SET unknown_fields = unknown_fields | 8;
+UPDATE board_issues SET unknown_fields = unknown_fields | 8;
 UPDATE sync_state SET full_projects = NULL;
 ";

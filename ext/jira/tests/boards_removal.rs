@@ -112,7 +112,7 @@ fn a_moved_issue_keeps_which_of_its_fields_are_not_known() {
             &store,
             "SELECT unknown_fields FROM board_issues WHERE id = '2'"
         ),
-        7
+        15
     );
 }
 
@@ -126,10 +126,11 @@ fn a_parent_that_a_child_named_has_no_field_that_counts_as_none() {
         vec![entry(child("2", "APP-2", "5", "APP-5"), Estimate::Absent)],
     );
     let flags = "SELECT unknown_fields FROM board_issues WHERE id = '5'";
-    assert_eq!(n(&store, flags), 7);
+    assert_eq!(n(&store, flags), 15);
     let mut value = json_issue("5", "APP-5");
     value["fields"].as_object_mut().unwrap().remove("duedate");
     value["fields"]["assignee"] = Value::Null;
+    value["fields"]["reporter"] = Value::Null;
     value["fields"]["labels"] = json!([]);
     put(
         &store,
