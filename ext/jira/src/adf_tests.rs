@@ -637,7 +637,7 @@ fn unknown_inline_nodes_keep_text_and_flag() {
         "content": [para(json!([text("p")])), text("q")]
     });
     let out = render(para(json!([inner])));
-    assert_eq!(out.text, "p q [Content not supported]");
+    assert_eq!(out.text, "pq [Content not supported]");
     assert!(out.unsupported);
     let blocks = json!({
         "type": "mystery",

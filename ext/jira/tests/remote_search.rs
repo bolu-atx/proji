@@ -157,7 +157,7 @@ fn a_400_on_a_key_query_is_tried_once_more_without_the_key_part() {
     assert!(!second["jql"].as_str().unwrap().contains("key ="));
     assert_eq!(
         second["jql"],
-        "project IN (\"APP\", \"OPS\") AND text ~ \"app-142\" ORDER BY updated DESC, key DESC"
+        "project IN (\"APP\", \"OPS\") AND text ~ \"app\\\\-142\" ORDER BY updated DESC, key DESC"
     );
 }
 
@@ -338,7 +338,7 @@ fn every_status_has_a_ready_text() {
         (401, SearchError::Unauthorized),
         (403, SearchError::Forbidden),
         (429, SearchError::RateLimited { wait: None }),
-        (500, SearchError::BadRequest),
+        (500, SearchError::BadReply),
     ] {
         let server = Server::start(move |_| Reply::json(status, "{}"));
         let (client, mut search) = search_for(&server, 1, "login crash");

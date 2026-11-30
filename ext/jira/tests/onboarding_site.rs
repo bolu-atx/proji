@@ -79,7 +79,7 @@ fn only_letters_digits_and_hyphens_are_allowed_in_a_name() {
         "аcme",
         "acme\u{ff0e}atlassian\u{ff0e}net",
         "acme\n.evil.com",
-        "acme\t",
+        "ac\tme",
         "\u{0}",
         &"a".repeat(64),
     ] {

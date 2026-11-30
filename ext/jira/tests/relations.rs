@@ -182,8 +182,14 @@ fn a_loop_of_parents_stops_before_it_repeats_and_says_so() {
     let v = view(&store, "1");
     assert_eq!(
         shape(&v),
-        ["S:Parents", "parents:3", "parents:2"],
-        "each issue once, never the issue itself"
+        [
+            "S:Parents",
+            "parents:3",
+            "parents:2",
+            "S:Children",
+            "children:3"
+        ],
+        "the path stops before it repeats, and the real child still shows in its own section"
     );
     assert!(
         section(&v, "parents")

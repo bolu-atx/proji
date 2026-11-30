@@ -62,7 +62,7 @@ fn proxy_probe_child() {
     }
 }
 
-fn run_child(mode: &str, proxy: &str) -> bool {
+fn run_child(mode: &str, proxy: &str) -> std::process::Output {
     let exe = std::env::current_exe().unwrap();
     let mut command = Command::new(exe);
     command
@@ -85,7 +85,7 @@ fn run_child(mode: &str, proxy: &str) -> bool {
     ] {
         command.env(name, proxy);
     }
-    command.output().unwrap().status.success()
+    command.output().unwrap()
 }
 
 #[test]
@@ -93,14 +93,24 @@ fn proxies_from_the_environment_are_never_used() {
     let proxy = Server::start(|_| Reply::json(502, "{}"));
     // Control: a default client does use the proxy. If this fails, the test setup
     // is wrong, not the code.
-    assert!(run_child("control", &proxy.base()));
+    let control = run_child("control", &proxy.base());
+    assert!(
+        control.status.success(),
+        "the control child failed: {}",
+        String::from_utf8_lossy(&control.stderr)
+    );
     let control_requests = proxy.requests().len();
     assert!(
         control_requests > 0,
         "the control client did not reach the proxy"
     );
     // proji's client: not one more request.
-    assert!(run_child("ours", &proxy.base()));
+    let ours = run_child("ours", &proxy.base());
+    assert!(
+        ours.status.success(),
+        "proji's child failed: {}",
+        String::from_utf8_lossy(&ours.stderr)
+    );
     assert_eq!(
         proxy.requests().len(),
         control_requests,
