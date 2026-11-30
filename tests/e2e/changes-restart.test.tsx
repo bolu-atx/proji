@@ -1,5 +1,5 @@
-// Step 6 of the changes scenario: the app starts again. The unclear change is still there, in Rust's words, and the scenario's client then checks that the
-// mock got no new write. NONE OF THIS HAS BEEN RUN.
+// Step 9 of the changes scenario: the app starts again. The unclear changes are still there, in Rust's words, and the scenario's client then checks that
+// the mock got no new write.
 import { expect, test } from "nsh/test";
 import { openChangesApp, selectIssue, showsText } from "./changes-common";
 
@@ -8,4 +8,7 @@ test("after a restart the unclear change shows again and nothing is sent", async
   await selectIssue(app, "9002");
   await app.waitUntil(() => showsText(app, "Unclear: not known whether Jira made this change"), { timeout: 60000 });
   expect(showsText(app, "Check again")).toBe(true);
+  await selectIssue(app, "9004"); // the label change whose answer was lost
+  await app.waitUntil(() => showsText(app, "Add lost-label"), { timeout: 30000 });
+  expect(showsText(app, "Unclear: not known whether Jira made this change")).toBe(true);
 });

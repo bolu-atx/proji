@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The write routes of the mock Jira (stories 8.1 to 8.4). Standard library only.
+"""The write routes of the mock Jira (stories 8.1 to 8.5). Standard library only.
 
 `mock_jira.py` imports this file and asks `is_route` whether a request belongs here, `answer`
 for the reply, `rule_context` for a rule's `when`, and `records` for `GET /__e2e/writes`. A
@@ -11,7 +11,8 @@ it the write paths are unknown requests, as before, so no existing scenario chan
 
 Writes (no query string): POST `/rest/api/3/issue/<ID>/transitions` with
 `{"transition":{"id":".."}}`; PUT `.../issue/<ID>/assignee` with `{"accountId":".."}` or
-`{"accountId":null}`; POST `.../issue/<ID>/comment` with `{"body": <ADF document>}`; POST
+`{"accountId":null}`; PUT `.../issue/<ID>` with `{"update":{"labels":[{"add":".."}]}}` or `remove`
+(exactly ONE operation: a longer list, or a `fields` list of labels, is refused); POST `.../issue/<ID>/comment` with `{"body": <ADF document>}`; POST
 `/rest/agile/1.0/sprint/<S>/issue`, `/rest/agile/1.0/backlog/issue`,
 `/rest/agile/1.0/backlog/<B>/issue` and `/rest/agile/1.0/board/<B>/issue` with `{"issues":[..]}`
 and, but for the plain backlog route, at most one rank anchor; PUT `/rest/agile/1.0/issue/rank`
@@ -60,6 +61,7 @@ import urllib.parse
 from datetime import UTC, datetime
 
 import mock_boards
+import mock_writes_fields
 
 MAX_BATCH = 50
 MAX_COMMENT_CHARS = 30_000
@@ -73,6 +75,7 @@ BACKLOG = re.compile(r"^/rest/agile/1.0/backlog/issue$")
 BOARD_BACKLOG = re.compile(r"^/rest/agile/1.0/backlog/([^/]+)/issue$")
 BOARD_ISSUES = re.compile(r"^/rest/agile/1.0/board/([^/]+)/issue$")
 RANK = re.compile(r"^/rest/agile/1.0/issue/rank$")
+ISSUE = re.compile(r"^/rest/api/3/issue/([^/]+)$")
 
 # (method, path, kind). A route matches by method and path only: a wrong or missing query name
 # is answered with 400 and logged, so the runner fails the scenario (the module text).
@@ -87,6 +90,7 @@ ROUTES = (
     ("POST", BOARD_BACKLOG, "board-backlog"),
     ("POST", BOARD_ISSUES, "board"),
     ("PUT", RANK, "rank"),
+    ("PUT", ISSUE, "labels"),
 )
 
 BATCH_KINDS = frozenset({"sprint", "backlog", "board-backlog", "board", "rank"})
@@ -561,35 +565,6 @@ def do_transition(fixture, method, path, groups, query, raw, body, rule, log):
     return succeed(fixture, method, path, "transition", raw, 204, None, asked, asked, drop)
 
 
-def do_assignee(fixture, method, path, groups, query, raw, body, rule, log):
-    drop = bool(rule.get("drop"))
-    issue_id = groups.group(1)
-    asked = [issue_id]
-    if query:
-        return refuse(fixture, method, path, "assignee", raw, 400, "a query string", drop, log, asked)
-    if not numeric(issue_id):
-        return refuse(fixture, method, path, "assignee", raw, 400, "the issue must be an ID", drop, log, asked)
-    issue = fixture.issues.get(issue_id)
-    if issue is None:
-        return refuse(fixture, method, path, "assignee", raw, 404, "no such issue", drop, log, asked)
-    if not isinstance(body, dict) or set(body) != {"accountId"}:
-        return refuse(fixture, method, path, "assignee", raw, 400, "unexpected body", drop, log, asked)
-    value = body["accountId"]
-    if value is None:
-        person = None
-    elif not account_ok(value) or value == "-1":
-        return refuse(fixture, method, path, "assignee", raw, 400, "the assignee must be an account ID", drop, log, asked)
-    else:
-        person = find_person(fixture, value)
-        if person is None:
-            return refuse(fixture, method, path, "assignee", raw, 400, "no such person", drop, log, asked)
-    if not rule.get("apply", True):
-        return succeed(fixture, method, path, "assignee", raw, 204, None, asked, (), drop)
-    issue["fields"]["assignee"] = person
-    touch(issue)
-    return succeed(fixture, method, path, "assignee", raw, 204, None, asked, asked, drop)
-
-
 def do_comment(fixture, method, path, groups, query, raw, body, rule, log):
     drop = bool(rule.get("drop"))
     issue_id = groups.group(1)
@@ -781,7 +756,8 @@ def answer(fixture, method, path, query, raw, body, rule, log):
     args = (query, raw, body, rule, log)
     with_id = {
         "transition": do_transition,
-        "assignee": do_assignee,
+        "assignee": mock_writes_fields.do_assignee,
+        "labels": mock_writes_fields.do_labels,
         "comment": do_comment,
         "sprint": do_sprint,
         "board-backlog": do_board_backlog,

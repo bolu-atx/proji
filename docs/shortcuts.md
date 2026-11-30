@@ -91,7 +91,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Settings (story 6.3) | `Cmd+,` opens it from every view, `Esc` closes a panel and then leaves (it asks first if something is not saved; so does every other way out: `Cmd+1` to `Cmd+4`, the rail, the palette, `g i`, `g a` and a result of the find window), `Cmd+S` saves the checked settings, `Cmd+Enter` checks them | `settings` actions in the main area. The others (load lists, check or save the token, disconnect, confirm, keep editing, discard) have no key and run from the buttons and the palette. Every key has a modifier or is Esc: typing never runs an action. `settings.confirmDisconnect` is enabled only while the Disconnect panel is open |
 | In the find window (stories 6.1 and 6.2) | `Up` / `Down` or `Ctrl+P` / `Ctrl+N` move, `Enter` opens, `Cmd+Enter` searches Jira, `Cmd+O` opens the result in Jira, `Cmd+Shift+C` copies its key, `Esc` clears the text and then closes | `dialog` actions, enabled only while the window is open. Every one has a modifier: typing letters never runs an action |
 | Sync now (the one action for `Cmd+R`) | `Cmd+R` | Global. It runs `startSync()`, a full sync, and refreshes the open issue's details once (story 4.1, no wait, no freshness check). The sync part is on during a quiet or busy delta and a Retry-After wait (Rust queues one full sync) and off when there is no session, the store is closed, a full sync runs or one is queued. The action itself stays on while an issue is open, so the issue is refreshed even when no sync can start, and no second sync starts. The sidebar button follows the sync part. Holding the key does not repeat it. |
-| Change the status, the assignee; write a comment (stories 8.1 to 8.3) | `s`, `a`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes-actions.test.ts` checks it) |
+| Change the status, the assignee, the labels; write a comment (stories 8.1 to 8.3 and 8.5) | `s`, `a`, `l`, `c` | In the list, Planning, Sprint, timeline, details and relations. They act on the issue "Open in Jira" acts on (the shown issue while the focus is in the details, else the selected one), only if it is saved and has a key. The ID is read once, when the screen opens. Each screen is a layer (`changes`): while it is open no action key runs, and typing only types. `s`, `a`, `l` and `c` were free in every one of those contexts (`g a` and `g s` are sequences that start with `g`: they do not collide, and `changes-actions.test.ts` checks it) |
 | Post the comment (story 8.3) | `Cmd+Enter` | While the comment editor is open. It is a GLOBAL action that the `changes` layer allows (`allow: ["changes.post"]`), enabled only while the editor is open and a post can start. It is not a `dialog` action because `find.searchJira` already has `Cmd+Enter` as one, and the checks refuse two actions with one key in one context. A plain `Return` types a new line. `Esc` saves the draft and closes the editor |
 | Show the open changes, check a change again, close it without checking, dismiss its message (stories 8.1 to 8.3) | none | `changes.list` is global (every open or unclear change, so one whose issue is not on screen can be found). `changes.check`, `changes.close` and `changes.dismiss` work in the issue contexts and act on the first change of the shown issue that has that button; each change's own buttons act on that change. Nothing is called "Retry". "Close without checking" asks Rust's warning first, with Cancel in focus |
 | Go to My Issues | `g` `i` | Global |
@@ -130,7 +130,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |
 
-`s` (status), `a` (assignee) and `c` (comment) belong to the change screens.
+`s` (status), `a` (assignee), `l` (labels) and `c` (comment) belong to the change screens.
 Do not use these as single keys for anything else. `a` can still be
 the second key in `g` `a`.
 
@@ -267,9 +267,9 @@ window a frame later, as any palette action runs. `Up`, `Down`, `Enter` and `Esc
 then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `find.previous`. The focus goes back to where it was
 (NSH does that when the dialog closes). A chosen result opens a frame after the window closed.
 
-## The change screens (stories 8.1 to 8.3)
+## The change screens (stories 8.1 to 8.3 and 8.5)
 
-The code is in `src/changes/`. The status menu, the assignee menu, the comment editor, the list of open changes and the
+The code is in `src/changes/`. The status menu, the assignee menu, the label menu, the comment editor, the list of open changes and the
 "close without checking" question are NSH `Dialog`s. All of them are ONE layer (`{ id: "changes", allow: ["changes.post", "changes.escape"] }`, `changes-state.ts`), which
 `IssuesApp` puts before the view's own layer in `AppLayout`'s `layer` prop (the palette and help come first). While one is open the pane and global keys
 are removed, so typing in a search field or in the comment only types. A focused list
@@ -277,7 +277,9 @@ are removed, so typing in a search field or in the comment only types. A focused
 hears Esc while its text field has the focus. It does one step: a question says no, the editor saves the draft and closes, another screen closes.
 The action is `layerOnly` (it has no key without the layer, and the palette and the help leave it out) and `when: "always"`. While an input
 method composes text, macOS gives it every key, so its own Esc never closes anything. A press on the backdrop is one cancel. The focus goes back to where it was when NSH closes the dialog (not checked by a person in a real window). The buttons in the details
-pane (`Change the status`, `Change the assignee`, `Write a comment`) run the same actions by ID.
+pane (`Change the status`, `Change the assignee`, `Change the labels`, `Write a comment`) run the same actions by ID.
+In the label menu a checked row is on the issue and choosing it removes that label; another row adds it. A choice
+is sent at once, one label each time.
 
 ## The layer of the sort and filter menus (story 4.3)
 

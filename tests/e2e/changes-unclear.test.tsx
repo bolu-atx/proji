@@ -1,6 +1,6 @@
-// Step 4 of the changes scenario: the mock applies an assignee change and drops the connection with no answer (a rule that the client set), so the result
+// Step 7 of the changes scenario: the mock applies an assignee change and drops the connection with no answer (a rule that the client set), so the result
 // is UNCLEAR. The screen says so in Rust's words and shows the change in the details with "Check again" and "Close without checking". Nothing is sent
-// again by itself. NONE OF THIS HAS BEEN RUN.
+// again by itself.
 import { expect, test } from "nsh/test";
 import { openChangesApp, selectIssue, showsText } from "./changes-common";
 

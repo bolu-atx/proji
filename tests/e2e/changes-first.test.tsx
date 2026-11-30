@@ -1,11 +1,12 @@
-// Step 1 of the changes scenario (stories 8.1 to 8.3): the real App.tsx and the real Rust core change a status, assign an issue and post a comment on
+// Step 1 of the changes scenario (stories 8.1 to 8.3 and 8.5): the real App.tsx and the real Rust core change a status, assign an issue, post a comment and
+// add and remove a label on
 // the mock Jira (fixture jira-writes.json: a local test server, so the write layers allow it). The scenario's client then asks the mock's
 // /__e2e/writes record that each write arrived exactly once. The test-only app is not needed: the real one does it all, and its keys work in the
-// real window. NONE OF THIS HAS BEEN RUN. It checks screens: that the status shows, the menus close, the editor clears.
+// real window. It checks screens: that the status shows, the menus close, the editor clears.
 import { expect, test } from "nsh/test";
 import { openChangesApp, selectIssue, showsText } from "./changes-common";
 
-test("s changes the status, a assigns, c posts a comment: each one goes out once", async () => {
+test("s changes the status, a assigns, c posts a comment, l changes two labels: each one goes out once", async () => {
   const app = await openChangesApp();
   await selectIssue(app, "9001"); // APP-1, To Do
   // Status: "Start progress" (a made-up transition of the mock).
@@ -30,4 +31,16 @@ test("s changes the status, a assigns, c posts a comment: each one goes out once
   await app.waitUntil(() => app.enabled("id:comment-post"), { timeout: 30000 });
   await app.keyboard.press("mod+enter");
   await app.waitUntil(() => !app.shows("id:comment-editor"), { timeout: 30000 });
+  // Labels: add a new one, then remove the saved one. Each choice sends that one label.
+  await app.keyboard.press("l");
+  await app.waitFor("label:Remove the label frontend", { timeout: 20000 });
+  await app.type("label:Search or type a new label", "e2e-label");
+  await app.waitFor("label:Add the new label e2e-label", { timeout: 20000 });
+  await app.press("label:Add the new label e2e-label");
+  await app.waitUntil(() => !app.shows("id:labels-menu"), { timeout: 30000 });
+  await app.waitUntil(() => showsText(app, "e2e-label"), { timeout: 30000 });
+  await app.keyboard.press("l");
+  await app.waitFor("label:Remove the label frontend", { timeout: 20000 });
+  await app.press("label:Remove the label frontend");
+  await app.waitUntil(() => !app.shows("id:labels-menu"), { timeout: 30000 });
 });
