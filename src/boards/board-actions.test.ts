@@ -74,7 +74,7 @@ test("the column move has its key, only in Sprint, and runs its control", () => 
 });
 
 test("no move action repeats: holding a key must never send again", () => {
-  // `plan.ts` only repeats an action with `repeat: true` (`keymap.bind` gets `repeat: false`
+  // `plan.ts` only repeats an action with `repeat: true` (the key binding gets `repeat: false`
   // otherwise, so holding the key fires once). Every action that can send a move is listed here.
   for (const a of [...moveActions(moves), ...columnActions(columns)]) {
     expect(a.repeat ?? false).toBe(false);
