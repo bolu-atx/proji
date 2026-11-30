@@ -56,6 +56,8 @@ pub struct State {
     pub shown: BTreeSet<String>,
     /// A counter for local IDs.
     pub counter: u64,
+    /// The permission for a real site as it was last read or saved, for the screens only.
+    pub real: Option<crate::permission::Permission>,
 }
 
 impl Default for State {
@@ -64,6 +66,7 @@ impl Default for State {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
         Self {
+            real: None,
             outbox: None,
             boot: format!("{}-{nanos}", std::process::id()),
             lists: HashMap::new(),

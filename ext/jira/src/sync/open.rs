@@ -119,5 +119,6 @@ pub fn open_with(
     // The outbox (changes to Jira and drafts) opens now, so that open changes show from the first
     // read. A problem with it never blocks the issues: the changes say that they are not available.
     let _ = engine.init_changes();
+    engine.refresh_permission();
     Ok(Opened { engine, wakes })
 }

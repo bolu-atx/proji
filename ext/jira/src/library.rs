@@ -1,15 +1,11 @@
-//! The `Library` module that TSX calls: the saved issues and the sync.
+//! The `Library` module that TSX calls: the saved issues and the sync. All logic and all text are in Rust. TSX
+//! opens the library, listens for events, starts a sync and reads issues; reading needs no network and no token. The
+//! sync worker belongs to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
+//! removes the listener. Changes to Jira (stories 8.1 to 8.3) are in `library/changes.rs`, moves in `library/moves.rs`.
 //!
-//! All logic and all text are in Rust. TSX opens the library, listens for events, starts a sync
-//! and reads issues. Reading needs no network, no token. The sync worker belongs
-//! to the app: a `Session` stops and joins it when it is freed, and a listener's `Stop` only
-//! removes the listener.
-//!
-//! Changes to Jira (stories 8.1 to 8.3) are in `library/changes.rs`, moves (8.4) in `library/moves.rs`.
-//!
-//! Events: `onChange` fires once after a commit, with a revision and no issue data (read the
-//! issues again). `onStatus` fires for progress, a failure or the end of a sync. Events that wait
-//! for the engine thread are combined into one. A failed sync fires no change event.
+//! Events: `onChange` fires once after a commit, with a revision and no issue data (read the issues again).
+//! `onStatus` fires for progress, a failure or the end of a sync. Events that wait for the engine thread are
+//! combined into one. A failed sync fires no change event.
 
 mod boards;
 mod changes;
@@ -40,6 +36,7 @@ use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::relations::RelationsRead;
 use crate::remote_view::{self, JiraOutcome, JiraRead};
 use crate::report::Problem;
+use crate::settings::real::{RealRequest, RealView};
 use crate::settings::view::{
     ChangeReview, DisconnectOutcome, DisconnectPlan, JiraChoices, SaveOutcome, SettingsChange,
     SettingsCopy, SettingsView, TokenCheck,
@@ -676,6 +673,14 @@ impl Session {
     pub async fn save_token(this: Instance<Self>, confirmed: bool) -> Result<SaveOutcome, String> {
         let (hold, engine) = this.with(|s| (s.settings.clone(), s.engine.clone()));
         settings::token::save_token_async(SettingsCtx::system(), hold, engine, confirmed).await
+    }
+
+    /// Settings: the permission for changes on a real site (`settings/real.rs`). Files only.
+    pub async fn real_changes(
+        this: Instance<Self>,
+        request: RealRequest,
+    ) -> Result<RealView, String> {
+        settings::real::run(this.with(|s| s.engine.clone()), request).await
     }
 
     /// Forgets a checked token and a reviewed change; stops the request that runs.

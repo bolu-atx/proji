@@ -111,7 +111,10 @@ fn world(permission: Saved) -> World {
     };
     let opened = open_with(env, None, prepare, options).unwrap_or_else(|p| panic!("{p:?}"));
     let engine = opened.engine;
-    assert!(!engine.changes_here(), "not test data");
+    assert!(
+        !crate::store::name::is_test_name(engine.db_name()),
+        "not test data"
+    );
     engine
         .store()
         .write(|tx| {

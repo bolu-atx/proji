@@ -64,11 +64,13 @@ impl Engine {
     /// The permission as it is now. A file that cannot be read gives words, never a permission.
     pub(super) async fn permission(self: &Arc<Self>) -> Result<Option<Permission>, Words> {
         let source = self.permission_source.clone();
-        on_blocking(move || source())
+        let read = on_blocking(move || source())
             .await
             .ok()
-            .and_then(Result::ok)
-            .ok_or_else(say::permission_unreadable)
+            .and_then(Result::ok);
+        // The screens say what was last read: an unreadable file is shown as no permission.
+        self.remember_permission(read.clone().flatten());
+        read.ok_or_else(say::permission_unreadable)
     }
 
     /// The project of the saved copy of an issue: a normal issue, else a board's copy. `None` if

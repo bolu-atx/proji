@@ -307,10 +307,14 @@ pub struct DraftSaved {
 /// It decides nothing about sending: the checks before every request are in the write engine.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct ChangesAvailable {
-    /// True only for a local test server with a usable outbox.
+    /// True for a local test server, or a real site with a permission, with a usable outbox.
     pub available: bool,
     /// When not available: why, in words. `None` when available.
     pub text: Option<String>,
+    /// While changes go to a real site (story 8.6): which site and project, for each change menu.
+    pub note: Option<String>,
+    /// The same in short, for the title bar.
+    pub badge: Option<String>,
 }
 
 /// The changes were updated: read them again.
@@ -361,7 +365,7 @@ pub mod say {
     pub fn live_unavailable() -> Words {
         Words {
             title: "Changes to Jira are not available yet",
-            what_to_do: "This version of proji does not change issues on a real Jira site. Open the issue in Jira to change it.",
+            what_to_do: "proji does not change issues on a real Jira site unless you allow it in Settings. Open the issue in Jira to change it.",
             screen_name: "Changes to Jira are not available yet",
         }
     }
