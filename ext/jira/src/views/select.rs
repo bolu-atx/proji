@@ -2,13 +2,15 @@
 
 use crate::views::ViewRow;
 
-/// The issue of a row ID: the part after the group for a row of the label grouping
-/// (`<group>/<issue>`), else the ID itself.
+/// What a row ID of the label grouping begins with: `label-row:<issue>:<group>`. No group ID and no
+/// issue ID begins like it, and the issue ID has no colon, so a label can hold any character.
+pub const LABEL_ROW: &str = "label-row:";
+
+/// The issue of a row ID: the one that a row of the label grouping names, else the ID itself.
 pub fn issue_of(row: &str) -> &str {
-    match row.rsplit_once('/') {
-        Some((group, issue)) if group.starts_with("group:label:") => issue,
-        _ => row,
-    }
+    row.strip_prefix(LABEL_ROW)
+        .and_then(|rest| rest.split_once(':'))
+        .map_or(row, |(issue, _)| issue)
 }
 
 /// The selected row if it shows. Else `anchor` (the parent or group that hides it). Else the first

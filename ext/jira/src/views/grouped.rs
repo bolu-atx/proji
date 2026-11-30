@@ -3,9 +3,12 @@
 //! `groups.rs` says which groups an issue is in and their order. Context issues are not shown and not
 //! counted. Inside a group the issues follow the list's sort (oldest first by default). Each issue row
 //! shows its parent's key. Grouped by label an issue can show in several groups: each of those rows
-//! has its own ID (`<group>/<issue>`), and the issue still counts once in the view.
+//! has its own ID (`select::LABEL_ROW`), and the issue still counts once in the view.
+//!
+//! A group is its ID: two issues that name one account differently (a rename that only one of them
+//! was read with) are in one group, with the name of the copy that changed last.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use crate::day::Day;
 use crate::views::groups::{self, GroupBy};
@@ -48,17 +51,32 @@ pub fn layout(
         today: grouping.today,
     };
 
-    let mut found: BTreeMap<groups::Group, Vec<usize>> = BTreeMap::new();
+    // By ID: the group, the change time of the issue that named it, and its issues in order.
+    let mut by_id: HashMap<String, (groups::Group, Option<&str>, Vec<usize>)> = HashMap::new();
     for i in by_rank {
+        let updated = nodes[i].updated.as_deref();
         for group in groups::of(by, &context, i) {
-            found.entry(group).or_default().push(i);
+            let (named, newest, members) = by_id
+                .entry(group.id.clone())
+                .or_insert_with(|| (group.clone(), updated, Vec::new()));
+            if updated > *newest {
+                (*named, *newest) = (group, updated);
+            }
+            members.push(i);
         }
     }
+    let mut found: Vec<(groups::Group, Vec<usize>)> = by_id
+        .into_values()
+        .map(|(group, _, members)| (group, members))
+        .collect();
+    found.sort_by(|(a, _), (b, _)| a.cmp(b));
 
     let mut rows = Vec::new();
     let mut closeable = Vec::new();
-    // The closed group that hides the selected row.
-    let mut anchor = None;
+    // The closed group that holds the selected row itself, and the first closed group that holds a
+    // row of its issue.
+    let mut own = None;
+    let mut hiding = None;
     // True once a row of the selected issue shows.
     let mut visible = false;
     let issue = selected.map(select::issue_of);
@@ -67,7 +85,7 @@ pub fn layout(
         let open = !closed.contains(id.as_str());
         let row_id = |i: usize| {
             if by == GroupBy::Label {
-                format!("{id}/{}", nodes[i].id)
+                format!("{}{}:{id}", select::LABEL_ROW, nodes[i].id)
             } else {
                 nodes[i].id.clone()
             }
@@ -130,12 +148,12 @@ pub fn layout(
         for &i in &members {
             let node = &nodes[i];
             let this = row_id(i);
-            // A row ID names one group. An issue ID alone (from the tree) is hidden only if no
-            // row of the issue shows.
             if !open {
-                let named = selected == Some(this.as_str());
-                if named || (selected == issue && issue == Some(node.id.as_str())) {
-                    anchor.get_or_insert((named, id.clone()));
+                if selected == Some(this.as_str()) {
+                    own = Some(id.clone());
+                }
+                if issue == Some(node.id.as_str()) {
+                    hiding.get_or_insert_with(|| id.clone());
                 }
                 continue;
             }
@@ -162,10 +180,12 @@ pub fn layout(
     Layouted {
         rows,
         closeable,
-        // A hidden row that was named goes to its group. A hidden copy of an issue that shows
-        // elsewhere does not matter.
-        anchor: anchor
-            .filter(|(named, _)| (*named && selected != issue) || !visible)
-            .map(|(_, group)| group),
+        // A row of the label grouping that is now closed goes to its own group, also when the
+        // issue shows elsewhere. Else a closed group matters only if no row of the issue shows.
+        anchor: match own {
+            Some(group) if selected != issue => Some(group),
+            _ if !visible => hiding,
+            _ => None,
+        },
     }
 }

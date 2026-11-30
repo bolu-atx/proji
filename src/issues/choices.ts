@@ -16,8 +16,8 @@ import { parseShown, type Shown } from "../fields/fields";
 
 /** The most closed IDs kept for one view. The oldest go first. */
 export const MAX_CLOSED = 2000;
-/** The longest ID kept. */
-const MAX_ID = 200;
+/** The longest ID kept. A group ID can hold a label, and Jira allows 255 characters in one. */
+const MAX_ID = 300;
 /** The most views read at start. */
 const MAX_VIEWS = 100;
 

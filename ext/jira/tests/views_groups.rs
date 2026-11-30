@@ -223,7 +223,7 @@ fn by_label_an_issue_is_under_each_label_and_counts_once() {
     ids.sort_unstable();
     ids.dedup();
     assert_eq!(ids.len(), all, "every row has its own ID");
-    let first = row(&shown, "group:label:name:sync/1");
+    let first = row(&shown, "label-row:1:group:label:name:sync");
     assert_eq!(first.issue_id, "1");
     assert_eq!(first.parent_row.as_deref(), Some("group:label:name:sync"));
 }
@@ -239,7 +239,7 @@ fn selected(store: &Store, by: GroupBy, layout: Layout, id: &str, closed: &[&str
 #[test]
 fn the_selection_stays_on_its_row_and_follows_its_issue_between_groupings_and_layouts() {
     let (_dir, store) = saved(&labelled());
-    let second = "group:label:name:sync/1";
+    let second = "label-row:1:group:label:name:sync";
     // The same row after a read.
     assert_eq!(
         selected(&store, GroupBy::Label, Layout::Status, second, &[]),
@@ -257,7 +257,7 @@ fn the_selection_stays_on_its_row_and_follows_its_issue_between_groupings_and_la
     // From the tree: the first row of the issue.
     assert_eq!(
         selected(&store, GroupBy::Label, Layout::Status, "1", &[]),
-        "group:label:name:Data/1"
+        "label-row:1:group:label:name:Data"
     );
     // A closed group hides the selected row: its header, not the issue's row somewhere else.
     let closed = ["group:label:name:sync"];
@@ -291,7 +291,7 @@ fn the_selection_stays_on_its_row_and_follows_its_issue_between_groupings_and_la
     delta(&store, T2, &[one("1").f("labels", json!(["Data"]))]);
     assert_eq!(
         selected(&store, GroupBy::Label, Layout::Status, second, &[]),
-        "group:label:name:Data/1"
+        "label-row:1:group:label:name:Data"
     );
 }
 
@@ -336,4 +336,78 @@ fn the_menu_gets_every_grouping_and_its_words() {
             "Status", "Assignee", "Reporter", "Epic", "Due date", "Label"
         ]
     );
+}
+
+#[test]
+fn one_person_has_one_group_also_when_the_saved_names_differ() {
+    // A rename in Jira that a delta sync has read for one issue only. The newest copy names the group.
+    let newer = person("assignee", "2", "acc-2", "Bo New")
+        .f("updated", json!("2027-01-05T10:00:00.000+0000"));
+    let (_dir, store) = saved(&[
+        person("assignee", "1", "acc-2", "Bo Old"),
+        newer,
+        person("assignee", "3", "acc-3", "Cy"),
+    ]);
+    let shown = read(&store, &grouped(GroupBy::Assignee));
+    expect(
+        &shown,
+        &[("Bo New", &["APP-1", "APP-2"]), ("Cy", &["APP-3"])],
+    );
+}
+
+#[test]
+fn a_row_that_is_gone_goes_to_the_closed_group_that_hides_its_issue() {
+    let (_dir, store) = saved(&[
+        one("1").f("labels", json!(["a", "b"])).done(),
+        one("2").f("labels", json!(["b"])).cat("new"),
+    ]);
+    let row = "label-row:1:group:label:name:a";
+    // Another grouping, and the issue's group there is closed.
+    assert_eq!(
+        selected(
+            &store,
+            GroupBy::Status,
+            Layout::Status,
+            row,
+            &["status:done:done"]
+        ),
+        "status:done:done"
+    );
+    // A sync removed the label, and the issue's other group is closed.
+    delta(&store, T2, &[one("1").f("labels", json!(["b"])).done()]);
+    assert_eq!(
+        selected(
+            &store,
+            GroupBy::Label,
+            Layout::Status,
+            row,
+            &["group:label:name:b"]
+        ),
+        "group:label:name:b"
+    );
+}
+
+#[test]
+fn no_label_is_ever_read_as_a_row_of_an_issue() {
+    // A label that ends like an issue ID, and one that looks like the row ID of another.
+    let (_dir, store) = saved(&[
+        one("1").f("labels", json!(["a"])),
+        one("2").f("labels", json!(["release/1", "a:1", "a/1"])),
+    ]);
+    let shown = read(&store, &grouped(GroupBy::Label));
+    let mut ids: Vec<&str> = shown.rows.iter().map(|r| r.id.as_str()).collect();
+    let all = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), all, "every row has its own ID");
+    // A selected group header stays itself, and in the tree it is no issue.
+    let header = "group:label:name:release/1";
+    assert_eq!(
+        selected(&store, GroupBy::Label, Layout::Status, header, &[]),
+        header
+    );
+    let mut asked = query(Layout::Tree);
+    asked.selected = Some(header.to_owned());
+    asked.selected_index = Some(1);
+    assert_eq!(read(&store, &asked).selected_id.as_deref(), Some("2"));
 }

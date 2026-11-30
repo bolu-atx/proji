@@ -233,7 +233,7 @@ function statusRows(samples: readonly Sample[], query: ViewQuery, marks: Map<str
     byLabel
       ? Number(x === "group:label:none") - Number(y === "group:label:none") || x.localeCompare(y)
       : rank[a[0]!.category] - rank[b[0]!.category] || a[0]!.status.localeCompare(b[0]!.status));
-  const rowId = (group: string, s: Sample) => (byLabel ? `${group}/${s.id}` : s.id);
+  const rowId = (group: string, s: Sample) => (byLabel ? `label-row:${s.id}:${group}` : s.id);
   const rows: ViewRow[] = [];
   const byId = new Map(samples.map((s) => [s.id, s]));
   for (const [id, members] of ordered) {
@@ -273,7 +273,7 @@ export function sampleRead(query: ViewQuery, samples: readonly Sample[] = SAMPLE
   const item = (v: string, title: string): SidebarItem => ({ view: v, title, countText: String(count(v)), name: `${title}, ${count(v)} issues` });
   const selected = query.selected ?? null;
   // Like Rust's `views/select.rs`: the selected row, else a row of the same issue.
-  const found = selected === null ? undefined : (rows.find((r) => r.id === selected) ?? rows.find((r) => r.issueId === selected.slice(selected.lastIndexOf("/") + 1)));
+  const found = selected === null ? undefined : (rows.find((r) => r.id === selected) ?? rows.find((r) => r.issueId === (selected.startsWith("label-row:") ? selected.split(":")[1] : selected)));
   return {
     revision,
     view,

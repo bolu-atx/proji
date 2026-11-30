@@ -222,13 +222,15 @@ test("in a window of the usual size each added column shows beside the labels", 
 test("with an added column every row keeps some title, also one with markers and a parent's key: the labels give way", async () => {
   for (const layout of ["tree", "status"] as const) {
     const { app } = await openIssues({ width: 1280, height: 1600, storage: { "issues.layout.all": layout, "issues.fields.all": JSON.stringify({ assignee: true, due: false, labels: true }) } });
-    const rows = sampleRead(listQuery("all", layout)).rows.filter((row) => row.kind === "issue" && !row.warning);
+    const rows = sampleRead(listQuery("all", layout)).rows.filter((row) => row.kind === "issue");
+    if (layout === "tree") expect(rows.some((row) => row.warning)).toBe(true); // also a row with a warning, which has the least room
     await app.waitFor(`id:assignee:${rows[0]!.id}`);
     const list = app.layout("id:list")!;
     const bad = rows.flatMap((row) => {
       const title = app.layout(`id:title:${row.id}`);
       const date = app.layout(`id:date:${row.id}`);
-      return title === null || date === null || (title.width >= 80 && date.x + date.width <= list.x + list.width) ? [] : [{ id: row.id, title: title.width }];
+      const good = title !== null && date !== null && title.width >= 80 && date.x + date.width <= list.x + list.width;
+      return good ? [] : [{ id: row.id, title: title?.width ?? null }];
     });
     expect({ layout, bad }).toEqual({ layout, bad: [] });
   }

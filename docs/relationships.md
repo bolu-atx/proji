@@ -196,7 +196,7 @@ The marks above are only for this sketch. The app uses SVG icons.
   - Label: A to Z, then "No label". An issue shows under each of its labels.
 
   A person, epic, date or label that is not known has its own group, last. An issue counts once in the total. Grouped by
-  label each row has its own ID (`<group>/<issue>`): the selection stays on its row, and goes to the issue's row when
+  label each row has its own ID (`label-row:<issue>:<group>`): the selection stays on its row, and goes to the issue's row when
   the grouping or the layout changes.
 - **Sort (story 4.3):** updated, created, priority, key, due date or assignee (7.5), each reversible. The default is created, oldest first. Keys
   sort by project and number. Unknown values go last in both directions. Priority follows the site's order, never the

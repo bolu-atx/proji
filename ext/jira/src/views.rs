@@ -110,7 +110,7 @@ pub enum StatusKind {
 /// One row, ready to draw. TSX calculates none of this.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ViewRow {
-    /// The row's own ID: the issue ID, `<group>/<issue ID>` when grouped by label, or the group's ID
+    /// The row's own ID: the issue ID, `label-row:<issue ID>:<group>` when grouped by label, or the group's ID
     /// (`status:<category>:<name>`, `group:<kind>:...`). It never changes.
     pub id: String,
     /// The issue of the row. Empty for a group.
