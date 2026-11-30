@@ -9,10 +9,10 @@ import { openList, createStandIn, viaPalette } from "../boards/bridge-driver";
 import { change } from "./stand-in";
 
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
-const open = (options: Parameters<typeof openList>[0] = {}) => openList({ ...options, storage: STORAGE });
+const openIssues = (options: Parameters<typeof openList>[0] = {}) => openList({ ...options, storage: STORAGE });
 
 /** The keys work again: Cmd+K opens the palette, and Esc closes it. */
-async function keysWork(app: Awaited<ReturnType<typeof open>>["app"]) {
+async function keysWork(app: Awaited<ReturnType<typeof openIssues>>["app"]) {
   await app.keyboard.press("mod+k");
   await app.waitFor("label:Search actions");
   await app.keyboard.press("escape");
@@ -21,7 +21,7 @@ async function keysWork(app: Awaited<ReturnType<typeof open>>["app"]) {
 }
 
 test("the status menu closes with one Esc, and the keys work after it", async () => {
-  const { app } = await open();
+  const { app } = await openIssues();
   await app.press("id:row:143");
   await app.keyboard.press("s");
   await app.waitFor("id:status-menu");
@@ -31,7 +31,7 @@ test("the status menu closes with one Esc, and the keys work after it", async ()
 });
 
 test("the assignee menu closes with one Esc, and the keys work after it", async () => {
-  const { app } = await open();
+  const { app } = await openIssues();
   await app.press("id:row:143");
   await app.keyboard.press("a");
   await app.waitFor("id:assignee-menu");
@@ -41,7 +41,7 @@ test("the assignee menu closes with one Esc, and the keys work after it", async 
 });
 
 test("the comment editor closes with one Esc when there is nothing to save, and the keys work after it", async () => {
-  const { app } = await open();
+  const { app } = await openIssues();
   await app.press("id:row:143");
   await app.keyboard.press("c");
   await app.waitFor("id:comment-text");
@@ -52,7 +52,7 @@ test("the comment editor closes with one Esc when there is nothing to save, and 
 });
 
 test("the list of open changes, opened from the palette, closes with one Esc, and the keys work after it", async () => {
-  const { app } = await open();
+  const { app } = await openIssues();
   await viaPalette(app, "Show the open changes"); // the palette was open before: its Command keeps an Escape binding
   await app.waitFor("id:changes-list");
   await app.keyboard.press("escape");
@@ -62,7 +62,7 @@ test("the list of open changes, opened from the palette, closes with one Esc, an
 
 test("the close question: Esc means no, only the question closes, the list under it stays, and Enter never says yes", async () => {
   const stand = createStandIn({ scripts: { closeUnclearChange: { kind: "build", name: "closeQuestion" } } });
-  const { app } = await open({ stand });
+  const { app } = await openIssues({ stand });
   await stand.openChanges([change("l1", "143", "status", "unclear")]);
   await viaPalette(app, "Show the open changes");
   await app.waitFor("id:change:l1:close");
