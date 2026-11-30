@@ -130,26 +130,7 @@ export function createStandIn(options: StandInOptions = {}) {
     },
     readRelations(issueId) {
       relationReads.push(issueId);
-      if (options.readRelations !== undefined) return Promise.resolve(options.readRelations(issueId));
-      const read = sampleRelations(issueId, samples, revision);
-      // An issue that only a board holds is known there: the subject shows the board's data, not
-      // "Only its ID is known". Truly unknown issues keep Rust's sentence (`sample-relations.ts`).
-      const board = boards.world.issues[issueId];
-      if (read.relations.subject.notSavedText !== null && board !== undefined && board.column !== "unavailable") {
-        const subject = {
-          ...read.relations.subject,
-          key: board.key,
-          openKey: board.key,
-          title: board.title,
-          statusKind: board.kind,
-          statusName: board.status,
-          saved: true,
-          notSavedText: null,
-          name: `${board.key}, ${board.title}. Status: ${board.status}.`,
-        };
-        return Promise.resolve({ ...read, relations: { ...read.relations, subject } });
-      }
-      return Promise.resolve(read);
+      return Promise.resolve(options.readRelations === undefined ? sampleRelations(issueId, samples, revision) : options.readRelations(issueId));
     },
     cancelDetails() {
       calls.cancelDetails++;

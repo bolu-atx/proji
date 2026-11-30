@@ -141,6 +141,24 @@ function Shape(props: Props) {
   );
 }
 
+/** The icon of dates that are outside the dates shown. It does not move sideways. */
+function OutOfRange(props: Props) {
+  return (
+    <If when={props.row().outOfRange}>
+      {(text) => (
+        <View
+          testID={`range:${props.row().id}`}
+          tooltip={<TextTooltip text={text()} />}
+          class="absolute"
+          style={text().startsWith("Dates after") ? { right: 8, top: ROW_H / 2 - 8 } : { left: 8, top: ROW_H / 2 - 8 }}
+        >
+          <Icon name={text().startsWith("Dates after") ? "arrow-right-to-line" : "arrow-left-to-line"} tone="warning" small />
+        </View>
+      )}
+    </If>
+  );
+}
+
 /** One row of the `List`. `at` is the row's number. */
 export function GanttRow(props: { at: () => number; timeline: Timeline }) {
   const timeline = props.timeline;
@@ -164,6 +182,7 @@ export function GanttRow(props: { at: () => number; timeline: Timeline }) {
               <View class="absolute" style={{ left: 0, top: 0, width: timeline.frame()?.contentWidth ?? 0, height: ROW_H, transform: [{ translateX: -timeline.offset() }] }}>
                 <Shape row={shown} timeline={timeline} />
               </View>
+              <OutOfRange row={shown} timeline={timeline} />
             </View>
           </View>
         )}
