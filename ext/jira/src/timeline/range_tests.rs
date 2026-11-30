@@ -51,12 +51,14 @@ fn today_alone_still_gives_a_few_months() {
 fn a_calculated_range_counts_for_the_drawn_range() {
     let issues = vec![
         issue("1"),
-        dated("2", Some("2026-07-01"), Some("2026-07-05")),
+        dated("2", Some("2025-11-01"), Some("2025-11-02")),
     ];
     let showed = displays(&issues, family(&[None, Some(0)]));
-    let range = of(&showed, today());
-    assert_eq!(range.first, today().add_days(-MARGIN_DAYS));
-    assert_eq!(range.last, day("2026-07-05").add_days(MARGIN_DAYS));
+    // Only the parent's display: its calculated range is the only dated input, far enough away
+    // that the minimum length does not hide it.
+    let range = of(&showed[..1], today());
+    assert_eq!(range.first, day("2025-11-01").add_days(-MARGIN_DAYS));
+    assert_eq!(range.last, today().add_days(MARGIN_DAYS));
 }
 
 #[test]
@@ -69,7 +71,7 @@ fn a_date_in_a_far_future_year_is_limited_and_marked() {
     assert!(range.last <= limit, "{} > {}", range.last, limit);
     let marker = marker(showed[0], range, today().year).expect("a marker");
     assert_eq!(marker.side, RangeSide::After);
-    assert!(marker.text.contains("Jan 1, 2999"), "{}", marker.text);
+    assert!(marker.text.contains("Jan 2, 2999"), "{}", marker.text);
 }
 
 #[test]

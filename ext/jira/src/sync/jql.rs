@@ -149,7 +149,7 @@ mod tests {
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         assert_eq!(
             window_minutes(cutoff(start, 90), start - Duration::from_secs(10_000_000)),
-            1
+            1 + MARGIN_MINUTES
         );
     }
 

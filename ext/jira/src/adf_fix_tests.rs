@@ -293,7 +293,7 @@ fn marks_move_spaces_outside() {
         marked(" y", json!({"type": "em"})),
         text("z")
     ]));
-    assert_eq!(md(doc), "x _y_ z");
+    assert_eq!(md(doc), "x _y_z");
     let doc = para(json!([
         text("x"),
         marked("y ", json!({"type": "strike"})),

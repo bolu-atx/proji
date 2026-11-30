@@ -197,7 +197,7 @@ fn an_issue_without_an_id_or_key_is_a_bad_reply() {
         Err(ApiError::BadReply)
     );
     assert_eq!(
-        parse_issue(&json!({"id": 1, "key": "P-1"}), None),
+        parse_issue(&json!({"id": 1.5, "key": "P-1"}), None),
         Err(ApiError::BadReply)
     );
 }

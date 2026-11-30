@@ -101,7 +101,7 @@ fn zoom_keeps_the_middle_date_in_the_middle() {
 #[test]
 fn zoom_keeps_the_selected_dates_where_they_are() {
     let range = year_2026();
-    let selected = (day("2026-03-02"), day("2026-03-04"));
+    let selected = (day("2026-04-02"), day("2026-04-04"));
     let center = (f64::from(selected.0.days()) + f64::from(selected.1.days()) + 1.0) / 2.0;
     let start = state(
         DatePosition::new(center - viewport_days(Zoom::Month) / 2.0),
@@ -226,7 +226,7 @@ fn go_to_dates_centers_them_and_starts_at_ones_too_wide_for_the_lane() {
 #[test]
 fn panning_moves_by_a_part_of_the_width_both_ways() {
     let range = year_2026();
-    let middle_position = DatePosition::from_day(day("2026-06-01"));
+    let middle_position = DatePosition::from_day(day("2026-05-01"));
     let view = viewport(Zoom::Month, middle_position, 1_000.0);
     let later = pan(view, range, PAN_FRACTION);
     assert!(close(

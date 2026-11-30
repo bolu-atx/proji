@@ -20,11 +20,12 @@ fn the_all_filter_shows_the_open_rows_in_order() {
 
 #[test]
 fn the_no_dates_filter_keeps_the_matches_and_their_parents() {
-    let issues = vec![
+    let mut issues = vec![
         dated("0", Some("2026-01-01"), Some("2026-01-02")),
         issue("1"),
         dated("2", Some("2026-02-01"), Some("2026-02-02")),
     ];
+    issues[1].parent = Some(0);
     let rows = build(&issues, RowFilter::WithoutDates);
     // The root is kept only as a parent, and is dimmed. The dated sibling is not kept.
     assert_eq!(indexes(&rows), [0, 1]);
@@ -110,7 +111,9 @@ fn a_missing_parent_index_ends_the_walk() {
 
 #[test]
 fn the_tree_order_of_the_input_is_kept() {
-    let issues = vec![dated("0", Some("2026-01-01"), None), issue("1"), issue("2")];
+    let mut issues = vec![dated("0", Some("2026-01-01"), None), issue("1"), issue("2")];
+    issues[1].parent = Some(0);
+    issues[2].parent = Some(0);
     let rows = build(&issues, RowFilter::WithoutDates);
     assert_eq!(indexes(&rows), [0, 1, 2]);
     assert!(rows[0].dimmed);

@@ -516,7 +516,7 @@ fn an_unknown_blocker_or_day_is_unknown() {
         DateConflictState::Unknown
     );
     assert_eq!(
-        date_conflict(&no_due, &open).state,
+        date_conflict(&open, &no_due).state,
         DateConflictState::Unknown
     );
     assert_eq!(
