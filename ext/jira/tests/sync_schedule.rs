@@ -428,14 +428,6 @@ fn slow_delta_world() -> (World, jira::sync::open::Opened) {
     (w, opened)
 }
 
-fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + secs(20);
-    while !done() {
-        assert!(Instant::now() < end, "timed out: {what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 #[test]
 fn a_press_during_a_delta_queues_one_full_sync_and_a_press_during_a_full_sync_does_not() {
     let (w, opened) = slow_delta_world();
