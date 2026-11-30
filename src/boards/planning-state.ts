@@ -45,6 +45,8 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
   const selection = signal<string[]>([]);
   /** The "Move to…" menu. */
   const moveMenu = signal(false);
+  /** The width of the list, in points. */
+  const listWidth = signal(0);
   /** The thrown error of a move, for the BOARD it was sent from, until the person dismisses it. A
    * move belongs to the board it was built for: its error never shows as another board's. */
   const moveErrors = signal<Record<number, string>>({});
@@ -52,7 +54,6 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
    * each issue's words, until the person dismisses them. A `done` answer clears that board's entry,
    * unless an older banner is still about an unclear change, and only says its summary. A board
    * switch keeps it (the newest one for each board), and it shows only on its own board. */
-  const listWidth = signal(0);
   const moveResults = signal<Record<number, readonly MoveAnswer[]>>({});
   /** One press sends at most one request: while a move runs, no second one starts. A signal, so
    * that every enabled check, button and palette row follows it (the keyboard, the mouse and the

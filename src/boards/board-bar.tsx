@@ -1,10 +1,10 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import type { BoardScreen } from "jira";
 import type { JSX } from "nsh/types";
 
 import { FilterChips } from "../issues/filter-chips";
 import type { FilterHost } from "../issues/filter-host";
-import { VIEW_HEADER_H } from "../issues/sizes";
+import { LABELS_MIN_WIDTH, VIEW_HEADER_H } from "../issues/sizes";
 import type { Shortcuts } from "../shortcuts/bind";
 import { Icon } from "../ui/icon";
 import { IconButton } from "../ui/icon-button";
@@ -23,21 +23,34 @@ export function BoardBar(props: {
   extra?: JSX.Element;
 }) {
   const { choice, shortcuts } = props;
+  const width = signal(0);
+  /** With little room, the age goes on a second line, under the name. It never goes away: it says when the data is old. */
+  const narrow = () => width() < LABELS_MIN_WIDTH;
   return (
-    <View testID="view-header" class="shrink-0 flex-row items-center gap-3 border-b border-border px-4" style={{ height: VIEW_HEADER_H }}>
+    <View
+      testID="view-header"
+      class="shrink-0 flex-row items-center border-b border-border px-4"
+      classList={{ "gap-3": !narrow(), "gap-1": narrow() }}
+      style={{ height: VIEW_HEADER_H }}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
+    >
       <View role="group" accessibilityLabel="Project and board" class="flex-row items-center gap-1">
         <ProjectMenu choice={choice} shortcuts={shortcuts} />
         <BoardMenu choice={choice} shortcuts={shortcuts} />
       </View>
-      <Text testID="view-title" role="header" accessibilityLevel={1} class="shrink truncate text-[13px] font-medium text-foreground">
-        {props.screen()?.name ?? ""}
-      </Text>
-      <Text testID="view-count" class="shrink truncate text-xs tabular-nums text-muted-foreground">
-        {props.count()}
-      </Text>
-      <Text testID="board-age" class="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-        {props.screen()?.ageText ?? ""}
-      </Text>
+      <View class="min-w-0 flex-1" classList={{ "flex-row items-center gap-3": !narrow() }}>
+        <View class="min-w-0 flex-row items-center gap-2">
+          <Text testID="view-title" role="header" accessibilityLevel={1} class="shrink truncate text-[13px] font-medium text-foreground">
+            {props.screen()?.name ?? ""}
+          </Text>
+          <Text testID="view-count" class="truncate text-xs tabular-nums text-muted-foreground" style={{ flexShrink: 100 }}>
+            {props.count()}
+          </Text>
+        </View>
+        <Text testID="board-age" class="min-w-0 truncate text-xs leading-4 text-muted-foreground">
+          {props.screen()?.ageText ?? ""}
+        </Text>
+      </View>
       {props.extra}
       <IconButton
         testID="board-refresh"

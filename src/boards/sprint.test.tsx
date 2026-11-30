@@ -296,3 +296,19 @@ test("an answer after the menu closed is always said, and an unclear one says wh
     await app.waitUntil(() => app.texts().includes(words));
   }
 });
+
+test("in the smallest window the bar still says how old its data is, and shows the board's whole name", async () => {
+  const { app } = await openSprint({ width: 1000, height: 640 });
+  const bar = app.layout("id:view-header")!;
+  for (const id of ["view-title", "view-count", "board-age"]) {
+    const text = app.layout(`id:${id}`)!;
+    expect(text.width).toBeGreaterThan(40);
+    expect(text.clipped).toBe(false);
+    expect(text.y).toBeGreaterThanOrEqual(bar.y);
+    expect(text.y + text.height).toBeLessThanOrEqual(bar.y + bar.height);
+  }
+  expect(app.layout("id:board-age")!.width).toBeGreaterThan(100); // "Saved data from 10:00"
+  const refresh = app.layout("id:board-refresh")!;
+  const pane = app.layout("id:pane:main")!;
+  expect(refresh.x + refresh.width).toBeLessThanOrEqual(pane.x + pane.width);
+});
