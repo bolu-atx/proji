@@ -70,7 +70,9 @@ export function CommandDialog(props: {
     >
       <Command
         testID={`${props.testID}-command`}
-        ref={props.commandRef}
+        // Never `ref={props.commandRef}`: with no `commandRef`, NSH writes the node into `props`. That keeps the closed
+        // `Command` and its Escape binding alive, so Esc no longer reaches the rest of the app.
+        ref={(command: CommandRef) => props.commandRef?.(command)}
         items={props.rows()}
         query={props.query?.()}
         filterable={props.filterable}
