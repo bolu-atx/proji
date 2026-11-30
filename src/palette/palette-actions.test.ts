@@ -35,6 +35,7 @@ const issues: IssueControls = {
   reverseSort: () => {},
   openFilter: () => {},
   openDisplay: () => {},
+  setGroup: () => {},
   toggleField: () => {},
   canDisplay: () => true,
   clearFilters: () => {},

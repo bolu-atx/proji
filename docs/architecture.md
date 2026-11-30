@@ -150,6 +150,11 @@ since migration 2 the end time of the last FULL sync and the project keys of tha
 target), `link_targets` (what a link says about the issue at its other end, with the time). A failed
 sync is kept in memory only: it writes nothing to the file.
 
+**The reporter (story 7.5).** Every search asks for `reporter`. Migration 7 adds `reporter_account_id` and
+`reporter_name` to `issues` and `board_issues`, marks the reporter of every saved row as not known (bit 8 of
+`unknown_fields`) and asks for a full sync. A reply without the field keeps the saved reporter. The save statement is
+in `store/save/upsert.rs`.
+
 **Fields that are not known (story 7.4; the screens are in `src/fields/`).** Migration 6 adds
 `unknown_fields` to `issues` and `board_issues`: bits for the assignee, the labels and the due date that Jira's reply
 did not give (`issue::unknown`). Not known is never "none". The migration clears the scope of the last full sync, so
@@ -233,7 +238,7 @@ the list through `store/change.rs`: it already hashes every column of `links`, a
 
 ## Sort and filter (story 4.3)
 
-Rust: `views/sort.rs` (the four sorts), `views/filter.rs` (the pure filter rules, which
+Rust: `views/sort.rs` (the sorts), `views/filter.rs` (the pure filter rules, which
 take plain data), `views/choices.rs` (the values to choose from, the chips, the words), `priorities.rs` (the read of the site's
 priority order), and changes in `views.rs`, `views/{load,tree,status}.rs`, `issue.rs`, `store/{save,schema,change}.rs`
 and `sync/{fetch,delta}.rs`. TSX: `src/issues/list-filter-state.ts`, `filter-menu.tsx`, `sort-menu.tsx`,
@@ -261,9 +266,10 @@ the order. The sort puts a priority that is not in the saved order after the kno
 priority last. Nothing invents an order. **Cmd+R "also refreshes versions"**: a full sync already brings fresh versions with
 the issues, so there is no extra request for them.
 
-**Sort.** `ViewQuery.sort` and `reverse`: created, updated, priority or key. The default is created, oldest first. Keys sort by
+**Sort.** `ViewQuery.sort` and `reverse`: created, updated, priority, key, due date or assignee (story 7.5: no date or nobody
+goes after the known ones, and not known after that). The default is created, oldest first. Keys sort by
 project and then by number (`APP-9` before `APP-10`). Unknown values go last in both directions. Ties break by issue ID as a
-number, always ascending. In the tree the sort works only among issues with the same parent, in the status layout inside each
+number, always ascending. In the tree the sort works only among issues with the same parent, in the grouped layout inside each
 group (the groups keep their order). Loops are still cut at the oldest issue by created date, so the cut does not depend on
 the sort.
 
@@ -484,11 +490,11 @@ Rust owns everything else.
 
 ## The issue list (stories 2.5 and 2.6)
 
-Rust files: `views.rs` and `views/` (`load`, `tree`, `status`, `text`,
+Rust files: `views.rs` and `views/` (`load`, `tree`, `grouped`, `groups`, `status`, `text`,
 `select`, `attention`, `url`). TSX files: `src/issues/`.
 
 **One read gives rows that are ready to draw.** `Session.readView(query)` takes the choices (the view `mine`, `all` or
-`project:<ID>`; the layout `tree` or `status`; the closed row and group IDs; the selected ID and its place) and returns one
+`project:<ID>`; the layout `tree` or `status` (the grouped list), the grouping; the closed row and group IDs; the selected ID and its place) and returns one
 consistent snapshot, read in one SQLite read transaction in `blocking`: the revision, the rows (flat, in order, only the
 ones that show), the title and count, the row to select, the IDs of every row that can open (for "close all"), the
 sidebar entries and counts, an empty-state sentence with its one action, an `attention` (a problem and whether the setup
@@ -496,8 +502,11 @@ check can help) and `staleText`. Each row has its ID, kind, level, indent, level
 first child (for the arrow keys), key, title, status icon kind and name, labels, dates, count text with its tooltip,
 dimmed flag, warning and accessible name. TSX calculates none of it.
 
-**Rules in Rust.** The status layout groups by status name AND category (ID `status:<category>:<name>`), in the order to
-do, in progress, done, unknown, then by name, with context issues left out, and oldest first inside a group. The tree
+**Rules in Rust.** The grouped layout (`views/grouped.rs`; the groups and their order are in `views/groups.rs`,
+[relationships.md](relationships.md)) leaves context issues out and is oldest first inside a group by default. Status
+groups are by name AND category (ID `status:<category>:<name>`), the others `group:<kind>:...`. `ViewRow.id` is the
+row's own ID and `issueId` its issue: they differ only when grouped by label. Only status group headers have an icon.
+Grouped by due date, `dayEndsInMs` says when to read again. The tree
 follows [relationships.md](relationships.md): any depth, 20 points a level up to 5 levels, then the level number (`L6`),
 dimmed parents, "Parent not available" (the `parent_unavailable` marker wins over a saved copy), loops cut at the oldest
 issue of the ring with a warning and no issue hidden, counts of direct saved children in the view, siblings oldest first
@@ -507,7 +516,8 @@ outermost one. If it is gone, Rust selects the row in the same place. Every step
 the tree is walked without recursion.
 
 **What TSX owns.** The view, the layout for each view, the closed IDs for each view, the selected ID, and the order of
-calls. They are saved in NSH `Storage` as `issues.view`, `issues.layout.<view>` and `issues.closed.<view>`: IDs and
+calls. They are saved in NSH `Storage` as `issues.view`, `issues.layout.<view>`, `issues.group.<view>` and
+`issues.closed.<view>`: IDs and
 choices only, never issue text, at most 2,000 closed IDs, and every value is checked when it is read
 (`src/issues/choices.ts`). `j`, `k` and the arrows move to the next or previous row that TSX already has, so they never
 wait for Rust. Everything that needs data starts a read (`src/issues/read-loop.ts`): one at a time, with one more if

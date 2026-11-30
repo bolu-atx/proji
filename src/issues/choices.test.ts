@@ -18,7 +18,7 @@ test("saved closed IDs are a short list of text. Bad, old or huge values give no
   expect(parseClosed('["1","status:new:To Do"]')).toEqual(["1", "status:new:To Do"]);
   for (const bad of [null, "", "not json", "{}", "42", '"x"', "[1,2]"]) expect(parseClosed(bad)).toEqual([]);
   expect(parseClosed('["a",1,null,"","b"]')).toEqual(["a", "b"]); // only usable IDs stay
-  expect(parseClosed(JSON.stringify(["x".repeat(201)]))).toEqual([]);
+  expect(parseClosed(JSON.stringify(["x".repeat(301)]))).toEqual([]);
   expect(parseClosed("[".repeat(100000))).toEqual([]);
   const many = Array.from({ length: MAX_CLOSED + 50 }, (_, n) => String(n));
   const kept = parseClosed(JSON.stringify(many));
@@ -74,4 +74,9 @@ test("a type that a view does not offer never filters there: the list drops epic
   expect(forTimeline(all)).toEqual({ ...NO_FILTERS, labels: ["label:api"], epics: ["epic:10"] });
   expect(hasFilters(forList({ ...NO_FILTERS, epics: ["epic:10"] }))).toBe(false);
   expect(hasFilters(forTimeline({ ...NO_FILTERS, statuses: ["status:done:Done"], blocked: ["blocked:blocked"] }))).toBe(false);
+});
+
+test("a closed group of a label as long as Jira allows is remembered", () => {
+  const id = `group:label:name:${"x".repeat(255)}`;
+  expect(parseClosed(closedText([id]))).toEqual([id]);
 });

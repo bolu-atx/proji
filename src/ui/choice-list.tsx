@@ -39,6 +39,8 @@ export function ChoiceList(props: {
   footer?: string | null;
   loading?: boolean;
   autoFocus?: boolean;
+  /** Room for 13 rows before the list scrolls, for a menu whose choices must all be seen. Else 8. */
+  tall?: boolean;
   ref?: (ref: CommandRef) => void;
 }) {
   // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
@@ -71,7 +73,7 @@ export function ChoiceList(props: {
       separator={false}
       searchBarClass="border-b border-border px-2"
       searchClass="h-8 text-[13px] text-foreground placeholder:text-muted-foreground"
-      listClass="max-h-64 p-1"
+      listClass={props.tall === true ? "max-h-108 p-1" : "max-h-64 p-1"}
       itemClass="group h-8 justify-center rounded-sm px-2 focus:bg-accent disabled:opacity-50"
       renderItem={(entry) => (
         <View class="w-full flex-row items-center gap-2">

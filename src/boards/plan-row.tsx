@@ -94,10 +94,10 @@ function Issue(props: Props & { row: () => BoardRow }) {
         <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
       </If>
       <If when={props.planning.columns().assignee}>
-        <Text testID={`assignee:${props.id()}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().fields.assignee}</Text>
+        <Text testID={`assignee:${props.id()}`} class="w-26 shrink-0 truncate text-xs text-muted-foreground">{props.row().fields.assignee}</Text>
       </If>
       <If when={props.planning.columns().due}>
-        <Text testID={`due:${props.id()}`} class="w-28 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{props.row().fields.due}</Text>
+        <Text testID={`due:${props.id()}`} class="w-26 shrink-0 truncate text-xs tabular-nums text-muted-foreground">{props.row().fields.due}</Text>
       </If>
       <If when={props.planning.columns().labels}>
         <Text testID={`labels:${props.id()}`} class="w-28 shrink-0 truncate text-xs text-muted-foreground">{props.row().fields.labels}</Text>

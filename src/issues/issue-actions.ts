@@ -2,7 +2,7 @@
 // (context `timeline`): they are listed once, and the window runs them on the view that shows (`issues-app.tsx`). No NSH calls: the state gives the
 // functions, so a test can check the list with stand-ins. See docs/shortcuts.md.
 
-import type { SortKey } from "jira";
+import type { GroupBy, SortKey } from "jira";
 
 import type { Field } from "../fields/fields";
 import type { Action } from "../shortcuts/action";
@@ -16,6 +16,7 @@ export interface IssueControls {
   openAll(): void;
   closeAll(): void;
   setLayout(layout: "tree" | "status"): void;
+  setGroup(group: GroupBy): void;
   toggleLayout(): void;
   goTo(view: string): void;
   /** Goes to the Issues view and moves the keyboard focus to the list. */
@@ -82,9 +83,9 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.toggle", label: "Open or close the row", group: "Issues", keys: ["space"], contexts: ["list", "timeline", "planning"], enabled: () => issues.canToggle(), run: () => issues.toggle() },
     { id: "list.right", label: "Open the row or go to its first child", group: "Issues", keys: ["right"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.right() },
     { id: "list.left", label: "Close the row or go to its parent", group: "Issues", keys: ["left"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.left() },
-    { id: "list.layout", label: "Switch between tree and status layouts", group: "Issues", keys: ["t"], contexts: ["list"], run: () => issues.toggleLayout() },
+    { id: "list.layout", label: "Switch between the tree and the grouped list", group: "Issues", keys: ["t"], contexts: ["list"], run: () => issues.toggleLayout() },
     { id: "list.layout.tree", label: "Show the tree layout", group: "Issues", keys: [], contexts: ["list"], run: () => issues.setLayout("tree") },
-    { id: "list.layout.status", label: "Show the status layout", group: "Issues", keys: [], contexts: ["list"], run: () => issues.setLayout("status") },
+    { id: "list.layout.status", label: "Show the grouped list", group: "Issues", keys: [], contexts: ["list"], run: () => issues.setLayout("status") },
     { id: "list.openAll", label: "Open all rows", group: "Issues", keys: [], contexts: ["list", "timeline", "planning"], run: () => issues.openAll() },
     { id: "list.closeAll", label: "Close all rows", group: "Issues", keys: [], contexts: ["list", "timeline", "planning"], run: () => issues.closeAll() },
     // Sort and filter (story 4.3). `f` is free: `s`, `a` and `c` stay for the write features.
@@ -99,6 +100,19 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.sort.created", label: "Sort by created", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("created") },
     { id: "list.sort.priority", label: "Sort by priority", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("priority") },
     { id: "list.sort.key", label: "Sort by key", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("key") },
+    { id: "list.sort.due", label: "Sort by due date", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("due") },
+    { id: "list.sort.assignee", label: "Sort by assignee", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("assignee") },
+    // The groupings (story 7.5): each shows the grouped list, grouped that way.
+    ...(
+      [
+        ["status", "Group by status"],
+        ["assignee", "Group by assignee"],
+        ["reporter", "Group by reporter"],
+        ["epic", "Group by epic"],
+        ["due", "Group by due date"],
+        ["label", "Group by label"],
+      ] as const
+    ).map(([by, label]) => ({ id: `list.group.${by}`, label, group: "Issues", keys: [], contexts: ["list" as const], run: () => issues.setGroup(by) })),
     { id: "list.sort.reverse", label: "Reverse the sort order", group: "Issues", keys: [], contexts: ["list"], run: () => issues.reverseSort() },
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
     { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openInJira() },

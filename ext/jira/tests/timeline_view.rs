@@ -40,6 +40,7 @@ fn the_rows_are_the_rows_of_the_list_for_the_same_project_and_closed_rows() {
         &ViewQuery {
             view: "project:1".to_owned(),
             layout: Layout::Tree,
+            group: jira::views::groups::GroupBy::Status,
             closed: q.closed.clone(),
             sort: jira::views::sort::SortKey::Created,
             reverse: false,

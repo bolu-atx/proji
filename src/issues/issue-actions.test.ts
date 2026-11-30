@@ -23,6 +23,7 @@ const controls: IssueControls = {
   reverseSort: () => calls.push("reverse"),
   openFilter: () => calls.push("filter"),
   openDisplay: () => calls.push("display"),
+  setGroup: (group) => calls.push(`group:${group}`),
   toggleField: (field) => calls.push(`field:${field}`),
   canDisplay: () => true,
   clearFilters: () => calls.push("clear"),
@@ -72,6 +73,11 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(keys("list.display")).toEqual(["d"]);
   for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) expect(list.get(id)?.contexts).toEqual(["list", "planning", "sprint"]);
   for (const id of ["list.show.assignee", "list.show.due", "list.show.labels"]) expect(keys(id)).toEqual([]);
+  // Story 7.5: the two new sorts and the six groupings have no keys. They are in the list only.
+  for (const id of ["list.sort.due", "list.sort.assignee", "list.group.status", "list.group.assignee", "list.group.reporter", "list.group.epic", "list.group.due", "list.group.label"]) {
+    expect(keys(id)).toEqual([]);
+    expect(list.get(id)?.contexts).toEqual(["list"]);
+  }
   expect(list.get("list.sort.updated")?.label).toBe("Sort by updated");
   expect(list.get("list.sort.reverse")?.label).toBe("Reverse the sort order");
   expect(list.get("list.filter.clear")?.label).toBe("Clear filters");
@@ -91,7 +97,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "reverse", "reload", "open", "copy", "sync", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "copy", "sync", "back",
   ]);
 });
 

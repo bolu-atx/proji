@@ -141,7 +141,7 @@ export function IssuesApp(props: {
     if (now === "gantt") return untracked(timeline.selectedId);
     if (now === "planning") return untracked(planning.selectedIssue);
     if (now === "sprint") return untracked(sprint.selectedIssue);
-    return untracked(issues.selectedId);
+    return untracked(issues.selectedIssue);
   };
   /** Goes to Planning or Sprint. The selected issue stays selected if the view shows it. It uses saved data and starts no sync. */
   function showBoard(next: "planning" | "sprint", save = true) {
@@ -271,6 +271,7 @@ export function IssuesApp(props: {
     closeAll: () => pick(issues.controls.closeAll, timeline.controls.closeAll, planning.controls.closeAll, none),
     setLayout: issues.controls.setLayout,
     toggleLayout: issues.controls.toggleLayout,
+    setGroup: issues.controls.setGroup,
     goTo: (next) => {
       // From Settings, "My issues" and "All issues" leave Settings first (it asks about changes that are not saved).
       if (settings.open()) return settings.leave(() => controls.goTo(next));

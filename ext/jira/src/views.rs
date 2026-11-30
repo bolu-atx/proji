@@ -5,7 +5,8 @@
 //! the rows and handles input. One read is one SQLite read transaction (`store.read`), so the
 //! revision and the rows always match. It needs no network and no token.
 //!
-//! Files: `load` (SQL to plain nodes), `tree` and `status` (the two layouts), `text` (dates and
+//! Files: `load` (SQL to plain nodes), `tree` and `grouped` (the two layouts), `groups` (the
+//! groupings), `status` (status groups), `text` (dates and
 //! words), `select` (the selection rule), `url` ("Open in Jira"), `attention` (problems), `sort`
 //! (the four sorts), `blocks` (the blocker markers, from the rules in `blockers.rs`), `filter` (the pure filter rules) and `choices` (the values to choose from, and
 //! the words about active filters).
@@ -15,6 +16,8 @@ pub mod blocks;
 pub mod choices;
 pub mod epic;
 pub mod filter;
+pub mod grouped;
+pub mod groups;
 pub mod load;
 pub mod select;
 pub mod sort;
@@ -27,11 +30,15 @@ use std::collections::{HashMap, HashSet};
 
 use nsh_core::prelude::*;
 
+use crate::agile::days::Times;
+use crate::agile_view::planning::ms_left;
+use crate::day::Day;
 use crate::report::Problem;
 use crate::store::{Store, StoreError};
 use blocks::Marker;
 use choices::{ChoiceList, ChoicesQuery, FilterInfo};
 use filter::{Facts, Filters};
+use groups::{GroupBy, GroupInfo};
 use load::{Loaded, Node};
 use sort::{SortInfo, SortKey};
 
@@ -45,7 +52,8 @@ pub const MAX_LEVELS: u32 = 5;
 pub enum Layout {
     /// Parents and children, with indentation.
     Tree,
-    /// One flat list, grouped by status.
+    /// One flat list under group headers (story 7.5). The name is from the time when it grouped by
+    /// status only.
     Status,
 }
 
@@ -56,6 +64,8 @@ pub struct ViewQuery {
     pub view: String,
     /// The layout.
     pub layout: Layout,
+    /// What the grouped list groups by.
+    pub group: GroupBy,
     /// The IDs of the parents and groups that are closed. Others are open. Rust uses this list
     /// only while no filter is on.
     pub closed: Vec<String>,
@@ -80,7 +90,7 @@ pub struct ViewQuery {
 pub enum RowKind {
     /// An issue.
     Issue,
-    /// A status group header.
+    /// A group header.
     Group,
 }
 
@@ -100,8 +110,11 @@ pub enum StatusKind {
 /// One row, ready to draw. TSX calculates none of this.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct ViewRow {
-    /// The issue ID, or for a group `status:<category>:<name>`. It never changes.
+    /// The row's own ID: the issue ID, `label-row:<issue ID>:<group>` when grouped by label, or the group's ID
+    /// (`status:<category>:<name>`, `group:<kind>:...`). It never changes.
     pub id: String,
+    /// The issue of the row. Empty for a group.
+    pub issue_id: String,
     /// An issue or a group header.
     pub kind: RowKind,
     /// The level for screen readers, from 1.
@@ -122,6 +135,8 @@ pub struct ViewRow {
     pub key: String,
     /// The title, or the status name of a group.
     pub title: String,
+    /// Whether the row has a status icon: every issue, and a status group.
+    pub icon: bool,
     /// The icon.
     pub status_kind: StatusKind,
     /// The status name.
@@ -233,6 +248,10 @@ pub struct ViewRead {
     pub filtered: bool,
     /// The sort of these rows, and the sorts to offer.
     pub sort: SortInfo,
+    /// The grouping, and the groupings to offer.
+    pub group: GroupInfo,
+    /// With the due date grouping: the time until the day ends, when the groups can change.
+    pub day_ends_in_ms: Option<f64>,
     /// The filters that are on, and the types to offer.
     pub filters: FilterInfo,
     /// The rows that show, in order.
@@ -333,8 +352,9 @@ pub(crate) fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
     }
 }
 
-/// Builds the answer from loaded data. Pure: `year` is the current year, for dates.
-pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
+/// Builds the answer from loaded data. Pure: `year` is the current year, for dates, and `today`
+/// places the due dates.
+pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32, today: Day) -> ViewRead {
     let view = resolve_view(loaded, &query.view);
     let members = view_members(loaded, &view);
     let count = members.iter().filter(|&&yes| yes).count();
@@ -371,17 +391,22 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
             loaded,
             &in_view,
             &closed,
-            query.selected.as_deref(),
+            query.selected.as_deref().map(select::issue_of),
             &ctx,
             &order,
         ),
-        Layout::Status => status::layout(
+        Layout::Status => grouped::layout(
             loaded,
             &in_view,
             &closed,
             query.selected.as_deref(),
             &ctx,
             &order,
+            &grouped::Grouping {
+                by: query.group,
+                members: &members,
+                today,
+            },
         ),
     };
     let selected_id = select::pick(
@@ -446,6 +471,8 @@ pub fn build(loaded: &Loaded, query: &ViewQuery, year: i32) -> ViewRead {
         },
         filtered,
         sort: sort::info(query.sort, query.reverse),
+        group: groups::info(query.group),
+        day_ends_in_ms: None,
         filters: choices::info(loaded, &members, &list_filters),
         view,
         layout: query.layout,
@@ -499,7 +526,14 @@ pub fn read_view(
     shown: &crate::sync::clock::Shown,
 ) -> Result<ViewRead, StoreError> {
     let loaded = load::load(store)?;
-    let mut read = build(&loaded, query, year);
+    let times = Times {
+        now: shown.now,
+        zone: shown.zone.clone(),
+    };
+    let mut read = build(&loaded, query, year, times.today());
+    if query.layout == Layout::Status && query.group == GroupBy::Due {
+        read.day_ends_in_ms = Some(ms_left(&times));
+    }
     read.stale_text = loaded.last_started_at.as_deref().map(|at| {
         format!(
             "Showing the issues saved at {}.",
@@ -512,7 +546,12 @@ pub fn read_view(
 /// What a read says when the store cannot be used: no rows, and the problem.
 pub fn failed(query: &ViewQuery, problem: Problem) -> ViewRead {
     let loaded = Loaded::default();
-    let mut read = build(&loaded, query, 2000);
+    let first = Day {
+        year: 2000,
+        month: 1,
+        day: 1,
+    };
+    let mut read = build(&loaded, query, 2000, first);
     read.attention = Some(attention::of(problem));
     read
 }

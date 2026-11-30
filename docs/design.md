@@ -124,10 +124,12 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
 - The project timeline has its own layout. See [timeline.md](timeline.md). Draw
   bars with the status tokens. Show calculated ranges as thin outlines so they
   look different from real dates.
-- The list has tree and status layouts. See
+- The list has a tree and a grouped layout. See
   [relationships.md](relationships.md). In the tree, show the arrow and status
   icon before the key. Indent by 20 for each level.
-- In the status layout, each row shows the key, status icon, title, parent key,
+- A group header has a status icon only when the list is grouped by status. The
+  sort menu also chooses the grouping while the grouped layout shows.
+- In the grouped layout, each row shows the key, status icon, title, parent key,
   labels and date, in that order. Both layouts can show child counts or blocker
   markers after the title. In the list, the markers sit between the labels and the
   date, so that they line up from row to row. The key and date have fixed widths. The title uses the remaining space. Hide

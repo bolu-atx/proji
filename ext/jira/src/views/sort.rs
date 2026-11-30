@@ -1,7 +1,7 @@
 //! The sort of the list (story 4.3). Rust owns it: TSX sends a key and a direction.
 //!
-//! - Created, updated, priority or key, each ascending or reversed. The default is created, oldest
-//!   first.
+//! - Created, updated, priority, key, due date or assignee, each ascending or reversed. The default
+//!   is created, oldest first.
 //! - **Unknown values go last in both directions** (an issue with no creation date, no priority).
 //! - The key sorts by project, then by the NUMBER: `APP-9` comes before `APP-10`.
 //! - The priority never sorts by name or ID. It follows the site's order, saved by the full sync
@@ -16,6 +16,8 @@ use std::cmp::Ordering;
 
 use nsh_core::prelude::*;
 
+use crate::day::Day;
+use crate::issue::unknown;
 use crate::views::load::{Node, id_order};
 
 /// What the list is sorted by.
@@ -29,14 +31,22 @@ pub enum SortKey {
     Priority,
     /// The issue key, by project and then by number. Ascending is the lowest first.
     Key,
+    /// The due date. Ascending is the earliest first. No date goes after every date, and a date that
+    /// is not known after that, in both directions.
+    Due,
+    /// The assignee's name. Ascending is A to Z. Nobody goes after every name, and an assignee that
+    /// is not known after that, in both directions.
+    Assignee,
 }
 
 /// Every key, in the order the menu shows them.
-pub const KEYS: [SortKey; 4] = [
+pub const KEYS: [SortKey; 6] = [
     SortKey::Updated,
     SortKey::Created,
     SortKey::Priority,
     SortKey::Key,
+    SortKey::Due,
+    SortKey::Assignee,
 ];
 
 /// The name of a key.
@@ -46,6 +56,8 @@ pub fn name(key: SortKey) -> &'static str {
         SortKey::Updated => "Updated",
         SortKey::Priority => "Priority",
         SortKey::Key => "Key",
+        SortKey::Due => "Due date",
+        SortKey::Assignee => "Assignee",
     }
 }
 
@@ -58,6 +70,10 @@ fn direction(key: SortKey, reverse: bool) -> &'static str {
         (SortKey::Priority, true) => "lowest first",
         (SortKey::Key, false) => "lowest first",
         (SortKey::Key, true) => "highest first",
+        (SortKey::Due, false) => "earliest first",
+        (SortKey::Due, true) => "latest first",
+        (SortKey::Assignee, false) => "A to Z",
+        (SortKey::Assignee, true) => "Z to A",
     }
 }
 
@@ -132,6 +148,18 @@ fn tier(node: &Node, key: SortKey) -> u8 {
             (None, true) => 1,
             (None, false) => 2,
         },
+        SortKey::Due => match (node.unknown & unknown::DUE != 0, &node.due) {
+            (true, _) => 2,
+            (false, None) => 1,
+            // A date that cannot be read is not known.
+            (false, Some(due)) => u8::from(due.get(..10).and_then(Day::parse).is_none()) * 2,
+        },
+        SortKey::Assignee => match (&node.assignee_name, &node.assignee_id) {
+            _ if node.unknown & unknown::ASSIGNEE != 0 => 2,
+            (Some(_), _) => 0,
+            (None, None) => 1,
+            (None, Some(_)) => 2,
+        },
     }
 }
 
@@ -148,6 +176,10 @@ fn within(a: &Node, b: &Node, key: SortKey) -> Ordering {
                 .cmp(&b.priority_name.as_deref().map(str::to_lowercase))
                 .then_with(|| a.priority_name.cmp(&b.priority_name)),
         },
+        SortKey::Due => a.due.cmp(&b.due),
+        SortKey::Assignee => (a.assignee_name.as_deref().map(str::to_lowercase))
+            .cmp(&b.assignee_name.as_deref().map(str::to_lowercase))
+            .then_with(|| a.assignee_name.cmp(&b.assignee_name)),
     }
 }
 

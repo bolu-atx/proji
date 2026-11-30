@@ -155,6 +155,7 @@ mod tests {
             links: Field::Absent,
             labels: Vec::new(),
             assignee: None,
+            reporter: None,
             unknown: 0,
             created: None,
             updated: None,

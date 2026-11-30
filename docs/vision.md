@@ -29,7 +29,7 @@ source of truth. The app keeps a local copy to make reading fast.
 ## First release
 
 - My Issues, All Issues and project views
-- Issues as an indented tree or grouped by status, with collapse, sort and
+- Issues as an indented tree or a grouped list, with collapse, sort and
   filter
 - An app rail to switch between views. Planning and Sprint appear once they are
   built

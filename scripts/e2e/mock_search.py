@@ -56,7 +56,7 @@ KEY_JQL = re.compile(
 # token is there only from the second page on.
 FIELDS = (
     "summary", "status", "issuetype", "parent", "issuelinks", "duedate", "project",
-    "labels", "assignee", "created", "updated", "priority", "fixVersions",
+    "labels", "assignee", "reporter", "created", "updated", "priority", "fixVersions",
 )
 PAGE_SIZE = 50
 BODY_NAMES = frozenset({"jql", "fields", "maxResults", "nextPageToken"})
@@ -118,7 +118,7 @@ def page_size(fixture):
 
 
 def body_ok(body):
-    """True only for the body that the app makes: no other name, the 13 fields in their order, the
+    """True only for the body that the app makes: no other name, the 14 fields in their order, the
     page size, and a page token only as a string."""
     if set(body) - BODY_NAMES:
         return False

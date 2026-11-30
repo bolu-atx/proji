@@ -68,6 +68,7 @@ test("m opens the move menu in Planning: Return chooses", async () => {
 
 test("d opens the Display menu: Return chooses, and the focus comes back to the list after Escape", async () => {
   const window = await start();
+  await window.setViewport(1600, 900); // room for both added columns beside the labels
   await window.keyboard.press("d");
   await window.waitFor("id:display-menu", { timeout: 10000 });
   await window.keyboard.press("enter"); // the first field, the assignee
@@ -79,4 +80,17 @@ test("d opens the Display menu: Return chooses, and the focus comes back to the 
   await gone(window, "display-menu");
   await window.keyboard.press("d"); // the list has the keys again
   await window.waitFor("id:display-menu", { timeout: 10000 });
+});
+
+test("the sort menu of the grouped list takes the arrows: a choice far down groups by label", async () => {
+  const window = await start();
+  await window.keyboard.press("t");
+  await window.waitUntil(() => window.shows("id:sort-button") && (window.accessibility("id:sort-button")?.name ?? "").includes("Grouped by status"), { timeout: 10000 });
+  await window.press("id:sort-button");
+  await window.waitFor("id:sort-menu", { timeout: 10000 });
+  // The six sorts, "Reverse the sort order" and the six groupings: the last one is twelve steps down.
+  for (let step = 0; step < 12; step++) await window.keyboard.press("down");
+  await window.keyboard.press("enter");
+  await gone(window, "sort-menu");
+  await window.waitFor("id:row:group:label:none", { timeout: 10000 });
 });

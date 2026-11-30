@@ -8,7 +8,7 @@
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
 
 import { Find, Views } from "jira";
-import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, GroupBy, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import type { BoardsSession } from "../boards/session";
 import type { Changes } from "../changes/changes-state";
@@ -17,7 +17,7 @@ import type { ChangesSession } from "../changes/session";
 import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
 import type { SettingsSession } from "../settings/controls";
-import { DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, loadChoices, NO_FILTERS, saveClosed, saveLayout, saveView } from "./choices";
+import { DEFAULT_GROUP, DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, loadChoices, NO_FILTERS, saveClosed, saveGroup, saveLayout, saveView } from "./choices";
 import { createDisplay } from "../fields/display-state";
 import { DEFAULT_SHOWN, fitting, saveShown, type Shown } from "../fields/fields";
 import { createDetails, type DetailsSession } from "./details-state";
@@ -61,6 +61,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   const read = signal<ViewRead | null>(null);
   const view = signal(DEFAULT_VIEW);
   const layouts = signal<Record<string, Layout>>({});
+  const groups = signal<Record<string, GroupBy>>({});
   const closedByView = signal<Record<string, string[]>>({});
   const selectedId = signal<string | null>(null);
   const status = signal<SyncStatus | null>(null);
@@ -87,6 +88,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   /** The window sets this: it moves the keyboard focus to the list. */
   const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "list" };
 
+  let dayTimer: ReturnType<typeof setTimeout> | undefined;
   const rows = computed<readonly ViewRow[]>(() => read()?.rows ?? []);
   const index = computed(() => {
     const map = new Map<string, number>();
@@ -94,6 +96,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     return map;
   });
   const wantedLayout = computed(() => layouts()[view()] ?? DEFAULT_LAYOUT);
+  const wantedGroup = computed<GroupBy>(() => groups()[view()] ?? DEFAULT_GROUP);
   /** The layout of the rows on screen. It follows a change when the new rows arrive. */
   const layout = computed<Layout>(() => read()?.layout ?? wantedLayout());
   const selectedRow = computed<ViewRow | null>(() => {
@@ -103,8 +106,14 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   });
   const selectedIssueId = computed<string | null>(() => {
     const row = selectedRow();
-    return row !== null && row.kind === "issue" ? row.id : null;
+    return row !== null && row.kind === "issue" ? row.issueId : null;
   });
+  /** The row that shows an issue, or `null`: the selected row if it is one of them, else the first. An issue grouped by label has several rows. */
+  const rowOf = (issue: string): ViewRow | null => {
+    const selected = selectedRow();
+    if (selected !== null && selected.issueId === issue) return selected;
+    return rows().find((row) => row.issueId === issue) ?? null;
+  };
   /** The issue the details pane shows and its relationships (story 4.2). It follows the selection, but an entry
    * opened in the pane can show an issue that the list does not (`relations-state.ts`). */
   const shown = createShown({
@@ -122,10 +131,6 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     revision: () => read()?.revision ?? 0,
     enabled: options.active,
   });
-  const rowOf = (id: string): ViewRow | null => {
-    const at = index().get(id);
-    return at === undefined ? null : (rows()[at] ?? null);
-  };
   /** True while the details pane (or its relationships) has the keyboard focus. */
   const inDetails = () => focus.context() === "details" || focus.context() === "relations";
   /** The issue that "Cmd+R", "Open in Jira" and "Copy issue key" act on: the shown issue when the details have the focus, the selected row when
@@ -157,6 +162,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       return {
         view: view(),
         layout: wantedLayout(),
+        group: wantedGroup(),
         closed: closedByView()[view()] ?? [],
         sort: listFilter.sort().key,
         reverse: listFilter.sort().reverse,
@@ -176,6 +182,9 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
         saveView(result.view);
       }
       read.set(result);
+      // Grouped by due date, the groups can change when the day ends: Rust says when, and the list reads again then.
+      clearTimeout(dayTimer);
+      if (result.dayEndsInMs !== null && result.dayEndsInMs !== undefined) dayTimer = setTimeout(() => reader.request(), result.dayEndsInMs);
       readError.set(null);
       loading.set(false);
       const current = untracked(selectedId);
@@ -282,6 +291,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     batch(() => {
       view.set(choices.view);
       layouts.set(choices.layouts);
+      groups.set(choices.groups);
       closedByView.set(choices.closed);
       listFilter.load({ sorts: choices.sorts, filters: choices.filters });
       fields.set(choices.fields);
@@ -322,6 +332,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     // it. A cleanup's promise is not awaited by NSH (`cleanup` takes `() => void`), so this only orders the two calls.
     // The quit listener in `issues-app.tsx` does the same with a time limit: NSH runs every quit listener at once, so
     // this must not close the session there too.
+    clearTimeout(dayTimer);
     const draft = untracked(changesSlot)?.flush() ?? Promise.resolve(true);
     void draft.catch(() => true).then(() => session?.close().catch(() => {}));
   });
@@ -348,7 +359,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     // A press on the selected row shows it again, also when the pane shows an issue that is not in the list.
     const at = untracked(index).get(id);
     const row = at === undefined ? undefined : untracked(rows)[at];
-    shown.fromSelection(row?.kind === "issue" ? row.id : null);
+    shown.fromSelection(row?.kind === "issue" ? row.issueId : null);
   }
   function selectAndShow(id: string) {
     select(id);
@@ -360,8 +371,9 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
    * filter's temporary rows while a filter is on). Never changes a filter. Gives false, and changes nothing, if the
    * view cannot show it. */
   async function showInList(id: string, ancestors: readonly string[]): Promise<boolean> {
-    if (untracked(index).has(id)) {
-      selectAndShow(id);
+    const here = untracked(() => rowOf(id));
+    if (here !== null) {
+      selectAndShow(here.id);
       return true;
     }
     const open = session;
@@ -373,7 +385,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     try {
       const result = await open.readView(trial);
       // The person changed the view, its filters or the selection meanwhile: this answer is for the old one.
-      if (closed || snapshot() !== start || !result.rows.some((row) => row.id === id)) return false;
+      if (closed || snapshot() !== start || !result.rows.some((row) => row.issueId === id)) return false;
     } catch {
       return false;
     }
@@ -385,7 +397,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
 
   /** What shows the list now, as one text: a late answer of `reveal` is dropped if it changed. */
   const snapshot = () =>
-    untracked(() => `${view()}|${layouts()[view()] ?? DEFAULT_LAYOUT}|${filtersText(listFilter.filters())}|${listFilter.filterClosed().join(",")}|${selectedId()}`);
+    untracked(() => `${view()}|${layouts()[view()] ?? DEFAULT_LAYOUT}|${wantedGroup()}|${filtersText(listFilter.filters())}|${listFilter.filterClosed().join(",")}|${selectedId()}`);
   let reveals = 0; // counts the calls of `showFound`
   /** Shows a found issue IN THE TREE (story 6.1): opens its closed parents (saved ones, or the filter's temporary ones while a
    * filter is on, as `showInList` does). If this view cannot show it, All Issues does, in the tree. If that view's filters hide it,
@@ -423,6 +435,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       const trial: ViewQuery = {
         view: plan.view,
         layout: plan.layout,
+        group: untracked(groups)[plan.view] ?? DEFAULT_GROUP,
         closed: filtered ? saved : next,
         sort: own.sort.key,
         reverse: own.sort.reverse,
@@ -434,7 +447,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       let shows = false;
       try {
         const result = await open.readView(trial);
-        shows = result.view === plan.view && result.rows.some((row) => row.id === id);
+        shows = result.view === plan.view && result.rows.some((row) => row.issueId === id);
       } catch {
         shows = false;
       }
@@ -577,6 +590,19 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     toggleLayout() {
       controls.setLayout(untracked(layout) === "tree" ? "status" : "tree");
     },
+    /** Groups the list of this view by `next`, and shows the grouped list (story 7.5). */
+    setGroup(next: GroupBy) {
+      const name = untracked(view);
+      if (untracked(wantedGroup) === next && untracked(layout) === "status") return;
+      groups.update((now) => ({ ...now, [name]: next }));
+      saveGroup(name, next);
+      if (untracked(wantedLayout) !== "status") {
+        layouts.update((now) => ({ ...now, [name]: "status" }));
+        saveLayout(name, "status");
+      }
+      scrollToSelection = true;
+      reader.request();
+    },
     goTo(next: string) {
       focus.main();
       if (next === untracked(view)) return;
@@ -690,10 +716,13 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     say,
     /** The refresh of the issue this view acts on. */
     refreshTarget,
+    /** The issue of the selected row, or `null` for a group. */
+    selectedIssue: selectedIssueId,
     /** The selected row's ID, set by the window when the person comes back to this view with a selection. */
     selectIfShown(id: string): boolean {
-      if (untracked(index).get(id) === undefined) return false;
-      selectAndShow(id);
+      const row = untracked(() => rowOf(id));
+      if (row === null) return false;
+      selectAndShow(row.id);
       return true;
     },
     /** Whether the keys of a row can run: there is a selected row of that kind. */
@@ -720,7 +749,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     /** The row of an ID in the rows on screen, or `null`. */
     rowOf,
     /** Whether the rows on screen have this issue. */
-    inRows: (id: string) => index().has(id),
+    inRows: (id: string) => rowOf(id) !== null,
     /** Shows a found issue in the tree (story 6.1). */
     showFound,
   };

@@ -3,7 +3,7 @@
 Parents, children, blockers and links are core data. They are saved with each
 issue, work offline and can be used from the keyboard.
 
-**Status (stories 2.5 and 2.6 and 4.2):** the tree and status layouts, counts, context
+**Status (stories 2.5 and 2.6 and 4.2):** the tree and the grouped list, counts, context
 parents, "Parent not available" and loop warnings are built in `ext/jira/src/views/` and drawn by `src/issues/`.
 Blockers (story 4.5: see [architecture.md](architecture.md#blocked-markers-and-the-blocked-filter-story-45)), filters and sorting (story 4.3) are built too. Story 2.3 reads parents, links, issue type levels and IDs from search results
 into typed Rust values (`ext/jira/src/issue.rs`). Story 2.4 saves parents, links and context
@@ -150,7 +150,7 @@ choice for each view.
 | Layout | Shows |
 | --- | --- |
 | **Tree** (default) | Epics, then their stories, then subtasks, with indentation. Each row has its own status icon. There are no status groups |
-| **Status** | One flat list, grouped by status. Each row shows its parent's key |
+| **Grouped** | One flat list under group headers: by status (default), assignee, reporter, epic, due date or label (story 7.5). Each row shows its parent's key |
 
 The layouts are separate because a parent and its children often have different
 statuses. Combining them would put issues under the wrong status.
@@ -186,7 +186,19 @@ The marks above are only for this sketch. The app uses SVG icons.
   previous open and closed rows. Story 4.3: Rust ignores the saved closed rows while a filter is on. A row closed
   during a filter lasts only until the filter changes and is never saved
   ([architecture.md](architecture.md#sort-and-filter-story-43)).
-- **Sort (story 4.3):** updated, created, priority or key, each reversible. The default is created, oldest first. Keys
+- **Groups (story 7.5)**, chosen in the sort menu or the palette and remembered for each view (`issues.group.<view>`):
+  - Status: to do, in progress, done, unknown.
+  - Assignee and reporter: the signed-in person first, then A to Z, then nobody.
+  - Epic: A to Z, then "No epic", with the epic rules of the timeline (story 5.2): an epic is in its own group, and
+    the nearest epic counts. The order of the epics is a first choice.
+  - Due date: overdue, today, the next 7 days, later, "Done, past due date" (a done issue is never overdue), no date.
+    The day is this Mac's, and the list reads again when it ends.
+  - Label: A to Z, then "No label". An issue shows under each of its labels.
+
+  A person, epic, date or label that is not known has its own group, last. An issue counts once in the total. Grouped by
+  label each row has its own ID (`label-row:<issue>:<group>`): the selection stays on its row, and goes to the issue's row when
+  the grouping or the layout changes.
+- **Sort (story 4.3):** updated, created, priority, key, due date or assignee (7.5), each reversible. The default is created, oldest first. Keys
   sort by project and number. Unknown values go last in both directions. Priority follows the site's order, never the
   name or ID. **Filter:** status (name and category), assignee, label, version (by ID), with "Unassigned", "No label"
   and "No version". `f` opens the filter menu. The sort and filters are saved for each view and shared by both layouts.
@@ -198,7 +210,7 @@ The marks above are only for this sketch. The app uses SVG icons.
 
 | Action | Keys |
 | --- | --- |
-| Switch between tree and status layouts | `t` |
+| Switch between the tree and the grouped list | `t` |
 | Open the row, or go to its first child | `→` |
 | Close the row, or go to its parent | `←` |
 | Open or close the row | `Space` |

@@ -24,7 +24,7 @@ export const DEFAULT_SHOWN: Record<Screen, Shown> = {
 };
 
 /** The width of each column of a row, in points, with the gap before it. */
-export const COLUMN_W: Record<Field, number> = { assignee: 120, due: 120, labels: 120 };
+export const COLUMN_W: Record<Field, number> = { assignee: 112, due: 112, labels: 120 };
 /** The room that a row keeps for its key, its title, its markers and its last column before another column shows. */
 export const TITLE_ROOM = 440;
 

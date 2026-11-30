@@ -5,6 +5,8 @@ use crate::views::load::{Node, Raw};
 
 fn node(id: &str, key: &str, title: &str, context: bool, parent: Option<&str>) -> Node {
     Node {
+        reporter_id: None,
+        reporter_name: None,
         id: id.to_owned(),
         key: key.to_owned(),
         project_id: Some("1".to_owned()),
