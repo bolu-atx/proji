@@ -40,7 +40,8 @@ issue is one story. Do not start feature work without an agreed story.
 - A short story needs details before work starts. M3 and later wait for the M1
   results.
 - If 1.1 or 1.2 fails, stop and review the architecture with the user.
-- Before M8 is released, the user must approve specific live Jira writes.
+- The user must approve specific live Jira writes before anyone makes one, and
+  before M8 or M9 is released. A milestone or an issue approves none.
 - A PR starts with `Closes #N` and reports results as described in
   [docs/verification.md](docs/verification.md).
 

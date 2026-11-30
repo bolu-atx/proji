@@ -283,8 +283,8 @@ Show these sections in this order. Hide empty sections.
 ## Not included
 
 There is no dependency graph. The [timeline](timeline.md) shows blocker lines. Changing parents or links is not in the plan. The
-M8 write stories cover only status, assignment, comments, and moving issues
-between sprints, the backlog and board columns.
+write stories (milestones M8 and M9) cover only status, assignment, comments, labels, and moving
+issues between sprints, the backlog and board columns.
 
 ## Tests
 

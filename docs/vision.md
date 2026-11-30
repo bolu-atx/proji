@@ -46,6 +46,11 @@ Read-only Planning and Sprint views come next. After that come status changes,
 assignment, comments, and moving issues between sprints, the backlog and board
 columns. ghit has none of these for Jira, so they are new work.
 
+Next is milestone M9, "Edit and organize issues": adding and removing labels,
+changes on a real Jira site (off by default, and only where the user allows
+them), a choice of the shown fields, and more ways to group issues. None of it is
+built yet.
+
 ## Not in the first release
 
 GitHub PRs and their links to issues, dependency maps, boards, sprints, custom
