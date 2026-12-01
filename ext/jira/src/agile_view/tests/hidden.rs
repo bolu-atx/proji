@@ -150,27 +150,58 @@ fn an_issue_with_an_open_change_to_done_stays() {
     );
 }
 
-#[test]
-fn a_done_issue_with_an_open_change_is_hidden_until_a_sync_says_that_it_is_open() {
+/// Issue 2 (done in the last sync) with an open change of its status.
+fn changed(category: Option<&str>) -> ViewData {
     use crate::overlay::{Overlay, StatusOver};
     let mut data = board();
     let mut overlay = Overlay::default();
     overlay.status.insert(
         "2".to_owned(),
         StatusOver {
-            name: Some("To do".to_owned()),
-            category: Some("new".to_owned()),
+            name: Some("Another status".to_owned()),
+            category: category.map(str::to_owned),
             label: "pending",
         },
     );
     data.overlay = Some(overlay);
-    let shows = |data: &ViewData| {
+    data
+}
+
+#[test]
+fn a_done_issue_that_was_just_reopened_stays_and_the_counts_do_not_change() {
+    let hidden = |data: &ViewData| {
         let on = plan(data, &hiding());
-        on.read.items.contains(&"sprint:1/2".to_owned())
+        !on.read.items.contains(&"sprint:1/2".to_owned())
     };
-    assert!(!shows(&data));
-    data.raw.issues[1].status_category = Some("new".to_owned());
-    assert!(shows(&data));
+    assert!(hidden(&board()));
+    assert!(!hidden(&changed(Some("new"))));
+    assert!(!hidden(&changed(Some("indeterminate"))));
+    // Another done status, or one with no known category, does not say that it is open again.
+    assert!(hidden(&changed(Some("done"))));
+    assert!(hidden(&changed(None)));
+    let on = plan(&changed(Some("new")), &hiding());
+    assert_eq!(
+        text(&on, "hidden:sprint:1").as_deref(),
+        Some("1 completed issue is hidden.")
+    );
+    let meta = |one: &PreparedPlanning| {
+        let group = one.item("sprint:1", one.day).unwrap().group.unwrap();
+        group.meta_text
+    };
+    assert_eq!(meta(&on), meta(&plan(&board(), &hiding())));
+    // It is a row like the others, so a move inside the group can go past it, and it can move.
+    let up = |row: &str| {
+        let request = PlanningMoveRequest {
+            prepared: on.read.prepared,
+            revision: on.read.revision,
+            rows: vec![row.to_owned()],
+            kind: PlanningMoveKind::Up,
+            to_place: None,
+        };
+        on.move_request(&request).request.unwrap().before
+    };
+    assert_eq!(up("sprint:1/3").as_deref(), Some("2"));
+    assert_eq!(up("sprint:1/2").as_deref(), Some("1"));
 }
 
 #[test]

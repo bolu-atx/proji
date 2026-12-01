@@ -174,7 +174,10 @@ pub struct AgileIssue {
     /// NEW status name, for the row or card text only. The status ID and the category stay the synced
     /// ones, so a lane, a limit, a total, a point count and a blocked state never move for it.
     pub status_note: Option<String>,
-    /// The same for an open change of the assignee. The assignee above is then the new person.
+    /// True if an open change of the status leads to a known category that is not done. Only
+    /// `hide.rs` reads it: a done issue that was just reopened stays visible.
+    pub reopened: bool,
+    /// The same as `status_note` for an open change of the assignee. The assignee above is then the new person.
     pub assignee_note: Option<String>,
     /// Words for an open move or rank of this issue, if any. The row or card stays in its synced
     /// place: this is only words, and the order, counts, points, limits and totals ignore it.

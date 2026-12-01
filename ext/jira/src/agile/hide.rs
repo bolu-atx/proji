@@ -1,7 +1,8 @@
 //! Hiding completed work in Planning (story 7.8).
 //!
 //! - Completed is Jira's done category of the last sync. A category that is not known, and an issue
-//!   that is not available, are never hidden. An open change hides nothing: it keeps the category.
+//!   that is not available, are never hidden. An open change hides nothing: it keeps the category. A
+//!   done issue with an open change to a status that is known not to be done (a reopening) is shown.
 //! - The two choices work apart. An epic is an issue at the epic level, or one that the sidebar lists
 //!   (a board with no levels). Only "epics" hides it, by its OWN status. Only "issues" hides the rest.
 //! - Hiding comes after the counts: the counts, the points and the epic progress never change.
@@ -26,7 +27,7 @@ pub struct Hide {
 }
 
 fn done(issue: &AgileIssue) -> bool {
-    status_kind(issue.status_category.as_deref()) == StatusKind::Done
+    status_kind(issue.status_category.as_deref()) == StatusKind::Done && !issue.reopened
 }
 
 /// The rule for rows.

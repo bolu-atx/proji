@@ -3,6 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { UNREAD_MS } from "../ui/menu-numbers";
 import { createStandIn, openList, openPlanning, openSprint, viaPalette } from "./bridge-driver";
 
 const sent = (stand: { changes: { calls: readonly { name: string }[] } }, name: string) => stand.changes.calls.filter((call) => call.name === name);
@@ -26,6 +27,7 @@ test("the column menu of Sprint: Return chooses a column, then a change", async 
   await app.waitFor("id:column-columns");
   await app.keyboard.press("enter");
   await app.waitFor("id:column-list");
+  await app.wait(UNREAD_MS + 200);
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent(stand, "changeStatus").length > 0);
   expect(sent(stand, "changeStatus").length).toBe(1);
@@ -36,7 +38,7 @@ test("the move menu of Planning: Down and Return choose a place", async () => {
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
-  for (let i = 0; i < 4; i++) await app.keyboard.press("down"); // past the four orders, to the first place
+  await app.keyboard.press("down"); // the second place: the places come first
   await app.keyboard.press("enter");
   await app.waitUntil(() => sent(stand, "moveIssues").length > 0);
   expect(sent(stand, "moveIssues").length).toBe(1);

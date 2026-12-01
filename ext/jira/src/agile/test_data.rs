@@ -41,6 +41,7 @@ pub(crate) fn issue(id: &str) -> AgileIssue {
         estimate: Estimate::Null,
         blockers: Block::default(),
         status_note: None,
+        reopened: false,
         assignee_note: None,
         move_note: None,
         move_waiting: false,
