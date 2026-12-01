@@ -100,7 +100,7 @@ test("a step to a card that already shows in full does not scroll: a heading cou
     for (let to = 3; to <= last; to++) await go("j", to);
     await app.wait(100);
     expect({ height, y: app.layout(`id:card:${order[2]}`)?.y }).toEqual({ height, y: first.y });
-    app.dispose();
+    // Not disposed here: the app still sends its last snapshots to the test.
   }
   expect(close).toBeGreaterThan(0); // else this test proves nothing
 });
@@ -120,6 +120,31 @@ test("the selected card is shown again when the grouping moves it far down and b
     await app.waitUntil(() => !app.shows("id:person:0:Di") && chosen(app, ids) === card && inView(app, `card:${card}`));
     app.dispose();
   }
+});
+
+test("when a change of grouping failed and was undone, a later background update does not scroll the board", async () => {
+  const { world, order } = tallWorld();
+  const { app, stand } = await openSprint({ width: 1600, height: 700, storage: ON, stand: createStandIn({ boards: { world } }) });
+  await app.waitFor("id:person:0:Ada");
+  await stand.gate({ fail: true });
+  await app.keyboard.press("d");
+  await app.waitFor("id:display-menu");
+  for (const choice of ["off", "on"]) {
+    await app.press("label:Group by person");
+    await app.waitUntil(() => app.storage()["sprint.person.7"] === choice);
+    await app.wait(200); // the read fails: the cards on screen stay as they are
+  }
+  await app.keyboard.press("escape");
+  await stand.gate({ fail: false });
+  expect(app.shows("id:person:0:Ada")).toBe(true);
+  await app.scroll("id:list:0", 600); // away from the selected card
+  await app.wait(1500); // the user's scrolling is over
+  expect(inView(app, `card:${order[0]}`)).toBe(false);
+  const shows = order.find((id) => inView(app, `card:${id}`))!;
+  const before = app.layout(`id:card:${shows}`)!.y;
+  await stand.bump(); // a background update
+  await app.wait(500);
+  expect(app.layout(`id:card:${shows}`)?.y).toBe(before);
 });
 
 test("a grouped card can still move to another column, and the limits and counts are as before", async () => {

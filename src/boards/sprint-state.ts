@@ -68,8 +68,8 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   let dayTimer: ReturnType<typeof setTimeout> | undefined;
   let staleFor = 0;
   let wanted: string | null = null;
-  /** The grouping changed: the selected card has another place, so it is shown again. */
-  let showSelected = false;
+  /** Whether the cards on screen are grouped by person (the choice can be newer). */
+  let grouped = false;
 
   const saved = computed(() => choice.choicesOf(board()));
   const filters = computed<Filters>(() => saved().sprintFilters);
@@ -145,12 +145,15 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     },
     accept: async (result, ask, current) => {
       if (!current()) return;
-      if (!showSelected || ask.byPerson !== untracked(saved).sprintByPerson || scroll.userScrolling()) {
+      // Only these cards replacing ones that were grouped the other way show the selected card again. So a read that failed, or that
+      // came while the user scrolled, leaves nothing behind for a later update.
+      const regrouped = untracked(read) !== null && grouped !== ask.byPerson;
+      grouped = ask.byPerson;
+      if (!regrouped || scroll.userScrolling()) {
         apply(result, ask);
         return;
       }
       // The scroll events that the new items make are the app's own, not the user's (`scroll-track.ts`).
-      showSelected = false;
       const done = scroll.ownScroll();
       try {
         apply(result, ask);
@@ -333,7 +336,6 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       const id = untracked(board);
       if (id === null) return;
       choice.patch(id, { sprintByPerson: !untracked(saved).sprintByPerson }, "sprintByPerson");
-      showSelected = true;
       request();
     },
   };

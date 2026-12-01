@@ -201,3 +201,23 @@ fn an_open_change_moves_no_card_and_a_filter_leaves_only_the_people_that_show() 
         assert_eq!(lane.cards.is_empty(), lane.items.is_empty(), "{lane:?}");
     }
 }
+
+#[test]
+fn the_lanes_after_the_columns_are_grouped_too_and_one_name_can_be_two_people() {
+    let unmapped = |id: &str, account: &str| of(id, "77", Some((account, "Bo")));
+    let mut unknown = of("4", "1", Some(("b1", "Bo")));
+    unknown.status_id = None;
+    let mut nobody = of("5", "1", None);
+    nobody.status_id = None;
+    let issues = vec![
+        unmapped("1", "b1"),
+        unmapped("2", "b2"),
+        unmapped("3", "b1"),
+        nobody,
+        unknown,
+    ];
+    let data = data(&["1", "2", "3", "5", "4"], &[], &[], issues);
+    let all = prepared(&data, &grouped());
+    assert_eq!(items(&all, "1"), ["Bo (2)", "1", "3", "Bo (1)", "2"]);
+    assert_eq!(items(&all, "4"), ["Bo (1)", "4", "Unassigned (1)", "5"]);
+}
