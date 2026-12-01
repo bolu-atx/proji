@@ -181,6 +181,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   let order: string[] = [];
   let planningId = 0;
   let planningBoard = 0;
+  let planningByPerson = false;
   let cards = new Map<string, BoardCard>();
   let lanes: BoardLane[] = [];
   let sprintId = 0;
@@ -254,6 +255,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     const screen = screenOf(query.board);
     planningId++;
     planningBoard = query.board;
+    planningByPerson = query.byPerson;
     items = new Map();
     order = [];
     const groups: string[] = [];
@@ -542,7 +544,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
         return { stale: false, request: { board: planningBoard, issues: block, fromPlaces: block.map(() => place), toPlace: request.toPlace, before: null, after: null }, title: "", whatToDo: "", screenName: "" };
       }
       if (request.toPlace !== undefined && request.toPlace !== null) return bad();
-      if ([...items.values()].some((item) => item.kind === "person")) return { stale: false, request: null, title: "Reordering is off", whatToDo: "The issues are grouped by person.", screenName: "Reordering is off" };
+      if (planningByPerson) return { stale: false, request: null, title: "Reordering is off", whatToDo: "The issues are grouped by person.", screenName: "Reordering is off" };
       const rest = visible.filter((id) => !moved.has(id));
       const rank = (before: string | null, after: string | null): PlanningMove => {
         if (before === null && after === null) return nothing();

@@ -41,7 +41,11 @@ test("the palette runs the same action, and a saved choice of one board applies 
 test("a heading has its name and count, and neither the keys nor a press select it", async () => {
   const { app } = await openPlanning({ storage: ON });
   await app.waitFor(`id:row:${ADA}`);
-  expect(app.accessibility(`id:row:${ADA}`)?.name).toContain("Ada Lovelace, ");
+  const heading = app.accessibility(`id:row:${ADA}`);
+  expect(heading?.name).toContain("Ada Lovelace, ");
+  // The list is a tree: the section, the person, the issue.
+  expect(heading?.role).toBe("treeitem");
+  expect(["sprint:1", ADA, "sprint:1/1"].map((id) => app.accessibility(`id:row:${id}`)?.level)).toEqual([1, 2, 3]);
   expect(selectedItem(app)).toBe("sprint:1");
   await app.keyboard.press("j"); // over Ada's heading
   expect(selectedItem(app)).toBe("sprint:1/1");
@@ -80,5 +84,6 @@ test("not grouped, the move menu has no reason and its moves are on", async () =
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
   expect(app.texts()).not.toContain(RANK_OFF);
+  expect(app.accessibility("id:row:sprint:1/1")?.level).toBe(2); // right under its section
   expect(app.accessibility("label:Move the rows down")?.disabled).not.toBe(true);
 });

@@ -45,7 +45,7 @@ function Header(props: Props & { group: () => BoardGroup }) {
 /** The heading of one person inside a sprint or the backlog (story 7.6). It cannot be selected: a press does nothing. */
 function Person(props: Props & { person: () => PersonHeading }) {
   return (
-    <View testID={`row:${props.id()}`} role="header" accessibilityLabel={props.person().name} accessibilityLevel={2} class="flex-row items-center gap-2 px-4" style={{ height: PLAN_H }}>
+    <View testID={`row:${props.id()}`} role="treeitem" accessibilityLabel={props.person().name} accessibilityLevel={2} class="flex-row items-center gap-2 px-4" style={{ height: PLAN_H }}>
       <Icon name="user" tone="muted" small />
       <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground">{props.person().title}</Text>
       <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{String(props.person().count)}</Text>
@@ -53,6 +53,7 @@ function Person(props: Props & { person: () => PersonHeading }) {
   );
 }
 
+/** An issue row. It is one level lower while the rows on screen are under people. */
 function Issue(props: Props & { row: () => BoardRow }) {
   const selected = () => props.planning.selectedId() === props.id();
   const chosen = () => props.planning.isSelected(props.id());
@@ -70,7 +71,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
       testID={`row:${props.id()}`}
       role="treeitem"
       accessibilityLabel={label()}
-      accessibilityLevel={2}
+      accessibilityLevel={props.planning.rankOff() === null ? 2 : 3}
       accessibilityState={{ selected: selected() || chosen() }}
       class="flex-row items-center gap-2 px-4"
       classList={{ "bg-accent": selected(), "hover:bg-accent/50": !selected(), "opacity-60": props.row().unavailable }}

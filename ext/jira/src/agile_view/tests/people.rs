@@ -166,6 +166,46 @@ fn an_open_change_moves_no_issue_and_the_newest_copy_names_a_person() {
 }
 
 #[test]
+fn people_with_one_name_stay_apart_and_what_is_not_known_is_not_nobody() {
+    let mut partial = of("3", Some("c"), Some("Cy"));
+    partial.partial = true;
+    let issues = vec![
+        of("1", Some("b1"), Some("Bo")),
+        of("2", Some("b2"), Some("Bo")),
+        partial,
+        of("4", Some("x"), None),
+        of("5", Some("b1"), Some("Bo")),
+    ];
+    let data = data(&["1", "2", "3", "4", "5"], &[], &[], issues);
+    let items = shown_items(&plan(&data, &grouped()));
+    assert_eq!(
+        items[..9],
+        [
+            "sprint:1",
+            "Bo (2)",
+            "sprint:1/1",
+            "sprint:1/5",
+            "Bo (1)",
+            "sprint:1/2",
+            "Assignee unknown (2)",
+            "sprint:1/3",
+            "sprint:1/4",
+        ]
+    );
+}
+
+#[test]
+fn a_renamed_person_moves_to_the_place_of_the_new_name() {
+    let mut data = board();
+    data.raw.issues[0].updated = None;
+    data.raw.issues[5].assignee_name = Some("Aaron".to_owned());
+    data.raw.issues[5].updated = Some("2026-02-01T00:00:00Z".to_owned());
+    let items = shown_items(&plan(&data, &grouped()));
+    let at = |item: &str| items.iter().position(|one| one == item).unwrap();
+    assert!(at("Zoe (1)") < at("Aaron (2)") && at("Aaron (2)") < at("Ada (1)"));
+}
+
+#[test]
 fn a_closed_section_and_a_filter_leave_only_the_people_that_show() {
     let mut query = grouped();
     query.collapsed = vec!["sprint:1".to_owned()];
@@ -182,12 +222,13 @@ fn a_closed_section_and_a_filter_leave_only_the_people_that_show() {
 
 #[test]
 fn grouped_rows_cannot_be_ranked_and_can_still_go_to_another_place() {
+    // On screen Zoe's 5 is above Bo's 1. In Jira's order 1 is first.
     let ask = |prepared: &PreparedPlanning, kind, to_place: Option<&str>| {
         prepared.move_request(&PlanningMoveRequest {
             prepared: prepared.id,
             revision: prepared.read.revision,
             kind,
-            rows: vec!["sprint:1/1".to_owned(), "sprint:1/6".to_owned()],
+            rows: vec!["sprint:1/5".to_owned(), "sprint:1/1".to_owned()],
             to_place: to_place.map(str::to_owned),
         })
     };
@@ -199,7 +240,7 @@ fn grouped_rows_cannot_be_ranked_and_can_still_go_to_another_place() {
         assert_eq!(answer.title, "Reordering is off");
     }
     let placed = ask(&prepared, Place, Some("backlog")).request.unwrap();
-    assert_eq!(placed.issues, ["1", "6"]);
+    assert_eq!(placed.issues, ["1", "5"]);
     let plain = plan(&board(), &planning_query());
     assert!(ask(&plain, Last, None).request.is_some());
 }
