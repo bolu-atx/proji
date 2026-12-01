@@ -53,8 +53,12 @@ export interface MoveControls {
   moveDown(): void;
   moveFirst(): void;
   moveLast(): void;
-  /** Whether a rank move can start on the rows. */
+  /** Whether a rank move can start on the rows. Never while they are grouped by person. */
   canMove(): boolean;
+  /** Groups the issues of each sprint and the backlog by person, or stops it (story 7.6). */
+  toggleByPerson(): void;
+  /** Whether there is a board to group. */
+  canByPerson(): boolean;
   /** Whether a result's change can be checked (or closed): it is unclear and nothing works on it. */
   canResultCheck(): boolean;
   canResultClose(): boolean;
@@ -98,6 +102,7 @@ export function moveActions(controls: MoveControls): Action[] {
     { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveDown() },
     { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },
     { id: "plan.moveLast", label: "Move the rows to the bottom", group: "Boards", keys: ["shift+end"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveLast() },
+    { id: "plan.byPerson", label: "Turn Group by person on or off", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canByPerson(), run: () => controls.toggleByPerson() },
     // The move result's own actions (point 7): the banner's buttons, the keyboard (the palette) and
     // the palette run these. No key is taken: a palette entry without a key is enough. Check and
     // close act on the result's local change ID through the existing change actions, and closing

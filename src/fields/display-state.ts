@@ -7,7 +7,7 @@ import type { Layer } from "../shortcuts/action";
 import type { Field, Shown } from "./fields";
 
 /** The actions that run while the menu is open: the menu's rows run them through the one action list. */
-const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels"] as const;
+const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels", "plan.byPerson"] as const;
 
 export function createDisplay(options: {
   /** The fields that show now. */
@@ -16,6 +16,8 @@ export function createDisplay(options: {
   keep: (next: Shown) => void;
   /** True if there is a view or a board to choose fields for. */
   ready: () => boolean;
+  /** Only Planning has it (story 7.6): whether it is grouped by person, and a change of that. */
+  byPerson?: { on: () => boolean; toggle: () => void };
   /** Moves the keyboard focus back to the list. */
   focusList: () => void;
 }) {
@@ -35,6 +37,7 @@ export function createDisplay(options: {
   return {
     shown: options.shown,
     ready: options.ready,
+    byPerson: options.byPerson,
     open: open as () => boolean,
     setOpen,
     layer,
