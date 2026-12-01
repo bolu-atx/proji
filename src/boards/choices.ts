@@ -4,7 +4,7 @@
 // choice that points at something that is gone (a board, a sprint, a group) is dropped by Rust's answer, never breaks a view.
 //
 // Keys: `boards.project`, `boards.board.<project key>`, `planning.closed.<board>`, `planning.filters.<board>`,
-// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` (grouped by person), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
+// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` and `sprint.person.<board>` (grouped by person), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
 
 import { Storage } from "nsh";
 import type { Filters } from "jira";
@@ -19,6 +19,7 @@ const PLAN_FILTERS = "planning.filters.";
 const SPRINT_FILTERS = "sprint.filters.";
 const PICK = "sprint.pick.";
 const PERSON = "planning.person.";
+const SPRINT_PERSON = "sprint.person.";
 const MAX_KEYS = 900;
 
 /** The filters these views offer: epic, label and assignee. Another type never filters here. */
@@ -70,11 +71,13 @@ export interface BoardChoices {
   pick: SprintPick;
   /** Planning is grouped by person. */
   byPerson: boolean;
+  /** Sprint is grouped by person. */
+  sprintByPerson: boolean;
   planningFields: Shown;
   sprintFields: Shown;
 }
 
-export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
+export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, sprintByPerson: false, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
 
 export interface Saved {
   project: string | null;
@@ -102,6 +105,7 @@ export async function loadSaved(): Promise<Saved> {
         [SPRINT_FILTERS, (id: number, text: unknown) => Object.assign(entry(id), { sprintFilters: forBoard(parseFilters(text)) })],
         [PICK, (id: number, text: unknown) => Object.assign(entry(id), { pick: parsePick(text) })],
         [PERSON, (id: number, text: unknown) => Object.assign(entry(id), { byPerson: text === "on" })],
+        [SPRINT_PERSON, (id: number, text: unknown) => Object.assign(entry(id), { sprintByPerson: text === "on" })],
         [fieldsKey("planning", ""), (id: number, text: unknown) => Object.assign(entry(id), { planningFields: parseShown(text, "planning") })],
         [fieldsKey("sprint", ""), (id: number, text: unknown) => Object.assign(entry(id), { sprintFields: parseShown(text, "sprint") })],
       ] as const) {
@@ -130,3 +134,4 @@ export const savePlanningFilters = (board: number, filters: Filters) => save(PLA
 export const saveSprintFilters = (board: number, filters: Filters) => save(SPRINT_FILTERS + board, filtersText(filters));
 export const savePick = (board: number, pick: SprintPick) => save(PICK + board, pickText(pick));
 export const saveByPerson = (board: number, on: boolean) => save(PERSON + board, on ? "on" : "off");
+export const saveSprintByPerson = (board: number, on: boolean) => save(SPRINT_PERSON + board, on ? "on" : "off");

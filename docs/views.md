@@ -190,7 +190,15 @@ sprints, burndown charts, velocity, capacity planning and reports.
 - **What crosses.** `preparePlanning` and `prepareSprint` read ONE board in ONE SQLite transaction in `blocking`, work everything out with `agile/*.rs`, keep the answer in memory (one for each view) and return a small read: states, groups or lanes, the epic list and the IDs of the items or cards (about 40 KB for a 2,000-issue backlog). Items, cards, keyboard steps, issue facts and filter choices come from that memory through sync calls (`planningItem`, `sprintCard`, `planningStep`, `sprintStep`, `planningFacts`, `sprintFacts`, `planningChoices`, `sprintChoices`). Scrolling asks nothing: a row that a `List` builds costs one lookup.
 - **Blocked states** use `blockers.rs` with every copy: normal, context and board-only issues, the other ends of links (`issues`, then `board_issues`, then `link_targets`, then the link's own copy) and both link tables (`links` and `board_links`). A saved normal issue wins. A board read writes nothing, so no other view changes. A parent that Jira marked as not available wins over a saved copy, and its child's epic is "Epic not known", never "No epic".
 - **The epic rule.** One rule for the filter and the row: the epic is the nearest parent at issue type level 1 (`agile/epics.rs`). The choice `epic:<ID>` matches the issues whose row shows that epic (the epic itself is not one of them), `none` matches an issue that is known to have no epic, and an issue whose epic is not known matches no epic choice.
-- **Planning by person (story 7.6).** "Group by person" in the Display menu (`plan.byPerson`, no key) puts the issues of each sprint and the
+- **Sprint by person (story 7.7).** "Group by person" in the Display menu of Sprint puts the cards of each column, and of the lanes
+  after the columns, under their assignees. It has the order and the rules of Planning by person (below), and its own saved choice
+  (`sprint.person.<board>`). It is not rows across the board: people do not line up from lane to lane. Rust sorts the cards of each lane
+  by person before it makes their places and their keyboard targets (`agile/board.rs`), so the keys follow what shows. Limits, counts,
+  points and the blocked total do not change, and a card can still move to another column. `BoardLane.items` holds the cards and the
+  headings, and `BoardLane.people` says where each heading is. A heading is lower than a card, so `src/boards/reveal.ts` works with the
+  top and the height of each item. The first card of a person is shown together with its heading, if both fit. When the grouping
+  changes, the selected card is shown again, unless the user is scrolling.
+- **Planning by person (story 7.6).** "Group by person" in the Display menu (`board.byPerson`, no key, one action for Planning and Sprint) puts the issues of each sprint and the
   backlog under their assignees. It is off by default and saved for each board (`planning.person.<board>`). Rust does it
   (`agile_view/people.rs`): the signed-in person, the others A to Z, Unassigned, Assignee unknown, then "Not available" for issues with no
   data. Inside a person the issues keep Jira's order. The person is the one of the last sync (`Assembled.people`): an open change moves no

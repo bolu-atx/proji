@@ -230,6 +230,11 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     return { assignee, assigneeSpoken: `Assignee: ${assignee}.`, due, dueSpoken: due === "" ? "No due date." : `${due}.`, labels, labelsSpoken: labels === "" ? "No labels." : `Labels: ${labels}.` };
   }
 
+  // Rust's order has its own tests. Here: A to Z, then the issues with nobody, then the ones that are not available.
+  const personOf = (one: string) => (world.issues[one] === undefined || world.issues[one]!.column === "unavailable" ? "Not available" : fieldsOf(world.issues[one]).assignee);
+  const personPlace = (name: string) => (name === "Not available" ? "3" : name === "Unassigned" ? "2" : `1${name}`);
+  const byPeople = (ids: string[]) => ids.slice().sort((a, b) => personPlace(personOf(a)).localeCompare(personPlace(personOf(b))));
+
   function rowOf(group: string, id: string): BoardRow {
     const iss = world.issues[id];
     const unavailable = iss === undefined || iss.column === "unavailable";
@@ -281,10 +286,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
         items.set(empty, { id: empty, kind: "empty", stale: false, issueId: null, group: null, person: null, row: null, text: ids.length === 0 ? "This sprint has no issues." : "No issue of this group matches the filters." });
         order.push(empty);
       }
-      // Rust's order has its own tests. Here: A to Z, then the issues with nobody, then the ones that are not available.
-      const personOf = (one: string) => (world.issues[one] === undefined || world.issues[one]!.column === "unavailable" ? "Not available" : fieldsOf(world.issues[one]).assignee);
-      const place = (name: string) => (name === "Not available" ? "3" : name === "Unassigned" ? "2" : `1${name}`);
-      const sorted = query.byPerson ? rows.slice().sort((a, b) => place(personOf(a)).localeCompare(place(personOf(b)))) : rows;
+      const sorted = query.byPerson ? byPeople(rows) : rows;
       let last: string | null = null;
       for (const one of sorted) {
         const title = personOf(one);
@@ -398,8 +400,22 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       verdict: one.max !== undefined && chosen.issues.filter((id) => world.issues[id]?.column === one.lane).length > one.max ? "broken" : "passed",
       warning: one.max !== undefined && chosen.issues.filter((id) => world.issues[id]?.column === one.lane).length > one.max ? `${one.title} has more issues than its maximum of ${one.max}` : null,
       name: `${one.title}. ${issuesText(one.ids.length)}.`,
-      cards: one.ids,
+      cards: query.byPerson ? byPeople(one.ids) : one.ids,
+      items: [],
+      people: [],
     }));
+    for (const lane of lanes) {
+      for (const id of lane.cards) {
+        const title = personOf(id);
+        if (query.byPerson && lane.people.at(-1)?.person.title !== title) {
+          const count = lane.cards.filter((other) => personOf(other) === title).length;
+          const heading = `person:${lane.id}:${title}`;
+          lane.people.push({ id: heading, at: lane.items.length, person: { title, count, name: `${title}, ${issuesText(count)}` } });
+          lane.items.push(heading);
+        }
+        lane.items.push(id);
+      }
+    }
     for (const lane of lanes) {
       lane.cards.forEach((id, place) => {
         const iss = world.issues[id];

@@ -24,6 +24,10 @@ export interface BoardControls {
   stepSprint(by: 1 | -1): void;
   /** Whether the sprint list has a sprint to step to. */
   canStepSprint(by: 1 | -1): boolean;
+  /** Groups the view on screen (Planning or Sprint) by person, or stops it (stories 7.6 and 7.7). */
+  toggleByPerson(): void;
+  /** Whether there is a board to group. */
+  canByPerson(): boolean;
 }
 
 export function boardActions(controls: BoardControls): Action[] {
@@ -33,6 +37,7 @@ export function boardActions(controls: BoardControls): Action[] {
     { id: "board.choose", label: "Choose a board", group: "Boards", keys: ["b"], contexts: ["planning", "sprint"], enabled: () => controls.hasProjects(), run: () => controls.chooseBoard() },
     { id: "board.project", label: "Choose a project for the boards", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.hasProjects(), run: () => controls.chooseProject() },
     { id: "board.refresh", label: "Refresh this board", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.hasBoard(), run: () => controls.refreshBoard() },
+    { id: "board.byPerson", label: "Turn Group by person on or off", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.canByPerson(), run: () => controls.toggleByPerson() },
     { id: "sprint.next", label: "Show the next sprint", group: "Sprint", keys: [], contexts: ["sprint"], enabled: () => controls.canStepSprint(1), run: () => controls.stepSprint(1) },
     { id: "sprint.previous", label: "Show the previous sprint", group: "Sprint", keys: [], contexts: ["sprint"], enabled: () => controls.canStepSprint(-1), run: () => controls.stepSprint(-1) },
   ];
@@ -55,10 +60,6 @@ export interface MoveControls {
   moveLast(): void;
   /** Whether a rank move can start on the rows. Never while they are grouped by person. */
   canMove(): boolean;
-  /** Groups the issues of each sprint and the backlog by person, or stops it (story 7.6). */
-  toggleByPerson(): void;
-  /** Whether there is a board to group. */
-  canByPerson(): boolean;
   /** Whether a result's change can be checked (or closed): it is unclear and nothing works on it. */
   canResultCheck(): boolean;
   canResultClose(): boolean;
@@ -102,7 +103,6 @@ export function moveActions(controls: MoveControls): Action[] {
     { id: "plan.moveDown", label: "Move the rows down", group: "Boards", keys: ["shift+down"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveDown() },
     { id: "plan.moveFirst", label: "Move the rows to the top", group: "Boards", keys: ["shift+home"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveFirst() },
     { id: "plan.moveLast", label: "Move the rows to the bottom", group: "Boards", keys: ["shift+end"], contexts: ["planning"], enabled: () => controls.canMove(), run: () => controls.moveLast() },
-    { id: "plan.byPerson", label: "Turn Group by person on or off", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canByPerson(), run: () => controls.toggleByPerson() },
     // The move result's own actions (point 7): the banner's buttons, the keyboard (the palette) and
     // the palette run these. No key is taken: a palette entry without a key is enough. Check and
     // close act on the result's local change ID through the existing change actions, and closing

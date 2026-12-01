@@ -14,7 +14,7 @@ import type { Issues } from "../issues/issues-state";
 import { createReader } from "../issues/read-loop";
 import type { Layer } from "../shortcuts/action";
 import { saveShown } from "../fields/fields";
-import { defaults, loadSaved, saveByPerson, saveBoard, saveClosed, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
+import { defaults, loadSaved, saveByPerson, saveSprintByPerson, saveBoard, saveClosed, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
 
 const NOTICE_MS = 6000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -57,7 +57,7 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
   });
   const choicesOf = (id: number | null): BoardChoices => (id === null ? defaults() : (byBoard()[id] ?? defaults()));
 
-  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick" | "planningFields" | "sprintFields" | "byPerson") {
+  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick" | "planningFields" | "sprintFields" | "byPerson" | "sprintByPerson") {
     const now = untracked(() => choicesOf(id));
     const merged = { ...now, ...next };
     byBoard.update((all) => ({ ...all, [id]: merged }));
@@ -67,6 +67,7 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
     else if (persist === "planningFields") saveShown("planning", id, merged.planningFields);
     else if (persist === "sprintFields") saveShown("sprint", id, merged.sprintFields);
     else if (persist === "byPerson") saveByPerson(id, merged.byPerson);
+    else if (persist === "sprintByPerson") saveSprintByPerson(id, merged.sprintByPerson);
     else savePick(id, merged.pick);
   }
 

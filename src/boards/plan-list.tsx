@@ -8,7 +8,7 @@ import { cleanup, List, type ListRef } from "nsh";
 import { afterFrame } from "../issues/scroll-track";
 import { PlanItemView } from "./plan-row";
 import type { Planning } from "./planning-state";
-import { revealItem } from "./reveal";
+import { even, revealItem } from "./reveal";
 import { PLAN_H } from "./sizes";
 
 export function PlanList(props: { planning: Planning }) {
@@ -22,7 +22,7 @@ export function PlanList(props: { planning: Planning }) {
   cleanup(() => {
     alive = false;
   });
-  cleanup(hooks.setScroller((id) => revealItem(list, track, items().indexOf(id), PLAN_H, viewport)));
+  cleanup(hooks.setScroller((id) => revealItem(list, track, items().indexOf(id), even(PLAN_H), viewport)));
 
   // A background update keeps the first visible item where it is, without fighting the user.
   cleanup(

@@ -314,6 +314,8 @@ export function IssuesApp(props: {
       const next = list[at + by];
       if (next !== undefined) sprint.controls.chooseSprint(next.id, next.active);
     },
+    toggleByPerson: () => display()?.byPerson?.toggle(),
+    canByPerson: () => display()?.byPerson !== undefined && display()?.ready() === true,
     canStepSprint(by) {
       const list = sprint.read()?.sprints ?? [];
       const at = list.findIndex((item) => item.current);
@@ -358,8 +360,6 @@ export function IssuesApp(props: {
       moveFirst: planning.controls.moveFirst,
       moveLast: planning.controls.moveLast,
       canMove: planning.canMove,
-      toggleByPerson: planning.byPerson.toggle,
-      canByPerson: planning.display.ready,
       canResultCheck: planning.canResultCheck,
       canResultClose: planning.canResultClose,
       canResultDismiss: planning.canResultDismiss,

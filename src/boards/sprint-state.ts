@@ -20,7 +20,7 @@ import type { Issues } from "../issues/issues-state";
 import { createReader } from "../issues/read-loop";
 import { createShown } from "../issues/relations-state";
 import { createScrollHooks } from "../issues/scroll-hooks";
-import { createScrollTrack, type ScrollTrack } from "../issues/scroll-track";
+import { afterFrame, createScrollTrack, type ScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { boardMode } from "./board-mode";
 import { createColumnMenu, type ColumnTarget } from "./column-state";
@@ -68,6 +68,8 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   let dayTimer: ReturnType<typeof setTimeout> | undefined;
   let staleFor = 0;
   let wanted: string | null = null;
+  /** The grouping changed: the selected card has another place, so it is shown again. */
+  let showSelected = false;
 
   const saved = computed(() => choice.choicesOf(board()));
   const filters = computed<Filters>(() => saved().sprintFilters);
@@ -103,6 +105,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       current: pick().current,
       lastActive: pick().lastActive,
       filters: filters(),
+      byPerson: saved().sprintByPerson,
       selected: selectedId(),
       selectedLane: selectedLane(),
       selectedIndex: selectedIndex(),
@@ -140,9 +143,23 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       const now = untracked(read);
       return !(now !== null && now.screen.board === ask.board && now.sprint === result.sprint && result.revision < now.revision);
     },
-    accept: (result, ask, current) => {
-      if (current()) apply(result, ask);
-      return Promise.resolve();
+    accept: async (result, ask, current) => {
+      if (!current()) return;
+      if (!showSelected || ask.byPerson !== untracked(saved).sprintByPerson || scroll.userScrolling()) {
+        apply(result, ask);
+        return;
+      }
+      // The scroll events that the new items make are the app's own, not the user's (`scroll-track.ts`).
+      showSelected = false;
+      const done = scroll.ownScroll();
+      try {
+        apply(result, ask);
+        await afterFrame(); // the lists have their new items
+        if (!closed) revealSelected();
+        await afterFrame();
+      } finally {
+        done();
+      }
     },
     failed: (text) => {
       readError.set(text);
@@ -310,6 +327,16 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       return open.sprintChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
+  const byPerson = {
+    on: () => saved().sprintByPerson,
+    toggle() {
+      const id = untracked(board);
+      if (id === null) return;
+      choice.patch(id, { sprintByPerson: !untracked(saved).sprintByPerson }, "sprintByPerson");
+      showSelected = true;
+      request();
+    },
+  };
   // The fields that a card shows (story 7.4), kept for each board.
   const display = createDisplay({
     shown: () => saved().sprintFields,
@@ -318,6 +345,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       if (id !== null) choice.patch(id, { sprintFields: next }, "sprintFields");
     },
     ready: () => board() !== null,
+    byPerson,
     focusList: () => focus.main(),
   });
   const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: [] } : choice.layer()));
