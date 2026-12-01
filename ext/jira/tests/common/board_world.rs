@@ -106,7 +106,7 @@ pub fn raw(engine: &Engine, board: u32) -> BoardRaw {
 }
 
 /// What the data of the boards holds, without the rows that a failed try may change (the board row
-/// itself) and without `issues` (every sync saves their fetch time): equal text means equal data.
+/// itself), `board_older_reads` (the time of the last sync) and `issues` (every sync saves their fetch time): equal text means equal data.
 pub fn data_dump(store: &Store) -> String {
     let tables = [
         ("board_columns", "board_id, position"),
@@ -119,6 +119,8 @@ pub fn data_dump(store: &Store) -> String {
         ("board_estimates", "board_id, issue_id"),
         ("board_issues", "id"),
         ("board_links", "issue_id, link_id"),
+        ("board_older_done", "board_id, issue_id"),
+        ("board_older_parents", "board_id, issue_id"),
     ];
     store
         .read(|tx| {

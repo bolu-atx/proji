@@ -148,6 +148,8 @@ pub type RequestHook = Arc<dyn Fn(&mut State, &str, usize) + Send + Sync>;
 /// The board data and the switches of the fake.
 #[derive(Default)]
 pub struct BoardsFake {
+    /// The search for older done work (story 7.9).
+    pub older: super::fake_older::OlderFake,
     pub boards: Vec<FakeBoard>,
     /// The most items a page holds. 0 means 50 (the agile default) and 100 for issue lists.
     pub page_size: usize,

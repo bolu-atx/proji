@@ -254,7 +254,7 @@ tests in `src/detail_tests.rs`. The headless tests are `src/issues/details.test.
 `native/screenshots.test.tsx` takes the states of the pane (it is not in the gate).
 
 **The mock server's modules.** `mock_jira.py` owns the routes, the fixture and the scenario rules. The board, sprint and
-board-issue routes are in `mock_boards.py`, the write routes in `mock_writes.py`, the remote text search in `mock_search.py`, and
+board-issue routes are in `mock_boards.py`, the write routes in `mock_writes.py`, the remote text search in `mock_search.py`, the search for older done work in `mock_older.py`, and
 the fixture's times (`@now-3h`, `@date+2`) in `mock_times.py`; `mock_jira.py` imports all four.
 
 **The mock server for the boards and sprints (story 7.1).** Six GET routes live in

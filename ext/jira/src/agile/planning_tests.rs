@@ -27,6 +27,7 @@ fn plan_input(
         backlog: backlog.iter().map(|id| (*id).to_owned()).collect(),
         issues,
         below: Vec::new(),
+        older_missing: Vec::new(),
         matching: None,
         collapsed: Vec::new(),
         hide: Hide::default(),

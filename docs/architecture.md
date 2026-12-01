@@ -68,6 +68,7 @@ missing or stale (see "Issue details" below).
 | `Cmd+R` | Full sync, plus the open issue's details (story 4.1; versions come later). The open issue is refreshed once, also while a full sync runs or is queued: no second sync starts |
 
 By default, sync covers open issues and issues closed in the last 90 days. The period is the setting `closed_issue_days` (7 to 365, default 90; see "Settings").
+The epic progress of Planning also needs older done issues: see "Older done work".
 
 These rules must always hold. Each one needs a test:
 
@@ -1194,6 +1195,35 @@ never moves `synced_at`, and another board's read writes another row, so neither
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read
 never bring the old value back. Syncs run one at a time, so a later sync is never older than the stored one.
+
+### Older done work (story 7.9)
+
+Only the epic progress uses it. The issues are never in `issues`, so no other view, count, search or removal rule sees them.
+
+- **The read** (`sync/older.rs`, `sync/engine/older.rs`) is a part of the board step, after a FULL sync only, for the wanted boards that
+  were read before. It comes after the list of boards and BEFORE the boards: a board that hangs can use up the time until the next sync is
+  due. So a new epic can have the note until the next full sync. The board that was tried the longest ago comes first (in
+  memory; after a start, the one whose last good read is the oldest). If the list of boards cannot be read because Jira cannot be reached, this
+  read is skipped. If this read is the slow one, the boards are read after the next delta. It follows all the rules of that step (gate, hold, pause, stop, settings generation, and giving way
+  to a sync). It never changes the result of the issue sync or the state of a board.
+- **The search:** `project in (...) AND parent in (...) AND statusCategory = Done AND statusCategoryChangedDate < "-Nm"`, with the fields
+  `parent`, `issuetype` and `status`. First the parents are the epics. Then they are the issues right below them: the saved ones and the ones
+  that were just found. An epic that Jira does not show is left out (nothing below it counts). On 2026-12-01 (GET only, SCRUM), Jira
+  answered 200 with the other issues when one ID did not exist. An ID that exists but is hidden was not checked. Each request names at most 100 parents, so there is none for each epic or issue. The real cost on a large
+  site is not measured, and no company-managed project was checked.
+- **All or nothing:** every page must work, and each issue must be below a parent that was asked for. Then one transaction replaces
+  the whole set of the board (`store/boards/older.rs`). Any failure keeps the old set.
+- **When a set is complete:** the search takes one day more than the issue sync leaves out. Each set keeps every parent that was asked
+  about (and which are epics), the start of the sync that it followed and that sync's scope (projects and days). `below.rs` takes
+  a set as complete for an epic only if it covers the epic, the scope is the same, the last sync started 0 to 1 day after that start (so a
+  clock that was set back does not count), and every issue right below the epic was asked about or was made after that start. Otherwise the progress
+  says so. **What it cannot see,** until the next read that works (normally at most 30 minutes): an issue that moves after the read and then
+  gets too old for the issue sync, and an older done issue that moves. On a site with no type levels, work
+  more than two levels below the top issue is not read, and no note says so.
+- **The walk looks issues up by their parent** (`CROSS JOIN` fixes the order in SQLite). Without it, 3,000 older issues took seconds for
+  each read of Planning. A test checks the query plan.
+- **A newer copy wins:** an issue that is also in `issues` has the parent and the status of that copy. If it is there only as a parent, it still counts. So a reopened issue is right after the next
+  delta. One that was deleted or moved goes at the next complete read.
 
 ### Moving and ranking issues (story 8.4, Rust half)
 

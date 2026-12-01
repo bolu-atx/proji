@@ -78,6 +78,8 @@ pub struct PlanningInput {
     pub issues: Vec<AgileIssue>,
     /// The saved issues below the epics, for the epic progress only.
     pub below: Vec<Below>,
+    /// The epics whose older done work is not known to be complete.
+    pub older_missing: Vec<String>,
     /// The IDs that match the filter. `None` when no filter is on.
     pub matching: Option<Vec<String>>,
     /// The stable IDs of the groups that are collapsed.
@@ -172,6 +174,8 @@ pub struct EpicItem {
     pub status_unknown: usize,
     /// `1/4`, with `, 1 status not known` when that applies.
     pub progress_text: String,
+    /// The line below the number, if the number can be too low.
+    pub note: Option<String>,
     /// The name a screen reader says.
     pub name: String,
 }
@@ -198,6 +202,7 @@ impl Planning {
             backlog,
             issues,
             below,
+            older_missing,
             matching,
             collapsed,
             hide,
@@ -209,6 +214,7 @@ impl Planning {
             .map(|ids| ids.iter().map(String::as_str).collect());
         let collapsed: HashSet<&str> = collapsed.iter().map(String::as_str).collect();
         let mut epics = epic_items(&index, &sprints, &members, &backlog, &below);
+        say_missing(&mut epics, &older_missing);
         let hidden = hide::Rows::new(&hide, &epics);
         let mut groups = Vec::new();
         for (kind, state) in [
@@ -512,6 +518,19 @@ fn epic_items(
     items
 }
 
+/// Says which epics can have older done work that is not counted. A number that may be too low must
+/// not look complete.
+fn say_missing(epics: &mut [EpicItem], missing: &[String]) {
+    let missing: HashSet<&str> = missing.iter().map(String::as_str).collect();
+    for epic in epics {
+        let id = epic.id.strip_prefix("epic:").unwrap_or_default();
+        if missing.contains(id) {
+            epic.note = Some("Older done work not counted".to_owned());
+            epic.name.push_str(" Older done work not counted.");
+        }
+    }
+}
+
 /// Collects the places of one group's saved issues, once each, in Jira's order.
 fn collect<'a>(
     index: &Index,
@@ -552,6 +571,7 @@ fn item(id: String, acc: Acc) -> EpicItem {
         total: acc.total,
         status_unknown: acc.status_unknown,
         progress_text,
+        note: None,
         name,
     }
 }

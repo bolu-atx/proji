@@ -119,6 +119,9 @@ pub fn dump(store: &Store) -> String {
         ("board_estimates", "board_id, issue_id"),
         ("board_issues", "id"),
         ("board_links", "issue_id, link_id"),
+        ("board_older_done", "board_id, issue_id"),
+        ("board_older_reads", "board_id"),
+        ("board_older_parents", "board_id, issue_id"),
     ];
     store
         .read(|tx| {

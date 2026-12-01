@@ -104,3 +104,19 @@ test("Sprint has neither choice and hides nothing", async () => {
   expect(app.texts()).toContain("Group by person");
   expect(app.texts()).not.toContain("Hide completed issues");
 });
+
+test("an epic with older done work that is not counted says so on a line of its own, and its title keeps its room", async () => {
+  const planningWith = (olderMissing: boolean) => openPlanning({ stand: createStandIn({ boards: { world: { ...sampleWorld(), olderMissing } } }) });
+  const plain = await planningWith(false);
+  expect(plain.app.shows("id:epic-note:epic:50")).toBe(false);
+  const before = plain.app.layout("id:epic:epic:50")!;
+  plain.app.dispose();
+  const { app } = await planningWith(true);
+  expect(app.texts()).toContain("Older done work not counted");
+  expect(app.texts()).toContain("1/2"); // the number beside the title stays short
+  const row = app.layout("id:epic:epic:50")!;
+  const note = app.layout("id:epic-note:epic:50")!;
+  expect([row.width, row.height]).toEqual([before.width, before.height]);
+  expect(note.y).toBeGreaterThan(row.y + row.height);
+  expect(app.layout("id:epic:epic:none")!.y).toBeGreaterThan(note.y + note.height - 1); // the next epic is below it
+});

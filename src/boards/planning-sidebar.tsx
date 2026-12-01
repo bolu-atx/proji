@@ -27,6 +27,8 @@ function Epic(props: { epic: () => BoardEpic; planning: Planning }) {
       <View class="mx-2 h-1 rounded-full bg-sidebar-border" accessibilityElementsHidden>
         <View class="h-1 rounded-full bg-foreground" style={{ width: `${props.epic().percent}%` }} />
       </View>
+      {/* The row's spoken name says it too. A line of its own, so that the title keeps its room. */}
+      <If when={props.epic().note}>{(note) => <Text testID={`epic-note:${props.epic().id}`} class="px-2 text-xs leading-4 text-muted-foreground" accessibilityElementsHidden>{note()}</Text>}</If>
     </View>
   );
 }

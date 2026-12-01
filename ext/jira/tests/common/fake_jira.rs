@@ -10,6 +10,7 @@
 //! and `bulk_extra_*`. Boards (story 7.1) are in `fake_boards.rs`.
 #![allow(dead_code)]
 
+use super::fake_jql::{Parsed, parse_jql};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
@@ -491,7 +492,7 @@ pub fn short(issue: &FakeIssue) -> Value {
         "summary": issue.summary,
         "status": {"id": super::fake_boards::status_id(&issue.category), "name": status_name(&issue.category),
                    "statusCategory": {"key": issue.category}},
-        "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": 0, "subtask": false},
+        "issuetype": {"id": "10001", "name": "Story", "hierarchyLevel": super::fake_older::level(&issue.id), "subtask": false},
     }})
 }
 
@@ -604,55 +605,15 @@ fn wanted_fields(body: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The least minutes that a full sync sends: the shortest period (7 days) plus the margin of 60
-/// minutes. Tests that check the exact minutes of a period say so themselves.
-pub const MIN_MINUTES: u64 = 7 * 24 * 60 + 60;
-
-/// What the JQL of a sync says.
-struct Parsed {
-    project: String,
-    /// The minutes of the 90-day rule.
-    minutes: u64,
-    /// The minutes of the `updated` filter, in a delta.
-    delta: Option<u64>,
-}
-
-/// The two JQL forms that a sync sends: a full sync's, and a delta's, which adds
-/// `AND updated >= "-Dm"`. The window must hold the shortest period and the margin: fewer minutes is not the
-/// sync's JQL.
-fn parse_jql(jql: &str) -> Option<Parsed> {
-    let rest = jql.strip_prefix("project = \"")?;
-    let (key, rest) = rest.split_once('"')?;
-    let rest =
-        rest.strip_prefix(" AND (statusCategory != Done OR statusCategoryChangedDate >= \"-")?;
-    let (minutes, rest) = rest.split_once("m\")")?;
-    let minutes: u64 = minutes.parse().ok()?;
-    if minutes < MIN_MINUTES {
-        return None;
-    }
-    let delta = if rest == " ORDER BY created ASC, key ASC" {
-        None
-    } else {
-        let rest = rest.strip_prefix(" AND updated >= \"-")?;
-        let (delta, rest) = rest.split_once("m\"")?;
-        if rest != " ORDER BY created ASC, key ASC" {
-            return None;
-        }
-        Some(delta.parse().ok()?)
-    };
-    Some(Parsed {
-        project: key.to_owned(),
-        minutes,
-        delta,
-    })
-}
-
 fn search(state: &mut State, body: &Value) -> Reply {
     let jql = body
         .get("jql")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
+    if let Some(reply) = super::fake_older::answer(state, &jql, body) {
+        return reply;
+    }
     let Some(Parsed {
         project,
         minutes,

@@ -241,7 +241,9 @@ fn epic_progress_counts_the_saved_issues_that_no_list_of_the_board_has() {
     let prepared = planning::prepare(&store, &query(), &times(), &shown(), 1).unwrap();
     let epics = &prepared.read.epics;
     let found = epics.iter().find(|one| one.id == "epic:100").unwrap();
+    // No older done work was read (story 7.9), and the text says so.
     assert_eq!((found.progress_text.as_str(), found.percent), ("2/5", 40));
+    assert_eq!(found.note.as_deref(), Some("Older done work not counted"));
     assert!(epics.iter().all(|one| one.id != "epic:200"), "{epics:?}");
     // Only the progress counts them: the rows and the count of the board are as before.
     assert_eq!(prepared.read.count_text, "4 issues");

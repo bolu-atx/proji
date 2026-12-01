@@ -7,7 +7,7 @@
 //!   saved on the board (`boards.problem`, `boards.availability`) and read with it, so it never
 //!   looks like a sync failure.
 //! - **What runs.** After a full sync: the list of boards (one request for each configured project),
-//!   then the wanted boards that are due. After a delta: only the wanted boards that are due, so a
+//!   then the older done work of the wanted boards (`older.rs`), then the wanted boards that are due. After a delta: only the wanted boards that are due, so a
 //!   delta with no due board sends no board request. A person's request (`refresh_board`) skips the
 //!   five minute wait, never the other rules. Only WANTED, scrum boards are ever read, at most
 //!   `MAX_WANTED` of them, in order of their last try. A try, good or bad, starts the five minutes.
@@ -71,6 +71,8 @@ pub struct Context {
     pub projects: Vec<String>,
     /// The saved account ID.
     pub account_id: String,
+    /// The days that the sync kept closed issues for.
+    pub closed_days: u32,
     /// The settings generation from BEFORE the sync began (`Engine::run`). The client was made with
     /// the settings of that time.
     pub generation: u64,
@@ -85,6 +87,8 @@ pub struct Asks {
     seen: BTreeSet<u64>,
     /// A save of the settings ended the last step before it was done: run it again.
     again: bool,
+    /// The boards whose older done work was tried since the start of the app, the last one at the end.
+    pub(super) older_tried: Vec<u64>,
 }
 
 /// Why a step runs.
@@ -103,7 +107,7 @@ enum Flow {
 }
 
 impl Engine {
-    fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
+    pub(super) fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
         self.board_asks.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -332,7 +336,7 @@ impl Engine {
     /// would pause, from a step that began under an older settings `generation`, is IGNORED (it may
     /// be the old token's, and the pause or the dropped client would hit the new one). The check
     /// runs under the lock of the state, as in `fail_at`. A wait from Jira always counts.
-    fn board_halt(&self, error: &SyncError, generation: u64) {
+    pub(super) fn board_halt(&self, error: &SyncError, generation: u64) {
         let (now, mono) = ((self.clock)(), (self.mono)());
         let stale = || self.generation() != generation;
         if pauses(error) {
@@ -371,7 +375,7 @@ impl Engine {
         }
     }
 
-    fn save_hook(&self, step: BoardStep, generation: u64) -> Result<(), StoreError> {
+    pub(super) fn save_hook(&self, step: BoardStep, generation: u64) -> Result<(), StoreError> {
         if let Some(hook) = &self.board_hook {
             hook(step)?;
         }
@@ -382,7 +386,7 @@ impl Engine {
         Ok(())
     }
 
-    fn committed(&self, saved: BoardSaved) {
+    pub(super) fn committed(&self, saved: BoardSaved) {
         if saved.changed {
             // The status shows the revision of the saved data.
             lock_live(&self.live).stored.revision = saved.revision;
@@ -431,6 +435,8 @@ impl Engine {
         if !need_list && due.is_empty() {
             return;
         }
+        // Only a step after a sync has a context, so only it knows the days.
+        let days = context.as_ref().map(|found| found.closed_days);
         let (client, projects, account) = match context {
             Some(found) => (found.client, found.projects, found.account_id),
             None => match self.board_client(&saved_account, manual, generation).await {
@@ -464,6 +470,12 @@ impl Engine {
                 .await
         {
             return;
+        }
+        // Before the boards: a board that hangs would use up the time until the next sync is due, after
+        // each full sync. If this read is the slow one, the boards are read after the next delta.
+        if let (true, Some(days)) = (need_list, days) {
+            self.older_run(&client, &projects, &account, days, generation)
+                .await;
         }
         for id in due {
             if self.cancel.is_set() {

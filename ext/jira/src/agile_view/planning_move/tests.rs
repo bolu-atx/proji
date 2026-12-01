@@ -184,6 +184,7 @@ fn data(
         parent_unavailable: HashSet::new(),
         ends: Vec::new(),
         below: Vec::new(),
+        older_missing: Vec::new(),
         overlay: None,
     };
     let query = crate::agile_view::wire::PlanningQuery {

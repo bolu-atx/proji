@@ -17,6 +17,14 @@ test("sync, choose a board in Planning, read it, and see the same board in Sprin
   await app.waitFor("id:row:sprint:42", { timeout: 120000 });
   expect(app.shows("id:row:sprint:44")).toBe(true); // a future sprint
   expect(app.shows("id:row:backlog")).toBe(true);
+  // Older done work (story 7.9): the fixture has three issues and a subtask that the issue sync leaves out. Nothing read them
+  // yet, and the epic says so. A full sync reads them, with more than one page (`mock_older.py`).
+  expect(showsText(app, "0/4")).toBe(true);
+  expect(showsText(app, "Older done work not counted")).toBe(true);
+  await app.keyboard.press("mod+r");
+  await app.waitUntil(() => showsText(app, "4/8"), { timeout: 120000 });
+  expect(showsText(app, "Older done work not counted")).toBe(false);
+  expect(app.shows("id:row:backlog/8010")).toBe(false); // only the progress has them
   await app.keyboard.press("mod+3");
   await app.waitFor("id:lanes", { timeout: 60000 });
   expect(showsText(app, "Apollo")).toBe(true);

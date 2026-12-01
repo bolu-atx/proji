@@ -277,6 +277,8 @@ pub struct BoardEpic {
     pub key: Option<String>,
     /// `1/4`, with what is not known.
     pub progress_text: String,
+    /// The line below the bar, if the number can be too low.
+    pub note: Option<String>,
     /// The done share, 0 to 100, for the bar.
     pub percent: u32,
     /// The name a screen reader says.

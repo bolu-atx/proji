@@ -124,6 +124,7 @@ bash -n scripts/safe-env.sh
 bash -n scripts/local-jira.sh
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_jira.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_boards.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_older.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_search.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_times.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_writes.py

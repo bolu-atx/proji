@@ -21,6 +21,7 @@ pub mod fetch;
 pub mod jql;
 pub mod kind;
 pub mod lock;
+pub mod older;
 pub mod open;
 pub mod plan;
 pub mod problem;

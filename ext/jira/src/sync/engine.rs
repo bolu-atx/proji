@@ -52,6 +52,7 @@ mod failure;
 pub mod moves;
 pub mod moves_check;
 pub mod moves_read;
+mod older;
 pub mod real;
 pub mod reset;
 pub mod search;
@@ -786,6 +787,7 @@ impl Engine {
             client: client.clone(),
             projects: prepared.config.projects.clone(),
             account_id: batch.account.account_id.clone(),
+            closed_days: settings.closed_days,
             generation,
         };
         Ok((save::save(&self.store, &batch, &mut hook)?, kind, context))

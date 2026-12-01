@@ -12,7 +12,7 @@ use std::collections::HashSet;
 
 use rusqlite::Transaction;
 
-use crate::store::boards::below::{self, Below};
+use crate::store::boards::below::{self, AllBelow, Below};
 use crate::store::boards::read::{self, BoardRaw};
 use crate::store::{Store, StoreError};
 
@@ -41,6 +41,8 @@ pub struct ViewData {
     /// The saved issues below the epics, also the ones on no list of the board. Only the epic
     /// progress of Planning uses them, so only [`read_planning`] fills it.
     pub below: Vec<Below>,
+    /// The epics whose older done work is not known to be complete (`below::AllBelow`).
+    pub older_missing: Vec<String>,
     /// The open changes of the current site and account (`crate::overlay`), read AFTER the board in
     /// its own snapshot. A change that ends between the two reads is missed until the next board
     /// read: the safe side, since a missed change only drops words while the rows stay synced. A
@@ -81,22 +83,24 @@ fn read_board(store: &Store, board: u32, epics: bool) -> Result<ViewData, StoreE
                 parent_unavailable: HashSet::new(),
                 ends: Vec::new(),
                 below: Vec::new(),
+                older_missing: Vec::new(),
                 overlay: None,
             });
         }
         let parent_unavailable = unavailable_parents(tx, &raw)?;
         let ends = ends(tx, &raw)?;
         let below = if epics {
-            below::read(tx, &raw)?
+            below::read(tx, &raw, board)?
         } else {
-            Vec::new()
+            AllBelow::default()
         };
         Ok(ViewData {
             raw,
             account_id,
             parent_unavailable,
             ends,
-            below,
+            below: below.issues,
+            older_missing: below.missing,
             overlay: None,
         })
     })
