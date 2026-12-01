@@ -37,6 +37,8 @@ fn query() -> PlanningQuery {
         filters: Filters::default(),
         collapsed: Vec::new(),
         by_person: false,
+        hide_issues: false,
+        hide_epics: false,
         selected: None,
         selected_index: None,
     }

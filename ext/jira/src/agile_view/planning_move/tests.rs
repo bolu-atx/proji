@@ -191,6 +191,8 @@ fn data(
         filters,
         collapsed: Vec::new(),
         by_person: false,
+        hide_issues: false,
+        hide_epics: false,
         selected: None,
         selected_index: None,
     };

@@ -63,6 +63,7 @@ pub mod days;
 pub mod epics;
 pub mod fields;
 pub mod filters;
+pub mod hide;
 pub mod limits;
 pub mod planning;
 pub mod points;
