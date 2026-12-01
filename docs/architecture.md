@@ -1200,9 +1200,11 @@ never bring the old value back. Syncs run one at a time, so a later sync is neve
 
 Only the epic progress uses it. The issues are never in `issues`, so no other view, count, search or removal rule sees them.
 
-- **The read** (`sync/older.rs`, `sync/engine/older.rs`) is the last part of the board step, after a FULL sync only, for the
-  wanted boards that were read before. The one that waits the longest comes first. It also runs if a board read timed out, so one board
-  that always times out cannot stop it. It follows all the rules of that step (gate, hold, pause, stop, settings generation, and giving way
+- **The read** (`sync/older.rs`, `sync/engine/older.rs`) is a part of the board step, after a FULL sync only, for the wanted boards that
+  were read before. It comes after the list of boards and BEFORE the boards: a board that hangs can use up the time until the next sync is
+  due. So a new epic can have the note until the next full sync. The board that was tried the longest ago comes first (in
+  memory; after a start, the one whose last good read is the oldest). If the list of boards cannot be read because Jira cannot be reached, this
+  read is skipped. If this read is the slow one, the boards are read after the next delta. It follows all the rules of that step (gate, hold, pause, stop, settings generation, and giving way
   to a sync). It never changes the result of the issue sync or the state of a board.
 - **The search:** `project in (...) AND parent in (...) AND statusCategory = Done AND statusCategoryChangedDate < "-Nm"`, with the fields
   `parent`, `issuetype` and `status`. First the parents are the epics. Then they are the issues right below them: the saved ones and the ones
@@ -1216,7 +1218,8 @@ Only the epic progress uses it. The issues are never in `issues`, so no other vi
   a set as complete for an epic only if it covers the epic, the scope is the same, the last sync started 0 to 1 day after that start (so a
   clock that was set back does not count), and every issue right below the epic was asked about or was made after that start. Otherwise the progress
   says so. **What it cannot see,** until the next read that works (normally at most 30 minutes): an issue that moves after the read and then
-  gets too old for the issue sync, and an older done issue that moves.
+  gets too old for the issue sync, and an older done issue that moves. On a site with no type levels, work
+  more than two levels below the top issue is not read, and no note says so.
 - **The walk looks issues up by their parent** (`CROSS JOIN` fixes the order in SQLite). Without it, 3,000 older issues took seconds for
   each read of Planning. A test checks the query plan.
 - **A newer copy wins:** an issue that is also in `issues` has the parent and the status of that copy. If it is there only as a parent, it still counts. So a reopened issue is right after the next

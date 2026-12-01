@@ -7,7 +7,7 @@
 //!   saved on the board (`boards.problem`, `boards.availability`) and read with it, so it never
 //!   looks like a sync failure.
 //! - **What runs.** After a full sync: the list of boards (one request for each configured project),
-//!   then the wanted boards that are due, then their older done work (`older.rs`). After a delta: only the wanted boards that are due, so a
+//!   then the older done work of the wanted boards (`older.rs`), then the wanted boards that are due. After a delta: only the wanted boards that are due, so a
 //!   delta with no due board sends no board request. A person's request (`refresh_board`) skips the
 //!   five minute wait, never the other rules. Only WANTED, scrum boards are ever read, at most
 //!   `MAX_WANTED` of them, in order of their last try. A try, good or bad, starts the five minutes.
@@ -87,6 +87,8 @@ pub struct Asks {
     seen: BTreeSet<u64>,
     /// A save of the settings ended the last step before it was done: run it again.
     again: bool,
+    /// The boards whose older done work was tried since the start of the app, the last one at the end.
+    pub(super) older_tried: Vec<u64>,
 }
 
 /// Why a step runs.
@@ -101,13 +103,11 @@ enum Why {
 /// What to do after one board.
 enum Flow {
     Next,
-    /// No other board, but the older done work may still be asked for, once.
-    Offline,
     Stop,
 }
 
 impl Engine {
-    fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
+    pub(super) fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
         self.board_asks.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -471,6 +471,12 @@ impl Engine {
         {
             return;
         }
+        // Before the boards: a board that hangs would use up the time until the next sync is due, after
+        // each full sync. If this read is the slow one, the boards are read after the next delta.
+        if let (true, Some(days)) = (need_list, days) {
+            self.older_run(&client, &projects, &account, days, generation)
+                .await;
+        }
         for id in due {
             if self.cancel.is_set() {
                 return;
@@ -479,16 +485,8 @@ impl Engine {
                 Flow::Next => {
                     self.forget_asks(&[id]);
                 }
-                // One board that always times out must not stop the older work of every board. If
-                // Jira cannot be reached, the first request there ends the step too.
-                Flow::Offline => break,
                 Flow::Stop => return,
             }
-        }
-        // Last, so that the epics are the ones that were just read.
-        if let (true, Some(days)) = (need_list, days) {
-            self.older_run(&client, &projects, &account, days, generation)
-                .await;
         }
     }
 
@@ -725,7 +723,7 @@ impl Engine {
                 // tried, so its ask ends. Otherwise the schedule would start it again at once.
                 self.forget_asks(&[board]);
                 self.note(account, board, &problem("offline"), generation);
-                return Flow::Offline;
+                return Flow::Stop;
             }
             ReadFail::Api(ApiError::Status(_)) => {
                 self.note(account, board, &problem("status"), generation)

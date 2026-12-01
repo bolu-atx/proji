@@ -110,7 +110,7 @@ pub(super) fn read(
                  AND NOT EXISTS (
                      SELECT 1 FROM issues i WHERE i.parent_id = p.issue_id
                          AND i.type_level IS NOT 1
-                         AND (i.created IS NULL
+                         AND (unixepoch(i.created) IS NULL
                              OR unixepoch(i.created) <= unixepoch(r.synced_at))
                          AND i.id NOT IN (SELECT issue_id FROM board_older_parents
                                           WHERE board_id = ?2)))

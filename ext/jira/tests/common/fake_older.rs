@@ -21,6 +21,8 @@ pub struct OlderFake {
     /// Fails this request (counted from 0) and every later one with this status, so that a retry
     /// fails too. A 429 has a `Retry-After` of 60 seconds.
     pub fail: Option<(usize, u16)>,
+    /// A search whose JQL holds this text is answered too late: it times out.
+    pub late: Option<String>,
     /// Replaces the `parent` of each issue in the replies.
     pub parent: Option<Value>,
     /// Runs at each request, before its answer.
@@ -68,6 +70,10 @@ pub fn answer(state: &mut State, jql: &str, body: &Value) -> Option<Reply> {
     state.boards.older.fields.push(body["fields"].clone());
     if let Some(hook) = state.boards.older.hook.clone() {
         hook();
+    }
+    let late = state.boards.older.late.as_ref();
+    if late.is_some_and(|text| jql.contains(text.as_str())) {
+        return Some(Reply::ok("{}").slow(std::time::Duration::from_secs(6)));
     }
     if let Some((_, status)) = state.boards.older.fail.filter(|(at, _)| *at <= number) {
         let mut reply = Reply::json(status, "{}");

@@ -101,6 +101,18 @@ pub fn save_older(
         if exists.is_none() {
             return Ok(None);
         }
+        // The clock was set back since the old read: the screen can show that nothing is known, also if
+        // the new set is the same.
+        let back = tx
+            .query_row(
+                "SELECT unixepoch(r.synced_at) > unixepoch(s.last_started_at)
+                 FROM board_older_reads r JOIN sync_state s ON s.id = 1 WHERE r.board_id = ?1",
+                [board],
+                |row| row.get::<_, Option<bool>>(0),
+            )
+            .optional()?
+            .flatten()
+            .unwrap_or(false);
         for table in [
             "board_older_done",
             "board_older_reads",
@@ -131,7 +143,14 @@ pub fn save_older(
             add.execute(params![board, id, epic])?;
         }
         hook(BoardStep::BeforeCommit)?;
-        let (revision, changed) = mark.finish(tx)?;
+        let (mut revision, mut changed) = mark.finish(tx)?;
+        if back && !changed {
+            tx.execute(
+                "UPDATE sync_state SET revision = revision + 1 WHERE id = 1",
+                [],
+            )?;
+            (revision, changed) = (revision + 1, true);
+        }
         Ok(Some(BoardSaved { revision, changed }))
     })
 }

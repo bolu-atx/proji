@@ -11,7 +11,7 @@ use serde_json::json;
 
 use common::board_data::n;
 use common::board_world::{board_count, open, read_now, want};
-use common::fake_boards::{BoardFail, FakeBoard};
+use common::fake_boards::FakeBoard;
 use common::fake_jira::{FakeIssue, days_ago};
 use common::world::*;
 
@@ -274,24 +274,59 @@ fn a_save_of_the_settings_during_the_read_saves_nothing_of_it() {
     finish(&engine);
 }
 
+/// A board that hangs uses up the time before the next sync (two timeouts of 30 seconds, and the
+/// gate closes after 60). So the older work comes first: then no board can stop it.
 #[test]
-fn a_board_that_always_times_out_does_not_stop_the_older_work() {
+fn the_older_work_is_read_before_the_boards() {
     let (w, _moving, opened) = ready();
     let engine = &opened.engine;
-    // Board 3 is tried first and hangs. "Sync now" makes both boards due, each time.
-    want(engine, 3);
-    let late = BoardFail {
-        contains: "/board/3/configuration".to_owned(),
-        skip: 0,
-        remaining: 100,
-        status: 0,
-        retry_after: None,
-    };
-    w.fake.with(|s| s.boards.fail.push(late));
+    let before = w.server.requests().len();
     sync(engine);
-    assert!(board_count(&w, "/board/3/configuration") >= 1);
+    let after: Vec<_> = w.server.requests().split_off(before);
+    let older = after
+        .iter()
+        .rposition(|one| one.body.contains("parent in ("));
+    let board = after
+        .iter()
+        .position(|one| one.path.contains("/board/1/configuration"));
+    assert!(older.unwrap() < board.unwrap(), "{older:?} {board:?}");
     assert_eq!(covered(engine), 1);
-    assert_eq!(saved(engine), ALL);
-    assert!(engine.status().last_failure.is_none());
+    finish(engine);
+}
+
+#[test]
+fn a_board_whose_older_search_times_out_does_not_stay_first() {
+    let (w, _moving, opened) = ready();
+    let engine = &opened.engine;
+    w.fake.with(|s| {
+        s.issues.push(issue("5002", None));
+        s.issues.push(issue("10", Some("5002")));
+        let three = s.boards.boards.iter_mut().find(|one| one.id == 3).unwrap();
+        *three = FakeBoard::scrum(3, "APP").with_backlog(&["10"]);
+        s.boards.older.late = Some("parent in (5001)".to_owned());
+    });
+    sync(engine); // board 1 was tried first, and it timed out
+    assert_eq!(covered(engine), 0);
+    want(engine, 3);
+    read_now(engine, 3);
+    let seen = asked(&w);
+    w.fake.with(|s| s.boards.older.late = None);
+    sync(engine);
+    let first = w.fake.with(|s| s.boards.older.jqls[seen].clone());
+    assert!(first.contains("parent in (5002)"), "{first}");
+    assert_eq!(covered(engine), 1, "board 1 had its turn too");
+    // Both have a set now, and board 3 was tried the longest ago. Board 1 fails again, after it.
+    w.fake
+        .with(|s| s.boards.older.late = Some("parent in (5001)".to_owned()));
+    let seen = asked(&w);
+    sync(engine);
+    let first = w.fake.with(|s| s.boards.older.jqls[seen].clone());
+    assert!(first.contains("parent in (5002)"), "{first}");
+    // Board 1 has the older set now. It was still tried after board 3, so board 3 is first again.
+    w.fake.with(|s| s.boards.older.late = None);
+    let seen = asked(&w);
+    sync(engine);
+    let first = w.fake.with(|s| s.boards.older.jqls[seen].clone());
+    assert!(first.contains("parent in (5002)"), "{first}");
     finish(engine);
 }

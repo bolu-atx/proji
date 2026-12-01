@@ -280,12 +280,12 @@ fn an_existing_issue_that_was_not_searched_makes_the_progress_say_so_and_a_new_o
     add("22", "'2026-01-01T10:00:00Z'", 0);
     assert_eq!(text(&store), format!("1/5, {MISSING}"));
     set(&store, "DELETE FROM issues WHERE id = '22'");
+    for created in ["NULL", "'not a time'"] {
+        add("23", created, 0);
+        assert_eq!(text(&store), format!("1/5, {MISSING}"), "{created}");
+        set(&store, "DELETE FROM issues WHERE id = '23'");
+    }
     add("23", "NULL", 0);
-    assert_eq!(
-        text(&store),
-        format!("1/5, {MISSING}"),
-        "not known when it was made"
-    );
     // A read that asked about it is enough.
     let mut asked = older(vec![old("3", "100", 0)]);
     asked.parents.push("23".to_owned());
@@ -305,6 +305,16 @@ fn a_clock_that_was_set_back_makes_no_old_set_complete() {
     assert_eq!(text(&store), "0/2");
     at("2027-01-15T10:00:00Z");
     assert_eq!(text(&store), format!("0/2, {MISSING}"));
+    // The same set, the same day, but an earlier start: the note must go, so the screen must draw.
+    at("2027-03-15T08:00:00Z");
+    assert_eq!(text(&store), format!("0/2, {MISSING}"));
+    assert!(save(&store, &older(Vec::new())));
+    assert_eq!(text(&store), "0/2");
+    at("2027-03-15T09:00:00Z");
+    assert!(
+        !save(&store, &older(Vec::new())),
+        "forward on the same day: nothing to draw"
+    );
 }
 
 #[test]

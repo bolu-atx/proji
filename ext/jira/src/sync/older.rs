@@ -8,7 +8,8 @@
 //!   sync. So an issue that gets too old for the sync is already here, also if the next read fails
 //!   (`store/boards/below.rs` checks that the set still meets the sync, and that no other issue
 //!   came below the epic). What it cannot see: an issue that moves after the read and then gets too
-//!   old for the sync, or an older done issue that moves, until the next read that works. Jira counts the minutes from
+//!   old for the sync, or an older done issue that moves, until the next read that works. On a site
+//!   with no type levels, work more than two levels below the top issue is not read. Jira counts the minutes from
 //!   each request, so the window only grows while pages are read: nothing is missed.
 //! - **All or nothing.** Every page of every search must work. An issue below a parent that was not
 //!   asked for, or with no parent, is a bad reply.

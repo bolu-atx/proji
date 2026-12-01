@@ -138,7 +138,6 @@ pub struct BoardFail {
     pub contains: String,
     pub skip: usize,
     pub remaining: u32,
-    /// 0: the answer comes too late.
     pub status: u16,
     pub retry_after: Option<String>,
 }
@@ -344,10 +343,6 @@ pub fn reply(state: &mut State, full_path: &str) -> Reply {
                 continue;
             }
             rule.remaining -= 1;
-            if rule.status == 0 {
-                // Longer than the time limit of the tests: the request times out.
-                return Reply::ok("{}").slow(std::time::Duration::from_secs(6));
-            }
             let mut reply = Reply::json(rule.status, "{}");
             if let Some(after) = &rule.retry_after {
                 reply.headers.push(("Retry-After".into(), after.clone()));
