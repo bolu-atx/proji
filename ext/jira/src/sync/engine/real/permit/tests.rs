@@ -105,10 +105,10 @@ fn everything_right_gives_a_permit_for_exactly_one_request_of_each_action() {
         world.action = action;
         let permit = world.grant("101").unwrap();
         let address = format!("{SITE}{path}");
-        assert!(permit.allows(&method, &address), "{action:?}");
+        assert!(permit.allows(&method, &address, None), "{action:?}");
         for other in [Method::GET, Method::POST, Method::PUT, Method::DELETE] {
             if other != method {
-                assert!(!permit.allows(&other, &address), "{action:?} {other}");
+                assert!(!permit.allows(&other, &address, None), "{action:?} {other}");
             }
         }
         for wrong in [
@@ -119,9 +119,87 @@ fn everything_right_gives_a_permit_for_exactly_one_request_of_each_action() {
             format!("https://other.invalid{path}"),
             format!("http://proji-test.invalid{path}"),
         ] {
-            assert!(!permit.allows(&method, &wrong), "{action:?} {wrong}");
+            assert!(!permit.allows(&method, &wrong, None), "{action:?} {wrong}");
         }
     }
+}
+
+/// A permit for a request whose address does not name the issue (story 8.9). Nothing makes one yet.
+fn with_body(body: &serde_json::Value) -> Permit {
+    Permit {
+        method: Method::POST,
+        address: format!("{SITE}/rest/agile/1.0/sprint/5/issue"),
+        body: Some(body.to_string()),
+    }
+}
+
+/// Bodies that a permit to move only issue 101 must never allow.
+fn other_bodies() -> Vec<Option<serde_json::Value>> {
+    use serde_json::json;
+    vec![
+        None,
+        Some(json!({})),
+        Some(json!({"issues": []})),
+        Some(json!({"issues": ["102"]})),
+        Some(json!({"issues": ["101", "102"]})),
+        Some(json!({"issues": ["101", "101"]})),
+        Some(json!({"issues": [101]})),
+        Some(json!({"issues": ["101"], "rankBeforeIssue": "102"})),
+        Some(json!({"issues": ["101"], "rankAfterIssue": "102"})),
+        Some(json!({"issues": ["101"], "rankCustomFieldId": 10019})),
+    ]
+}
+
+#[test]
+fn a_permit_with_a_body_allows_only_exactly_that_text() {
+    let body = serde_json::json!({"issues": ["101"]});
+    let permit = with_body(&body);
+    let address = format!("{SITE}/rest/agile/1.0/sprint/5/issue");
+    let text = body.to_string();
+    assert!(permit.allows(&Method::POST, &address, Some(&text)));
+    for other in other_bodies() {
+        let other = other.map(|value| value.to_string());
+        assert!(
+            !permit.allows(&Method::POST, &address, other.as_deref()),
+            "{other:?}"
+        );
+    }
+    // The same JSON with other text is another body.
+    assert!(!permit.allows(&Method::POST, &address, Some("{\"issues\": [\"101\"]}")));
+    // The right body does not make up for another address or method.
+    let other_sprint = format!("{SITE}/rest/agile/1.0/sprint/6/issue");
+    assert!(!permit.allows(&Method::POST, &other_sprint, Some(&text)));
+    assert!(!permit.allows(&Method::PUT, &address, Some(&text)));
+}
+
+#[test]
+fn send_once_compares_the_body_that_it_sends() {
+    let path = "/rest/agile/1.0/sprint/5/issue";
+    let right = serde_json::json!({"issues": ["101"]});
+    let client = Client::new(
+        endpoint(SITE, None),
+        "tester@example.com".to_owned(),
+        Secret::new("test-token".to_owned()),
+        Timeouts::default(),
+    )
+    .unwrap();
+    let send = |body: Option<&serde_json::Value>| {
+        let permit = Some(with_body(&right));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(client.send_once(Method::POST, path, body, permit))
+            .unwrap_err()
+    };
+    for other in other_bodies() {
+        let failed = send(other.as_ref());
+        assert_eq!(failed.error, ApiError::Held, "{other:?}");
+        assert!(!failed.is_connect, "{other:?}");
+    }
+    // The right body goes as far as the network, which no unit test has.
+    let failed = send(Some(&right));
+    assert!(failed.is_connect, "{:?}", failed.error);
 }
 
 #[test]

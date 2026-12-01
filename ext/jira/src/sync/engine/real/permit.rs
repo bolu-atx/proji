@@ -43,18 +43,25 @@ fn decide(permission: Option<&Permission>, here: &Here<'_>, now: &Now<'_>) -> Re
     Ok(())
 }
 
-/// The leave to send ONE request to a real site: its method and its whole address. Only [`grant`]
-/// makes one, it cannot be copied, and sending it uses it up.
+/// The leave to send ONE request to a real site: its method, its whole address and, if the address
+/// does not name the issue, the exact text of its body (story 8.9). Only [`grant`] makes one, it
+/// cannot be copied, and sending it uses it up.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Permit {
     method: Method,
     address: String,
+    /// The exact text of the body. `None` only for a change whose address names its one issue.
+    body: Option<String>,
 }
 
 impl Permit {
     /// True for exactly the request this permit was made for.
-    pub(crate) fn allows(&self, method: &Method, address: &str) -> bool {
-        self.method == *method && self.address == address && address.starts_with("https://")
+    /// `body` is the text that is sent, not something that becomes it later.
+    pub(crate) fn allows(&self, method: &Method, address: &str, body: Option<&str>) -> bool {
+        self.method == *method
+            && self.address == address
+            && address.starts_with("https://")
+            && self.body.as_deref().is_none_or(|exact| body == Some(exact))
     }
 }
 
@@ -73,6 +80,7 @@ pub(super) fn grant(
     Ok(Permit {
         method,
         address: here.endpoint.url(&path),
+        body: None,
     })
 }
 

@@ -275,8 +275,8 @@ impl Client {
 
     /// Sends one write request, exactly once. Only the write path (`writes`) may
     /// call this. It refuses every address itself unless it is a local test
-    /// server, or `permit` allows exactly this method and `https` address (story
-    /// 8.6, `sync/engine/real/permit.rs`). The permit is used up. It checks the gate, never
+    /// server, or `permit` allows exactly this method and `https` address, and this
+    /// body if the permit names one (stories 8.6 and 8.9, `sync/engine/real/permit.rs`). The permit is used up. It checks the gate, never
     /// retries, and never follows a redirect (it uses
     /// the [`Policy::none`] client, so a 301, 302, 303, 307 or 308 comes back
     /// as a status instead of a second send). Any received status, including
@@ -295,10 +295,12 @@ impl Client {
         // A test server: the flag AND the address that the request really goes to. A real site:
         // only the permit counts.
         let url = self.endpoint.url(path);
+        // Made once: the text that the permit is checked against is the text that is sent.
+        let body = body.map(Value::to_string);
         let allowed = if self.endpoint.local {
             endpoint::is_loopback(&url)
         } else {
-            permit.is_some_and(|permit| permit.allows(&method, &url))
+            permit.is_some_and(|permit| permit.allows(&method, &url, body.as_deref()))
         };
         if !allowed {
             return Err(OnceFailure::of(ApiError::Held));
@@ -314,7 +316,7 @@ impl Client {
         if let Some(body) = body {
             request = request
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(body.to_string());
+                .body(body);
         }
         let mut response = request.send().await.map_err(|error| {
             let is_connect = error.is_connect();
