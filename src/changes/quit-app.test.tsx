@@ -86,3 +86,24 @@ test("Cancel works with the mouse and from the palette, only for a queued change
     { name: "cancelChange", localId: "waits" },
   ]);
 });
+
+test("over the palette, the help and the find window, Escape answers only the question and their keys do nothing", async () => {
+  for (const [keys, screen] of [["mod+k", "label:Search actions"], ["mod+f", "id:find"], ["shift+/", "id:help"]] as const) {
+    const { app, stand } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
+    await app.press("id:row:143");
+    await app.keyboard.press(keys);
+    await app.waitFor(screen);
+    await app.quitRequest();
+    await app.waitFor("id:quit-question");
+    // Each of these does something in one of the screens below.
+    for (const below of ["mod+k", "mod+f", "mod+enter", "mod+o"]) await app.keyboard.press(below);
+    expect(app.shows("id:quit-question")).toBe(true);
+    expect(app.shows(screen)).toBe(true);
+    expect(stand.find.calls.starts).toEqual([]);
+    expect(app.openedUrls()).toEqual([]);
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:quit-question"));
+    expect(app.shows(screen)).toBe(true);
+    expect(app.quit()).toBe(false);
+  }
+});

@@ -6,13 +6,13 @@
 use std::sync::Arc;
 
 use super::Engine;
-use super::details::{Mode, on_blocking};
+use super::details::Mode;
 use super::writes::{Need, Plan, answer, on_outbox};
 use super::writes_state::{KeptList, LIST_FOR, SeenPerson};
 use crate::pending::{AssigneeChange, ChangeKind, CommentChange, StatusChange, Words};
 use crate::permission::Action;
 use crate::store::outbox::{DraftSave, Extra};
-use crate::store::seen;
+use crate::store::seen::{self, Seen};
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
     AllowedChangeRow, AllowedChanges, AnswerKind, DraftRead, DraftSaved, PeoplePage, PersonRow,
@@ -358,11 +358,18 @@ impl Engine {
                 }
             }
         };
-        // What the person sees. It is compared with Jira right before the change is sent.
+        // What the person sees. It is compared with Jira right before the change is sent. Open
+        // changes that cannot be read make it not known.
         let (store, id) = (self.store.clone(), issue_id.clone());
-        let seen = on_blocking(move || seen::assignee(&store, &id)).await;
-        let Ok(Ok(Some(from))) = seen else {
-            return no(say::old_unknown());
+        let (site, account) = (begun.scope.site.clone(), begun.scope.account.clone());
+        let seen = on_outbox(&begun.scope.outbox, move |outbox| {
+            seen::assignee(&store, &outbox.load(&site, &account)?, &id)
+        })
+        .await;
+        let from = match seen {
+            Ok(Seen::Known(from)) => from,
+            Ok(Seen::Differs) => return no(say::two_assignees()),
+            Ok(Seen::NotKnown) | Err(_) => return no(say::old_unknown()),
         };
         if from == to {
             return no(say::nothing_to_change());

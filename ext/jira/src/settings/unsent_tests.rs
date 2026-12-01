@@ -485,3 +485,105 @@ fn both_lock_files_and_the_changes_file_stay_and_both_locks_are_held_during_the_
         "{notes}"
     );
 }
+
+// ---- queued changes (story 8.10) ----------------------------------------------------------------
+
+/// Queues a change, as an open session does.
+fn enqueue(outbox: &Outbox, id: &str, issue: &str) {
+    let site = db();
+    let owner = Owner {
+        local_id: id,
+        site: &site,
+        account: "acc-1",
+    };
+    let kind = status(id, "acc-1", issue).kind().clone();
+    let change = PendingChange::queued(owner, kind).unwrap();
+    let ticket = outbox::queue::Ticket {
+        owner: "session".to_owned(),
+        queued_at: 100_000,
+        guard: "g".to_owned(),
+    };
+    let added = outbox.enqueue(&change, &Extra::default(), None, false, &ticket);
+    assert!(added.unwrap().is_ok());
+}
+
+/// What the end of that session does.
+fn cancel_queue(outbox: &Outbox) {
+    let which = outbox::queue::Which::Owner("session");
+    let why = outbox::Message::plain("Closed", "Nothing was sent.");
+    assert_eq!(outbox.settle_queued(which, &why, 200).unwrap(), 2);
+}
+
+#[test]
+fn queued_changes_are_said_to_be_cancelled_and_one_yes_is_enough() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| {
+        enqueue(outbox, "q1", "10001");
+        enqueue(outbox, "q2", "10002");
+    });
+    let shown = plan(&ctx(&d, &[]), false, real());
+    let text = all(&shown.warnings);
+    assert!(
+        text.contains("2 changes wait to be sent") && text.contains("cancels what waits"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("still open") && !text.contains("shows again"),
+        "they do not stay and do not show again: {text}"
+    );
+    assert!(refusal(&ctx(&d, &[]), &shown.fingerprint, false, real()).is_none());
+    make_outbox(&d, cancel_queue);
+    assert!(run(&ctx(&d, &[]), &shown.fingerprint, real(), &ok_hook).done);
+}
+
+#[test]
+fn after_the_stop_any_other_difference_still_needs_a_new_yes() {
+    type Then = fn(&Outbox);
+    let cases: [(&str, Then); 2] = [
+        ("a new draft", |outbox| {
+            outbox
+                .save_draft(&db(), "acc-1", "10009", DRAFT_TEXT, 1, 100)
+                .unwrap();
+        }),
+        ("a change that may have been sent", |outbox| {
+            let change = status("u1", "acc-1", "10009");
+            insert(outbox, &change);
+            let sending = mark_sending(&change, 0..1).unwrap();
+            let unclear = mark_unclear(&sending, 0..1, 150).unwrap();
+            outbox
+                .save(outbox::WriteStep::Result, &unclear, None, 150, None)
+                .unwrap();
+        }),
+    ];
+    for (what, then) in cases {
+        let d = dirs();
+        connect(&d, "");
+        make_outbox(&d, |outbox| {
+            enqueue(outbox, "q1", "10001");
+            enqueue(outbox, "q2", "10002");
+        });
+        let yes = yes_for(&d);
+        let before = names(&d.config);
+        make_outbox(&d, |outbox| {
+            cancel_queue(outbox);
+            then(outbox);
+        });
+        let refused = run(&ctx(&d, &[]), &yes, real(), &ok_hook);
+        assert!(!refused.done && refused.plan.is_some(), "{what}");
+        assert_eq!(names(&d.config), before, "{what}: nothing was removed");
+    }
+}
+
+#[test]
+fn before_the_stop_the_whole_yes_must_fit() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| enqueue(outbox, "q1", "10001"));
+    let yes = yes_for(&d);
+    make_outbox(&d, |outbox| enqueue(outbox, "q2", "10002"));
+    assert!(refusal(&ctx(&d, &[]), &yes, false, real()).is_some());
+    for bad in ["", "-", "x", "x-y"] {
+        assert!(!run(&ctx(&d, &[]), bad, real(), &ok_hook).done, "{bad}");
+    }
+}

@@ -83,6 +83,15 @@ pub fn queue_closed() -> Words {
     }
 }
 
+/// The details and the lists show different assignees.
+pub fn two_assignees() -> Words {
+    Words {
+        title: "proji shows two assignees for this issue",
+        what_to_do: "The details and the lists differ, so nothing was sent. Sync, look at the assignee, then try again.",
+        screen_name: "proji shows two assignees for this issue",
+    }
+}
+
 /// The thread of the queue ended with an error.
 pub fn queue_broken() -> Words {
     Words {

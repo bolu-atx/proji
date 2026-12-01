@@ -39,11 +39,12 @@
 //!
 //! # The two locks
 //!
-//! There are two locks, both `flock` on a file (`sync/lock.rs`), and nothing ever WAITS for either:
-//! every taker uses `try_lock`. The order is always: the sync lock of `<db>`, then the write lock of
+//! There are two locks, both `flock` on a file (`sync/lock.rs`), and no taker blocks on either: each
+//! one uses `try_lock`. A person's comment, move or check tries the write lock again for at most 30
+//! seconds while this app has queued changes, and it holds no other lock then. The order is always: the sync lock of `<db>`, then the write lock of
 //! the changes file. (The sync worker holds the sync lock and, in its checks of unclear changes,
 //! takes the write lock in the same order. A change that is being sent holds only the write lock.)
-//! With no waiting there is no deadlock, whatever the order.
+//! Nothing waits for one lock while it holds another, so there is no deadlock, whatever the order.
 //!
 //! - The **sync lock** shows a sync of this database in another copy of the app. This app's own sync
 //!   holds it too: [`refusal`] is told that (`own_sync`), so that our own sync is never reported as
@@ -54,7 +55,8 @@
 //!
 //! [`run`] holds both to the end. It checks the person's yes AGAIN under the locks: the yes is for
 //! the warnings that the panel showed (`fingerprint`). If they differ, nothing is removed and the new
-//! plan comes back.
+//! plan comes back. The one difference that is fine then is that this app's queued changes are gone:
+//! the warning said that Disconnect cancels them.
 //!
 //! # Refusals before anything is touched
 //!
@@ -82,6 +84,7 @@ use crate::sync::lock;
 
 use super::read::disconnect_blocked;
 use super::remove::{Refused, Removed, exists, remove_regular};
+use super::unsent::lasting;
 use super::view::{DisconnectOutcome, DisconnectPlan, PlanLine};
 use super::{Ctx, problem_of};
 
@@ -250,8 +253,25 @@ struct Ready {
 
 /// The short fingerprint of the warnings that the panel shows. The call sends it back as the yes.
 /// With no warnings it is still a fixed text, so that "no warnings" can be confirmed too.
+///
+/// It has two parts: one for all the warnings, and one for those that last after this app's queue was
+/// cancelled (`unsent::lasting`). Before the engine is stopped, the whole yes must fit. After it,
+/// the queued changes are gone because of this very yes, so only the second part must still fit.
 pub fn fingerprint(warnings: &[String]) -> String {
-    format!("{:016x}", name::fnv1a(warnings.join("\n").as_bytes()))
+    let part = |list: &[String]| format!("{:016x}", name::fnv1a(list.join("\n").as_bytes()));
+    format!("{}-{}", part(warnings), part(&lasting(warnings)))
+}
+
+/// Whether the yes `shown` still fits these warnings. See [`fingerprint`].
+fn still_fits(shown: &str, warnings: &[String], stopped: bool) -> bool {
+    let now = fingerprint(warnings);
+    if !stopped {
+        return shown == now;
+    }
+    match (shown.split_once('-'), now.split_once('-')) {
+        (Some((_, shown)), Some((_, now))) => shown == now,
+        _ => false,
+    }
 }
 
 /// The checks that need no yes. They probe the two locks and let them go at once (see the module
@@ -344,7 +364,7 @@ fn gate(
             None,
         ))));
     }
-    if shown != fingerprint(&warnings) {
+    if !still_fits(shown, &warnings, stopped) {
         let mut answer = refused(changed_problem(stopped));
         answer.plan = Some(plan_of(&ready, warnings));
         return Err(Box::new(answer));
@@ -464,7 +484,7 @@ pub fn run(ctx: &Ctx, shown: &str, unsent: UnsentCheck<'_>, hook: Hook<'_>) -> D
     // The yes was for the warnings that the panel showed. Nobody can write the changes file now, so
     // this look is the last one.
     let warnings = unsent(&ready.changes_path);
-    if shown != fingerprint(&warnings) {
+    if !still_fits(shown, &warnings, true) {
         let mut answer = refused(changed_problem(true));
         answer.plan = Some(plan_of(&ready, warnings));
         return answer;

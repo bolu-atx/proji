@@ -142,7 +142,10 @@ fn real_engine(
         file.to_owned(),
         Arc::new(|| Ok(Settings::default())),
         Settings::default(),
-        Options::default(),
+        Options {
+            stamp: Some(Arc::new(|| Some("the same".to_owned()))),
+            ..Options::default()
+        },
     )
     .unwrap();
     engine
@@ -219,7 +222,7 @@ fn a_real_endpoint_behind_a_test_file_name_stops_at_the_endpoint_check() {
         probe.clone(),
     );
     // A comment makes its client first. The other changes have no saved account here, so they stop
-    // before they are queued. `changes_queue.rs` has the case of one that IS queued.
+    // before they are queued. The next test has changes that ARE queued.
     let comment = block_on(engine.post_comment("10".to_owned(), true, true));
     assert!(comment.unavailable);
     assert_eq!(comment.title, NOT_AVAILABLE);
@@ -232,7 +235,56 @@ fn a_real_endpoint_behind_a_test_file_name_stops_at_the_endpoint_check() {
         0,
         "no request of any kind, not even /myself"
     );
-    assert!(no_outbox_file(dir.path()), "no change was saved");
+    // The file itself can be there: the app opens it at each start. A real site is stricter: with no
+    // permission there is no file (the test above).
+    let outbox = Outbox::open(dir.path(), "jira-_test-fake.sqlite", None).unwrap();
+    let rows: i64 = outbox
+        .store()
+        .read(|tx| Ok(tx.query_row("SELECT count(*) FROM changes", [], |row| row.get(0))?))
+        .unwrap();
+    assert_eq!(rows, 0, "no change was saved");
+}
+
+#[test]
+fn a_queued_change_for_a_real_endpoint_behind_a_test_file_name_is_never_sent() {
+    // A status change needs a list that only a server can give, and it uses the same steps.
+    let dir = tempfile::tempdir().unwrap();
+    let (prepared, probe) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let engine = real_engine(
+        dir.path(),
+        "jira-_test-fake.sqlite",
+        prepared.clone(),
+        probe.clone(),
+    );
+    engine
+        .store()
+        .write(|tx| {
+            tx.execute("UPDATE sync_state SET account_id = 'acc-1'", [])?;
+            tx.execute(
+                "INSERT INTO issues (id, key, fetched_at)
+                 VALUES ('10', 'APP-10', '2027-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let id = || "10".to_owned();
+    let person = block_on(engine.assign(id(), Target::Me));
+    let label = block_on(engine.change_label(id(), "new".to_owned(), true));
+    for answer in [person, label] {
+        assert_eq!(answer.kind, AnswerKind::Queued, "{answer:?}");
+        let ended = settled(&engine, answer);
+        assert_eq!(ended.kind, AnswerKind::NotSent);
+        assert_eq!(ended.title, NOT_AVAILABLE);
+    }
+    assert!(prepared.load(Ordering::SeqCst) >= 1);
+    assert_eq!(
+        probe.load(Ordering::SeqCst),
+        0,
+        "no request of any kind, not even /myself"
+    );
+    engine.stop();
+    engine.join_all();
 }
 
 #[test]

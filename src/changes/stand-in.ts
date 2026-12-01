@@ -25,6 +25,7 @@ export type ChangesCall =
   | { name: "postComment"; issueId: string; acceptUnchecked: boolean; acceptRepost: boolean }
   | { name: "checkChange"; localId: string }
   | { name: "cancelChange"; localId: string }
+  | { name: "stopQueue" }
   | { name: "closeUnclearChange"; localId: string; warningAccepted: boolean }
   | { name: "dismissChangeMessage"; localId: string };
 
@@ -251,6 +252,9 @@ export function createChangesStandIn(script: ChangesScript = {}) {
       return Promise.resolve(script.cancel === undefined ? answer("", "notSent", "Cancelled", "Nothing was sent.") : script.cancel(localId));
     },
     quitQuestion: () => script.quit ?? null,
+    stopQueue() {
+      calls.push({ name: "stopQueue" });
+    },
     closeUnclearChange(localId, warningAccepted) {
       calls.push({ name: "closeUnclearChange", localId, warningAccepted });
       return Promise.resolve(script.close === undefined ? answer("", "closed", "Closed", "The result was never known.") : script.close(localId, warningAccepted));

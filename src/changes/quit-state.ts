@@ -4,6 +4,9 @@
 // While anything listens to NSH's `quitRequest`, the Quit item and Cmd+Q do NOT quit: the app must call
 // `Application.quit()`. So every path here ends in a quit or in a question that is on screen. No session, or a
 // check that fails, quits: nothing may ever keep a person from quitting.
+//
+// Before each quit, Rust's queue is stopped, so that no change goes out while the draft is still being saved. The window is shown for
+// each request that has a question, because it can be minimized.
 
 import { computed, signal, untracked } from "nsh";
 import type { QuitQuestion } from "jira";
@@ -13,11 +16,13 @@ import type { ChangesSession } from "./session";
 
 /** What the question needs from the window. */
 export interface QuitOptions {
-  session: () => Pick<ChangesSession, "quitQuestion"> | null;
+  session: () => Pick<ChangesSession, "quitQuestion" | "stopQueue"> | null;
   /** Quits now (`Application.quit()`). The draft is still saved: that is the `quit` listener's work. */
   quit: () => void;
   /** The person stays (`Application.cancelQuitRequest()`). */
   keep: () => void;
+  /** Brings the window to the front, also a minimized one. */
+  show: () => void;
 }
 
 /** Makes the state of the question. */
@@ -30,21 +35,38 @@ export function createQuit(options: QuitOptions) {
       return null;
     }
   };
+  const leave = () => {
+    try {
+      untracked(options.session)?.stopQueue();
+    } catch {
+      // Nothing may keep a person from quitting. Closing the session stops the queue too.
+    }
+    options.quit();
+  };
+  /** A window that cannot be shown must not stop the question. */
+  const show = () => {
+    try {
+      options.show();
+    } catch {
+      // The question is still open.
+    }
+  };
   return {
     question: question as () => QuitQuestion | null,
     /** While the question is open, no action key works below it. Esc keeps proji open. */
     layer: computed<Layer | null>(() => (question() === null ? null : { id: "quit", allow: ["changes.escape"] })),
     /** The person asked to quit. Asking again keeps the question that is open. */
     requested() {
-      if (untracked(question) !== null) return;
+      if (untracked(question) !== null) return show();
       const found = ask();
-      if (found === null) options.quit();
-      else question.set(found);
+      if (found === null) return leave();
+      question.set(found);
+      show();
     },
     quitNow() {
       if (untracked(question) === null) return;
       question.set(null);
-      options.quit();
+      leave();
     },
     keepOpen() {
       if (untracked(question) === null) return;

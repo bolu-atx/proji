@@ -24,6 +24,9 @@ use crate::store::{
 pub struct Unsent {
     /// Drafts of comments with some text.
     pub drafts: u64,
+    /// Changes that wait for their turn (story 8.10). They do not count as `open`: only the session that
+    /// queued them could send them.
+    pub queued: u64,
     /// Changes that are still open (saved, being sent, or unclear). Unclear ones count here too.
     pub open: u64,
     /// Changes with a part where proji does not know if Jira got it.
@@ -109,7 +112,9 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
             match restore(&local_id, &site, &account, &kind, &parts) {
                 None => counts.unreadable += 1,
                 Some(change) => {
-                    if change.is_open() {
+                    if change.state() == PendingState::Queued {
+                        counts.queued += 1;
+                    } else if change.is_open() {
                         counts.open += 1;
                     }
                     if change

@@ -15,6 +15,7 @@ pub mod fake_jql;
 pub mod fake_moves;
 pub mod fake_older;
 pub mod fake_writes;
+pub mod queue;
 pub mod search;
 pub mod swap;
 pub mod timeline;

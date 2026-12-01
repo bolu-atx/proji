@@ -130,6 +130,7 @@ CHANGE_MEMBERS = (
     "checkChange",
     "cancelChange",
     "quitQuestion",
+    "stopQueue",
     "closeUnclearChange",
     "dismissChangeMessage",
 )

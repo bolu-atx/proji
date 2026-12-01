@@ -15,7 +15,7 @@
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
 import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
-import { Application } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 import type { Report } from "jira";
 
 import { changeActions } from "../changes/changes-actions";
@@ -264,7 +264,12 @@ export function IssuesApp(props: {
   );
   // The Quit item and Cmd+Q only ask now: `quit-state.ts` always quits or shows its question. The listener goes with this window's
   // content, so with no window (or in onboarding) they quit as before.
-  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), keep: () => Application.cancelQuitRequest() });
+  const showWindow = () => {
+    const main = Window.get("main");
+    main?.show(); // it also restores a minimized window
+    main?.focus();
+  };
+  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), keep: () => Application.cancelQuitRequest(), show: () => showWindow() });
   cleanup(Application.on("quitRequest", () => quit.requested()));
   /** The shown fields of the view on screen. The timeline has no choice. */
   const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
@@ -426,7 +431,8 @@ export function IssuesApp(props: {
       realBadge={() => changes.real()?.badge ?? null}
       requestUse={requestUse}
       actions={actions}
-      layer={() => quit.layer() ?? changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      topLayer={quit.layer}
+      layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} quit={quit} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}

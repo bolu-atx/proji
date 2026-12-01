@@ -603,10 +603,16 @@ impl Session {
         .await
     }
 
-    /// What to ask before proji quits, or nothing if no change waits or is being sent. From memory:
-    /// no file and no request.
+    /// What to ask before proji quits, if a change waits or is being sent. It never waits for a save.
     pub fn quit_question(&self) -> Option<QuitQuestion> {
         self.engine.as_ref().and_then(|e| e.quit_question())
+    }
+
+    /// The person chose to quit: no queued change is sent from now on. It never waits.
+    pub fn stop_queue(&self) {
+        if let Some(engine) = &self.engine {
+            engine.stop_queue();
+        }
     }
 
     /// Cancels a queued change, if its turn has not come. `title` and `whatToDo` say what happened.

@@ -43,11 +43,32 @@ fn many(count: u64, one: &str, other: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { other })
 }
 
+/// The end of the one warning that Disconnect itself ends: after this app's session has stopped, its
+/// queued changes are `NotSent`. See [`lasting`].
+const CANCELLED: &str = "Disconnect cancels what waits, so it is not sent.";
+
+/// The warnings that are still true after the queue was cancelled. A yes must fit them also then.
+pub fn lasting(warnings: &[String]) -> Vec<String> {
+    let lasts = |warning: &&String| !warning.ends_with(CANCELLED);
+    warnings.iter().filter(lasts).cloned().collect()
+}
+
 fn sentences(counts: Unsent, changes: &Path) -> Vec<String> {
-    if counts.is_empty() {
-        return Vec::new();
-    }
     let mut out = Vec::new();
+    if counts.queued > 0 {
+        out.push(format!(
+            "{} to be sent to Jira. {CANCELLED}",
+            many(counts.queued, "change waits", "changes wait")
+        ));
+    }
+    // What follows must not depend on the queued changes: it is compared after they are gone.
+    let stays = Unsent {
+        queued: 0,
+        ..counts
+    };
+    if stays.is_empty() {
+        return out;
+    }
     if counts.drafts > 0 {
         out.push(format!(
             "This Mac holds {} that you have not sent.",

@@ -38,6 +38,8 @@ struct Answers {
     listed: usize,
     /// Runs while a list is read, and answers in its place.
     during_list: Option<DuringList>,
+    /// Runs when it is asked who is signed in.
+    during_signed_in: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 type DuringList = Arc<dyn Fn() -> Result<PlaceList, ReadFail> + Send + Sync>;
@@ -46,8 +48,11 @@ struct Fake(Arc<Mutex<Answers>>);
 
 impl RealReads for Fake {
     fn signed_in<'a>(&'a self, _: &'a Client) -> Reading<'a, String> {
-        let answer = self.0.lock().unwrap().signed_in.clone();
-        Box::pin(async move { answer })
+        let answers = self.0.lock().unwrap().clone();
+        if let Some(during) = &answers.during_signed_in {
+            during();
+        }
+        Box::pin(async move { answers.signed_in })
     }
 
     fn project<'a>(&'a self, _: &'a Client, _: &'a str) -> Reading<'a, Project> {
@@ -98,7 +103,9 @@ fn all() -> Permission {
 }
 
 struct World {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
+    /// Answers each request in place of a network, once it is set.
+    script: Arc<Mutex<Option<crate::api::Script>>>,
     engine: Arc<Engine>,
     permission: Arc<Mutex<Saved>>,
     answers: Arc<Mutex<Answers>>,
@@ -127,9 +134,15 @@ fn world(permission: Saved) -> World {
     let prepares = Arc::new(AtomicUsize::new(0));
     let inner = prepare_with(env.clone(), None);
     let counted = prepares.clone();
+    let script: Arc<Mutex<Option<crate::api::Script>>> = Arc::default();
+    let answers_of = script.clone();
     let prepare: super::super::Prepare = Arc::new(move || {
         counted.fetch_add(1, Ordering::SeqCst);
-        inner()
+        let mut prepared = inner()?;
+        if let Some(script) = answers_of.lock().unwrap().clone() {
+            prepared.client = prepared.client.with_script(script);
+        }
+        Ok(prepared)
     });
     let permission = Arc::new(Mutex::new(permission));
     let answers = Arc::new(Mutex::new(Answers {
@@ -139,6 +152,7 @@ fn world(permission: Saved) -> World {
         after: Vec::new(),
         listed: 0,
         during_list: None,
+        during_signed_in: None,
     }));
     let source = permission.clone();
     // Each look at the clock is one second later: a read counts only in a later second.
@@ -176,7 +190,8 @@ fn world(permission: Saved) -> World {
         })
         .unwrap();
     World {
-        _root: root,
+        root,
+        script,
         engine,
         permission,
         answers,
@@ -744,3 +759,4 @@ fn an_unreadable_permission_right_before_the_request_sends_nothing() {
 }
 
 mod moves;
+mod queue;

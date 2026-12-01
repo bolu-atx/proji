@@ -34,7 +34,9 @@ export interface ChangesSession {
   checkChange(localId: string): Promise<WriteAnswer>;
   /** Cancels a queued change, if its turn has not come. The answer says which. */
   cancelChange(localId: string): Promise<WriteAnswer>;
-  /** What to ask before proji quits, or nothing. From memory: it never fails or waits. */
+  /** The person chose to quit: no queued change is sent from now on. It never waits. */
+  stopQueue(): void;
+  /** What to ask before proji quits, or nothing. It never waits for a save. */
   quitQuestion(): QuitQuestion | null | undefined;
   closeUnclearChange(localId: string, warningAccepted: boolean): Promise<WriteAnswer>;
   dismissChangeMessage(localId: string): Promise<boolean>;

@@ -89,6 +89,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       checkChange: (localId) => session.checkChange(localId),
       cancelChange: (localId) => session.cancelChange(localId),
       quitQuestion: () => session.quitQuestion(),
+      stopQueue: () => session.stopQueue(),
       closeUnclearChange: (localId, warningAccepted) => session.closeUnclearChange(localId, warningAccepted),
       dismissChangeMessage: (localId) => session.dismissChangeMessage(localId),
       close: () => track((async () => session.close())()),
