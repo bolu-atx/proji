@@ -262,11 +262,13 @@ fn the_epic_sidebar_counts_done_and_unknown_statuses_and_sorts_by_key() {
     let mut done = issue("1");
     done.parent = Some("9".to_owned());
     done.status_id = Some("4".to_owned());
+    done.status_category = Some("done".to_owned());
     let mut open = issue("2");
     open.parent = Some("9".to_owned());
     let mut unknown_status = issue("3");
     unknown_status.parent = Some("10".to_owned());
     unknown_status.status_id = None;
+    unknown_status.status_category = None;
     let no_epic = issue("4");
     let mut unknown_chain = issue("5");
     unknown_chain.parent = Some("404".to_owned());
@@ -315,6 +317,72 @@ fn the_epic_sidebar_counts_done_and_unknown_statuses_and_sorts_by_key() {
         5,
         "only the five members are rows"
     );
+}
+
+/// An epic with three issues: to do, in progress, and done in the status `done`.
+fn epic_progress(columns: Vec<crate::boards::BoardColumn>, done: &str) -> (String, usize) {
+    let mut epic = issue("9");
+    epic.type_level = Some(1);
+    let child = |id: &str, status: &str, category: &str| {
+        let mut child = issue(id);
+        child.parent = Some("9".to_owned());
+        child.status_id = Some(status.to_owned());
+        child.status_category = Some(category.to_owned());
+        child
+    };
+    let issues = vec![
+        epic,
+        child("1", "1", "new"),
+        child("2", "2", "indeterminate"),
+        child("3", done, "done"),
+    ];
+    let planning = Planning::build(plan_input(
+        board(columns),
+        vec![active(1)],
+        vec![vec!["1", "2", "3"]],
+        &[],
+        issues,
+    ));
+    let epic = &planning.epics[0];
+    (epic.progress_text.clone(), epic.status_unknown)
+}
+
+#[test]
+fn epic_progress_counts_jiras_done_category_whatever_the_columns_are() {
+    let open = || vec![column("To do", &["1"]), column("Doing", &["2"])];
+    let with = |more: Vec<crate::boards::BoardColumn>| [open(), more].concat();
+    for (what, columns, done) in [
+        ("the last column", with(vec![column("Done", &["4"])]), "4"),
+        (
+            "a column after Done",
+            with(vec![column("Done", &["4"]), column("Released", &["5"])]),
+            "4",
+        ),
+        (
+            "a status in no column",
+            with(vec![column("Done", &["4"])]),
+            "77",
+        ),
+        ("no Done column", open(), "77"),
+    ] {
+        assert_eq!(
+            epic_progress(columns, done),
+            ("1/3".to_owned(), 0),
+            "{what}"
+        );
+    }
+}
+
+#[test]
+fn an_issue_in_the_last_column_that_jira_does_not_call_done_is_not_done() {
+    let mut epic = issue("9");
+    epic.type_level = Some(1);
+    let mut review = issue("1");
+    review.parent = Some("9".to_owned());
+    review.status_id = Some("4".to_owned());
+    review.status_category = Some("indeterminate".to_owned());
+    let input = plan_input(settings(), vec![], vec![], &["1"], vec![epic, review]);
+    assert_eq!(Planning::build(input).epics[0].progress_text, "0/1");
 }
 
 #[test]

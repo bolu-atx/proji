@@ -155,7 +155,10 @@ sent (paging follows `isLast`, then `total`).
   and "Dismiss" on the change's local ID — found from any of its issues and
   from the list of open changes. A thrown error after a send stays as a banner
   until dismissed (`Esc` does not dismiss it): its result is not known, and it is never sent again.
-- The sidebar lists epics with their progress. Choosing one filters the view.
+- The sidebar lists epics with their progress. Choosing one filters the view. Progress counts the issues in the active and future
+  sprints and the backlog, once each. Issues only in closed sprints do not count. Done follows Jira's status category, as the status
+  icons do, not the board's done column: a board can have columns after Done, or no column for a done status. Statuses with an
+  unknown category are named. The points done in Sprint still use the done column.
 
 ### Sprint
 

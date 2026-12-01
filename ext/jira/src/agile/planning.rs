@@ -15,8 +15,8 @@
 //! - The epic sidebar has one item for each epic of the board, then "No epic"
 //!   and, when some issues' epic chain is not known, "Epic not known". Progress
 //!   counts every issue of every group once (also a filtered-out one), and is
-//!   done by the board's done column (`columns`). A status that is not known is
-//!   named separately.
+//!   done by Jira's status category, not by the board's done column, which is for
+//!   the points of a sprint. A category that is not known is named separately.
 
 use super::fields::{self, BoardFields};
 use std::collections::{HashMap, HashSet};
@@ -30,8 +30,9 @@ use crate::agile::{AgileIssue, BoardSettings};
 use crate::blockers::cmp_keys;
 use crate::boards::issues::Estimate;
 use crate::boards::{Sprint, SprintState};
+use crate::views::StatusKind;
 use crate::views::blocks::Marker;
-use crate::views::text::issues;
+use crate::views::text::{issues, status_kind};
 
 /// What a Planning group is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,7 +158,7 @@ pub struct EpicItem {
     pub done: usize,
     /// The issues of the board under it.
     pub total: usize,
-    /// The issues under it whose status is not known. They may be done.
+    /// The issues under it whose status category is not known. They may be done.
     pub status_unknown: usize,
     /// `1/4`, with `, 1 status not known` when that applies.
     pub progress_text: String,
@@ -421,8 +422,11 @@ fn epic_items(
         let Some(issue) = index.issue_at(at) else {
             continue;
         };
-        let done = usize::from(index.columns().is_done(issue.status_id.as_deref()));
-        let status_unknown = usize::from(issue.status_id.is_none());
+        // Jira's category, as the status icons have it. Not the board's done column: a board can have
+        // columns after Done, or no column for a done status, and then nothing would ever be done.
+        let kind = status_kind(issue.status_category.as_deref());
+        let done = usize::from(kind == StatusKind::Done);
+        let status_unknown = usize::from(kind == StatusKind::Unknown);
         let acc = match index.epic_of(at) {
             Epic::Named(id) => named.entry(id.as_str()).or_insert_with(|| {
                 let (key, title) = index
