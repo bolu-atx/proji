@@ -10,6 +10,8 @@ use crate::store::outbox::Message;
 /// How a change request ended, for the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum AnswerKind {
+    /// It is saved and waits for its turn (story 8.10). Nothing was sent yet.
+    Queued,
     /// The change was made.
     Done,
     /// Jira clearly said no. Nothing changed.
@@ -77,6 +79,8 @@ pub enum FieldView {
 /// What a change has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum StateView {
+    /// Waits for its turn. It can still be cancelled.
+    Queued,
     /// Written down, not sent yet.
     Saved,
     /// Sent, waiting for the answer.
@@ -327,6 +331,7 @@ pub struct ChangesEvent {
 /// The sentence for a state, in words.
 pub fn state_text(state: StateView) -> &'static str {
     match state {
+        StateView::Queued => "Pending: waiting for its turn",
         StateView::Saved => "Pending: waiting to be sent to Jira",
         StateView::Sending => "Pending: sent, waiting for Jira",
         StateView::Unclear => "Unclear: not known whether Jira made this change",
@@ -343,6 +348,7 @@ pub fn state_text(state: StateView) -> &'static str {
 /// The view state of a core state.
 pub fn state_view(state: PendingState) -> StateView {
     match state {
+        PendingState::Queued => StateView::Queued,
         PendingState::Saved => StateView::Saved,
         PendingState::Sending => StateView::Sending,
         PendingState::Unclear => StateView::Unclear,

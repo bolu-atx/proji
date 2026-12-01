@@ -235,6 +235,7 @@ fn settle(
             }
             PendingState::Unclear
             | PendingState::ClosedUnknown
+            | PendingState::Queued
             | PendingState::Saved
             | PendingState::Sending
             | PendingState::Partial => counts.unclear += 1,

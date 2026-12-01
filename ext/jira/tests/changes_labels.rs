@@ -157,7 +157,21 @@ fn an_old_changes_file_keeps_every_row_and_then_takes_labels() {
         .store()
         .read(|tx| Ok(tx.pragma_query_value(None, "user_version", |row| row.get(0))?))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
+    // Story 8.10: an old row is never queued, so nothing can claim it.
+    let with_queue_data: i64 = outbox
+        .store()
+        .read(|tx| {
+            Ok(tx.query_row(
+                "SELECT count(*) FROM changes WHERE queue_owner IS NOT NULL
+                     OR queued_at IS NOT NULL OR queue_guard IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(with_queue_data, 0);
+    assert!(outbox.queue_owners().unwrap().is_empty());
     let indexes: i64 = outbox
         .store()
         .read(|tx| {

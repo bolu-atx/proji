@@ -89,6 +89,7 @@ pub struct MoveAnswer {
 /// (its result could not be saved) is not known.
 pub fn kind_of(state: PendingState) -> AnswerKind {
     match state {
+        PendingState::Queued => AnswerKind::Queued,
         PendingState::Done => AnswerKind::Done,
         PendingState::Rejected => AnswerKind::Rejected,
         PendingState::NotSent => AnswerKind::NotSent,

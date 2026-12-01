@@ -36,11 +36,20 @@ impl Part {
         }
     }
 
+    /// A new part that waits for its turn.
+    pub const fn queued() -> Self {
+        Self {
+            state: PendingState::Queued,
+            ..Self::saved()
+        }
+    }
+
     /// True when the state and times fit together. A saved change must
     /// never come back with times that only a later state can have.
     pub fn is_consistent(&self) -> bool {
         match self.state {
-            PendingState::Saved
+            PendingState::Queued
+            | PendingState::Saved
             | PendingState::Sending
             | PendingState::Rejected
             | PendingState::NotSent
@@ -57,7 +66,7 @@ impl Part {
 
 /// The state of the whole change. Equal parts give that state. Mixed parts
 /// give, in this order: `Sending`, `Unclear`, `Saved` (a later group still
-/// waits), and otherwise `Partial`. So the whole is open exactly when some
+/// waits), `Queued`, and otherwise `Partial`. So the whole is open exactly when some
 /// part is open.
 pub fn whole_state(parts: &[Part]) -> PendingState {
     let Some(first) = parts.first() else {
@@ -70,6 +79,7 @@ pub fn whole_state(parts: &[Part]) -> PendingState {
         PendingState::Sending,
         PendingState::Unclear,
         PendingState::Saved,
+        PendingState::Queued,
     ] {
         if parts.iter().any(|part| part.state == state) {
             return state;

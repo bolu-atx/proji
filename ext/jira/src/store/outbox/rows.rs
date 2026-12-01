@@ -83,25 +83,37 @@ pub(super) fn insert(
     now: i64,
 ) -> Result<(), StoreError> {
     outbox.store.write(|tx| {
-        tx.execute(
-            "INSERT INTO changes (local_id, site, account, issue_id, field, kind, parts, shown,
-                 created_at, updated_at, draft_edit)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
-            params![
-                change.local_id(),
-                change.site(),
-                change.account(),
-                change.issue_id(),
-                field_name(change.kind()),
-                kind_to_json(change.kind()),
-                parts_to_json(change.parts()),
-                shown_json(extra),
-                now,
-                draft_edit,
-            ],
-        )?;
+        insert_in(tx, change, extra, draft_edit, now)?;
         outbox.at(WriteStep::Saved)
     })
+}
+
+/// Adds the row of a new change, in the caller's transaction.
+pub(super) fn insert_in(
+    tx: &Transaction<'_>,
+    change: &PendingChange,
+    extra: &Extra,
+    draft_edit: Option<i64>,
+    now: i64,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO changes (local_id, site, account, issue_id, field, kind, parts, shown,
+             created_at, updated_at, draft_edit)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+        params![
+            change.local_id(),
+            change.site(),
+            change.account(),
+            change.issue_id(),
+            field_name(change.kind()),
+            kind_to_json(change.kind()),
+            parts_to_json(change.parts()),
+            shown_json(extra),
+            now,
+            draft_edit,
+        ],
+    )?;
+    Ok(())
 }
 
 impl Outbox {
@@ -332,7 +344,11 @@ pub(super) fn restore(
     .ok()
 }
 
-fn load_in(tx: &Transaction<'_>, site: &str, account: &str) -> Result<Loaded, StoreError> {
+pub(super) fn load_in(
+    tx: &Transaction<'_>,
+    site: &str,
+    account: &str,
+) -> Result<Loaded, StoreError> {
     let mut statement = tx.prepare(
         "SELECT local_id, issue_id, field, kind, parts, shown, message_title, message_todo,
                 message_screen, message_dismissed, created_at, finished_at, auto_boot,

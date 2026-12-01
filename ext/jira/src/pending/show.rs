@@ -76,7 +76,9 @@ pub fn shown_value<T: Clone>(
         flag,
     };
     match part.state {
-        PendingState::Saved | PendingState::Sending => over(new_value, ShowFlag::Pending),
+        PendingState::Queued | PendingState::Saved | PendingState::Sending => {
+            over(new_value, ShowFlag::Pending)
+        }
         PendingState::Unclear => over(new_value, ShowFlag::Unclear),
         PendingState::Done => match (part.fresh_from, read_started) {
             (Some(fresh), Some(started)) if started >= fresh => over(synced, ShowFlag::Synced),

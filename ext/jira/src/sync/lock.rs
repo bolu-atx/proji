@@ -28,19 +28,48 @@ impl Drop for SyncLock {
 }
 
 /// The lock file of the database at `db`.
-fn lock_path(db: &Path) -> std::path::PathBuf {
+pub(crate) fn lock_path(db: &Path) -> std::path::PathBuf {
     let mut name = db.as_os_str().to_owned();
     name.push(".lock");
     name.into()
 }
 
+/// What [`try_existing`] found.
+#[derive(Debug)]
+pub enum Existing {
+    /// There is no lock file. None was made.
+    Missing,
+    /// Someone holds the lock.
+    Held,
+    /// The lock was free, and is held by this value now.
+    Free(SyncLock),
+}
+
 /// Takes the lock without waiting. `Ok(None)` means that another sync (in this process or
 /// another) holds it. The lock file has mode 0600 and holds nothing.
 pub fn try_lock(db: &Path) -> Result<Option<SyncLock>, StoreError> {
+    match open_file(db, true)? {
+        Some(file) => take(file),
+        None => Err(StoreError::Io {
+            what: "the lock file could not be made".to_owned(),
+        }),
+    }
+}
+
+/// The same for a lock file that is there already. It never makes one.
+pub fn try_existing(db: &Path) -> Result<Existing, StoreError> {
+    let Some(file) = open_file(db, false)? else {
+        return Ok(Existing::Missing);
+    };
+    Ok(take(file)?.map_or(Existing::Held, Existing::Free))
+}
+
+/// Opens the lock file and checks it. `Ok(None)`: it is not there, and `create` is false.
+fn open_file(db: &Path, create: bool) -> Result<Option<File>, StoreError> {
     // `O_NOFOLLOW`: a link in place of the lock file is refused, not followed (the open of a
     // link fails with ELOOP). The open file is then checked: a regular file that we own.
     let opened = OpenOptions::new()
-        .create(true)
+        .create(create)
         .truncate(false)
         .write(true)
         .mode(0o600)
@@ -53,9 +82,15 @@ pub fn try_lock(db: &Path) -> Result<Option<SyncLock>, StoreError> {
                 what: "the lock file is a link".to_owned(),
             });
         }
+        Err(error) if !create && error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     crate::store::check_meta(&file.metadata()?, rustix::process::geteuid().as_raw())?;
+    Ok(Some(file))
+}
+
+/// Takes the lock of an open lock file. `Ok(None)`: someone else holds it.
+fn take(file: File) -> Result<Option<SyncLock>, StoreError> {
     match flock(&file, FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => Ok(Some(SyncLock { file })),
         Err(error) if error == Errno::WOULDBLOCK => Ok(None),
