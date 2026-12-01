@@ -35,6 +35,7 @@ test("a Planning rank move and a Sprint column move each go out once, and the no
   // APP-1 is To Do: the next column is In Progress.
   await app.press("label:Move to In Progress");
   await app.waitFor("id:column-list", { timeout: 20000 });
+  await app.wait(700); // nothing can be chosen in the first half second (UNREAD_MS)
   await app.press("label:Start progress"); // the one change that needs no fields
   await app.waitUntil(() => !app.shows("id:column-menu"), { timeout: 30000 });
   expectNoToken(app);

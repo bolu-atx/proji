@@ -3,6 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { UNREAD_MS } from "../ui/menu-numbers";
 import { BOARD_STORAGE, createStandIn, openBoardState, openSprint, selectedCard, viaPalette } from "./bridge-driver";
 
 test("the columns show in the board's order, an unmapped issue has its own lane, and the header holds Rust's words", async () => {
@@ -141,6 +142,7 @@ test("m opens the other columns, and a choice sends the change with the list num
   await app.waitFor("id:column-list");
   const moves = stand.changes.calls.filter((call) => call.name === "columnMoves");
   expect(moves).toEqual([{ name: "columnMoves", issueId: "1", statusIds: ["c2"] }]);
+  await app.wait(UNREAD_MS + 200); // before that, nothing can be chosen
   await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
   const sent = stand.changes.calls.filter((call) => call.name === "changeStatus");
@@ -158,6 +160,7 @@ test("even a single allowed change needs the person's choice: opening the menu s
   await app.waitFor("id:column-list");
   await app.wait(300);
   expect(stand.changes.calls.some((call) => call.name === "changeStatus")).toBe(false);
+  await app.wait(UNREAD_MS + 200);
   await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
 });
@@ -168,6 +171,7 @@ test("a second press while a choice runs sends nothing more", async () => {
   await app.waitFor("id:column-menu");
   await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
+  await app.wait(UNREAD_MS + 200);
   await app.press("label:Start progress");
   await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
   await app.press("label:Start progress"); // blocked: the first choice still runs, and says so
@@ -185,6 +189,7 @@ test("a choice that is still being sent blocks every press after closing and ope
     await app.waitFor("id:column-columns");
     await app.press("label:Move to Doing");
     await app.waitFor("id:column-list");
+    await app.wait(UNREAD_MS + 200);
     await app.press("label:Start progress");
   };
   await choose();
@@ -223,6 +228,7 @@ test("an error after the send says the result is not known and is never sent aga
   await app.waitFor("id:column-columns");
   await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
+  await app.wait(UNREAD_MS + 200);
   await app.press("label:Start progress");
   await app.waitFor("id:column-failed");
   expect(app.texts().some((text) => text.includes("the test server broke") && text.includes("not known") && text.includes("will not send it again"))).toBe(true);
@@ -287,6 +293,7 @@ test("an answer after the menu closed is always said, and an unclear one says wh
     await app.waitFor("id:column-columns");
     await app.press("label:Move to Doing");
     await app.waitFor("id:column-list");
+    await app.wait(UNREAD_MS + 200);
     await app.press("label:Start progress");
     await app.waitUntil(() => stand.changes.calls.some((call) => call.name === "changeStatus"));
     await app.keyboard.press("escape");

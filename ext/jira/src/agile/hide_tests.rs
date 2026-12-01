@@ -137,6 +137,29 @@ fn a_done_epic_that_the_filter_names_stays_in_the_sidebar() {
 }
 
 #[test]
+fn a_reopened_epic_and_issue_show_and_the_counts_points_and_progress_do_not_change() {
+    // Epic 10 and its issue 2 are done, and both were just reopened.
+    let reopen = |hide| {
+        let mut changed = input(hide);
+        for one in &mut changed.issues {
+            one.reopened = one.id == "10" || one.id == "2";
+        }
+        Planning::build(changed)
+    };
+    let off = Planning::build(input(hide(false, false)));
+    let on = reopen(hide(true, true));
+    assert_eq!(rows(&on), [vec!["1", "2", "10", "99"], vec!["5", "20"]]);
+    assert_eq!(on.epics, off.epics);
+    assert_eq!((on.groups[0].hidden, on.epics_hidden), (0, 0));
+    for (left, right) in off.groups.iter().zip(&on.groups) {
+        assert_eq!(
+            (left.count, left.total, &left.count_text, &left.points),
+            (right.count, right.total, &right.count_text, &right.points)
+        );
+    }
+}
+
+#[test]
 fn an_epic_with_no_known_category_or_no_saved_copy_stays() {
     let mut unknown = input(hide(true, true));
     unknown.issues[0].status_category = None;

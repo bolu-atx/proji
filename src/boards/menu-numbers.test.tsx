@@ -59,14 +59,27 @@ test("Planning: the rows show their numbers, and a number moves to its place onc
     return sent(stand, "moveIssues")[0];
   };
   const byReturn = await request(async (app) => {
-    for (let i = 0; i < 4; i++) await app.keyboard.press("down"); // past the four orders, to the first place
-    await app.keyboard.press("enter");
+    await app.keyboard.press("enter"); // the first row is the first place
   });
   const byNumber = await request(async (app) => {
-    await app.keyboard.press("5");
-    await app.keyboard.press("5"); // the menu is gone
+    await app.keyboard.press("1");
+    await app.keyboard.press("1"); // the menu is gone
   });
   expect(byNumber).toEqual(byReturn);
+});
+
+test("Planning: the places come first (sprints, then the backlog), then the four orders", async () => {
+  const { app } = await openPlanning({ stand: createStandIn() });
+  await app.keyboard.press("j");
+  await app.keyboard.press("m");
+  await app.waitFor("id:move-menu");
+  const texts = app.texts();
+  const at = (text: string) => texts.lastIndexOf(text);
+  const backlog = at("Backlog");
+  expect(backlog).toBeGreaterThan(-1);
+  const orders = ["Move the rows up", "Move the rows down", "Move the rows to the top", "Move the rows to the bottom"].map(at);
+  expect(orders[0]).toBeGreaterThan(backlog);
+  expect(orders).toEqual([...orders].sort((a, b) => a - b));
 });
 
 test("Planning by person: a row that cannot be chosen shows its number, and its key does nothing", async () => {
@@ -74,13 +87,14 @@ test("Planning by person: a row that cannot be chosen shows its number, and its 
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
-  expect(app.texts()).toContain("1");
-  await app.keyboard.press("1");
-  await app.keyboard.press("9"); // there is no ninth row
+  const rows = ["Move the rows up", "Move the rows down", "Move the rows to the top", "Move the rows to the bottom"];
+  for (const label of rows) expect(app.accessibility(`label:${label}`)?.disabled).toBe(true);
+  expect(app.texts()).toContain("3");
+  for (const key of ["3", "4", "5", "6", "9"]) await app.keyboard.press(key); // there is no ninth row
   await app.wait(200);
   expect(app.shows("id:move-menu")).toBe(true);
   expect(sent(stand, "moveIssues").length).toBe(0);
-  await app.keyboard.press("5");
+  await app.keyboard.press("1");
   await app.waitUntil(() => sent(stand, "moveIssues").length === 1);
 });
 
@@ -129,6 +143,24 @@ test("Sprint: a second tap right after the second list came chooses nothing, and
   expect(app.shows("id:column-list")).toBe(true);
   await app.keyboard.press("1");
   await app.waitUntil(() => sent(stand, "changeStatus").length === 1);
+});
+
+test("Sprint: a second Return or press right after the second list came chooses nothing, and a later one does", async () => {
+  for (const choose of ["return", "press"] as const) {
+    const { app, stand } = await openSprint({ stand: createStandIn({ scripts: changes() }) });
+    const act = () => (choose === "return" ? app.keyboard.press("enter") : app.press("label:Start progress"));
+    await app.keyboard.press("m");
+    await app.waitFor("id:column-columns");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:column-list");
+    await act(); // nobody has read this list yet
+    await app.wait(800);
+    expect(sent(stand, "changeStatus")).toEqual([]);
+    expect(app.shows("id:column-list")).toBe(true);
+    await act();
+    await app.waitUntil(() => sent(stand, "changeStatus").length === 1);
+    app.dispose();
+  }
 });
 
 test("numbers do nothing in the board menu, and the hint bar does not list them", async () => {

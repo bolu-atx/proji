@@ -6,7 +6,8 @@
 //! What it does NOT do, on purpose: a card never moves to another lane or group for a pending,
 //! unclear or waiting change. The status ID, the status category, the group and the order stay the
 //! synced ones, so the lanes, the groups, the column limits, the totals, the points, the epic
-//! progress and the blocked states use what Jira last said. The change is only words on the row.
+//! progress and the blocked states use what Jira last said. The change is only words on the row, and it
+//! keeps a done issue that was just reopened visible when completed work is hidden (`hide.rs`).
 //! Reads the table that the engine builds from the outbox. Never writes. Written, not run.
 
 use std::collections::HashMap;
@@ -36,7 +37,11 @@ pub(crate) fn apply(
             .labels
             .get(&issue.id)
             .map(|over| over.label.to_owned());
-        if let Some(over) = overlay.status.get(&issue.id)
+        let status = overlay.status.get(&issue.id);
+        issue.reopened = status
+            .and_then(|over| over.category.as_deref())
+            .is_some_and(|category| matches!(category, "new" | "indeterminate"));
+        if let Some(over) = status
             && let Some(name) = &over.name
         {
             // The ID and the category are NOT changed: see the module text.

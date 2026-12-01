@@ -49,6 +49,7 @@ test("b opens the board menu in Sprint, and m the column menu: Return chooses", 
   await window.waitFor("id:column-columns", { timeout: 10000 });
   await window.keyboard.press("enter");
   await window.waitFor("id:column-list", { timeout: 10000 });
+  await window.wait(700); // nothing can be chosen in the first half second (UNREAD_MS)
   await window.keyboard.press("enter");
   await gone(window, "column-menu");
 });
