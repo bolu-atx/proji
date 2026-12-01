@@ -26,6 +26,7 @@ import { createShown, type RelationsSession } from "./relations-state";
 import { createReader } from "./read-loop";
 import { createScrollHooks } from "./scroll-hooks";
 import { createScrollTrack } from "./scroll-track";
+import { LABELS_MIN_WIDTH } from "./sizes";
 
 /** What the list needs from a `Session`. A stand-in in a test has the same members. */
 export interface SessionLike extends DetailsSession, RelationsSession, BoardsSession, FindSession, SettingsSession, ChangesSession {
@@ -682,6 +683,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     display,
     /** The chosen columns that the list is wide enough for. */
     columns: computed(() => fitting(display.shown(), width())),
+    /** Too narrow for the labels: every part of a row but the title takes only the room it needs. 0 is not measured yet. */
+    tight: computed(() => width() > 0 && width() < LABELS_MIN_WIDTH),
     /** The place of a row among the rows on screen. */
     indexOf: (id: string) => untracked(index).get(id),
     select,

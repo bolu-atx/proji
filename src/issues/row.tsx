@@ -52,7 +52,7 @@ function TreeLead(props: RowProps) {
 }
 
 function Key(props: RowProps) {
-  return <Text class="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>;
+  return <Text class="shrink-0 text-xs tabular-nums text-muted-foreground" classList={{ "w-20": !props.issues.tight(), "min-w-16": props.issues.tight() }}>{props.row().key}</Text>;
 }
 
 function Label(props: { text: string }) {
@@ -75,8 +75,8 @@ function IssueRow(props: RowProps) {
       accessibilityLabel={spokenName(props.row().name, props.issues.display.shown(), { assignee: props.row().assigneeSpoken, due: props.row().dueSpoken })}
       accessibilityLevel={props.row().level}
       accessibilityState={{ selected: selected(), expanded: props.row().canOpen ? props.row().open : undefined }}
-      class="flex-row items-center gap-2 px-4"
-      classList={{ "bg-accent": selected(), "hover:bg-accent/50": !selected(), "opacity-60": props.row().dimmed }}
+      class="flex-row items-center"
+      classList={{ "gap-2 px-4": !props.issues.tight(), "gap-1 px-2": props.issues.tight(), "bg-accent": selected(), "hover:bg-accent/50": !selected(), "opacity-60": props.row().dimmed }}
       style={{ height: ROW_H }}
       onPress={() => props.issues.select(props.row().id)}
     >
@@ -121,14 +121,14 @@ function IssueRow(props: RowProps) {
           </If>
         </View>
       </If>
-      <Markers row={props.row} />
+      <Markers row={props.row} fixedSlot={!props.issues.tight()} />
       <If when={props.issues.columns().assignee}>
         <Text testID={`assignee:${props.row().id}`} class="w-26 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
       </If>
       <If when={props.issues.columns().due}>
         <Text testID={`due:${props.row().id}`} class="w-26 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground">{props.row().dueColumn}</Text>
       </If>
-      <Text testID={`date:${props.row().id}`} class="w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{props.row().dateText}</Text>
+      <Text testID={`date:${props.row().id}`} class="shrink-0 text-right text-xs tabular-nums text-muted-foreground" classList={{ "w-24": !props.issues.tight() }}>{props.row().dateText}</Text>
     </View>
   );
 }

@@ -41,10 +41,10 @@ export interface MarkerRow {
   belowBlocked?: Marker | null;
 }
 
-/** The markers of a row, right-aligned in a fixed-width slot so that they line up from row to row
- * next to the labels and the date. Nothing shows for a row with no marker. Planning rows have no
- * labels or date after the markers, so they sit directly after the title with no reserved slot.
- * The blocking lane stays reserved in fixed slots, so it cannot move the blocked/unknown marker. */
+/** The markers of a row. Nothing shows for a row with no marker. With `fixedSlot` (the default) they are
+ * right-aligned in a slot of a fixed minimum width, so that they line up from row to row, and the blocking
+ * lane stays reserved, so that it cannot move the blocked or unknown marker. A narrow list and Planning
+ * rows have no slot: there the markers take only the room they need. */
 export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {
   const any = () => Boolean(props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
   return (

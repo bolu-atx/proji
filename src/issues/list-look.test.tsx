@@ -3,7 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
-import { SAMPLES } from "./sample-data";
+import { listQuery, SAMPLES, sampleRead } from "./sample-data";
 import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
 import { openList as openListDriver, type ListOptions } from "./test-driver";
 
@@ -76,6 +76,26 @@ test("labels hide in a narrow main area and show in a wide one, before the title
   const narrow = await openList({ storage: STATUS, width: 1000, height: 640 });
   expect(narrow.app.texts()).not.toContain("export");
   expect(narrow.app.shows("id:row:170")).toBe(true);
+});
+
+test("every row keeps its title and stays inside the list, also with markers, a warning, a parent's key or a deep indent", async () => {
+  for (const layout of ["tree", "status"] as const) {
+    const rows = sampleRead(listQuery("all", layout)).rows.filter((row) => row.kind === "issue");
+    for (const width of [1000, 1100, 1200, 1280]) {
+      const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": layout }, width, height: 1600 });
+      await app.waitFor(`id:title:${rows[0]!.id}`);
+      const list = app.layout("id:list")!;
+      const bad: string[] = [];
+      for (const row of rows) {
+        const title = app.layout(`id:title:${row.id}`);
+        if (title === null || title.width < 48) bad.push(`${row.key}: title ${title?.width ?? "none"}`);
+        const date = app.layout(`id:date:${row.id}`);
+        if (date === null || date.x + date.width > list.x + list.width + 1) bad.push(`${row.key}: date ${date === null ? "none" : "cut off"}`);
+      }
+      expect({ layout, width, bad }).toEqual({ layout, width, bad: [] });
+      app.dispose();
+    }
+  }
 });
 
 test("both themes draw the list, with the selected row in the accent color of the theme", async () => {
