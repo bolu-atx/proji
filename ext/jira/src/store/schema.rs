@@ -21,6 +21,7 @@ pub const MIGRATIONS: &[&str] = &[
     MIGRATION_5,
     MIGRATION_6,
     MIGRATION_7,
+    MIGRATION_8,
 ];
 
 /// The newest version this code knows.
@@ -424,4 +425,28 @@ ALTER TABLE board_issues ADD COLUMN reporter_name TEXT;
 UPDATE issues SET unknown_fields = unknown_fields | 8;
 UPDATE board_issues SET unknown_fields = unknown_fields | 8;
 UPDATE sync_state SET full_projects = NULL;
+";
+
+// Story 7.9. The older done issues below the epics of a board, for the epic progress only: no other
+// reader uses them, and they are never in `issues`. A complete read replaces all rows of its board.
+// `board_older_epics` holds the epics that the read covers, the start of the sync that it followed
+// and the scope of that sync (as in `sync_state.full_projects`): with them, `below.rs` knows if the
+// set still meets what the issue sync saves.
+const MIGRATION_8: &str = "
+CREATE TABLE board_older_done (
+    board_id INTEGER NOT NULL,
+    issue_id TEXT NOT NULL,
+    parent_id TEXT NOT NULL,
+    type_level INTEGER,
+    status_category TEXT,
+    PRIMARY KEY (board_id, issue_id)
+);
+CREATE INDEX board_older_done_parent ON board_older_done (board_id, parent_id);
+CREATE TABLE board_older_epics (
+    board_id INTEGER NOT NULL,
+    epic_id TEXT NOT NULL,
+    synced_at TEXT,
+    scope TEXT,
+    PRIMARY KEY (board_id, epic_id)
+);
 ";

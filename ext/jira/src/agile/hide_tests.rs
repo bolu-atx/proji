@@ -36,6 +36,7 @@ fn input(hide: Hide) -> PlanningInput {
             with("5", None, Some(0), None),
         ],
         below: Vec::new(),
+        older_missing: Vec::new(),
         matching: None,
         collapsed: Vec::new(),
         hide,

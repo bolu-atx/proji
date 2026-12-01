@@ -46,6 +46,8 @@ fn a_new_database_has_the_schema_the_version_and_one_state_row() {
                     "board_links",
                     "board_lists",
                     "board_members",
+                    "board_older_done",
+                    "board_older_epics",
                     "board_projects",
                     "board_sprints",
                     "boards",

@@ -76,7 +76,7 @@ fn sprint_state(state: &SprintState) -> &str {
     }
 }
 
-fn int(id: u64) -> Result<i64, StoreError> {
+pub(super) fn int(id: u64) -> Result<i64, StoreError> {
     i64::try_from(id).map_err(|_| StoreError::BadData {
         what: "a board or sprint ID is too large".to_owned(),
     })

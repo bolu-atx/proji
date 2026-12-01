@@ -262,6 +262,7 @@ pub fn build(
         backlog: assembled.backlog.clone(),
         issues: assembled.issues.clone(),
         below: data.below.clone(),
+        older_missing: data.older_missing.clone(),
         matching: matching.clone(),
         collapsed: query.collapsed.clone(),
         hide: Hide {

@@ -26,6 +26,7 @@
 pub mod below;
 pub mod data;
 pub mod list;
+pub mod older;
 pub mod read;
 pub mod view;
 
@@ -231,6 +232,8 @@ pub(crate) fn delete_board(tx: &Transaction<'_>, id: i64) -> Result<(), StoreErr
         "board_sprints",
         "board_members",
         "board_estimates",
+        "board_older_done",
+        "board_older_epics",
     ] {
         tx.execute(&format!("DELETE FROM {table} WHERE board_id = ?1"), [id])?;
     }
@@ -244,7 +247,7 @@ pub(crate) fn delete_board(tx: &Transaction<'_>, id: i64) -> Result<(), StoreErr
 /// draw again. A project list's own state (`board_lists`: 403, 404, failed) is left out too: it
 /// alone does not move the revision (the status event at the end of the step tells the screen), so
 /// a site with no boards never moves it.
-const SHOWN: [(&str, &str); 9] = [
+const SHOWN: [(&str, &str); 11] = [
     (
         "boards",
         "SELECT id, name, kind, project_id, project_key, project_name, wanted,
@@ -287,6 +290,16 @@ const SHOWN: [(&str, &str); 9] = [
     (
         "board_links",
         "SELECT * FROM board_links ORDER BY issue_id, link_id",
+    ),
+    (
+        "board_older_done",
+        "SELECT * FROM board_older_done ORDER BY board_id, issue_id",
+    ),
+    // Only the day: a set that was too old and is read again must be drawn, but not every set.
+    (
+        "board_older_epics",
+        "SELECT board_id, epic_id, substr(synced_at, 1, 10), scope FROM board_older_epics
+         ORDER BY board_id, epic_id",
     ),
 ];
 
