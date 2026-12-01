@@ -42,7 +42,7 @@ export interface MarkerRow {
 }
 
 /** The markers of a row, right-aligned in a fixed-width slot so that they line up from row to row
- * next to the labels and the date. Nothing shows for a row with no marker. Planning rows have no
+ * next to the labels and the date. In a narrow list, and in Planning rows, there is no slot. Nothing shows for a row with no marker. Planning rows have no
  * labels or date after the markers, so they sit directly after the title with no reserved slot.
  * The blocking lane stays reserved in fixed slots, so it cannot move the blocked/unknown marker. */
 export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {

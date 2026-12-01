@@ -135,7 +135,9 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   labels and date, in that order. Both layouts can show child counts or blocker
   markers after the title. In the list, the markers sit between the labels and the
   date, so that they line up from row to row. The key and date have fixed widths. The title uses the remaining space. Hide
-  labels before the title becomes too short to read.
+  labels before the title becomes too short to read. Below 560 the rows also have the header's
+  narrow spacing, and the key, the markers and the date take only the room they need, so that a row with markers, a
+  warning or a deep indent keeps a title and its date.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. Never put a padding class on it: that replaces the room. Put
   the padding on a view inside it. `native/title-bar.test.tsx` checks this. The probe in `probes/packaged` does this with
