@@ -90,7 +90,7 @@ test("Sprint: a number chooses the column, then another press chooses the change
   await app.waitFor("id:column-columns");
   await app.keyboard.press("1");
   await app.waitFor("id:column-list");
-  await app.wait(300);
+  await app.wait(800);
   expect(sent(stand, "columnMoves")).toEqual([{ name: "columnMoves", issueId: "1", statusIds: ["c2"] }]);
   expect(sent(stand, "changeStatus")).toEqual([]); // the first press chose only the column
   await app.keyboard.press("2");
@@ -111,8 +111,22 @@ test("Sprint: presses while the second list loads choose nothing, also after it 
   const row = { id: "21", name: "Start progress", toId: "2", toName: "Doing", toCategory: "indeterminate", canChoose: true, openInJira: false, reason: null };
   await stand.release("columnMoves", { issueId: "1", list: 7, currentStatusId: "1", text: null, changes: [row] });
   await app.waitFor("id:column-list");
-  await app.wait(300);
+  await app.wait(800);
   expect(sent(stand, "changeStatus")).toEqual([]);
+  await app.keyboard.press("1");
+  await app.waitUntil(() => sent(stand, "changeStatus").length === 1);
+});
+
+test("Sprint: a second tap right after the second list came chooses nothing, and a later press does", async () => {
+  const { app, stand } = await openSprint({ stand: createStandIn({ scripts: changes() }) });
+  await app.keyboard.press("m");
+  await app.waitFor("id:column-columns");
+  await app.keyboard.press("1");
+  await app.waitFor("id:column-list");
+  await app.keyboard.press("1"); // a double tap: nobody has read this list yet
+  await app.wait(800);
+  expect(sent(stand, "changeStatus")).toEqual([]);
+  expect(app.shows("id:column-list")).toBe(true);
   await app.keyboard.press("1");
   await app.waitUntil(() => sent(stand, "changeStatus").length === 1);
 });

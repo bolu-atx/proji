@@ -45,6 +45,8 @@ export function ChoiceList(props: {
   tall?: boolean;
   /** The first ten rows show a number, and its key chooses the row (`menu-numbers.ts`). The layer of the menu must allow the keys. Not with a search field. */
   numbered?: boolean;
+  /** How long the list is on screen before its number keys work, in milliseconds (`UNREAD_MS` for a list that sends). Default: 0. */
+  numbersAfter?: number;
   ref?: (ref: CommandRef) => void;
 }) {
   // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
@@ -61,7 +63,7 @@ export function ChoiceList(props: {
     give(command);
     if (props.autoFocus === true && props.searchable !== true) pending = requestAnimationFrame(() => command.focus());
   };
-  if (props.numbered === true) cleanup(takeNumbers({ rows: () => props.items, choose: (id) => props.onSelect(id) }));
+  if (props.numbered === true) cleanup(takeNumbers({ rows: () => props.items, choose: (id) => props.onSelect(id) }, props.numbersAfter));
   const keyOf = (id: string) => (props.numbered === true ? numberKey(props.items.findIndex((item) => item.id === id)) : undefined);
   return (
     <Command
