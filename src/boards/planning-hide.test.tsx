@@ -106,12 +106,12 @@ test("Sprint has neither choice and hides nothing", async () => {
 });
 
 test("an epic with older done work that is not counted says so on a line of its own, and its title keeps its room", async () => {
-  const open = (olderMissing: boolean) => openPlanning({ stand: createStandIn({ boards: { world: { ...sampleWorld(), olderMissing } } }) });
-  const plain = await open(false);
+  const planningWith = (olderMissing: boolean) => openPlanning({ stand: createStandIn({ boards: { world: { ...sampleWorld(), olderMissing } } }) });
+  const plain = await planningWith(false);
   expect(plain.app.shows("id:epic-note:epic:50")).toBe(false);
   const before = plain.app.layout("id:epic:epic:50")!;
   plain.app.dispose();
-  const { app } = await open(true);
+  const { app } = await planningWith(true);
   expect(app.texts()).toContain("Older done work not counted");
   expect(app.texts()).toContain("1/2"); // the number beside the title stays short
   const row = app.layout("id:epic:epic:50")!;
