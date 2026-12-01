@@ -31,6 +31,8 @@ pub struct EndData {
 pub struct ViewData {
     /// The raw board.
     pub raw: BoardRaw,
+    /// The account ID of the last sync, if known: in Planning by person, that person is first.
+    pub account_id: Option<String>,
     /// The IDs of the parents that Jira marked as not available. The marker wins over a saved copy.
     pub parent_unavailable: HashSet<String>,
     /// The other ends of the links that are not issues of the board's own read, with the best copy.
@@ -54,9 +56,15 @@ pub fn read_view(store: &Store, board: u32) -> Result<ViewData, StoreError> {
 fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
     store.read(|tx| {
         let raw = read::read_in(tx, board)?;
+        let account_id = tx.query_row(
+            "SELECT account_id FROM sync_state WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )?;
         if !raw.found {
             return Ok(ViewData {
                 raw,
+                account_id,
                 parent_unavailable: HashSet::new(),
                 ends: Vec::new(),
                 overlay: None,
@@ -66,6 +74,7 @@ fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
         let ends = ends(tx, &raw)?;
         Ok(ViewData {
             raw,
+            account_id,
             parent_unavailable,
             ends,
             overlay: None,

@@ -18,6 +18,7 @@
 //! `sprint` (the two views) and `facts` (what the details pane knows about an issue of a board).
 
 pub mod facts;
+mod people;
 pub mod planning;
 pub mod planning_move;
 pub mod screen;

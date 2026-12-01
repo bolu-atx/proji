@@ -283,6 +283,7 @@ mod tests {
             backlog: Vec::new(),
             issues,
             assignee_ids: HashMap::new(),
+            people: HashMap::new(),
             move_waiting: crate::agile::MoveWaiting::default(),
         }
     }

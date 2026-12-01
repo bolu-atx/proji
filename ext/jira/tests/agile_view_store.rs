@@ -36,6 +36,7 @@ fn query() -> PlanningQuery {
         board: 1,
         filters: Filters::default(),
         collapsed: Vec::new(),
+        by_person: false,
         selected: None,
         selected_index: None,
     }
@@ -162,4 +163,38 @@ fn no_text_of_a_read_holds_a_token_an_email_or_a_url() {
     for bad in ["@", "token", "http", "Bearer", "acc-1"] {
         assert!(!text.contains(bad), "{bad} in the read");
     }
+}
+
+/// Story 7.6: the account of the last sync and the saved assignees decide the groups. The signed-in
+/// person has the last name of the alphabet, so only their account makes them the first.
+#[test]
+fn planning_by_person_puts_the_account_of_the_last_sync_first() {
+    let (_dir, store) = store();
+    let person = |id: &str, key: &str, account: &str, name: &str| {
+        let mut issue = json_issue(id, key);
+        issue["fields"]["assignee"] = json!({"accountId": account, "displayName": name});
+        parse(&issue, None)
+    };
+    let issues = vec![
+        person("1", "APP-1", "acc-2", "Ada Example"),
+        person("2", "APP-2", "acc-1", "Zoe Sample"),
+    ];
+    let members = issues.clone().into_iter();
+    let members = members.map(|issue| entry(issue, Estimate::Null)).collect();
+    commit(&store, &batch(T1, issues));
+    list_boards(&store, vec![scrum(1)]);
+    put(&store, &data(1, Some(FIELD), members, Vec::new(), T2));
+    assert_eq!(
+        read_view(&store, 1).unwrap().account_id.as_deref(),
+        Some("acc-1")
+    );
+    let mut by_person = query();
+    by_person.by_person = true;
+    let prepared = planning::prepare(&store, &by_person, &times(), &shown(), 1).unwrap();
+    let items = prepared.read.items.iter();
+    let people: Vec<String> = items
+        .filter_map(|id| prepared.item(id, prepared.day)?.person)
+        .map(|person| person.title)
+        .collect();
+    assert_eq!(people, ["Zoe Sample", "Ada Example"]);
 }

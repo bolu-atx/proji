@@ -135,19 +135,14 @@ pub fn of(by: GroupBy, context: &Context<'_>, at: usize) -> Vec<Group> {
     let node = &context.loaded.nodes[at];
     match by {
         GroupBy::Status => vec![by_status(node)],
-        GroupBy::Assignee => vec![by_person(
-            context.loaded,
-            &Person {
-                kind: "assignee",
-                id: node.assignee_id.as_deref(),
-                name: node.assignee_name.as_deref(),
-                unknown: node.unknown & unknown::ASSIGNEE != 0,
-                nobody: "Unassigned",
-                not_known: "Assignee unknown",
-            },
+        GroupBy::Assignee => vec![assignee(
+            context.loaded.account_id.as_deref(),
+            node.assignee_id.as_deref(),
+            node.assignee_name.as_deref(),
+            node.unknown & unknown::ASSIGNEE != 0,
         )],
         GroupBy::Reporter => vec![by_person(
-            context.loaded,
+            context.loaded.account_id.as_deref(),
             &Person {
                 kind: "reporter",
                 id: node.reporter_id.as_deref(),
@@ -161,6 +156,21 @@ pub fn of(by: GroupBy, context: &Context<'_>, at: usize) -> Vec<Group> {
         GroupBy::Due => vec![by_due(node, context.today)],
         GroupBy::Label => by_label(node),
     }
+}
+
+/// The group of an assignee. Planning uses it too (story 7.6). `me` is the signed-in account.
+pub fn assignee(me: Option<&str>, id: Option<&str>, name: Option<&str>, not_known: bool) -> Group {
+    by_person(
+        me,
+        &Person {
+            kind: "assignee",
+            id,
+            name,
+            unknown: not_known,
+            nobody: "Unassigned",
+            not_known: "Assignee unknown",
+        },
+    )
 }
 
 fn by_status(node: &Node) -> Group {
@@ -180,7 +190,7 @@ struct Person<'a> {
     not_known: &'static str,
 }
 
-fn by_person(loaded: &Loaded, person: &Person<'_>) -> Group {
+fn by_person(me: Option<&str>, person: &Person<'_>) -> Group {
     let kind = person.kind;
     let unknown = || Group::new(3, format!("group:{kind}:unknown"), person.not_known);
     if person.unknown {
@@ -191,7 +201,7 @@ fn by_person(loaded: &Loaded, person: &Person<'_>) -> Group {
         // An account with no name cannot be placed from A to Z.
         (_, None) => unknown(),
         (id, Some(name)) => {
-            let mine = id.is_some() && id == loaded.account_id.as_deref();
+            let mine = id.is_some() && id == me;
             let key = id.map_or_else(|| format!("name:{name}"), |id| format!("id:{id}"));
             Group::new(u8::from(!mine), format!("group:{kind}:{key}"), name)
         }

@@ -125,6 +125,7 @@ fn data(
             .collect(),
     };
     let data = ViewData {
+        account_id: None,
         raw: BoardRaw {
             revision: 5,
             found: true,
@@ -188,6 +189,7 @@ fn data(
         board: 7,
         filters,
         collapsed: Vec::new(),
+        by_person: false,
         selected: None,
         selected_index: None,
     };
