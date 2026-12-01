@@ -1,0 +1,378 @@
+//! The thread of the queue (story 8.10): it settles what may not go out any more, and sends the rest,
+//! one change at a time. The rules are in the text of `queue.rs`.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::Duration;
+
+use super::Engine;
+use super::details::Mode;
+use super::queue::{Pass, QueueState, action_of};
+use super::queue_ask::Asked;
+use super::writes::{Need, Scope, Sender as SendWith, on_outbox, take_lock};
+use crate::pending::Words;
+use crate::pending::queue_time::{InTime, in_time};
+use crate::store::StoreError;
+use crate::store::outbox::queue::{Queued, Which};
+use crate::store::outbox::{Message, Outbox};
+use crate::sync::lock;
+use crate::writes_view::say;
+
+/// The wait when another process sends, or the outbox cannot be read.
+const BUSY_WAIT: Duration = Duration::from_millis(250);
+
+/// The wait before a refusal that could not be saved is saved again. It makes no request.
+const SAVE_WAIT: Duration = Duration::from_secs(5);
+
+/// The waits after connection problems: the last one repeats.
+const LATER_WAITS: [u64; 4] = [2, 5, 15, 30];
+
+/// What the thread does next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Next {
+    Again,
+    Wait(Duration),
+    Idle,
+}
+
+impl Engine {
+    /// Starts the thread, once. The caller holds the mutex.
+    pub(super) fn start_queue(self: &Arc<Self>, queue: &mut QueueState) -> Result<(), StoreError> {
+        if queue.worker.is_some() {
+            return Ok(());
+        }
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()?;
+        let (poke, receiver) = channel();
+        let engine = self.clone();
+        let worker = std::thread::Builder::new()
+            .name("proji-queue".to_owned())
+            .spawn(move || engine.queue_loop(&runtime, &receiver))?;
+        *self.signals.poke.lock().unwrap_or_else(|p| p.into_inner()) = Some(poke);
+        queue.worker = Some(worker);
+        Ok(())
+    }
+
+    fn queue_loop(self: &Arc<Self>, runtime: &tokio::runtime::Runtime, receiver: &Receiver<()>) {
+        let run = std::panic::AssertUnwindSafe(|| self.queue_run(runtime, receiver));
+        let panicked = std::panic::catch_unwind(run).is_err();
+        self.end_queue(panicked);
+    }
+
+    fn queue_run(self: &Arc<Self>, runtime: &tokio::runtime::Runtime, receiver: &Receiver<()>) {
+        while !self.cancel.is_set() {
+            let outcome = match runtime.block_on(self.queue_step()) {
+                Next::Again => Ok(()),
+                Next::Wait(wait) => receiver.recv_timeout(wait),
+                Next::Idle => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            if matches!(outcome, Err(RecvTimeoutError::Disconnected)) {
+                break;
+            }
+            while receiver.try_recv().is_ok() {}
+        }
+    }
+
+    /// The last clean-up. See "The end" in the module text. After a panic, the unwinding has freed the
+    /// write lock, and a claimed row can still say `Saved` or `Sending`. It is recovered only if that
+    /// lock is free. If it is not, whoever holds it next recovers the row.
+    fn end_queue(&self, panicked: bool) {
+        let outbox = self.writes().outbox.clone();
+        if let (true, Some(outbox)) = (panicked, &outbox)
+            && let Ok(Some(_held)) = lock::try_lock(outbox.path())
+        {
+            let _ = outbox.recover(self.now_secs());
+        }
+        let mut queue = self.queue();
+        queue.ended = true;
+        for pass in queue.passes.values() {
+            pass.revoked.store(true, Ordering::SeqCst);
+        }
+        queue.passes.clear();
+        queue.refused.clear();
+        self.count_waiting(&queue);
+        let (Some(owner), Some(outbox)) = (queue.owner.take(), outbox) else {
+            return;
+        };
+        let message = Message::of(if panicked {
+            say::queue_broken()
+        } else {
+            say::queue_closed()
+        });
+        let which = Which::Owner(owner.id());
+        if outbox
+            .settle_queued(which, &message, self.now_secs())
+            .is_ok()
+        {
+            owner.retire();
+        }
+        // Else it is dropped: the lock is free, and its file is the proof that it is gone.
+        drop(queue);
+        self.changes_updated();
+    }
+
+    /// Whether a queued change may still go out: it was not refused, and the saved files, the settings
+    /// generation, the pauses, the quit and the time allow it. Asked before the claim, and again
+    /// right before the request. The saved files are read first, because that can wait.
+    pub(super) async fn pass_ok(&self, pass: &Pass) -> Result<(), Words> {
+        let stamp = self.stamp().await;
+        if pass.revoked.load(Ordering::SeqCst)
+            || stamp.as_ref() != Some(&pass.guard)
+            || pass.mine.is_set()
+            || pass.mine.generation() != self.generation()
+        {
+            return Err(say::queue_changed());
+        }
+        let pauses = self.signals.pauses.load(Ordering::SeqCst);
+        if pass.pauses != pauses || self.pause_why().is_some() {
+            return Err(say::queue_paused());
+        }
+        if self.signals.quitting.load(Ordering::SeqCst) {
+            return Err(say::queue_closed());
+        }
+        match in_time(pass.queued, self.moment()) {
+            InTime::Yes { .. } => Ok(()),
+            InTime::TooOld => Err(say::queue_too_old()),
+            InTime::NotKnown => Err(say::queue_clock()),
+        }
+    }
+
+    /// Settles what a failed save left behind. The caller holds the write lock, and this thread has
+    /// no request out. False: it could not be saved, and the thread tries again.
+    async fn recover_own(self: &Arc<Self>, outbox: &Arc<Outbox>) -> bool {
+        let now = self.now_secs();
+        let Ok(count) = on_outbox(outbox, move |outbox| outbox.recover(now)).await else {
+            return false;
+        };
+        self.queue().unsettled = false;
+        if count > 0 {
+            self.changes_updated();
+        }
+        true
+    }
+
+    /// The wait after a connection problem.
+    fn later(&self) -> Duration {
+        let mut queue = self.queue();
+        let index = queue.failures.min(LATER_WAITS.len() - 1);
+        queue.failures += 1;
+        Duration::from_secs(LATER_WAITS[index])
+    }
+
+    /// Refuses one queued change for good, and makes it `NotSent` unless it is not queued any more.
+    /// The FIRST reason stays. If the save fails, the thread tries only the save again.
+    async fn drop_queued(
+        self: &Arc<Self>,
+        outbox: &Arc<Outbox>,
+        queued: &Queued,
+        why: Message,
+    ) -> Next {
+        let id = queued.change.local_id();
+        let why = {
+            let mut queue = self.queue();
+            if let Some(pass) = queue.passes.remove(id) {
+                pass.revoked.store(true, Ordering::SeqCst);
+            }
+            self.count_waiting(&queue);
+            let first = queue.refused.entry(id.to_owned()).or_insert(why);
+            first.clone()
+        };
+        let (change, now) = (queued.change.clone(), self.now_secs());
+        let settled = on_outbox(outbox, move |outbox| {
+            let which = Which::One {
+                local_id: change.local_id(),
+                site: change.site(),
+                account: change.account(),
+            };
+            outbox.settle_queued(which, &why, now)
+        })
+        .await;
+        if settled.is_err() {
+            return Next::Wait(SAVE_WAIT);
+        }
+        self.queue().refused.remove(id);
+        self.changes_updated();
+        Next::Again
+    }
+
+    /// One step: settles what may not go out any more, or sends the oldest change, or says how long
+    /// to wait.
+    async fn queue_step(self: &Arc<Self>) -> Next {
+        let Some(owner) = self.queue().owner.as_ref().map(|o| o.id().to_owned()) else {
+            return Next::Idle;
+        };
+        let Ok(scope) = self.scope().await else {
+            return Next::Wait(BUSY_WAIT);
+        };
+        if self.queue().unsettled {
+            let Ok(Some(_held)) = take_lock(&scope.outbox).await else {
+                return Next::Wait(BUSY_WAIT);
+            };
+            if !self.recover_own(&scope.outbox).await {
+                return Next::Wait(BUSY_WAIT);
+            }
+        }
+        // A pass is added after its row is saved. So if a pass was there BEFORE this read and its row is
+        // not in it, the row is not queued any more (another copy of proji can cancel it too).
+        let before: Vec<String> = {
+            let queue = self.queue();
+            let refused = queue.refused.keys();
+            queue.passes.keys().chain(refused).cloned().collect()
+        };
+        let (site, account) = (scope.site.clone(), scope.account.clone());
+        let listed = on_outbox(&scope.outbox, move |outbox| {
+            outbox.queued(&owner, &site, &account)
+        })
+        .await;
+        let Ok(listed) = listed else {
+            return Next::Wait(BUSY_WAIT);
+        };
+        {
+            let mut queue = self.queue();
+            for id in before {
+                if !listed.iter().any(|one| one.change.local_id() == id) {
+                    queue.passes.remove(&id);
+                    queue.refused.remove(&id);
+                }
+            }
+            self.count_waiting(&queue);
+        }
+        // Each change is looked at, so that one that is too old never waits behind another.
+        let mut first = None;
+        let mut soonest = Duration::MAX;
+        for queued in listed {
+            let (pass, refused) = {
+                let (queue, id) = (self.queue(), queued.change.local_id());
+                (
+                    queue.passes.get(id).cloned(),
+                    queue.refused.get(id).cloned(),
+                )
+            };
+            // Only its save is missing: no check and no request.
+            if let Some(why) = refused {
+                return self.drop_queued(&scope.outbox, &queued, why).await;
+            }
+            let Some(pass) = pass else {
+                let why = Message::of(say::queue_changed());
+                return self.drop_queued(&scope.outbox, &queued, why).await;
+            };
+            if let Err(words) = self.pass_ok(&pass).await {
+                let why = Message::of(words);
+                return self.drop_queued(&scope.outbox, &queued, why).await;
+            }
+            if let InTime::Yes { left } = in_time(pass.queued, self.moment()) {
+                soonest = soonest.min(Duration::from_millis(left.unsigned_abs()));
+            }
+            first.get_or_insert((queued, pass));
+        }
+        let Some((queued, pass)) = first else {
+            return Next::Idle;
+        };
+        if let Some(hold) = self.hold() {
+            let left = hold.mono.saturating_sub((self.mono)());
+            return Next::Wait(left.max(BUSY_WAIT).min(soonest));
+        }
+        match self.send_queued(&scope, &queued, &pass).await {
+            Next::Wait(wait) => Next::Wait(wait.min(soonest)),
+            next => next,
+        }
+    }
+
+    /// Sends one queued change, with the write lock held from before its checks to its result.
+    async fn send_queued(self: &Arc<Self>, scope: &Scope, queued: &Queued, pass: &Pass) -> Next {
+        let outbox = &scope.outbox;
+        let change = &queued.change;
+        let issue_id = change.issue_id();
+        let Some(action) = action_of(change.kind()) else {
+            let why = Message::of(crate::pending::words::bad_input());
+            return self.drop_queued(outbox, queued, why).await;
+        };
+        let Ok(Some(held)) = take_lock(outbox).await else {
+            return Next::Wait(BUSY_WAIT);
+        };
+        let now = self.now_secs();
+        if on_outbox(outbox, move |outbox| outbox.recover(now))
+            .await
+            .is_err()
+        {
+            return Next::Wait(BUSY_WAIT);
+        }
+        let mut later = false;
+        let ready = self
+            .ready_or_later(issue_id, Mode::Explicit, Need::Write(action), &mut later)
+            .await;
+        let mut ready = match ready {
+            Ok(ready) => ready,
+            Err(_) if later => return Next::Wait(self.later()),
+            Err(no) => {
+                let why = Message {
+                    title: no.title,
+                    what_to_do: no.what_to_do,
+                    screen_name: no.screen_name,
+                };
+                return self.drop_queued(outbox, queued, why).await;
+            }
+        };
+        // It is checked against what the change BEGAN under, never against what is true now.
+        let same_kind = match (&mut ready.sender, &pass.real) {
+            (SendWith::Real(real), Some(began)) => {
+                *real = began.clone();
+                true
+            }
+            (SendWith::Test(_), None) => true,
+            _ => false,
+        };
+        if !same_kind || ready.scope.account != change.account() {
+            let why = Message::of(say::queue_changed());
+            return self.drop_queued(outbox, queued, why).await;
+        }
+        ready.mine = pass.mine.clone();
+        let generation = pass.mine.generation();
+        let asked = self.queue_ask(&ready.client, change.kind(), generation);
+        match asked.await {
+            Asked::Same => {}
+            Asked::Later => return Next::Wait(self.later()),
+            Asked::No(words) => {
+                return self.drop_queued(outbox, queued, Message::of(words)).await;
+            }
+        }
+        if self.cancel.is_set() {
+            return Next::Again;
+        }
+        if self.hold().is_some() {
+            return Next::Wait(BUSY_WAIT);
+        }
+        if let Err(words) = self.pass_ok(pass).await {
+            return self.drop_queued(outbox, queued, Message::of(words)).await;
+        }
+        let (wanted, now) = (queued.clone(), self.now_secs());
+        let claimed = on_outbox(outbox, move |outbox| outbox.claim(&wanted, now)).await;
+        let claimed = match claimed {
+            Ok(Some(claimed)) => claimed,
+            // A person cancelled it just now.
+            Ok(None) => return Next::Again,
+            // Jira is asked again before the next try, so the waits grow.
+            Err(_) => return Next::Wait(self.later()),
+        };
+        self.queue().failures = 0;
+        self.changes_updated();
+        let sent = self
+            .send_saved(&ready, queued.draft_edit, claimed, Some(pass))
+            .await;
+        // If a save failed, the row still says `Saved` or `Sending`. The request is over and the
+        // lock is held, so it is settled now as after a restart. Usually there is nothing to do.
+        self.queue().unsettled = true;
+        self.recover_own(outbox).await;
+        drop(held);
+        {
+            let mut queue = self.queue();
+            queue.passes.remove(change.local_id());
+            self.count_waiting(&queue);
+        }
+        self.after_change(scope, issue_id, sent.kind, true).await;
+        Next::Again
+    }
+}

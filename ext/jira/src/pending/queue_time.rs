@@ -1,30 +1,25 @@
 //! How long a queued change may wait (story 8.10). Pure: the caller gives both clocks.
 //!
-//! No clock is enough alone:
-//!
-//! - the monotonic clock does not count the time that the Mac sleeps;
-//! - the wall clock counts it, but it can be set back, and a change then looks newer than it is.
-//!
-//! So a change is in time only if BOTH clocks say so. The wall clock must also have moved at least as
-//! far as the monotonic one, except for [`SLACK_MS`]. If it did not, it was set back, and it
-//! cannot say how long the Mac slept. Then nothing is sent.
-//!
-//! A clock that is set forward can only end the wait early, which is safe.
+//! - The STEADY clock decides. Nobody can set it, and it runs while the Mac sleeps
+//!   (`clock::steady`). A clock that stops during sleep is not enough, also together with the wall
+//!   clock: a wall clock that is set back by the time asleep would then look right.
+//! - The wall clock can only end the wait earlier. If it falls more than [`SLACK_MS`] behind the
+//!   steady one, it was set back. Then the times of this change cannot be trusted, and nothing is sent.
+//!   If it was set forward, the wait ends early, which is safe.
 
 /// The longest wait: 10 minutes, with the time behind other changes, offline, on hold and asleep.
 pub const MAX_WAIT_MS: i64 = 10 * 60 * 1000;
 
-/// How far the wall clock may fall behind the monotonic one: small corrections of the system.
+/// How far the wall clock may fall behind the steady one: small corrections of the system.
 pub const SLACK_MS: i64 = 2_000;
 
-/// One moment on both clocks, in milliseconds. Monotonic times of two processes cannot be compared:
-/// only the session that queued a change checks its time.
+/// One moment on both clocks, in milliseconds. Only the session that queued a change checks its time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Moment {
     /// The wall clock, since 1970.
     pub wall: i64,
-    /// The monotonic clock, since any fixed start.
-    pub mono: i64,
+    /// The steady clock, since any fixed start.
+    pub steady: i64,
 }
 
 /// Whether a queued change may still be sent.
@@ -43,20 +38,20 @@ pub enum InTime {
 
 /// Whether a change that was queued at `queued` may be sent at `now`.
 pub fn in_time(queued: Moment, now: Moment) -> InTime {
-    let (Some(wall), Some(mono)) = (
+    let (Some(wall), Some(steady)) = (
         now.wall.checked_sub(queued.wall),
-        now.mono.checked_sub(queued.mono),
+        now.steady.checked_sub(queued.steady),
     ) else {
         return InTime::NotKnown;
     };
-    // Too long on the monotonic clock is proof, whatever the wall clock says.
-    if mono >= MAX_WAIT_MS {
+    // Too long on the steady clock is proof, whatever the wall clock says.
+    if steady >= MAX_WAIT_MS {
         return InTime::TooOld;
     }
-    if mono < 0 || wall < mono.saturating_sub(SLACK_MS) {
+    if steady < 0 || wall < steady.saturating_sub(SLACK_MS) {
         return InTime::NotKnown;
     }
-    let left = MAX_WAIT_MS - wall.max(mono);
+    let left = MAX_WAIT_MS - wall.max(steady);
     if left > 0 {
         InTime::Yes { left }
     } else {
@@ -71,16 +66,16 @@ mod tests {
     const MINUTE: i64 = 60_000;
     const QUEUED: Moment = Moment {
         wall: 1_700_000_000_000,
-        mono: 50_000,
+        steady: 50_000,
     };
 
     /// After this much time on each clock.
-    fn after(wall: i64, mono: i64) -> InTime {
+    fn after(wall: i64, steady: i64) -> InTime {
         in_time(
             QUEUED,
             Moment {
                 wall: QUEUED.wall + wall,
-                mono: QUEUED.mono + mono,
+                steady: QUEUED.steady + steady,
             },
         )
     }
@@ -96,11 +91,19 @@ mod tests {
     }
 
     #[test]
-    fn the_time_asleep_counts() {
-        // Asleep for 3 hours: the monotonic clock moved by one second.
-        assert_eq!(after(180 * MINUTE, 1_000), InTime::TooOld);
-        // Asleep for 4 of 5 minutes: 5 are left, not 9.
+    fn the_time_asleep_counts_also_if_the_wall_clock_was_set_back_by_as_much() {
+        // Both clocks run during sleep.
+        assert_eq!(after(180 * MINUTE, 180 * MINUTE), InTime::TooOld);
+        // 1 minute awake and 20 asleep, and then the wall clock was set back by 20.
+        assert_eq!(after(MINUTE, 21 * MINUTE), InTime::TooOld);
+        // The same with 1 awake and 5 asleep: in time, but the wall clock was set back.
+        assert_eq!(after(MINUTE, 6 * MINUTE), InTime::NotKnown);
+    }
+
+    #[test]
+    fn a_wall_clock_that_was_set_forward_only_ends_the_wait_early() {
         assert_eq!(after(5 * MINUTE, MINUTE), InTime::Yes { left: 5 * MINUTE });
+        assert_eq!(after(11 * MINUTE, MINUTE), InTime::TooOld);
     }
 
     #[test]
@@ -126,7 +129,7 @@ mod tests {
     #[test]
     fn impossible_times_prove_nothing_and_never_panic() {
         assert_eq!(after(MINUTE, -1), InTime::NotKnown);
-        let far = |wall, mono| Moment { wall, mono };
+        let far = |wall, steady| Moment { wall, steady };
         assert_eq!(
             in_time(far(i64::MIN, 0), far(i64::MAX, 0)),
             InTime::NotKnown

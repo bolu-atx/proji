@@ -54,7 +54,10 @@ impl Engine {
             }
             // Details were told to wait while this sync ran. The hold that they set stays.
             SyncError::Api(ApiError::Held, _) => again = live.hold.map(|hold| hold.wall),
-            _ if pauses(error) => live.paused = Some(found.clone()),
+            _ if pauses(error) => {
+                self.count_pause();
+                live.paused = Some(found.clone());
+            }
             _ => {
                 live.failures += 1;
                 let wait = until(schedule::backoff(live.failures));

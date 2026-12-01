@@ -231,14 +231,16 @@ impl Engine {
                 .await
             {
                 Ok(read) => facts = Some(read),
-                Err(ReadFail::Api(error)) => self.read_failed_effects(error),
+                Err(ReadFail::Api(error)) => self.read_failed_at(error, mine.generation()),
                 Err(_) => {}
             }
         }
         let signed_in = self.real_reads.signed_in(client).await;
-        let signed_in = signed_in.inspect_err(|error| self.read_failed_effects(*error));
+        let signed_in =
+            signed_in.inspect_err(|error| self.read_failed_at(*error, mine.generation()));
         let jira_project = self.real_reads.project(client, issue_id).await;
-        let jira_project = jira_project.inspect_err(|error| self.read_failed_effects(*error));
+        let jira_project =
+            jira_project.inspect_err(|error| self.read_failed_at(*error, mine.generation()));
         let allowed = self.permission().await?.permission;
         let saved_project = self.saved_project(issue_id).await;
         let source = self.settings_source.clone();

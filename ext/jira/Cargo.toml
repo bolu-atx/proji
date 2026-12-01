@@ -24,7 +24,7 @@ serde_json = "1"
 # `token_command` runs in its own process group, and the whole group is stopped
 # on a timeout, with a safe `kill(-pgid)`. Its output is read without a thread
 # (non-blocking). Already in Cargo.lock through tempfile. No unsafe code needed.
-rustix = { version = "1", default-features = false, features = ["std", "process", "fs"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "fs", "time"] }
 # The issue store. `bundled` builds SQLite into the app, as in probes/packaged.
 rusqlite = { version = "0.43", features = ["bundled"] }
 # The sync worker is a plain thread with its own small runtime. `sync` gives it a

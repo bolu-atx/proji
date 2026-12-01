@@ -33,7 +33,7 @@ use serde_json::Value;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{Need, answer, on_outbox, text_answer};
+use super::writes::{Need, answer, on_outbox, take_lock, text_answer};
 use crate::detail::Doc;
 use crate::pending::moves::unclear_end;
 use crate::pending::{
@@ -71,7 +71,13 @@ impl Engine {
         // the recovery second). It only changes rows: it never sends a request. A process that is
         // sending keeps the lock, so this refuses with "busy" instead.
         let at = self.now_secs();
-        let held = match self.lock_after_queue(&scope.outbox).await {
+        // An automatic check runs in the sync's thread. It never waits: the next sync tries again.
+        let held = if explicit {
+            self.lock_after_queue(&scope.outbox).await
+        } else {
+            take_lock(&scope.outbox).await
+        };
+        let held = match held {
             Ok(Some(held)) => held,
             Ok(None) => return answer(AnswerKind::NotSent, None, "", say::busy(), false),
             Err(_) => {

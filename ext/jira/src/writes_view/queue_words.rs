@@ -83,6 +83,15 @@ pub fn queue_closed() -> Words {
     }
 }
 
+/// The thread of the queue ended with an error.
+pub fn queue_broken() -> Words {
+    Words {
+        title: "proji cannot send changes now",
+        what_to_do: "Something went wrong in proji, so nothing was sent. Quit proji, open it again, then try again.",
+        screen_name: "proji cannot send changes now",
+    }
+}
+
 /// The owner of a queued change is gone.
 pub fn queue_abandoned() -> Words {
     Words {

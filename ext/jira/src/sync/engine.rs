@@ -23,7 +23,7 @@
 //!   until a manual sync succeeds. Other failures delay the next automatic try by 1, 2, then 5
 //!   minutes. A manual sync may always be tried, except during a hold.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -56,6 +56,7 @@ mod older;
 mod options;
 pub mod queue;
 mod queue_ask;
+mod queue_send;
 pub mod real;
 pub mod reset;
 pub mod search;
@@ -165,8 +166,10 @@ pub struct Engine {
     /// The changes that this session sends in the background (story 8.10).
     queue: Mutex<queue::QueueState>,
     stamp_source: queue::StampSource,
-    /// How many changes are being sent now.
-    sending: AtomicUsize,
+    /// What the UI's thread may touch of the queue. Nothing there waits for a save.
+    signals: queue::Signals,
+    /// Runs during sleep, and cannot be set (`clock::steady`).
+    steady: Mono,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -223,6 +226,8 @@ impl Engine {
         let (wake, receiver) = unbounded_channel();
         let (poke, poke_receiver) = channel();
         let real_reads = real::reads(&options);
+        let steady = options.steady.clone().or_else(|| options.monotonic.clone());
+        let steady = steady.unwrap_or_else(clock::steady);
         let clock = options.clock.unwrap_or_else(clock::system);
         let retry = options
             .retry
@@ -261,7 +266,8 @@ impl Engine {
                 .unwrap_or_else(|| real::PermissionSource(Arc::new(|| Ok(None)))),
             real_reads,
             queue: queue::new_queue(),
-            sending: AtomicUsize::new(0),
+            signals: queue::Signals::default(),
+            steady,
             stamp_source: options.stamp.unwrap_or_else(|| Arc::new(|| None)),
         });
         Ok((engine, receiver))

@@ -60,9 +60,15 @@ fn status(change: &StatusChange, current: &CurrentValues, allowed: &[AllowedChan
 
 impl Engine {
     /// Reads what a queued change was based on. A failed read never counts as "the same".
-    pub(super) async fn queue_ask(&self, client: &Client, kind: &ChangeKind) -> Asked {
+    /// A 401 counts only for `generation`, the settings that the change began under.
+    pub(super) async fn queue_ask(
+        &self,
+        client: &Client,
+        kind: &ChangeKind,
+        generation: u64,
+    ) -> Asked {
         let failed = |error: ApiError| {
-            self.read_failed_effects(error);
+            self.read_failed_at(error, generation);
             if passes(error) {
                 Asked::Later
             } else {

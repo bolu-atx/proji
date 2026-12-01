@@ -359,6 +359,7 @@ impl Engine {
                     if stale() {
                         return;
                     }
+                    self.count_pause();
                     live.paused = Some(problem::sync(other));
                 }
                 _ => {}

@@ -297,13 +297,14 @@ impl Engine {
 
     /// A hold or a pause from the result of a write. A `Retry-After` sets the shared hold (the later
     /// end wins); a 401 pauses as a sync's 401 does.
-    pub(super) fn write_result_effects(&self, result: &WriteResult) {
+    /// The 401 counts only for `generation`, the settings that the request began with.
+    pub(super) fn write_result_effects(&self, result: &WriteResult, generation: u64) {
         if let Some(wait) = result.wait {
-            self.read_failed_effects(ApiError::RateLimited { wait });
+            self.read_failed_at(ApiError::RateLimited { wait }, generation);
         }
         // Also after a wait: when it ends, the sign-in still does not work.
         if result.status == Some(401) {
-            self.read_failed_effects(ApiError::Unauthorized);
+            self.read_failed_at(ApiError::Unauthorized, generation);
         }
     }
 
@@ -351,24 +352,31 @@ impl Engine {
         };
         let answer = self.locked_change(&ready, &plan, candidate).await;
         drop(held);
-        self.after_change(scope, &issue_id, answer.kind).await;
+        self.after_change(scope, &issue_id, answer.kind, false)
+            .await;
         answer
     }
 
-    /// What follows a change, with the write lock free again.
+    /// What follows a change, with the write lock free again. `quiet`: nobody waits for it, so it must
+    /// not replace a refresh that runs (the person can look at another issue by now). Then the next
+    /// sync shows the new value.
     pub(super) async fn after_change(
         self: &Arc<Self>,
         scope: &Scope,
         issue_id: &str,
         kind: AnswerKind,
+        quiet: bool,
     ) {
         self.changes_updated();
         if kind == AnswerKind::Done {
             // The new value is saved normally by the safe details code. A failure changes nothing:
             // the change is still done.
-            let _ = self
-                .refresh_details(issue_id.to_owned(), Mode::Explicit)
-                .await;
+            let issue = issue_id.to_owned();
+            if quiet {
+                self.refresh_details_if_free(issue).await;
+            } else {
+                let _ = self.refresh_details(issue, Mode::Explicit).await;
+            }
             // This `Done` may still wait for a newer read (the refresh failed, or the clock went back). Record what
             // the screens show, so that the next sync's check only tells them when it changes.
             let (site, account) = (scope.site.clone(), scope.account.clone());
@@ -545,7 +553,7 @@ impl Engine {
         let result = send(&writer, &sending).await;
         let at = self.now_secs();
         let _ = outbox.at(WriteStep::Sent);
-        self.write_result_effects(&result);
+        self.write_result_effects(&result, ready.mine.generation());
         // 8. Save the result.
         let all = sending.all_parts();
         let (next, message) = match result.outcome {

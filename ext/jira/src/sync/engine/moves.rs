@@ -498,7 +498,7 @@ impl Engine {
             let at = self.now_secs();
             let _ = outbox.at(WriteStep::Sent);
             sent += 1;
-            self.write_result_effects(&reply.result);
+            self.write_result_effects(&reply.result, ready.mine.generation());
             if reply.unauthorized {
                 self.read_failed_effects(ApiError::Unauthorized);
             }

@@ -16,6 +16,9 @@ pub struct Options {
     pub save_hook: Option<SaveHook>,
     /// A monotonic clock for timing the reads of a project and the schedule. The real one if `None`.
     pub monotonic: Option<Mono>,
+    /// The clock for the wait of a queued change (`clock::steady`). `monotonic` if that is set, else
+    /// the real one.
+    pub steady: Option<Mono>,
     /// The zone for the words about time. The zone of this Mac if `None`.
     pub zone: Option<Zone>,
     /// The retry policy of the sync's requests. The standard one if `None`. Details use its sleeper

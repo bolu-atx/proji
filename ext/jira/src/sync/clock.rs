@@ -9,13 +9,25 @@ use chrono::{DateTime, Utc};
 pub type Clock = Arc<dyn Fn() -> SystemTime + Send + Sync>;
 
 /// A clock that cannot go backwards: the time since it was made. Unlike [`Clock`], a change of the
-/// system time (a user, NTP, sleep) does not move it. The sync times its reads with it.
+/// system time (a user or NTP) does not move it, and it stops while the Mac sleeps. The sync times its reads with it.
 pub type Mono = Arc<dyn Fn() -> Duration + Send + Sync>;
 
 /// The real monotonic clock, built on `Instant`.
 pub fn monotonic() -> Mono {
     let base = Instant::now();
     Arc::new(move || base.elapsed())
+}
+
+/// A clock that cannot be set AND that runs while the Mac sleeps: `CLOCK_MONOTONIC` on macOS (see
+/// `man clock_gettime`). [`monotonic`] stops during sleep. Only the queue of changes needs this.
+pub fn steady() -> Mono {
+    Arc::new(|| {
+        let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        Duration::new(
+            u64::try_from(now.tv_sec).unwrap_or(0),
+            u32::try_from(now.tv_nsec).unwrap_or(0),
+        )
+    })
 }
 
 /// The real clock.
@@ -144,5 +156,20 @@ mod tests {
         };
         assert_eq!(readable_stamp("not a time", &shown), "not a time");
         assert_eq!(readable_stamp(&stamp(at(NOW)), &shown), "08:00");
+    }
+
+    #[test]
+    fn the_steady_clock_is_the_one_that_runs_during_sleep() {
+        use rustix::time::{ClockId, clock_gettime};
+        let seconds = |id| clock_gettime(id).tv_sec;
+        let clock = steady();
+        let (before, read) = (seconds(ClockId::Monotonic), clock().as_secs());
+        let after = seconds(ClockId::Monotonic);
+        let read = i64::try_from(read).unwrap();
+        assert!(before <= read && read <= after, "{before} {read} {after}");
+        assert!(
+            clock() >= Duration::from_secs(1),
+            "it is not 0 after an error"
+        );
     }
 }

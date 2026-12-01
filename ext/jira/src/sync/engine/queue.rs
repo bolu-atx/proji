@@ -4,39 +4,47 @@
 //! **Adding** ([`Engine::queue_begin`], [`Engine::queue_add`]) makes no request. On a real site it
 //! needs the saved permission, and the change keeps what it began under (its [`Pass`]).
 //!
-//! **Sending** ([`Engine::queue_step`]): the write lock, then the client and its checks, then what
+//! **Sending** (`queue_send.rs`): the write lock, then the client and its checks, then what
 //! Jira shows now (`queue_ask.rs`), then the time and the saved files, and only then the claim
 //! (`Queued` becomes `Saved`). From there it is the one way to send of `writes.rs`: `Sending` is
 //! saved first, then the permit, the pass once more, the gate, and ONE request. Until the claim, a
 //! connection problem or a hold only makes the change wait. After it, nothing is ever tried again.
+//!
+//! **A refusal is final.** It is kept in memory first (`QueueState::refused`), and the pass is revoked.
+//! Only then is it saved. If the save fails, only the save is tried again, with the first reason and
+//! with no request. What was wrong can become right again, but that never brings a change back. For
+//! the same reason a pass has the NUMBER of pauses, not only whether there is one now.
+//!
+//! **No save holds up the UI.** [`Signals`] has what the UI's thread needs (the question before
+//! quitting, the stop, and the wake of the thread). Nothing there is held during a save. The
+//! queue's own mutex is, so nothing on the UI's thread may take it.
 //!
 //! **The end.** [`Engine::stop`] sets the stop signal. Adding and the last clean-up use one mutex, and
 //! adding checks the signal while it holds it. So each change is either refused, or settled by
 //! the clean-up. If the clean-up cannot save, the owner's file stays, and another session proves
 //! later that this owner is gone. A pass is only in memory, so no other session can ever send the change.
 //!
-//! **The thread** never waits on the shared stop signal: `Cancel` wakes ONE waiter, and the queue could
-//! take the wake of a sync. It has its own channel. Its runtime has a thread of its own and lives as
-//! long as the queue: the client is shared, and a connection must not end because the queue waits.
+//! **The thread** (`queue_send.rs`) waits on its own channel. Its runtime has a thread of its own and
+//! lives as long as the queue: the client is shared, and a connection must not end because the queue
+//! waits. If the thread panics, the same clean-up runs, and no change is accepted after it.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::Engine;
-use super::details::{Mode, on_blocking};
-use super::queue_ask::Asked;
+use super::details::on_blocking;
 use super::real::Real;
-use super::writes::{Need, Plan, Scope, Sender as SendWith, answer, on_outbox, take_lock};
+use super::writes::{Plan, Scope, answer, on_outbox, take_lock};
 use crate::endpoint;
-use crate::pending::queue_time::{InTime, Moment, in_time};
+use crate::pending::queue_time::Moment;
 use crate::pending::{ChangeKind, Owner, PendingChange, Words};
 use crate::permission::{Action, Refusal};
 use crate::store::outbox::owner::{Life, QueueOwner, life};
-use crate::store::outbox::queue::{Queued, Ticket, Which};
+use crate::store::outbox::queue::{Ticket, Which};
 use crate::store::outbox::{Message, Outbox};
 use crate::store::{StoreError, name};
 use crate::sync::cancel::Cancel;
@@ -47,39 +55,55 @@ use crate::writes_view::{AnswerKind, QuitQuestion, WriteAnswer, say};
 /// `None`: it cannot be told, and nothing is queued or sent. Blocking.
 pub type StampSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
-/// The wait when another process sends, or the outbox cannot be read.
-const BUSY_WAIT: Duration = Duration::from_millis(250);
-
 /// How often something that is not queued tries to get the write lock: for 30 seconds.
 const QUEUE_TURN: Duration = Duration::from_millis(50);
 const QUEUE_TRIES: u32 = 600;
 
-/// The waits after connection problems: the last one repeats.
-const LATER_WAITS: [u64; 4] = [2, 5, 15, 30];
-
 /// What a queued change began under. Only in memory: without it a change is never sent.
 #[derive(Debug, Clone)]
 pub(super) struct Pass {
-    queued: Moment,
-    guard: String,
+    pub(super) queued: Moment,
+    pub(super) guard: String,
     /// Made when the change began: it has the settings generation of that moment.
-    mine: Arc<Cancel>,
+    pub(super) mine: Arc<Cancel>,
     /// On a real site: the permission and the settings of that moment.
-    real: Option<Real>,
+    pub(super) real: Option<Real>,
+    /// How many pauses there were. One that began and ended since then still counts.
+    pub(super) pauses: u64,
+    /// True once the change was refused or cancelled. It never becomes false again.
+    pub(super) revoked: Arc<AtomicBool>,
 }
 
 /// The queue of this session.
 #[derive(Default)]
 pub(super) struct QueueState {
-    owner: Option<QueueOwner>,
-    passes: HashMap<String, Pass>,
-    poke: Option<Sender<()>>,
-    worker: Option<JoinHandle<()>>,
+    pub(super) owner: Option<QueueOwner>,
+    pub(super) passes: HashMap<String, Pass>,
+    /// The changes that must not be sent, with the first reason, until that is saved.
+    pub(super) refused: HashMap<String, Message>,
+    /// True after the last clean-up: there is no thread any more.
+    pub(super) ended: bool,
+    pub(super) worker: Option<JoinHandle<()>>,
     /// How many times in a row the connection did not work.
-    failures: usize,
+    pub(super) failures: usize,
     /// A save after the claim may have failed: a row can still say `Saved` or `Sending`, and no
     /// answer tells the person. The thread recovers it before it does anything else.
-    unsettled: bool,
+    pub(super) unsettled: bool,
+}
+
+/// What other threads, also the UI's, may touch at any time. Nothing here is held during a save.
+#[derive(Default)]
+pub(super) struct Signals {
+    /// Wakes the queue's thread.
+    pub(super) poke: Mutex<Option<Sender<()>>>,
+    /// How many changes have a pass.
+    waiting: AtomicUsize,
+    /// How many changes are being added or sent now.
+    sending: AtomicUsize,
+    /// How many times a pause began.
+    pub(super) pauses: AtomicU64,
+    /// True once the person chose to quit: no new request of the queue.
+    pub(super) quitting: AtomicBool,
 }
 
 /// A change that may be queued, before its details are known.
@@ -89,24 +113,16 @@ pub(super) struct Begun {
     pass: Pass,
 }
 
-/// A change that is being sent. See [`Engine::count_sending`].
+/// A change that is being added or sent. See [`Engine::count_sending`].
 pub(super) struct Sending(Arc<Engine>);
 
 impl Drop for Sending {
     fn drop(&mut self) {
-        self.0.sending.fetch_sub(1, Ordering::SeqCst);
+        self.0.signals.sending.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
-/// What the thread does next.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Next {
-    Again,
-    Wait(Duration),
-    Idle,
-}
-
-fn action_of(kind: &ChangeKind) -> Option<Action> {
+pub(super) fn action_of(kind: &ChangeKind) -> Option<Action> {
     match kind {
         ChangeKind::Status(_) => Some(Action::Status),
         ChangeKind::Assignee(_) => Some(Action::Assignee),
@@ -127,20 +143,20 @@ fn no(issue_id: &str, words: Words, unavailable: bool) -> Box<WriteAnswer> {
 }
 
 impl Engine {
-    fn queue(&self) -> MutexGuard<'_, QueueState> {
+    pub(super) fn queue(&self) -> MutexGuard<'_, QueueState> {
         self.queue.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    fn moment(&self) -> Moment {
+    pub(super) fn moment(&self) -> Moment {
         let millis = |d: Duration| i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
         Moment {
             // A clock before 1970 gives 0: it was set back, so nothing can be proved with it.
             wall: (self.clock)().duration_since(UNIX_EPOCH).map_or(0, millis),
-            mono: millis((self.mono)()),
+            steady: millis((self.steady)()),
         }
     }
 
-    async fn stamp(&self) -> Option<String> {
+    pub(super) async fn stamp(&self) -> Option<String> {
         let source = self.stamp_source.clone();
         on_blocking(move || source()).await.ok().flatten()
     }
@@ -155,8 +171,9 @@ impl Engine {
         if self.cancel.is_set() {
             return Err(no(issue_id, say::gate_closed(), false));
         }
-        // The generation and the stamp first: a save during the next steps makes them old.
+        // The generation, the pauses and the stamp first: a save during the next steps makes them old.
         let mine = self.new_cancel();
+        let pauses = self.signals.pauses.load(Ordering::SeqCst);
         let guard = self.stamp().await;
         let test = name::is_test_name(&self.db_name);
         let mut found = None;
@@ -211,6 +228,8 @@ impl Engine {
             guard,
             mine,
             real,
+            pauses,
+            revoked: Arc::default(),
         };
         Ok(Begun { scope, pass })
     }
@@ -260,9 +279,17 @@ impl Engine {
         plan: &Plan,
         pass: Pass,
     ) -> Result<Result<(), Words>, StoreError> {
+        // Before the mutex: the question before quitting counts this change already.
+        let _adding = self.count_sending();
         let mut queue = self.queue();
-        if self.cancel.is_set() {
+        if queue.ended && !self.cancel.is_set() {
+            return Ok(Err(say::queue_broken()));
+        }
+        if self.cancel.is_set() || self.signals.quitting.load(Ordering::SeqCst) {
             return Ok(Err(say::gate_closed()));
+        }
+        if pass.pauses != self.signals.pauses.load(Ordering::SeqCst) {
+            return Ok(Err(say::queue_paused()));
         }
         if pass.mine.generation() != self.generation() {
             return Ok(Err(say::real_refused(Refusal::Changed)));
@@ -293,30 +320,51 @@ impl Engine {
             }));
         }
         queue.passes.insert(change.local_id().to_owned(), pass);
-        if let Some(poke) = &queue.poke {
-            let _ = poke.send(());
-        }
+        self.count_waiting(&queue);
+        self.poke_queue();
         Ok(Ok(()))
     }
 
-    /// Wakes the thread, if there is one: it looks at everything again.
+    /// Wakes the thread, if there is one: it looks at everything again. It never waits for a save.
     pub(super) fn poke_queue(&self) {
-        if let Some(poke) = &self.queue().poke {
+        let poke = self.signals.poke.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(poke) = &*poke {
             let _ = poke.send(());
         }
     }
 
-    /// What the person is asked before proji quits, or `None` if nothing would be lost: a change of
-    /// this session waits, or any change is being sent. From memory only, so it cannot fail or wait.
-    pub fn quit_question(&self) -> Option<QuitQuestion> {
-        let sending = self.sending.load(Ordering::SeqCst) > 0;
-        (sending || !self.queue().passes.is_empty()).then(QuitQuestion::words)
+    /// Keeps the number of passes where nothing waits for a save. Call it after each change of them.
+    pub(super) fn count_waiting(&self, queue: &QueueState) {
+        let count = queue.passes.len();
+        self.signals.waiting.store(count, Ordering::SeqCst);
     }
 
-    /// Takes the write lock for something that is not queued: a comment, a move or a check. If it is
-    /// taken while this session's queue is at work, this waits for its turn. The person made both, so
-    /// "Another change is being sent" would refuse them for their own change. `Ok(None)`: another
-    /// copy of proji sends, or the wait was too long.
+    /// Call it for each new pause, before others can see the pause. What was queued before it is
+    /// never sent, also if the pause has ended when the thread looks.
+    pub(super) fn count_pause(&self) {
+        self.signals.pauses.fetch_add(1, Ordering::SeqCst);
+        self.poke_queue();
+    }
+
+    /// The person chose to quit. From now on the queue starts no request, also while the draft is
+    /// still being saved. It never waits.
+    pub fn stop_queue(&self) {
+        self.signals.quitting.store(true, Ordering::SeqCst);
+        self.poke_queue();
+    }
+
+    /// What the person is asked before proji quits, or `None` if nothing would be lost: a change of
+    /// this session waits, or any change is being added or sent. It reads two numbers in memory, so it
+    /// cannot fail, and it never waits for a save.
+    pub fn quit_question(&self) -> Option<QuitQuestion> {
+        let some = |number: &AtomicUsize| number.load(Ordering::SeqCst) > 0;
+        (some(&self.signals.sending) || some(&self.signals.waiting)).then(QuitQuestion::words)
+    }
+
+    /// Takes the write lock for something that a PERSON asked for and that is not queued: a comment, a
+    /// move or a check. While this session has queued changes, it waits for its turn: the person made
+    /// both. It cannot tell who holds the lock, so it can also wait for another copy of proji then.
+    /// `Ok(None)`: this session has no queued change, or the wait was too long.
     pub(super) async fn lock_after_queue(
         self: &Arc<Self>,
         outbox: &Arc<Outbox>,
@@ -325,7 +373,8 @@ impl Engine {
         loop {
             let taken = take_lock(outbox).await?;
             // Only for the queue. A move or a comment that is being sent still refuses the next one.
-            let at_work = !self.queue().passes.is_empty() && !self.cancel.is_set();
+            let waiting = self.signals.waiting.load(Ordering::SeqCst);
+            let at_work = waiting > 0 && !self.cancel.is_set();
             if taken.is_some() || !at_work || tries == 0 {
                 return Ok(taken);
             }
@@ -334,9 +383,9 @@ impl Engine {
         }
     }
 
-    /// Counts a change as being sent until the result is dropped.
+    /// Counts a change as being added or sent until the result is dropped.
     pub(super) fn count_sending(self: &Arc<Self>) -> Sending {
-        self.sending.fetch_add(1, Ordering::SeqCst);
+        self.signals.sending.fetch_add(1, Ordering::SeqCst);
         Sending(self.clone())
     }
 
@@ -350,15 +399,25 @@ impl Engine {
     }
 
     /// Cancels every change that this session queued. If that cannot be saved, they are still never
-    /// sent after the cause (`Engine::pass_ok`). Blocking.
+    /// sent. Blocking: never call it on the UI's thread.
     pub(super) fn cancel_queue(&self, words: Words) {
         let Some(outbox) = self.writes().outbox.clone() else {
             return;
         };
-        let owner = self.queue().owner.as_ref().map(|o| o.id().to_owned());
+        let message = Message::of(words);
+        let owner = {
+            let mut queue = self.queue();
+            // First in memory: from here on none of them can go out, whatever the save does.
+            for (id, pass) in std::mem::take(&mut queue.passes) {
+                pass.revoked.store(true, Ordering::SeqCst);
+                queue.refused.entry(id).or_insert_with(|| message.clone());
+            }
+            self.count_waiting(&queue);
+            queue.owner.as_ref().map(|o| o.id().to_owned())
+        };
         if let Some(owner) = owner {
             let which = Which::Owner(&owner);
-            let settled = outbox.settle_queued(which, &Message::of(words), self.now_secs());
+            let settled = outbox.settle_queued(which, &message, self.now_secs());
             if settled.is_ok_and(|count| count > 0) {
                 self.changes_updated();
             }
@@ -420,285 +479,6 @@ impl Engine {
         self.changes_updated();
         self.poke_queue();
         answer(AnswerKind::NotSent, Some(&local_id), "", words, false)
-    }
-
-    // ---- the thread ----------------------------------------------------------------------------
-
-    /// Starts the thread, once. The caller holds the mutex.
-    fn start_queue(self: &Arc<Self>, queue: &mut QueueState) -> Result<(), StoreError> {
-        if queue.worker.is_some() {
-            return Ok(());
-        }
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()?;
-        let (poke, receiver) = channel();
-        let engine = self.clone();
-        let worker = std::thread::Builder::new()
-            .name("proji-queue".to_owned())
-            .spawn(move || engine.queue_loop(&runtime, &receiver))?;
-        queue.poke = Some(poke);
-        queue.worker = Some(worker);
-        Ok(())
-    }
-
-    fn queue_loop(self: &Arc<Self>, runtime: &tokio::runtime::Runtime, receiver: &Receiver<()>) {
-        while !self.cancel.is_set() {
-            let outcome = match runtime.block_on(self.queue_step()) {
-                Next::Again => Ok(()),
-                Next::Wait(wait) => receiver.recv_timeout(wait),
-                Next::Idle => receiver.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            };
-            if matches!(outcome, Err(RecvTimeoutError::Disconnected)) {
-                break;
-            }
-            while receiver.try_recv().is_ok() {}
-        }
-        self.end_queue();
-    }
-
-    /// The last clean-up. See "The end" in the module text.
-    fn end_queue(&self) {
-        let outbox = self.writes().outbox.clone();
-        let mut queue = self.queue();
-        queue.passes.clear();
-        let (Some(owner), Some(outbox)) = (queue.owner.take(), outbox) else {
-            return;
-        };
-        let message = Message::of(say::queue_closed());
-        let which = Which::Owner(owner.id());
-        if outbox
-            .settle_queued(which, &message, self.now_secs())
-            .is_ok()
-        {
-            owner.retire();
-        }
-        // Else it is dropped: the lock is free, and its file is the proof that it is gone.
-    }
-
-    /// Whether a queued change may still go out: the time, the settings generation, a pause, and the
-    /// saved files. Asked before the claim, and again right before the request.
-    pub(super) async fn pass_ok(&self, pass: &Pass) -> Result<(), Words> {
-        let stamp = self.stamp().await;
-        if stamp.as_ref() != Some(&pass.guard)
-            || pass.mine.is_set()
-            || pass.mine.generation() != self.generation()
-        {
-            return Err(say::queue_changed());
-        }
-        if self.pause_why().is_some() {
-            return Err(say::queue_paused());
-        }
-        match in_time(pass.queued, self.moment()) {
-            InTime::Yes { .. } => Ok(()),
-            InTime::TooOld => Err(say::queue_too_old()),
-            InTime::NotKnown => Err(say::queue_clock()),
-        }
-    }
-
-    /// Settles what a failed save left behind. The caller holds the write lock, and this thread has
-    /// no request out. False: it could not be saved, and the thread tries again.
-    async fn recover_own(self: &Arc<Self>, outbox: &Arc<Outbox>) -> bool {
-        let now = self.now_secs();
-        let Ok(count) = on_outbox(outbox, move |outbox| outbox.recover(now)).await else {
-            return false;
-        };
-        self.queue().unsettled = false;
-        if count > 0 {
-            self.changes_updated();
-        }
-        true
-    }
-
-    /// The wait after a connection problem.
-    fn later(&self) -> Duration {
-        let mut queue = self.queue();
-        let index = queue.failures.min(LATER_WAITS.len() - 1);
-        queue.failures += 1;
-        Duration::from_secs(LATER_WAITS[index])
-    }
-
-    /// Makes one queued change `NotSent`, unless it is not queued any more.
-    async fn drop_queued(
-        self: &Arc<Self>,
-        outbox: &Arc<Outbox>,
-        queued: &Queued,
-        why: Message,
-    ) -> Next {
-        let (change, now) = (queued.change.clone(), self.now_secs());
-        let settled = on_outbox(outbox, move |outbox| {
-            let which = Which::One {
-                local_id: change.local_id(),
-                site: change.site(),
-                account: change.account(),
-            };
-            outbox.settle_queued(which, &why, now)
-        })
-        .await;
-        if settled.is_err() {
-            return Next::Wait(BUSY_WAIT);
-        }
-        self.queue().passes.remove(queued.change.local_id());
-        self.changes_updated();
-        Next::Again
-    }
-
-    /// One step: settles what may not go out any more, or sends the oldest change, or says how long
-    /// to wait.
-    async fn queue_step(self: &Arc<Self>) -> Next {
-        let Some(owner) = self.queue().owner.as_ref().map(|o| o.id().to_owned()) else {
-            return Next::Idle;
-        };
-        let Ok(scope) = self.scope().await else {
-            return Next::Wait(BUSY_WAIT);
-        };
-        if self.queue().unsettled {
-            let Ok(Some(_held)) = take_lock(&scope.outbox).await else {
-                return Next::Wait(BUSY_WAIT);
-            };
-            if !self.recover_own(&scope.outbox).await {
-                return Next::Wait(BUSY_WAIT);
-            }
-        }
-        // A pass is added after its row is saved. So if a pass was there BEFORE this read and its row is
-        // not in it, the row is not queued any more (another copy of proji can cancel it too).
-        let before: Vec<String> = self.queue().passes.keys().cloned().collect();
-        let (site, account) = (scope.site.clone(), scope.account.clone());
-        let listed = on_outbox(&scope.outbox, move |outbox| {
-            outbox.queued(&owner, &site, &account)
-        })
-        .await;
-        let Ok(listed) = listed else {
-            return Next::Wait(BUSY_WAIT);
-        };
-        {
-            let mut queue = self.queue();
-            for id in before {
-                if !listed.iter().any(|one| one.change.local_id() == id) {
-                    queue.passes.remove(&id);
-                }
-            }
-        }
-        // Each change is looked at, so that one that is too old never waits behind another.
-        let mut first = None;
-        let mut soonest = Duration::MAX;
-        for queued in listed {
-            let pass = {
-                let queue = self.queue();
-                queue.passes.get(queued.change.local_id()).cloned()
-            };
-            let Some(pass) = pass else {
-                let why = Message::of(say::queue_changed());
-                return self.drop_queued(&scope.outbox, &queued, why).await;
-            };
-            if let Err(words) = self.pass_ok(&pass).await {
-                let why = Message::of(words);
-                return self.drop_queued(&scope.outbox, &queued, why).await;
-            }
-            if let InTime::Yes { left } = in_time(pass.queued, self.moment()) {
-                soonest = soonest.min(Duration::from_millis(left.unsigned_abs()));
-            }
-            first.get_or_insert((queued, pass));
-        }
-        let Some((queued, pass)) = first else {
-            return Next::Idle;
-        };
-        if let Some(hold) = self.hold() {
-            let left = hold.mono.saturating_sub((self.mono)());
-            return Next::Wait(left.max(BUSY_WAIT).min(soonest));
-        }
-        match self.send_queued(&scope, &queued, &pass).await {
-            Next::Wait(wait) => Next::Wait(wait.min(soonest)),
-            next => next,
-        }
-    }
-
-    /// Sends one queued change, with the write lock held from before its checks to its result.
-    async fn send_queued(self: &Arc<Self>, scope: &Scope, queued: &Queued, pass: &Pass) -> Next {
-        let outbox = &scope.outbox;
-        let change = &queued.change;
-        let issue_id = change.issue_id();
-        let Some(action) = action_of(change.kind()) else {
-            let why = Message::of(crate::pending::words::bad_input());
-            return self.drop_queued(outbox, queued, why).await;
-        };
-        let Ok(Some(held)) = take_lock(outbox).await else {
-            return Next::Wait(BUSY_WAIT);
-        };
-        let now = self.now_secs();
-        if on_outbox(outbox, move |outbox| outbox.recover(now))
-            .await
-            .is_err()
-        {
-            return Next::Wait(BUSY_WAIT);
-        }
-        let mut later = false;
-        let ready = self
-            .ready_or_later(issue_id, Mode::Explicit, Need::Write(action), &mut later)
-            .await;
-        let mut ready = match ready {
-            Ok(ready) => ready,
-            Err(_) if later => return Next::Wait(self.later()),
-            Err(no) => {
-                let why = Message {
-                    title: no.title,
-                    what_to_do: no.what_to_do,
-                    screen_name: no.screen_name,
-                };
-                return self.drop_queued(outbox, queued, why).await;
-            }
-        };
-        // It is checked against what the change BEGAN under, never against what is true now.
-        let same_kind = match (&mut ready.sender, &pass.real) {
-            (SendWith::Real(real), Some(began)) => {
-                *real = began.clone();
-                true
-            }
-            (SendWith::Test(_), None) => true,
-            _ => false,
-        };
-        if !same_kind || ready.scope.account != change.account() {
-            let why = Message::of(say::queue_changed());
-            return self.drop_queued(outbox, queued, why).await;
-        }
-        ready.mine = pass.mine.clone();
-        match self.queue_ask(&ready.client, change.kind()).await {
-            Asked::Same => self.queue().failures = 0,
-            Asked::Later => return Next::Wait(self.later()),
-            Asked::No(words) => {
-                return self.drop_queued(outbox, queued, Message::of(words)).await;
-            }
-        }
-        if self.cancel.is_set() {
-            return Next::Again;
-        }
-        if self.hold().is_some() {
-            return Next::Wait(BUSY_WAIT);
-        }
-        if let Err(words) = self.pass_ok(pass).await {
-            return self.drop_queued(outbox, queued, Message::of(words)).await;
-        }
-        let (wanted, now) = (queued.clone(), self.now_secs());
-        let claimed = on_outbox(outbox, move |outbox| outbox.claim(&wanted, now)).await;
-        let claimed = match claimed {
-            Ok(Some(claimed)) => claimed,
-            // A person cancelled it just now.
-            Ok(None) => return Next::Again,
-            Err(_) => return Next::Wait(BUSY_WAIT),
-        };
-        self.changes_updated();
-        let sent = self
-            .send_saved(&ready, queued.draft_edit, claimed, Some(pass))
-            .await;
-        // If a save failed, the row still says `Saved` or `Sending`. The request is over and the
-        // lock is held, so it is settled now as after a restart. Usually there is nothing to do.
-        self.queue().unsettled = true;
-        self.recover_own(outbox).await;
-        drop(held);
-        self.queue().passes.remove(change.local_id());
-        self.after_change(scope, issue_id, sent.kind).await;
-        Next::Again
     }
 }
 
