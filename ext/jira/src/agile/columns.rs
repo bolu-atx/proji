@@ -2,11 +2,9 @@
 //!
 //! - A column's statuses are matched by status ID. The status category is never
 //!   used to place an issue.
-//! - The done column is the LAST column that has statuses, whatever its name
-//!   and however many columns the board has.
+//! - No column says what is done: that is Jira's status category (`board`, `planning`).
 //! - A status that is in no column is [`Place::Unmapped`]; a status that is not
-//!   known at all is [`Place::Unknown`]. Neither is in a column, and neither is
-//!   done on the board.
+//!   known at all is [`Place::Unknown`]. Neither is in a column.
 //! - A status ID that a board lists in two columns stays in the first one.
 
 use std::collections::HashMap;
@@ -29,19 +27,13 @@ pub enum Place {
 pub struct Columns {
     columns: Vec<BoardColumn>,
     by_status: HashMap<String, usize>,
-    done: Option<usize>,
 }
 
 impl Columns {
-    /// Reads the columns, in the board's order. The last column with statuses
-    /// is the done column.
+    /// Reads the columns, in the board's order.
     pub fn new(columns: &[BoardColumn]) -> Columns {
         let mut by_status = HashMap::new();
-        let mut done = None;
         for (at, column) in columns.iter().enumerate() {
-            if !column.status_ids.is_empty() {
-                done = Some(at);
-            }
             for status in &column.status_ids {
                 by_status.entry(status.clone()).or_insert(at);
             }
@@ -49,7 +41,6 @@ impl Columns {
         Columns {
             columns: columns.to_vec(),
             by_status,
-            done,
         }
     }
 
@@ -63,11 +54,6 @@ impl Columns {
         self.columns.is_empty()
     }
 
-    /// The index of the done column, if any column has a status.
-    pub fn done(&self) -> Option<usize> {
-        self.done
-    }
-
     /// Where one status puts an issue.
     pub fn place(&self, status_id: Option<&str>) -> Place {
         match status_id {
@@ -76,15 +62,6 @@ impl Columns {
                 .by_status
                 .get(status)
                 .map_or(Place::Unmapped, |&at| Place::Column(at)),
-        }
-    }
-
-    /// True when the status is in the done column. An unmapped or unknown status
-    /// is never done on the board.
-    pub fn is_done(&self, status_id: Option<&str>) -> bool {
-        match (self.place(status_id), self.done) {
-            (Place::Column(at), Some(done)) => at == done,
-            _ => false,
         }
     }
 }
@@ -103,33 +80,9 @@ mod tests {
     }
 
     #[test]
-    fn the_last_column_with_statuses_is_done_also_with_a_trailing_empty_one() {
-        let columns = Columns::new(&[
-            column("To do", &["1"]),
-            column("Doing", &["2", "3"]),
-            column("Done", &["4"]),
-            column("Unused", &[]),
-        ]);
-        assert_eq!(columns.done(), Some(2));
-        assert!(columns.is_done(Some("4")));
-        assert!(!columns.is_done(Some("1")));
-        assert!(!columns.is_done(Some("9")), "unmapped is not done");
-        assert!(!columns.is_done(None), "unknown is not done");
-    }
-
-    #[test]
-    fn a_board_with_one_column_has_that_column_as_its_done_column() {
-        let columns = Columns::new(&[column("Only", &["7"])]);
-        assert_eq!(columns.done(), Some(0));
-        assert!(columns.is_done(Some("7")));
-    }
-
-    #[test]
-    fn a_board_with_no_status_anywhere_has_no_done_column() {
+    fn a_board_with_no_status_anywhere_places_nothing() {
         for empty in [Vec::new(), vec![column("A", &[]), column("B", &[])]] {
             let columns = Columns::new(&empty);
-            assert_eq!(columns.done(), None);
-            assert!(!columns.is_done(Some("1")));
             assert_eq!(columns.place(Some("1")), Place::Unmapped);
         }
         assert!(Columns::default().is_empty());
@@ -147,6 +100,5 @@ mod tests {
     fn a_status_listed_twice_stays_in_its_first_column() {
         let columns = Columns::new(&[column("A", &["1"]), column("B", &["1", "2"])]);
         assert_eq!(columns.place(Some("1")), Place::Column(0));
-        assert_eq!(columns.done(), Some(1));
     }
 }

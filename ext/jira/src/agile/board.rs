@@ -4,7 +4,7 @@
 //!   no statuses, then the issues whose status is mapped to no column, then the
 //!   issues whose status is not known, then the issues that are not saved. The
 //!   last two groups are separate because they mean different things: an
-//!   unmapped status is known and is not done, an unknown one is not known to be
+//!   unmapped status is known, and an unknown one is not known to be
 //!   unmapped.
 //! - The cards of a lane keep the sprint's order.
 //! - A column's limit is checked against every card of that column, so a filter
@@ -13,6 +13,8 @@
 //!   the keyboard targets. The limits, the header and the totals still use every card.
 //! - Each card has the keyboard targets of `nav`, and the selection follows the
 //!   selected card by ID before it picks a nearby one.
+//! - An issue is done by Jira's status category, not by its column, as in the epic progress. The header
+//!   says how many issues have a category that is not known.
 //! - Points and blocked counts cover the saved issues of the sprint. An issue
 //!   that is not saved has nothing known about it, so the header says how many
 //!   there are instead of counting them as missing estimates.
@@ -32,9 +34,10 @@ use crate::agile::{AgileIssue, BoardSettings};
 use crate::blockers::BlockedState;
 use crate::boards::Sprint;
 use crate::boards::issues::Estimate;
+use crate::views::StatusKind;
 use crate::views::blocks::Marker;
 use crate::views::groups::Group;
-use crate::views::text::issues;
+use crate::views::text::{issues, status_kind};
 
 /// A card that was selected when the board was last read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,6 +235,7 @@ impl SprintBoard {
         let mut seen: HashSet<&str> = HashSet::new();
         let mut done: Vec<Estimate> = Vec::new();
         let mut all: Vec<Estimate> = Vec::new();
+        let mut status_unknown = 0usize;
         let mut blocked = 0usize;
         let mut blocked_unknown = 0usize;
         for id in &members {
@@ -247,8 +251,10 @@ impl SprintBoard {
                 continue;
             };
             all.push(issue.estimate);
-            if columns.is_done(issue.status_id.as_deref()) {
-                done.push(issue.estimate);
+            match status_kind(issue.status_category.as_deref()) {
+                StatusKind::Done => done.push(issue.estimate),
+                StatusKind::Unknown => status_unknown += 1,
+                StatusKind::Todo | StatusKind::Progress => {}
             }
             match issue.blockers.state() {
                 BlockedState::Blocked => blocked += 1,
@@ -348,6 +354,7 @@ impl SprintBoard {
             dates,
             done,
             all,
+            status_unknown,
             blocked,
             blocked_unknown,
             unavailable: unavailable_count,
