@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::api::{ApiError, Client};
 use crate::detail::{self, CommentRaw};
+use crate::permission::Project;
 use crate::writes::ids::{is_account_id, is_issue_id};
 
 /// The most people one page holds. The spec default and the cap used here.
@@ -226,6 +227,26 @@ impl Client {
             status_name: status.and_then(|s| text(s, "name")),
             assignee,
         })
+    }
+
+    /// Reads the project of one issue by ID (`GET /rest/api/3/issue/{id}?fields=project`). A reply
+    /// without both the ID and the key is [`ApiError::BadReply`]: a project is never guessed.
+    pub async fn issue_project(&self, issue_id: &str) -> Result<Project, ApiError> {
+        if !is_issue_id(issue_id) {
+            return Err(ApiError::NotFound);
+        }
+        let reply = self
+            .get(&format!("/rest/api/3/issue/{issue_id}?fields=project"))
+            .await?;
+        let project = reply
+            .get("fields")
+            .and_then(|fields| fields.get("project"))
+            .ok_or(ApiError::BadReply)?;
+        let id = text(project, "id").filter(|id| super::ids::is_numeric_id(id));
+        let key = text(project, "key").filter(|key| crate::permission::is_project_key(key));
+        id.zip(key)
+            .map(|(id, key)| Project { id, key })
+            .ok_or(ApiError::BadReply)
     }
 
     /// Reads the labels of one issue by ID (`GET /rest/api/3/issue/{id}?fields=labels`). A reply

@@ -157,7 +157,7 @@ export function createBridgeStandIn(data: BridgeData = {}, notify?: () => void) 
         else wait.resolve(command.value === undefined && wait.plain !== undefined ? wait.plain() : command.value);
         break;
       case "fireChanges":
-        stand.changes.fire();
+        stand.changes.fire(command.available);
         break;
       default:
         applyBoards(command);

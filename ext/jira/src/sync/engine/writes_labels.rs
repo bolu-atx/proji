@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use super::Engine;
 use super::details::{Mode, on_blocking};
-use super::writes::{Plan, answer};
+use super::writes::{Need, Plan, answer};
 use crate::pending::{ChangeKind, LabelChange, Words};
+use crate::permission::Action;
 use crate::store::labels as saved;
 use crate::store::outbox::Extra;
 use crate::writes::labels::{change_problem, label_problem};
@@ -135,7 +136,8 @@ impl Engine {
         label: String,
         add: bool,
     ) -> WriteAnswer {
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let need = Need::Write(Action::Labels);
+        let ready = match self.ready(&issue_id, Mode::Explicit, need).await {
             Ok(ready) => ready,
             Err(no) => return *no,
         };

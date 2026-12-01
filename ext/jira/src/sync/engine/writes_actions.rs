@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{Plan, answer, on_outbox};
+use super::writes::{Need, Plan, answer, on_outbox};
 use super::writes_state::{KeptList, LIST_FOR, SeenPerson};
 use crate::pending::{AssigneeChange, ChangeKind, CommentChange, StatusChange, Words};
+use crate::permission::Action;
 use crate::store::outbox::{DraftSave, Extra};
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
@@ -93,7 +94,10 @@ impl Engine {
             changes: Vec::new(),
             text: Some(text),
         };
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let ready = match self
+            .ready(&issue_id, Mode::Explicit, Need::Read(Action::Status))
+            .await
+        {
             Ok(ready) => ready,
             Err(no) => return none(format!("{}. {}", no.title, no.what_to_do)),
         };
@@ -197,7 +201,10 @@ impl Engine {
         list: u32,
         change_id: String,
     ) -> WriteAnswer {
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let ready = match self
+            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Status))
+            .await
+        {
             Ok(ready) => ready,
             Err(no) => return *no,
         };
@@ -268,7 +275,10 @@ impl Engine {
                 text,
             }
         };
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let ready = match self
+            .ready(&issue_id, Mode::Explicit, Need::Read(Action::Assignee))
+            .await
+        {
             Ok(ready) => ready,
             Err(no) => return page(Vec::new(), false, false, Some(sentence_of(&no))),
         };
@@ -327,7 +337,10 @@ impl Engine {
 
     /// Assigns the issue to a person, to the checked account, or to nobody.
     pub async fn assign(self: &Arc<Self>, issue_id: String, target: Target) -> WriteAnswer {
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let ready = match self
+            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Assignee))
+            .await
+        {
             Ok(ready) => ready,
             Err(no) => return *no,
         };
@@ -475,7 +488,10 @@ impl Engine {
         accept_unchecked: bool,
         accept_repost: bool,
     ) -> WriteAnswer {
-        let ready = match self.ready(&issue_id, Mode::Explicit).await {
+        let ready = match self
+            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Comment))
+            .await
+        {
             Ok(ready) => ready,
             Err(no) => return *no,
         };

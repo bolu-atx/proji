@@ -130,8 +130,8 @@ pub fn not_sent_transport(is_held: bool) -> WriteResult {
         )
     } else {
         WriteResult::not_sent(
-            "Could not reach the test server",
-            "Check that the test server is running, then try again.",
+            "Could not reach the server",
+            "Check the connection, then try again.",
         )
     }
 }

@@ -55,14 +55,29 @@ pub struct BatchMoveResult {
     pub unclear: Vec<String>,
 }
 
-/// Checks the local gate again. `None` means "send may go on".
+/// Checks again, before a change of one issue, that it can go out at all: a local test server, or a
+/// permit that is not used yet (`Client::send_once` then checks that it is for this very request).
+/// `None` means "send may go on".
 fn gate(client: &WriteClient) -> Option<WriteResult> {
+    if client.is_local() || client.holds_permit() {
+        None
+    } else {
+        Some(WriteResult::not_sent(
+            "Not allowed",
+            "This change is not allowed on this Jira site. Nothing was sent.",
+        ))
+    }
+}
+
+/// The same for a move or a rank. These go to a local test server only: there is no permit for them
+/// (story 8.6), and one made for another change counts for nothing here.
+fn local_gate(client: &WriteClient) -> Option<WriteResult> {
     if client.is_local() {
         None
     } else {
         Some(WriteResult::not_sent(
             "Not a test server",
-            "Writes run only against a local test server. Live writes need a separate approved change.",
+            "Moves between sprints or the backlog, and reordering, run only against a local test server.",
         ))
     }
 }
@@ -75,7 +90,8 @@ async fn once(
     path: &str,
     body: Option<&Value>,
 ) -> Result<crate::api::RawReply, WriteResult> {
-    match client.inner().send_once(method, path, body).await {
+    let permit = client.take_permit();
+    match client.inner().send_once(method, path, body, permit).await {
         Ok(reply) => Ok(reply),
         Err(failed) => Err(transport(failed)),
     }
@@ -416,7 +432,7 @@ impl WriteClient {
         sprint_id: &str,
         rank: &RankTo,
     ) -> WriteResult {
-        if let Some(no) = gate(self) {
+        if let Some(no) = local_gate(self) {
             return no;
         }
         if !is_numeric_id(sprint_id) {
@@ -459,7 +475,7 @@ impl WriteClient {
     /// Same batch rules as [`WriteClient::move_to_sprint`]. Done on 204;
     /// rejected on 400, 401, 403 or 404.
     pub async fn move_to_backlog(&self, issue_ids: &[String]) -> WriteResult {
-        if let Some(no) = gate(self) {
+        if let Some(no) = local_gate(self) {
             return no;
         }
         if let Err(reason) = check_issue_list(issue_ids, MAX_BATCH) {
@@ -537,7 +553,7 @@ impl WriteClient {
     /// issue's entry is read (never done as a whole); rejected on 400, 401 or
     /// 403.
     pub async fn rank_issues(&self, issue_ids: &[String], rank: &RankTo) -> BatchMoveResult {
-        if let Some(no) = gate(self) {
+        if let Some(no) = local_gate(self) {
             return batch_whole(no, &[]);
         }
         if let Err(reason) = check_issue_list(issue_ids, MAX_BATCH) {
@@ -579,7 +595,7 @@ impl WriteClient {
         rank: &RankTo,
         clear: &[u16],
     ) -> BatchMoveResult {
-        if let Some(no) = gate(self) {
+        if let Some(no) = local_gate(self) {
             return batch_whole(no, &[]);
         }
         if !is_numeric_id(board_id) {

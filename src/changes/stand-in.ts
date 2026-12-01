@@ -105,7 +105,7 @@ export function createChangesStandIn(script: ChangesScript = {}) {
   /** The draft by issue: its text and edit number, as Rust keeps them. */
   const drafts = new Map<string, { text: string; editNo: number }>();
   const open: ChangeInfo[] = [];
-  const available: ChangesAvailable = script.available ?? { available: true, text: null };
+  let available: ChangesAvailable = script.available ?? { available: true, text: null };
 
   const session: ChangesSession = {
     onChanges(listener) {
@@ -263,8 +263,9 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     setDraft: (issueId: string, text: string, editNo: number) => void drafts.set(issueId, { text, editNo }),
     /** The open changes `readChanges` answers with. */
     open,
-    /** The changes were updated: listeners hear a new number. */
-    fire() {
+    /** The changes were updated: listeners hear a new number. `now` is what `changesAvailable` answers from then on. */
+    fire(now: ChangesAvailable = available) {
+      available = now;
       revision++;
       for (const listener of listeners) listener({ revision });
     },

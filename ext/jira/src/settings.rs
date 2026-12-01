@@ -13,6 +13,7 @@
 //! - [`save`]: writes the reviewed settings (only `config.toml`) in one safe step, or the reviewed
 //!   token (only `credentials.json`).
 //! - [`disconnect`]: removes the connection, in an order that is safe at every stop.
+//! - [`real`]: the permission for changes on a real site (story 8.6).
 //!
 //! A held review (and a held token, until it is saved or forgotten) lives in [`hold::Hold`].
 
@@ -20,6 +21,7 @@ pub mod choices;
 pub mod disconnect;
 pub mod hold;
 pub mod read;
+pub mod real;
 pub mod remove;
 pub mod review;
 pub mod save;

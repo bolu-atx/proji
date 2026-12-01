@@ -7,6 +7,8 @@ import type {
   DisconnectOutcome,
   DisconnectPlan,
   JiraChoices,
+  RealRequest,
+  RealView,
   Problem,
   SaveOutcome,
   SettingsChange,
@@ -34,6 +36,28 @@ export function sampleCopy(): SettingsCopy {
     revokeNote: "proji cannot revoke a token. It keeps working at Atlassian until you revoke it there.",
     revokeLink: { label: "Revoke a token", url: TOKEN_URL },
     offlineNote: "This view works from the saved settings and the saved issues. It makes no request until you press a check.",
+  };
+}
+
+/** What Rust answers about changes on this site (`settings/real.rs`), with two made-up projects. Allowing turns it on for the made-up
+ * project that was reviewed. */
+export function sampleReal(request: RealRequest, on = request.step === "allow"): RealView {
+  const review = request.step === "review" ? { lines: [`Site: https://acme.atlassian.net`, `Project: ${request.project}`, ...request.actions.map((word) => `Allowed: ${word}`)], fingerprint: `seen-${request.project}-${request.actions.join("+")}` } : null;
+  return {
+    canAllow: true,
+    on,
+    text: on ? "On for project APP." : "Off. proji changes nothing on this Jira site.",
+    lines: on ? ["Site: https://acme.atlassian.net", "Project: APP, App Platform"] : [],
+    projects: [
+      { id: "10", text: "APP, App Platform" },
+      { id: "11", text: "OPS, Operations" },
+    ],
+    actions: [
+      { word: "status", text: "Change the status" },
+      { word: "comment", text: "Add a comment" },
+    ],
+    review,
+    problem: null,
   };
 }
 
@@ -110,6 +134,7 @@ export interface SettingsScript {
   checkToken?: (length: number) => TokenCheck | Promise<TokenCheck>;
   saveToken?: (confirmed: boolean) => SaveOutcome | Promise<SaveOutcome>;
   plan?: () => DisconnectPlan | Promise<DisconnectPlan>;
+  real?: (request: RealRequest) => RealView | Promise<RealView>;
   disconnect?: (shown: string) => DisconnectOutcome | Promise<DisconnectOutcome>;
 }
 
@@ -163,6 +188,10 @@ export function createSettingsStandIn(script: SettingsScript = {}) {
     },
     forgetSettings() {
       calls.push("forgetSettings");
+    },
+    realChanges(request) {
+      calls.push(`realChanges ${request.step} ${request.project ?? "-"} ${request.actions.join(",")} ${request.fingerprint ?? "-"}`);
+      return Promise.resolve(script.real === undefined ? sampleReal(request) : script.real(request));
     },
     disconnectPlan() {
       calls.push("disconnectPlan");

@@ -1,0 +1,80 @@
+//! The leave to send one request to a real site (story 8.6).
+//!
+//! [`grant`] and [`Now`] are visible only in `real.rs` and the modules in it, so `Engine::real_permit`,
+//! which asks Jira and reads the permission, is the only way to a [`Permit`]. Other code can hold one
+//! and use it up, but cannot make one.
+
+use reqwest::Method;
+
+use crate::permission::{Here, Permission, Project, Refusal, allowed_here};
+use crate::writes::is_issue_id;
+
+/// What is known right before a request.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Now<'a> {
+    /// Who Jira says is signed in, asked just now with the client that sends.
+    pub(super) signed_in: Option<&'a str>,
+    /// The project that Jira says the issue is in, asked just now.
+    pub(super) jira_project: Option<&'a Project>,
+    /// True during a hold or a pause.
+    pub(super) held: bool,
+    /// True if the settings and the token are as they were when this change began, and proji is not
+    /// stopping.
+    pub(super) unchanged: bool,
+}
+
+/// The whole check. Every part must pass.
+fn decide(permission: Option<&Permission>, here: &Here<'_>, now: &Now<'_>) -> Result<(), Refusal> {
+    let permission = allowed_here(permission, here)?;
+    let signed_in = now.signed_in.ok_or(Refusal::AccountUnknown)?;
+    if signed_in != permission.account_id {
+        return Err(Refusal::OtherAccount);
+    }
+    let project = now.jira_project.ok_or(Refusal::ProjectUnknown)?;
+    if *project != permission.project {
+        return Err(Refusal::OtherProject);
+    }
+    if now.held {
+        return Err(Refusal::Held);
+    }
+    if !now.unchanged {
+        return Err(Refusal::Changed);
+    }
+    Ok(())
+}
+
+/// The leave to send ONE request to a real site: its method and its whole address. Only [`grant`]
+/// makes one, it cannot be copied, and sending it uses it up.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Permit {
+    method: Method,
+    address: String,
+}
+
+impl Permit {
+    /// True for exactly the request this permit was made for.
+    pub(crate) fn allows(&self, method: &Method, address: &str) -> bool {
+        self.method == *method && self.address == address && address.starts_with("https://")
+    }
+}
+
+/// [`decide`], and if it passes, the permit for the one request that makes this change.
+pub(super) fn grant(
+    permission: Option<&Permission>,
+    here: &Here<'_>,
+    now: &Now<'_>,
+    issue_id: &str,
+) -> Result<Permit, Refusal> {
+    decide(permission, here, now)?;
+    if !is_issue_id(issue_id) {
+        return Err(Refusal::BadIssue);
+    }
+    let (method, path) = here.action.request(issue_id);
+    Ok(Permit {
+        method,
+        address: here.endpoint.url(&path),
+    })
+}
+
+#[cfg(test)]
+mod tests;

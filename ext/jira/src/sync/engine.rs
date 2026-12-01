@@ -46,12 +46,13 @@ use crate::sync::status::{Live, SyncStatus, build};
 use crate::sync::{Progress, SyncError, delta, lock};
 
 pub mod boards;
-mod changes_here;
+pub mod changes_here;
 pub mod details;
 mod failure;
 pub mod moves;
 pub mod moves_check;
 pub mod moves_read;
+pub mod real;
 pub mod reset;
 pub mod search;
 pub mod writes;
@@ -81,7 +82,8 @@ pub enum Wake {
     Committed(i64),
     /// The status changed: progress, a failure, or the end of a sync.
     Status,
-    /// The changes to Jira were updated (stories 8.1 to 8.3). The number grows with each update.
+    /// The changes to Jira were updated (stories 8.1 to 8.3), or another permission for a real
+    /// site was read (story 8.6). The number grows with each update.
     Changes(u32),
 }
 
@@ -105,6 +107,12 @@ pub struct Options {
     pub board_hook: Option<boards::BoardHook>,
     /// A hook that runs at each step of a change to Jira. For tests: it can only fail or wait.
     pub write_hook: Option<crate::store::outbox::WriteHook>,
+    /// Reads the permission for changes on a real site (story 8.6). `None`: there is none, except
+    /// that `open_with` reads the file in the config folder.
+    pub permission: Option<real::PermissionSource>,
+    /// Answers what is asked of Jira right before a change on a real site. Unit tests only.
+    #[cfg(test)]
+    pub(crate) real_reads: Option<Arc<dyn real::RealReads>>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -172,6 +180,9 @@ pub struct Engine {
     /// The outbox and the state of the change flows (stories 8.1 to 8.3).
     writes: Mutex<writes_state::State>,
     write_hook: Option<crate::store::outbox::WriteHook>,
+    /// The saved permission for changes on a real site (`real.rs`).
+    permission_source: real::PermissionSource,
+    real_reads: Arc<dyn real::RealReads>,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -227,6 +238,7 @@ impl Engine {
         let stored = read::state(&store)?;
         let (wake, receiver) = unbounded_channel();
         let (poke, poke_receiver) = channel();
+        let real_reads = real::reads(&options);
         let clock = options.clock.unwrap_or_else(clock::system);
         let retry = options
             .retry
@@ -260,6 +272,10 @@ impl Engine {
             saved_generation: AtomicU64::new(0),
             writes: Mutex::new(writes_state::State::default()),
             write_hook: options.write_hook,
+            permission_source: options
+                .permission
+                .unwrap_or_else(|| real::PermissionSource(Arc::new(|| Ok(None)))),
+            real_reads,
         });
         Ok((engine, receiver))
     }

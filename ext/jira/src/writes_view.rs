@@ -307,10 +307,14 @@ pub struct DraftSaved {
 /// It decides nothing about sending: the checks before every request are in the write engine.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct ChangesAvailable {
-    /// True only for a local test server with a usable outbox.
+    /// True for a local test server, or a real site with a permission, with a usable outbox.
     pub available: bool,
     /// When not available: why, in words. `None` when available.
     pub text: Option<String>,
+    /// While changes go to a real site (story 8.6): which site and project, for each change menu.
+    pub note: Option<String>,
+    /// The same in short, for the title bar.
+    pub badge: Option<String>,
 }
 
 /// The changes were updated: read them again.
@@ -354,14 +358,81 @@ pub fn state_view(state: PendingState) -> StateView {
 /// The ready words for things that only this module says.
 pub mod say {
     use super::Words;
+    use crate::permission::Refusal;
     use crate::writes::labels::LabelProblem;
 
     /// Changes to a real site are not possible.
     pub fn live_unavailable() -> Words {
         Words {
             title: "Changes to Jira are not available yet",
-            what_to_do: "This version of proji does not change issues on a real Jira site. Open the issue in Jira to change it.",
+            what_to_do: "proji does not change issues on a real Jira site unless you allow it in Settings. Open the issue in Jira to change it.",
             screen_name: "Changes to Jira are not available yet",
+        }
+    }
+
+    /// The permission for changes on this site cannot be read.
+    pub fn permission_unreadable() -> Words {
+        Words {
+            title: "The permission for changes cannot be read",
+            what_to_do: "Nothing was sent. Turn changes on again in Settings.",
+            screen_name: "The permission for changes cannot be read",
+        }
+    }
+
+    /// A move or a rank on a real site.
+    pub fn moves_local() -> Words {
+        Words {
+            title: "Moves cannot be sent to Jira",
+            what_to_do: "proji does not move issues between sprints or the backlog, or reorder them, on a real site. Nothing was sent. Open the issue in Jira.",
+            screen_name: "Moves cannot be sent to Jira",
+        }
+    }
+
+    /// Why a change may not go to a real site.
+    pub fn real_refused(refusal: Refusal) -> Words {
+        let words = |title: &'static str, what_to_do: &'static str| Words {
+            title,
+            what_to_do,
+            screen_name: title,
+        };
+        match refusal {
+            Refusal::NoPermission => words(
+                "Changes are not allowed on this site",
+                "Nothing was sent. To allow changes, open Settings. Or open the issue in Jira.",
+            ),
+            Refusal::OtherSite => words(
+                "Changes are allowed on another site",
+                "Nothing was sent. Check the permission in Settings.",
+            ),
+            Refusal::AccountUnknown => words(
+                "Jira did not say who is signed in",
+                "Nothing was sent. Try again.",
+            ),
+            Refusal::OtherAccount => words(
+                "Changes are allowed for another account",
+                "Nothing was sent. Check the permission in Settings.",
+            ),
+            Refusal::ProjectUnknown => words(
+                "The issue's project is not known",
+                "Nothing was sent. Sync and try again, or open the issue in Jira.",
+            ),
+            Refusal::OtherProject => words(
+                "Changes are not allowed in this project",
+                "Nothing was sent. Settings says which project can change. Open the issue in Jira.",
+            ),
+            Refusal::NotAllowed => words(
+                "This change is not allowed",
+                "Nothing was sent. Settings says which changes are allowed.",
+            ),
+            Refusal::Held => words(
+                "Sync is holding requests",
+                "Nothing was sent. Wait until the hold ends, then try again.",
+            ),
+            Refusal::Changed => words("The settings changed", "Nothing was sent. Try again."),
+            Refusal::NotReal | Refusal::BadIssue => words(
+                "This change cannot be sent",
+                "Nothing was sent. Open the issue in Jira.",
+            ),
         }
     }
 

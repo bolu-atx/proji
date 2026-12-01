@@ -8,7 +8,7 @@ import { settingsActions, SETTINGS_CLOSED_ID, SETTINGS_OPEN_ID } from "./setting
 import type { Settings } from "./settings-state";
 
 const calls: string[] = [];
-const on = { open: true, edit: true, save: true, checkToken: true, saveToken: true, confirm: true, discarding: true, plan: false };
+const on = { open: true, edit: true, save: true, checkToken: true, saveToken: true, confirm: true, discarding: true, plan: false, real: true };
 const fake = {
   open: () => on.open,
   busy: () => null,
@@ -29,6 +29,14 @@ const fake = {
   saveToken: () => calls.push("saveToken"),
   showPlan: () => calls.push("showPlan"),
   confirmDisconnect: () => calls.push("confirm"),
+  real: {
+    canReview: () => on.real,
+    canAllow: () => on.real,
+    canOff: () => on.real,
+    review: () => calls.push("realReview"),
+    allow: () => calls.push("realAllow"),
+    off: () => calls.push("realOff"),
+  },
 } as unknown as Settings;
 
 const actions = settingsActions(fake, { leaveTo: () => calls.push("leave") });
@@ -74,6 +82,9 @@ test("each action runs its call, and is disabled when its state says so", () => 
     ["settings.saveToken", "saveToken"],
     ["settings.disconnect", "showPlan"],
     ["settings.discard", "discard"],
+    ["settings.realReview", "realReview"],
+    ["settings.realAllow", "realAllow"],
+    ["settings.realOff", "realOff"],
   ];
   for (const [id, call] of pairs) {
     calls.length = 0;
@@ -83,6 +94,8 @@ test("each action runs its call, and is disabled when its state says so", () => 
   on.save = false;
   on.confirm = false;
   on.discarding = false;
+  on.real = false;
+  for (const id of ["settings.realReview", "settings.realAllow", "settings.realOff"]) expect(find(id).enabled?.()).toBe(false);
   expect(find("settings.save").enabled?.()).toBe(false);
   expect(find("settings.confirmDisconnect").enabled?.()).toBe(false);
   expect(find("settings.discard").enabled?.()).toBe(false);

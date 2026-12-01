@@ -104,6 +104,7 @@ SESSION_MEMBERS = (
     "checkToken",
     "saveToken",
     "forgetSettings",
+    "realChanges",
     "disconnectPlan",
     "disconnect",
 )

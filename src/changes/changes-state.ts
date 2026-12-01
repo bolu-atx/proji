@@ -149,6 +149,13 @@ export function createChanges(options: ChangesOptions) {
     }
   }
 
+  // While changes go to a real site (story 8.6), Rust's words say which site and project: in the title bar and in each change menu.
+  const real = signal<{ note: string; badge: string } | null>(null);
+  function refreshReal() {
+    const here = untracked(options.session)?.changesAvailable();
+    real.set(here?.note !== undefined && here.note !== null && here.badge !== undefined && here.badge !== null ? { note: here.note, badge: here.badge } : null);
+  }
+
   // ONE listener for the session. A second `onChanges` would replace the first in Rust, and the first stop would clear the second.
   effect(() => {
     const session = options.session();
@@ -156,8 +163,10 @@ export function createChanges(options: ChangesOptions) {
     untracked(() => {
       stop?.();
       registered = session;
+      refreshReal();
       stop = session.onChanges((event) => {
         revision.set(event.revision);
+        refreshReal(); // Rust found another permission than the one shown here
         options.changed(event.revision);
         void readPane();
         if (untracked(menu) === "list") void readList();
@@ -206,6 +215,7 @@ export function createChanges(options: ChangesOptions) {
     /** Opens a screen for the target issue (`list` needs none). */
     open(kind: MenuKind) {
       if (untracked(menu) !== null || untracked(closing) !== null) return;
+      refreshReal();
       if (kind === "list") {
         batch(() => {
           menu.set("list");
@@ -280,6 +290,10 @@ export function createChanges(options: ChangesOptions) {
   return {
     controls,
     layer,
+    /** While changes go to a real site: Rust's words for the menus and the title bar, else `null`. */
+    real: real as () => { note: string; badge: string } | null,
+    /** Looks again, after Settings allowed or turned off changes. */
+    refreshReal,
     menu: menu as () => MenuKind | null,
     closing: closing as () => CloseQuestion | null,
     status,

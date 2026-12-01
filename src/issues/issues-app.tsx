@@ -87,7 +87,8 @@ export function IssuesApp(props: {
   const timeline = createTimeline({ issues, active: gantt });
   // Settings (story 6.3): a view over the current one. It uses the window's session, starts nothing by itself,
   // and asks before it is left with changes that are not saved.
-  const settings = createSettings({ session: issues.session, openLink: openUrl, onDisconnected: () => props.onDisconnected?.() });
+  // `changes` is made below: Settings calls this only after a person allowed or turned off changes.
+  const settings = createSettings({ session: issues.session, openLink: openUrl, onDisconnected: () => props.onDisconnected?.(), onRealChanged: () => changes.refreshReal() });
   // Planning and Sprint share ONE board choice, and the window's one session (`issues.session`): a view switch opens nothing and starts no sync.
   const choice = createBoardChoice({ issues, active: () => onPlanning() || onSprint() });
   const planning = createPlanning({ issues, choice, active: onPlanning });
@@ -407,6 +408,7 @@ export function IssuesApp(props: {
       }}
       projectName={projectName}
       accountName={() => issues.status()?.accountName ?? null}
+      realBadge={() => changes.real()?.badge ?? null}
       actions={actions}
       layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
