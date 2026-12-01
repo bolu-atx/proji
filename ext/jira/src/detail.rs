@@ -87,7 +87,7 @@ pub struct IssueDetail {
     pub updated: Option<String>,
     /// The known properties: see the module text. Keys: `type`, `status`, `priority`, `assignee`,
     /// `reporter` (objects with `accountId` and `displayName`), `labels`, `versions`, `created`,
-    /// `updated`, `due`, `start`, `parent`.
+    /// `updated`, `due`, `start`, `parent`, and for the marks `statusCategory` and `priorityId`.
     pub props: Map<String, Value>,
     /// The description.
     pub description: Doc,
@@ -195,7 +195,14 @@ pub fn parse_detail(
     let mut props = Map::new();
     put(&mut props, fields, "issuetype", "type", name_of);
     put(&mut props, fields, "status", "status", name_of);
+    // For the marks of the pane (`detail_view/marks.rs`).
+    put(&mut props, fields, "status", "statusCategory", |v| {
+        text(v.get("statusCategory")?, "key").map(Value::String)
+    });
     put(&mut props, fields, "priority", "priority", name_of);
+    put(&mut props, fields, "priority", "priorityId", |v| {
+        id_of(v.get("id")).map(Value::String)
+    });
     put(&mut props, fields, "assignee", "assignee", person);
     put(&mut props, fields, "reporter", "reporter", person);
     put(&mut props, fields, "labels", "labels", |v| {

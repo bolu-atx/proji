@@ -161,6 +161,29 @@ test("a property that Jira did not send says Unknown, and a known one shows its 
   expect(app.texts()).toContain("Ada Example");
 });
 
+test("people, the status and the priority have a mark beside the words, and each comment shows its author's initials", async () => {
+  const stand = createStandIn({ details: { "100": sampleDetails("100") } });
+  const { app } = await openList({ stand, storage: STORAGE, height: 1600 });
+  await app.waitFor("id:details:prop:assignee");
+  for (const id of ["status", "priority", "assignee", "reporter"]) expect(app.shows(`id:details:mark:${id}`)).toBe(true);
+  expect(app.shows("id:details:mark:labels")).toBe(false);
+  expect(app.texts().filter((text) => text === "AE").length).toBe(2); // the assignee and one comment
+  expect(app.texts()).toContain("In Progress");
+});
+
+test("the pane's buttons are icons that keep their names, and the tooltip has the name and the shortcut", async () => {
+  const { app } = await openList({ storage: STORAGE });
+  await app.waitFor("id:details:open");
+  for (const [id, name] of [["back", "Go back"], ["forward", "Go forward"], ["open", "Open in Jira"], ["copy", "Copy issue key"], ["status", "Change the status"], ["assignee", "Change the assignee"], ["labels", "Change the labels"], ["comment", "Write a comment"]] as const) {
+    expect(app.accessibility(`id:details:${id}`)?.name).toBe(name);
+    expect(app.layout(`id:details:${id}`)!.width).toBe(28);
+  }
+  await app.hover("id:details:status");
+  await app.waitFor("id:details:status:tooltip");
+  expect(app.texts()).toContain("Change the status");
+  expect(app.texts()).toContain("S");
+});
+
 test("no selection and a group row have their own sentences and send no request", async () => {
   const stand = createStandIn({ samples: SAMPLES.filter((s) => s.mine !== true) });
   const none = await openList({ stand, storage: { "issues.view": "mine" }, wait: "id:state:empty" });

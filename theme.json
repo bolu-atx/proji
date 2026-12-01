@@ -35,7 +35,13 @@
       "status-progress": "#b45309",
       "status-done": "#4f55c8",
       "warning": "#b45309",
-      "success": "#15803d"
+      "success": "#15803d",
+      "avatar-1": "#4f55c8",
+      "avatar-2": "#0f766e",
+      "avatar-3": "#b45309",
+      "avatar-4": "#be123c",
+      "avatar-5": "#7e22ce",
+      "avatar-6": "#475569"
     },
     "dark": {
       "background": "#101113",
@@ -68,7 +74,13 @@
       "status-progress": "#f0b03f",
       "status-done": "#858bf0",
       "warning": "#f0b03f",
-      "success": "#4ade80"
+      "success": "#4ade80",
+      "avatar-1": "#4f55c8",
+      "avatar-2": "#0f766e",
+      "avatar-3": "#b45309",
+      "avatar-4": "#be123c",
+      "avatar-5": "#7e22ce",
+      "avatar-6": "#475569"
     }
   }
 }

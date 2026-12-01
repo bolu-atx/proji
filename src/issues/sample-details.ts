@@ -1,24 +1,36 @@
 // Made-up details for tests and screenshots. In the app, Rust makes every one of these values, with
 // every text (`ext/jira/src/detail_view.rs`, with Rust tests). All names and texts are made up.
 
-import type { BodyView, CommentView, DetailsView, Property } from "jira";
+import type { BodyView, CommentView, DetailsView, Mark, Property } from "jira";
 
 /** A body with Markdown to show. */
 export const text = (markdown: string): BodyView => ({ state: "text", markdown, note: null });
 /** A body with nothing to show and Rust's sentence. */
 export const note = (state: "empty" | "unknown" | "large", sentence: string): BodyView => ({ state, markdown: "", note: sentence });
 
+const mark = (kind: Mark["kind"], extra: Partial<Mark> = {}): Mark => ({ kind, status: "unknown", level: "unknown", initials: "", tone: 1, ...extra });
+/** The marks of the made-up people. */
+const PEOPLE: Record<string, Mark> = {
+  "Ada Example": mark("person", { initials: "AE", tone: 1 }),
+  "Sam Sample": mark("person", { initials: "SS", tone: 2 }),
+  Unassigned: mark("nobody"),
+};
+export const personMark = (name: string): Mark => PEOPLE[name] ?? mark("unknownPerson");
+
+/** The mark of the same property when Jira did not send it. */
+export const unknownMark = (property: Property): Mark | null => (property.id === "priority" ? mark("priority") : property.id === "reporter" ? mark("unknownPerson") : null);
+
 /** The properties of a typical issue. `known: false` is a property that Jira did not send. */
 export function sampleProperties(extra: readonly Property[] = []): Property[] {
-  const known = (id: string, label: string, value: string): Property => ({ id, label, value, known: true });
+  const known = (id: string, label: string, value: string, of: Mark | null = null): Property => ({ id, label, value, known: true, mark: of });
   return [
     known("type", "Type", "Story"),
-    known("status", "Status", "In Progress"),
-    known("priority", "Priority", "High"),
-    known("assignee", "Assignee", "Ada Example"),
-    known("reporter", "Reporter", "Sam Sample"),
+    known("status", "Status", "In Progress", mark("status", { status: "progress" })),
+    known("priority", "Priority", "High", mark("priority", { level: "high" })),
+    known("assignee", "Assignee", "Ada Example", personMark("Ada Example")),
+    known("reporter", "Reporter", "Sam Sample", personMark("Sam Sample")),
     known("labels", "Labels", "sync, data"),
-    { id: "versions", label: "Fix versions", value: "Unknown", known: false },
+    { id: "versions", label: "Fix versions", value: "Unknown", known: false, mark: null },
     known("created", "Created", "Nov 2, 09:00"),
     known("updated", "Updated", "Nov 28, 09:30"),
     known("due", "Due", "Dec 4"),
@@ -28,7 +40,7 @@ export function sampleProperties(extra: readonly Property[] = []): Property[] {
 
 /** One comment. */
 export function sampleComment(id: string, author: string, markdown: string, dateText = "Nov 27, 14:05"): CommentView {
-  return { id, author, dateText, body: text(markdown) };
+  return { id, author, mark: personMark(author), dateText, body: text(markdown) };
 }
 
 /** `count` comments with made-up text. */

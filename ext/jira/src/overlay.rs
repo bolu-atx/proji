@@ -39,6 +39,7 @@ use std::sync::Arc;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value};
 
+use crate::detail_view::marks::Mark;
 use crate::pending::{
     ChangeKind, PendingState, ShowFlag, shown_assignee, shown_label, shown_status,
 };
@@ -474,13 +475,24 @@ impl Overlay {
                         property.value =
                             format!("{} ({})", over.name.clone().unwrap_or_default(), over.label);
                         property.known = true;
+                        property.mark = Some(Mark::status(over.category.as_deref()));
                     }
                 }
                 "assignee" => {
                     if let Some(over) = self.assignee.get(issue_id) {
-                        let name = over.name.clone().unwrap_or_else(|| "Unassigned".to_owned());
+                        // The words and the mark change together: never one person's name with
+                        // another's initials. An account with no name is someone, not nobody.
+                        let account = over.account.as_deref();
+                        let (name, mark) = match (account, over.name.as_deref()) {
+                            (None, _) => ("Unassigned", Mark::nobody()),
+                            (_, name) => (
+                                name.unwrap_or("Unknown person"),
+                                Mark::person(account, name),
+                            ),
+                        };
                         property.value = format!("{name} ({})", over.label);
                         property.known = true;
+                        property.mark = Some(mark);
                     }
                 }
                 "labels" => {
@@ -589,6 +601,76 @@ mod tests {
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[1].seq, 1);
         assert!(entries[0].seq < entries[1].seq);
+    }
+
+    #[test]
+    fn the_mark_in_the_pane_changes_together_with_the_words() {
+        use crate::detail_view::marks::MarkKind;
+        use crate::detail_view::{BodyState, BodyView, DetailsView, Property};
+        use crate::views::StatusKind;
+        let property = |id: &str, value: &str, mark: Mark| Property {
+            id: id.to_owned(),
+            label: id.to_owned(),
+            value: value.to_owned(),
+            known: true,
+            mark: Some(mark),
+        };
+        let ada = Mark::person(Some("acc-1"), Some("Ada Example"));
+        for (account, name, words, kind, initials) in [
+            (
+                Some("acc-2"),
+                Some("Sam Sample"),
+                "Sam Sample (pending)",
+                MarkKind::Person,
+                "SS",
+            ),
+            (
+                Some("acc-2"),
+                None,
+                "Unknown person (pending)",
+                MarkKind::UnknownPerson,
+                "",
+            ),
+            (None, None, "Unassigned (pending)", MarkKind::Nobody, ""),
+        ] {
+            let mut table = Overlay::default();
+            let over = AssigneeOver {
+                account: account.map(str::to_owned),
+                name: name.map(str::to_owned),
+                label: "pending",
+            };
+            table.assignee.insert("1".to_owned(), over);
+            let over = StatusOver {
+                name: Some("Done".to_owned()),
+                category: Some("done".to_owned()),
+                label: "pending",
+            };
+            table.status.insert("1".to_owned(), over);
+            let mut details = DetailsView {
+                issue_id: "1".to_owned(),
+                updated_text: String::new(),
+                properties: vec![
+                    property("status", "To Do", Mark::status(Some("new"))),
+                    property("assignee", "Ada Example", ada.clone()),
+                ],
+                description: BodyView {
+                    state: BodyState::Empty,
+                    markdown: String::new(),
+                    note: None,
+                },
+                comments_title: String::new(),
+                comments: Vec::new(),
+            };
+            table.apply_details("1", &mut details);
+            let [status, assignee] = &details.properties[..] else {
+                panic!("two properties");
+            };
+            assert_eq!(status.value, "Done (pending)");
+            assert_eq!(status.mark.as_ref().unwrap().status, StatusKind::Done);
+            let mark = assignee.mark.as_ref().unwrap();
+            assert_eq!(assignee.value, words);
+            assert_eq!((mark.kind, mark.initials.as_str()), (kind, initials));
+        }
     }
 
     #[test]
