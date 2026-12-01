@@ -293,7 +293,7 @@ impl Engine {
         let test = name::is_test_name(&self.db_name);
         // A real site, before anything: a move never, and a change only with a permission. A check
         // of an unclear change only reads.
-        // It is read once here, so that a difference from what the screens show is not lost.
+        // It is read once here, so that a difference from the one kept for the screens is not lost.
         let mut found = None;
         if !test && need != Need::Check {
             if need == Need::Move {

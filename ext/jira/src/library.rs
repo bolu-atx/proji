@@ -427,7 +427,7 @@ impl Session {
     }
 
     /// Calls `listener` after the changes to Jira were updated (saved, sent, checked, closed or
-    /// dismissed). The event holds a number, no data: read the changes again.
+    /// dismissed) or another permission was read. The event holds a number, no data: read the changes again.
     pub fn on_changes(&mut self, listener: Callback<ChangesEvent>) -> Stop {
         *self.on_changes.borrow_mut() = Some(listener);
         let slot = self.on_changes.clone();

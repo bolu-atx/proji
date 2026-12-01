@@ -1,6 +1,7 @@
 //! Whether changes can be made from this engine, for the screens only: a local test server (the first
-//! layer of `writes.rs`), or a real site with a permission (story 8.6). It decides NOTHING about
-//! sending: every request is still checked by the layers in `writes.rs`, with the file read again.
+//! layer of `writes.rs`), or a real site with a permission (story 8.6). It never allows a
+//! change: every request is still checked by the layers in `writes.rs`, with the file read again. What
+//! is kept here can only refuse one, when the file holds another permission (`real.rs`).
 
 use super::Engine;
 use crate::permission::Permission;

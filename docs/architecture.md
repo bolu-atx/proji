@@ -1018,8 +1018,12 @@ same site and account come back.
 **Screens.** While changes are allowed, the title bar says `Real changes: <KEY>` and each change menu says the site and
 the project (`ChangesAvailable.badge` and `note`, from the permission as it was last read or saved). These words
 decide nothing: they do not check the account, and they can be old if another process changed the file. But Rust
-refuses a change when the permission it reads is not the one that the screens last got, and tells them to look again
-(`Found.shown`). A change also keeps the permission it began with: another one at the end refuses it.
+refuses a change when the permission it reads is not the one it keeps for the screens, keeps the new one, and tells them
+to look again (`Found.shown`). A change also keeps the permission it began with: another one at the end refuses it.
+**Left open:** Rust does not know when a screen has drawn the new words. If another process changes the permission, and
+something else here reads it first (such as the people search of the assignee menu), a change that starts before the
+redraw can go out while its menu still names the old project. A comment that waits for its draft to be saved makes this
+gap longer. The issue must be in the newly allowed project, and every other check still runs.
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 

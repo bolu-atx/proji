@@ -82,7 +82,8 @@ pub enum Wake {
     Committed(i64),
     /// The status changed: progress, a failure, or the end of a sync.
     Status,
-    /// The changes to Jira were updated (stories 8.1 to 8.3). The number grows with each update.
+    /// The changes to Jira were updated (stories 8.1 to 8.3), or another permission for a real
+    /// site was read (story 8.6). The number grows with each update.
     Changes(u32),
 }
 

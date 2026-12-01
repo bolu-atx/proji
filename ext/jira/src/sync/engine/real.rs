@@ -36,7 +36,8 @@ type ReadPermission = Arc<dyn Fn() -> Result<Option<Permission>, file::Failure> 
 pub(super) struct Found {
     /// What is allowed, if anything is.
     pub(super) permission: Option<Permission>,
-    /// True if the screens already showed exactly this one.
+    /// True if this engine already kept exactly this one for the screens. They can still be about to
+    /// draw it.
     shown: bool,
 }
 
@@ -89,7 +90,7 @@ pub struct Real {
 
 impl Engine {
     /// The permission as it is now. A file that cannot be read gives words, never a permission. If
-    /// it is not what the screens show, they are told to look again.
+    /// it is not the one kept for the screens, they are told to look again.
     pub(super) async fn permission(self: &Arc<Self>) -> Result<Found, Words> {
         let source = self.permission_source.clone();
         let read = on_blocking(move || (source.0)())
@@ -130,7 +131,8 @@ impl Engine {
     }
 
     /// The check without Jira, before anything of a change is saved or asked: this issue, this
-    /// account and this action are allowed on this site, by the permission that the screens showed.
+    /// account and this action are allowed on this site, by the permission kept for the
+    /// screens.
     pub(super) async fn real_before(
         self: &Arc<Self>,
         found: &Found,
