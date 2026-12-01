@@ -4,12 +4,15 @@
 // "Check the settings" runs on Cmd+Enter while a field has the focus (`when: "always"`).
 
 import type { Action } from "../shortcuts/action";
-import type { Settings } from "./settings-state";
+import { TABS, type Settings, type Tab } from "./settings-state";
 
 /** The action that opens Settings (Cmd+,), from every view. */
 export const SETTINGS_OPEN_ID = "settings.open";
 /** The action that opens Settings at "how long closed issues are kept" (the timeline's notice runs it). */
 export const SETTINGS_CLOSED_ID = "settings.closedIssues";
+
+/** The action that shows a tab. */
+export const tabAction = (tab: Tab) => `settings.tab.${tab}`;
 
 /** What Settings needs from the window: where "back" goes. */
 export interface SettingsHost {
@@ -48,6 +51,17 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       enabled: () => settings.open(),
       run: () => settings.back(host.leaveTo),
     },
+    ...TABS.map(
+      (tab): Action => ({
+        id: tabAction(tab.id),
+        label: `Show the ${tab.title} settings`,
+        group: "Settings",
+        keys: [],
+        contexts: inView,
+        enabled: () => settings.open() && settings.canSwitch(),
+        run: () => settings.go(tab.id),
+      }),
+    ),
     {
       id: "settings.loadChoices",
       label: "Load the projects and fields from Jira",
@@ -97,12 +111,33 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       run: () => void settings.saveToken(),
     },
     {
+      id: "settings.realEdit",
+      label: "Change what is allowed on this Jira site",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.canSwitch() && settings.real.canEdit(),
+      run: () => {
+        settings.go("changes");
+        settings.real.edit();
+      },
+    },
+    {
+      id: "settings.realCancel",
+      label: "Keep what is allowed on this Jira site",
+      group: "Settings",
+      keys: [],
+      contexts: inView,
+      enabled: () => settings.open() && settings.real.editing() && !settings.real.busy(),
+      run: () => void settings.real.cancel(),
+    },
+    {
       id: "settings.realReview",
       label: "Review the changes to allow on this Jira site",
       group: "Settings",
       keys: [],
       contexts: inView,
-      enabled: () => settings.open() && settings.real.canReview(),
+      enabled: () => settings.open() && settings.tab() === "changes" && settings.real.canReview(),
       run: () => settings.real.review(),
     },
     {
@@ -111,7 +146,7 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       group: "Settings",
       keys: [],
       contexts: inView,
-      enabled: () => settings.open() && settings.real.canAllow(),
+      enabled: () => settings.open() && settings.tab() === "changes" && settings.real.canAllow(),
       run: () => settings.real.allow(),
     },
     {
@@ -121,7 +156,10 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       keys: [],
       contexts: inView,
       enabled: () => settings.open() && settings.real.canOff(),
-      run: () => settings.real.off(),
+      run: () => {
+        settings.go("changes"); // the result shows there
+        settings.real.off();
+      },
     },
     {
       id: "settings.disconnect",

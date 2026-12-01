@@ -48,6 +48,8 @@ export function sampleReal(request: RealRequest, on = request.step === "allow"):
     on,
     text: on ? "On for project APP." : "Off. proji changes nothing on this Jira site.",
     lines: on ? ["Site: https://acme.atlassian.net", "Project: APP, App Platform"] : [],
+    allowedProject: on ? "10" : null,
+    allowedActions: on ? ["comment"] : [],
     projects: [
       { id: "10", text: "APP, App Platform" },
       { id: "11", text: "OPS, Operations" },

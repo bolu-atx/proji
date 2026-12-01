@@ -1,5 +1,5 @@
 // "Changes on this Jira site" (story 8.6): what is allowed, a choice of one project and some changes, the review of that choice, and
-// "Turn off". Every sentence about what is allowed is Rust's.
+// "Turn off". Every sentence about what is allowed is Rust's. While something is allowed, the form is behind "Change what's allowed".
 
 import { Text, View } from "nsh";
 
@@ -13,7 +13,7 @@ export function RealSection(props: { real: RealChanges; shortcuts: Shortcuts }) 
   const real = props.real;
   const run = (id: string) => () => props.shortcuts.run(id);
   return (
-    <Section title="Changes on this Jira site" testID="settings-real">
+    <Section title="Changes on this Jira site" testID="settings-real" first>
       <Text testID="settings-real-state" class="text-[13px] leading-5 text-foreground">{real.view()?.text ?? ""}</Text>
       <Live testID="settings-real-problem" text={real.failure() ?? real.view()?.problem ?? null} />
       <If when={real.view()?.on}>
@@ -22,10 +22,13 @@ export function RealSection(props: { real: RealChanges; shortcuts: Shortcuts }) 
         </View>
       </If>
       <View class="flex-row items-center gap-2">
+        <If when={real.view()?.on && !real.editing()}>
+          <Button testID="settings-real-edit" label="Change what's allowed" disabled={!real.canEdit()} onPress={run("settings.realEdit")} />
+        </If>
         <Button testID="settings-real-off" label="Turn off changes" disabled={!real.canOff()} onPress={run("settings.realOff")} />
       </View>
-      <If when={real.view()?.canAllow}>
-        <View class="gap-3">
+      <If when={real.formShows()}>
+        <View testID="settings-real-form" class="gap-3">
           <View testID="settings-real-projects" role="group" accessibilityLabel="The one project that can change" class="gap-1.5">
             <Text class="text-xs font-medium text-foreground">The one project that can change</Text>
             <Each of={real.view()?.projects ?? []} key={(project) => project.id}>
@@ -41,6 +44,9 @@ export function RealSection(props: { real: RealChanges; shortcuts: Shortcuts }) 
           <View class="flex-row items-center gap-2">
             <Button testID="settings-real-review" label="Review" disabled={!real.canReview()} onPress={run("settings.realReview")} />
             <Button testID="settings-real-allow" label="Allow changes" variant="primary" disabled={!real.canAllow()} onPress={run("settings.realAllow")} />
+            <If when={real.editing()}>
+              <Button testID="settings-real-cancel" label="Cancel" disabled={real.busy()} onPress={run("settings.realCancel")} />
+            </If>
           </View>
           <If when={real.view()?.review}>
             {(review) => (

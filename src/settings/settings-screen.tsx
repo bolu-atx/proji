@@ -2,6 +2,7 @@
 // request by itself: the lists, the check and the token check start from a press or an action.
 
 import { Scroll, signal, Text, View } from "nsh";
+import { Tab, Tabs } from "nsh/base";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -9,7 +10,8 @@ import { CheckboxRow } from "../ui/checkbox-row";
 import { TextField } from "../ui/text-field";
 import { RealSection } from "./real-section";
 import { Fact, Live, Lines, ProblemBox, Section } from "./settings-parts";
-import type { Settings } from "./settings-state";
+import { tabAction } from "./settings-actions";
+import { TABS, type Settings } from "./settings-state";
 import { DisconnectSection, DiscardPanel, TokenSection } from "./settings-token";
 
 /** The progress word of what runs now. */
@@ -27,7 +29,7 @@ const WORDS: Record<string, string> = {
 function ConnectionSection(props: { settings: Settings }) {
   const s = props.settings;
   return (
-    <Section title="Connection" testID="settings-connection">
+    <Section title="Connection" testID="settings-connection" first>
       <View class="gap-3">
         <Fact testID="settings-site" label="Jira site" value={s.view()?.site ?? ""} />
         <Fact testID="settings-email" label="Email" value={s.view()?.email ?? ""} />
@@ -38,13 +40,13 @@ function ConnectionSection(props: { settings: Settings }) {
   );
 }
 
-function ProjectsPart(props: { settings: Settings; shortcuts: Shortcuts }) {
+/** `typed` is the key that is not added yet. The screen holds it, so that it is still there after another tab. */
+function ProjectsPart(props: { settings: Settings; shortcuts: Shortcuts; typed: string; onTyped: (text: string) => void }) {
   const s = props.settings;
-  const typed = signal("");
   const add = () => {
-    const key = typed().trim();
+    const key = props.typed.trim();
     if (key === "") return;
-    typed.set("");
+    props.onTyped("");
     if (!s.projects().includes(key)) s.toggleProject(key);
   };
   return (
@@ -68,8 +70,8 @@ function ProjectsPart(props: { settings: Settings; shortcuts: Shortcuts }) {
           <TextField
             testID="settings-add-project"
             label="Add a project by its key"
-            value={typed()}
-            onChange={(text) => typed.set(text)}
+            value={props.typed}
+            onChange={props.onTyped}
             onSubmit={add}
             autoFocus={s.place() === "projects"}
             help="For example APP. Press Return to add it. A project that you remove here leaves with the next full sync."
@@ -154,7 +156,7 @@ function ReviewPart(props: { settings: Settings; shortcuts: Shortcuts }) {
 function PathsSection(props: { settings: Settings }) {
   const s = props.settings;
   return (
-    <Section title="Files" testID="settings-files">
+    <Section title="Files" testID="settings-files" first>
       <Fact testID="settings-config-path" label="Settings file" value={s.view()?.configPath ?? ""} />
       <Fact testID="settings-credentials-path" label="Token file" value={s.view()?.credentialsPath ?? ""} />
       <Fact testID="settings-data-path" label="Saved issues" value={s.view()?.dataPath ?? ""} />
@@ -162,34 +164,77 @@ function PathsSection(props: { settings: Settings }) {
   );
 }
 
+/** The tabs. The arrow keys, Home and End move between them. */
+function TabBar(props: { settings: Settings; shortcuts: Shortcuts }) {
+  const s = props.settings;
+  return (
+    <Tabs testID="settings-tabs" orientation="horizontal" accessibilityLabel="Kinds of settings" class="flex-row gap-1 border-b border-border" indicatorClass="bottom-0 h-[2px] bg-primary">
+      <Each of={TABS} key={(tab) => tab.id}>
+        {(tab) => (
+          <Tab
+            testID={`settings-tab-${tab().id}`}
+            selected={s.tab() === tab().id}
+            disabled={!s.canSwitch()}
+            onPress={() => props.shortcuts.run(tabAction(tab().id))}
+            class="group h-9 rounded-md focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+          >
+            {/* The hover look ends above the line of the selected tab. */}
+            <View class="h-7 justify-center rounded-md px-3 group-hover:bg-accent">
+              <Text class={`text-[13px] font-medium ${s.tab() === tab().id ? "text-foreground" : "text-muted-foreground"}`}>{tab().title}</Text>
+            </View>
+          </Tab>
+        )}
+      </Each>
+    </Tabs>
+  );
+}
+
 /** The main area of the Settings view. `shortcuts` runs an action by its ID, as its key does. */
 export function SettingsMain(props: { settings: Settings; shortcuts: Shortcuts }) {
   const s = props.settings;
+  const typed = signal("");
+  // The live regions are always there. With nothing to say they take no room.
+  const says = () => s.busy() !== null || s.discarding() !== null || s.problem() !== null || s.message() !== null || s.view()?.blocked != null;
   return (
     <Scroll testID="settings-screen" role="region" accessibilityLabel="Settings" class="flex-1 bg-background" contentClass="items-center px-4 py-6">
-      <View class="w-full max-w-xl gap-5">
+      <View class="w-full max-w-xl">
         <View class="gap-1">
           <Text testID="settings-title" role="header" class="text-lg font-semibold leading-6 text-foreground">{s.copy()?.title ?? "Settings"}</Text>
           <Text testID="settings-offline" class="text-xs leading-4 text-muted-foreground">{s.copy()?.offlineNote ?? ""}</Text>
         </View>
-        <Live testID="settings-busy" text={s.busy() === null ? null : (WORDS[s.busy() ?? ""] ?? null)} muted />
-        <DiscardPanel settings={s} shortcuts={props.shortcuts} />
-        <ProblemBox notice={s.problem()} />
-        <Live testID="settings-message" text={s.message()} />
-        <If when={s.view()?.blocked}>{(why) => <Text testID="settings-blocked" class="text-[13px] leading-5 text-foreground">{why()}</Text>}</If>
+        <View class={says() ? "gap-3 pt-5" : ""}>
+          <Live testID="settings-busy" text={s.busy() === null ? null : (WORDS[s.busy() ?? ""] ?? null)} muted />
+          <DiscardPanel settings={s} shortcuts={props.shortcuts} />
+          <ProblemBox notice={s.problem()} />
+          <Live testID="settings-message" text={s.message()} />
+          <If when={s.view()?.blocked}>{(why) => <Text testID="settings-blocked" class="text-[13px] leading-5 text-foreground">{why()}</Text>}</If>
+        </View>
         <If when={s.view() !== null && s.view()?.problem == null}>
-          <View class="gap-5">
-            <ConnectionSection settings={s} />
-            <Section title="What proji reads" testID="settings-scope">
-              <ProjectsPart settings={s} shortcuts={props.shortcuts} />
-              <FieldPart settings={s} />
-              <PeriodPart settings={s} />
-              <ReviewPart settings={s} shortcuts={props.shortcuts} />
-            </Section>
-            <TokenSection settings={s} shortcuts={props.shortcuts} />
-            <RealSection real={s.real} shortcuts={props.shortcuts} />
-            <PathsSection settings={s} />
-            <DisconnectSection settings={s} shortcuts={props.shortcuts} />
+          <View class="gap-5 pt-5">
+            <TabBar settings={s} shortcuts={props.shortcuts} />
+            <If when={s.tab() === "account"}>
+              <View testID="settings-panel-account" class="gap-5">
+                <ConnectionSection settings={s} />
+                <TokenSection settings={s} shortcuts={props.shortcuts} />
+                <DisconnectSection settings={s} shortcuts={props.shortcuts} />
+              </View>
+            </If>
+            <If when={s.tab() === "sync"}>
+              <View testID="settings-panel-sync">
+                <Section title="What proji reads" testID="settings-scope" first>
+                  <ProjectsPart settings={s} shortcuts={props.shortcuts} typed={typed()} onTyped={(text) => typed.set(text)} />
+                  <FieldPart settings={s} />
+                  <PeriodPart settings={s} />
+                  <ReviewPart settings={s} shortcuts={props.shortcuts} />
+                </Section>
+              </View>
+            </If>
+            <If when={s.tab() === "changes"}>
+              <RealSection real={s.real} shortcuts={props.shortcuts} />
+            </If>
+            <If when={s.tab() === "files"}>
+              <PathsSection settings={s} />
+            </If>
           </View>
         </If>
       </View>
