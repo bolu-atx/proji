@@ -12,6 +12,7 @@ import { OPEN_AGAIN } from "../changes/menu-context";
 import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
+import { UNREAD_MS } from "../ui/menu-numbers";
 import type { Sprint } from "./sprint-state";
 
 export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
@@ -65,6 +66,7 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
             label="Columns to move to"
             items={lanes()}
             marks="none"
+            numbered
             autoFocus
             empty="There is no other column to move to."
             onSelect={(id) => {
@@ -83,6 +85,8 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
             label="Changes into this column"
             items={changes()}
             marks="none"
+            numbered
+            numbersAfter={UNREAD_MS}
             autoFocus
             empty={column().text() ?? ""}
             footer={column().list()?.changes.length === 0 ? null : column().text()}

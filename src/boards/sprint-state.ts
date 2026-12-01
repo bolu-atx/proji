@@ -22,6 +22,7 @@ import { createShown } from "../issues/relations-state";
 import { createScrollHooks } from "../issues/scroll-hooks";
 import { afterFrame, createScrollTrack, type ScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
+import { NUMBER_ACTIONS } from "../ui/menu-numbers";
 import { boardMode } from "./board-mode";
 import { createColumnMenu, type ColumnTarget } from "./column-state";
 import type { BoardChoice } from "./board-state";
@@ -350,7 +351,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     byPerson,
     focusList: () => focus.main(),
   });
-  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: [] } : choice.layer()));
+  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : columnOpen() ? { id: "board-menu", allow: NUMBER_ACTIONS } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 

@@ -43,6 +43,8 @@ export interface Action {
   /** The action works only while a layer that allows it is open, never with no layer, and the palette does not list it. It is for
    * a layer's own key (Esc of the change screens). It cannot collide with a pane's key: a layer blocks those. Default: no. */
   readonly layerOnly?: boolean;
+  /** The hint bar leaves the action out: its key shows somewhere else, such as on a menu row. Default: no. */
+  readonly noHint?: boolean;
 }
 
 /** A layer, such as a dialog, that is open above the panes. It blocks every action except the

@@ -190,6 +190,13 @@ sent (paging follows `isLast`, then `total`).
   `columnMoves`, then the person's choice, sent with `changeStatus` and the
   list number. Even a single allowed change needs the choice; a late answer
   never changes another menu.
+- **Number keys (story 7.10).** In Planning's "Move to…" and in both lists of Sprint's "Move to column…", `1` to `9` choose the
+  first nine rows and `0` the tenth. The rows show their numbers. A number does what choosing the row does, with the same checks, so
+  it can change a real site at once, as Return does. It acts only on the list that is on screen (`src/ui/menu-numbers.ts`). Sprint's second
+  list takes numbers only after half a second on screen, so the second tap of a double tap never sends a change that nobody read. A row that
+  cannot be chosen keeps its number, and the key does nothing. Holding a key does not repeat it. The
+  keypad gives the same keys. NSH matches the character that a key types, so on a layout whose number row types other characters
+  (such as AZERTY) only the keypad works. Screen readers do not say the numbers.
 
 ### Not included
 

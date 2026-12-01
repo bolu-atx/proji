@@ -1,4 +1,5 @@
 // The actions of Planning and Sprint in the one action list. NONE OF THESE TESTS HAS BEEN RUN.
+import { menuNumberActions } from "../ui/menu-numbers";
 import { expect, test } from "nsh/test";
 
 import { appActions } from "../app-actions";
@@ -31,7 +32,7 @@ const moves: MoveControls = {
   resultCheck: note("resultCheck"), resultClose: note("resultClose"), resultDismiss: note("resultDismiss"),
 };
 const columns: ColumnControls = { openColumn: note("column"), canColumn: () => true };
-const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...columnActions(columns), ...timelineActions(timeline)];
+const all = () => [...appActions(layout, setup), ...issueActions(issue), ...boardActions(boards), ...moveActions(moves), ...columnActions(columns), ...menuNumberActions(), ...timelineActions(timeline)];
 
 test("the list with Planning and Sprint passes every check: no duplicate IDs, valid keys, no key used twice in one context", () => {
   expect(checkActions(all())).toEqual([]);

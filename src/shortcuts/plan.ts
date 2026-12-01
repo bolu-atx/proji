@@ -87,7 +87,7 @@ export function hints(actions: readonly Action[], context: Context, layer: Layer
   };
   return [...high, ...low].flatMap((action) => {
     const key = action.keys.find((k) => runs(action, k));
-    return key !== undefined && (action.enabled?.() ?? true) ? [{ action, key }] : [];
+    return key !== undefined && action.noHint !== true && (action.enabled?.() ?? true) ? [{ action, key }] : [];
   });
 }
 

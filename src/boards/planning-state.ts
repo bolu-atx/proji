@@ -32,6 +32,7 @@ import { createMoveResults } from "./planning-results";
 
 /** A move inside the rows' own group. */
 export type RankKind = Exclude<PlanningMoveKind, "place">;
+import { NUMBER_ACTIONS } from "../ui/menu-numbers";
 import type { BoardChoice } from "./board-state";
 import type { Hide } from "./choices";
 
@@ -521,7 +522,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     focusList: () => focus.main(),
   });
   const columns = computed(() => fitting(display.shown(), listWidth()));
-  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: [] } : choice.layer()));
+  const layer = computed<Layer | null>(() => display.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : moveMenu() ? { id: "board-menu", allow: NUMBER_ACTIONS } : choice.layer()));
 
   // ---- the details pane ---------------------------------------------------------------------------
 
