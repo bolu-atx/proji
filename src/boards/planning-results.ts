@@ -65,7 +65,6 @@ export function createMoveResults(options: { issues: Issues; board: () => number
   /** A result to dismiss: the banner shows one for this board (also one with no change). */
   const canResultDismiss = (): boolean => moveError() !== null || results().length > 0;
 
-
   const controls = {
     /** Dismisses the thrown-error message of this board. Only this does: no read clears it. */
     dismissMoveError() {

@@ -10,7 +10,7 @@
 // builds it (`itemOf`), so only the rows near the screen cost anything, and a scroll event costs nothing here.
 
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
-import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, MoveAnswer, PlanItem, PlanningMoveKind, PlanningQuery, PlanningRead } from "jira";
+import type { BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, PlanItem, PlanningMoveKind, PlanningQuery, PlanningRead } from "jira";
 
 import { unknownResult } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";

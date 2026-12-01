@@ -151,6 +151,29 @@ fn an_issue_with_an_open_change_to_done_stays() {
 }
 
 #[test]
+fn a_done_issue_with_an_open_change_is_hidden_until_a_sync_says_that_it_is_open() {
+    use crate::overlay::{Overlay, StatusOver};
+    let mut data = board();
+    let mut overlay = Overlay::default();
+    overlay.status.insert(
+        "2".to_owned(),
+        StatusOver {
+            name: Some("To do".to_owned()),
+            category: Some("new".to_owned()),
+            label: "pending",
+        },
+    );
+    data.overlay = Some(overlay);
+    let shows = |data: &ViewData| {
+        let on = plan(data, &hiding());
+        on.read.items.contains(&"sprint:1/2".to_owned())
+    };
+    assert!(!shows(&data));
+    data.raw.issues[1].status_category = Some("new".to_owned());
+    assert!(shows(&data));
+}
+
+#[test]
 fn moves_use_the_rules_for_rows_that_do_not_show() {
     let on = plan(&board(), &hiding());
     let ask = |row: &str, kind| {
