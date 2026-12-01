@@ -189,6 +189,19 @@ fn a_done_issue_that_was_just_reopened_stays_and_the_counts_do_not_change() {
         group.meta_text
     };
     assert_eq!(meta(&on), meta(&plan(&board(), &hiding())));
+    // It is a row like the others, so a move inside the group can go past it, and it can move.
+    let up = |row: &str| {
+        let request = PlanningMoveRequest {
+            prepared: on.read.prepared,
+            revision: on.read.revision,
+            rows: vec![row.to_owned()],
+            kind: PlanningMoveKind::Up,
+            to_place: None,
+        };
+        on.move_request(&request).request.unwrap().before
+    };
+    assert_eq!(up("sprint:1/3").as_deref(), Some("2"));
+    assert_eq!(up("sprint:1/2").as_deref(), Some("1"));
 }
 
 #[test]
