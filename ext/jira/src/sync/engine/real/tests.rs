@@ -14,7 +14,7 @@ use super::super::writes_actions::Target;
 use super::*;
 use crate::api::ApiError;
 use crate::moves_view::IssueMoveRequest;
-use crate::pending::{ChangeKind, CommentChange};
+use crate::pending::{ChangeKind, CommentChange, PendingState};
 use crate::permission::ACTIONS;
 use crate::store::outbox::Extra;
 use crate::sync::open::{SharedEnv, open_with, prepare_with};
@@ -31,7 +31,16 @@ type Saved = Result<Option<Permission>, file::Failure>;
 struct Answers {
     signed_in: Result<String, ApiError>,
     project: Result<Project, ApiError>,
+    board: Result<MoveFacts, ReadFail>,
+    /// The lists after a move, one entry for each look. The last one stays.
+    after: Vec<Vec<PlaceList>>,
+    /// How many lists were read after a move.
+    listed: usize,
+    /// Runs while a list is read, and answers in its place.
+    during_list: Option<DuringList>,
 }
+
+type DuringList = Arc<dyn Fn() -> Result<PlaceList, ReadFail> + Send + Sync>;
 
 struct Fake(Arc<Mutex<Answers>>);
 
@@ -44,6 +53,31 @@ impl RealReads for Fake {
     fn project<'a>(&'a self, _: &'a Client, _: &'a str) -> Reading<'a, Project> {
         let answer = self.0.lock().unwrap().project.clone();
         Box::pin(async move { answer })
+    }
+
+    fn board<'a>(&'a self, _: &'a Client, _: &'a Cancel, _: u64) -> BoardReading<'a, MoveFacts> {
+        let answer = self.0.lock().unwrap().board.clone();
+        Box::pin(async move { answer })
+    }
+
+    /// Each look reads two lists: the new place, then the old one.
+    fn list<'a>(
+        &'a self,
+        _: &'a Client,
+        _: &'a Cancel,
+        _: u64,
+        place: Place,
+    ) -> BoardReading<'a, PlaceList> {
+        let mut answers = self.0.lock().unwrap();
+        let look = (answers.listed / 2).min(answers.after.len().saturating_sub(1));
+        answers.listed += 1;
+        if let Some(during) = answers.during_list.clone() {
+            drop(answers);
+            return Box::pin(async move { during() });
+        }
+        let found = answers.after.get(look).cloned().unwrap_or_default();
+        let list = found.into_iter().find(|list| list.place == place);
+        Box::pin(async move { list.ok_or(ReadFail::Moved) })
     }
 }
 
@@ -101,9 +135,18 @@ fn world(permission: Saved) -> World {
     let answers = Arc::new(Mutex::new(Answers {
         signed_in: Ok(ME.to_owned()),
         project: Ok(app()),
+        board: Err(ReadFail::Stopped),
+        after: Vec::new(),
+        listed: 0,
+        during_list: None,
     }));
     let source = permission.clone();
+    // Each look at the clock is one second later: a read counts only in a later second.
+    let (start, ticks) = (std::time::SystemTime::now(), AtomicUsize::new(0));
     let options = Options {
+        clock: Some(Arc::new(move || {
+            start + std::time::Duration::from_secs(ticks.fetch_add(1, Ordering::SeqCst) as u64)
+        })),
         permission: Some(PermissionSource(Arc::new(move || {
             source.lock().unwrap().clone()
         }))),
@@ -165,16 +208,46 @@ impl World {
     }
 
     fn moved(&self) -> String {
+        self.moves(one_move())
+    }
+
+    fn moves(&self, request: IssueMoveRequest) -> String {
         let engine = self.engine.clone();
-        block_on(engine.move_issues(IssueMoveRequest {
-            board: 7,
-            issues: vec!["101".to_owned()],
-            from_places: vec!["backlog".to_owned()],
-            to_place: "sprint-1".to_owned(),
-            before: None,
-            after: None,
-        }))
-        .title
+        block_on(engine.move_issues(request)).title
+    }
+}
+
+/// Issue 101, from the backlog to sprint 5, on board 7.
+fn one_move() -> IssueMoveRequest {
+    IssueMoveRequest {
+        board: 7,
+        issues: vec!["101".to_owned()],
+        from_places: vec!["backlog".to_owned()],
+        to_place: "sprint-5".to_owned(),
+        before: None,
+        after: None,
+    }
+}
+
+/// What lets that move go.
+fn board() -> MoveFacts {
+    let list = |place, ids: &[&str]| crate::pending::moves::PlaceList {
+        place,
+        issues: ids.iter().map(|id| (*id).to_owned()).collect(),
+    };
+    MoveFacts {
+        projects: [("101".to_owned(), app())].into_iter().collect(),
+        sprints: vec![crate::boards::Sprint {
+            id: 5,
+            name: "Sprint 5".to_owned(),
+            state: crate::boards::SprintState::Active,
+            start: None,
+            end: None,
+            complete: None,
+            origin_board_id: Some(7),
+            goal: None,
+        }],
+        lists: vec![list(Place::Backlog, &["101"]), list(Place::Sprint(5), &[])],
     }
 }
 
@@ -222,7 +295,7 @@ fn with_no_permission_nothing_is_made_asked_or_saved() {
         for answer in every_way(&world) {
             assert!(answer.starts_with(&title), "{answer}");
         }
-        assert_eq!(world.moved(), say::moves_local().title);
+        assert_eq!(world.moved(), title);
         assert_eq!(
             world.prepares.load(Ordering::SeqCst),
             0,
@@ -233,10 +306,212 @@ fn with_no_permission_nothing_is_made_asked_or_saved() {
 }
 
 #[test]
-fn a_move_is_refused_with_every_permission_there_is() {
+fn a_new_order_and_more_than_one_request_are_refused_with_every_permission_there_is() {
+    type Change = fn(&mut IssueMoveRequest);
+    let cases: [(&str, Change); 4] = [
+        ("an order in the same place", |m| {
+            m.to_place = "backlog".to_owned();
+            m.after = Some("102".to_owned());
+        }),
+        ("before another issue", |m| {
+            m.before = Some("102".to_owned())
+        }),
+        ("after another issue", |m| m.after = Some("102".to_owned())),
+        ("more than one group", |m| {
+            m.issues = (101..160).map(|id| id.to_string()).collect();
+            m.from_places = vec!["backlog".to_owned(); 59];
+        }),
+    ];
+    for (what, change) in cases {
+        let world = world(Ok(Some(all())));
+        let mut request = one_move();
+        change(&mut request);
+        assert_eq!(world.moves(request), say::moves_real().title, "{what}");
+        assert_eq!(
+            world.prepares.load(Ordering::SeqCst),
+            0,
+            "{what}: no client"
+        );
+        assert_eq!(world.changes("101"), 0, "{what}");
+    }
+}
+
+#[test]
+fn a_move_needs_its_own_action_and_the_project_of_the_permission() {
+    let mut others = all();
+    others
+        .actions
+        .retain(|one| *one != crate::permission::Action::Move);
+    let without = world(Ok(Some(others)));
+    assert_eq!(without.moved(), refused(Refusal::NotAllowed));
+    assert_eq!(without.changes("101"), 0);
     let world = world(Ok(Some(all())));
-    assert_eq!(world.moved(), say::moves_local().title);
-    assert_eq!(world.prepares.load(Ordering::SeqCst), 0);
+    let mut other = one_move();
+    other.issues = vec!["201".to_owned()];
+    assert_eq!(world.moves(other), refused(Refusal::OtherProject));
+    // The right one gets as far as asking Jira who is signed in.
+    assert_eq!(world.moved(), "Jira could not be checked");
+    assert_eq!(world.changes("101"), 0);
+}
+
+/// Runs the move from its save to its end, as `move_issues` does after its own reads. `between`
+/// changes the world after those.
+fn send_move(world: &World, between: impl FnOnce(&World, &Ready)) -> (String, u32) {
+    world.answers.lock().unwrap().board = Ok(board());
+    block_on(async {
+        let ready = ready_for(world, crate::permission::Action::Move).await;
+        between(world, &ready);
+        let answer = world.engine.send_saved_move(&ready, one_move()).await;
+        assert_eq!(answer.issues[0].kind, AnswerKind::NotSent);
+        (answer.issues[0].title.clone(), answer.requests_sent)
+    })
+}
+
+#[test]
+fn a_permitted_move_is_saved_and_sent_once_to_the_network() {
+    let world = world(Ok(Some(all())));
+    let reached = not_sent_transport(false).title.to_owned();
+    assert_eq!(send_move(&world, |_, _| {}), (reached, 1));
+    assert_eq!(world.changes("101"), 1, "saved before it was sent");
+}
+
+#[test]
+fn right_before_a_move_each_change_in_the_world_refuses_by_itself() {
+    type Between = fn(&World, &Ready);
+    let cases: [(&str, Between, Refusal); 10] = [
+        (
+            "the permission is gone",
+            |w, _| *w.permission.lock().unwrap() = Ok(None),
+            Refusal::NoPermission,
+        ),
+        (
+            "the permission no longer names moves",
+            |w, _| {
+                let mut fewer = all();
+                fewer.actions = vec![crate::permission::Action::Status];
+                *w.permission.lock().unwrap() = Ok(Some(fewer));
+            },
+            Refusal::NotAllowed,
+        ),
+        (
+            "another account is signed in",
+            |w, _| w.answers.lock().unwrap().signed_in = Ok("acc-2".to_owned()),
+            Refusal::OtherAccount,
+        ),
+        (
+            "Jira does not say the project",
+            |w, _| w.answers.lock().unwrap().project = Err(ApiError::Network),
+            Refusal::ProjectUnknown,
+        ),
+        (
+            "a board read failed",
+            |w, _| w.answers.lock().unwrap().board = Err(ReadFail::Moved),
+            Refusal::BoardUnknown,
+        ),
+        (
+            "a board read says that the sign-in is not accepted",
+            |w, _| {
+                w.answers.lock().unwrap().board = Err(ReadFail::Api(ApiError::Unauthorized));
+            },
+            Refusal::Held,
+        ),
+        (
+            "the list names another project",
+            |w, _| {
+                change_board(w, |board| {
+                    let other = Project {
+                        id: "11".to_owned(),
+                        key: "OPS".to_owned(),
+                    };
+                    board.projects.insert("101".to_owned(), other);
+                });
+            },
+            Refusal::OtherProject,
+        ),
+        (
+            "the issue left its place",
+            |w, _| change_board(w, |board| board.lists[0].issues.clear()),
+            Refusal::NotThere,
+        ),
+        (
+            "the change was stopped",
+            |_, ready| ready.mine.cancel(),
+            Refusal::Changed,
+        ),
+        (
+            "the target is closed",
+            |w, _| {
+                change_board(w, |board| {
+                    board.sprints[0].state = crate::boards::SprintState::Closed;
+                });
+            },
+            Refusal::BadTarget,
+        ),
+    ];
+    for (what, between, refusal) in cases {
+        let world = world(Ok(Some(all())));
+        let answer = send_move(&world, between);
+        assert_eq!(answer, (refused(refusal), 0), "{what}");
+        assert_eq!(world.changes("101"), 1, "{what}: it is kept as Not sent");
+    }
+}
+
+/// A move whose request got an answer: its issues are not known yet. Two issues go from the backlog
+/// to sprint 5. `looks` says which of them each look at Jira shows in the sprint.
+fn confirm(looks: &[&[&str]]) -> (Vec<PendingState>, Vec<PendingState>, usize) {
+    let world = world(Ok(Some(all())));
+    let all_ids = ["101", "102"];
+    let list = |place, ids: Vec<&str>| PlaceList {
+        place,
+        issues: ids.into_iter().map(str::to_owned).collect(),
+    };
+    world.answers.lock().unwrap().after = looks
+        .iter()
+        .map(|moved| {
+            let rest = all_ids.into_iter().filter(|id| !moved.contains(id));
+            vec![
+                list(Place::Sprint(5), moved.to_vec()),
+                list(Place::Backlog, rest.collect()),
+            ]
+        })
+        .collect();
+    let engine = world.engine.clone();
+    let (now, saved) = block_on(async {
+        let ready = ready_for(&world, crate::permission::Action::Move).await;
+        let mut request = one_move();
+        request.issues = all_ids.map(str::to_owned).to_vec();
+        request.from_places = vec!["backlog".to_owned(); 2];
+        let change = engine.unclear_move(&ready, request).await;
+        let now = engine.confirm_move(&ready, change).await;
+        let scope = &ready.scope;
+        let loaded = scope.outbox.load(&scope.site, &scope.account).unwrap();
+        (now, loaded.rows[0].change.clone())
+    });
+    let states = |change: &crate::pending::PendingChange| {
+        change.parts().iter().map(|part| part.state).collect()
+    };
+    let listed = world.answers.lock().unwrap().listed;
+    (states(&now), states(&saved), listed)
+}
+
+#[test]
+fn a_move_is_done_only_for_the_issues_that_jira_shows_in_their_new_place() {
+    use PendingState::{Done, Unclear};
+    // Jira's reads are late: the third look shows both, and nothing is read after it.
+    let late = confirm(&[&[], &["101"], &["101", "102"]]);
+    assert_eq!(late, (vec![Done, Done], vec![Done, Done], 6));
+    // One issue never shows there: it stays unclear, also in the file, and the looks end.
+    let part = confirm(&[&["101"]]);
+    assert_eq!(part, (vec![Done, Unclear], vec![Done, Unclear], 10));
+    let none = confirm(&[&[]]);
+    assert_eq!(none, (vec![Unclear; 2], vec![Unclear; 2], 10));
+    // A list cannot be read: nothing is proved, and it does not ask again.
+    let failed = confirm(&[]);
+    assert_eq!(failed, (vec![Unclear; 2], vec![Unclear; 2], 1));
+}
+
+fn change_board(world: &World, change: impl FnOnce(&mut MoveFacts)) {
+    change(world.answers.lock().unwrap().board.as_mut().unwrap());
 }
 
 #[test]
@@ -282,23 +557,29 @@ fn checking_an_unclear_change_needs_no_permission() {
     );
 }
 
+/// What `ready` gives for an action that the permission allows.
+async fn ready_for(world: &World, action: crate::permission::Action) -> Ready {
+    let engine = world.engine.clone();
+    let scope = engine.scope().await.ok().unwrap();
+    let prepared = (engine.prepare)().ok().unwrap();
+    Ready {
+        scope,
+        client: engine.gated(&prepared.client, Mode::Explicit),
+        sender: Sender::Real(Real {
+            action,
+            settings: (engine.settings_source)().ok().unwrap(),
+            permission: all(),
+        }),
+        mine: engine.new_cancel(),
+    }
+}
+
 /// Runs one comment from "ready" to its end, as `post_comment` does after its own reads. `between`
 /// changes the world after the checks of "ready" would have passed.
 fn comment(world: &World, between: impl FnOnce(&World, &Ready)) -> (AnswerKind, String) {
     block_on(async {
         let engine = world.engine.clone();
-        let scope = engine.scope().await.ok().unwrap();
-        let prepared = (engine.prepare)().ok().unwrap();
-        let ready = Ready {
-            scope,
-            client: engine.gated(&prepared.client, Mode::Explicit),
-            sender: Sender::Real(Real {
-                action: crate::permission::Action::Comment,
-                settings: (engine.settings_source)().ok().unwrap(),
-                permission: all(),
-            }),
-            mine: engine.new_cancel(),
-        };
+        let ready = ready_for(world, crate::permission::Action::Comment).await;
         between(world, &ready);
         let kind =
             ChangeKind::Comment(CommentChange::from_text("101", "101", "Hello", None).unwrap());
@@ -447,3 +728,5 @@ fn an_unreadable_permission_right_before_the_request_sends_nothing() {
     let title = say::permission_unreadable().title.to_owned();
     assert_eq!(answer, (AnswerKind::NotSent, title));
 }
+
+mod moves;

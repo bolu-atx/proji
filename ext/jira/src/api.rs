@@ -147,7 +147,15 @@ pub struct Client {
     token: Secret,
     retry: Option<Retry>,
     gate: Option<Gate>,
+    /// Answers in place of a network. Only in unit tests.
+    #[cfg(test)]
+    script: Option<Script>,
 }
+
+/// What a unit test answers to a request that passed every check: its method, path and body.
+#[cfg(test)]
+pub(crate) type Script =
+    std::sync::Arc<dyn Fn(&Method, &str, Option<&str>) -> RawReply + Send + Sync>;
 
 /// Never shows the token.
 impl std::fmt::Debug for Client {
@@ -230,7 +238,16 @@ impl Client {
             token,
             retry: None,
             gate: None,
+            #[cfg(test)]
+            script: None,
         })
+    }
+
+    /// The same client with made-up answers, for a unit test.
+    #[cfg(test)]
+    pub(crate) fn with_script(mut self, script: Script) -> Self {
+        self.script = Some(script);
+        self
     }
 
     /// The same client with a retry policy. Only for requests that read data.
@@ -275,8 +292,8 @@ impl Client {
 
     /// Sends one write request, exactly once. Only the write path (`writes`) may
     /// call this. It refuses every address itself unless it is a local test
-    /// server, or `permit` allows exactly this method and `https` address (story
-    /// 8.6, `sync/engine/real/permit.rs`). The permit is used up. It checks the gate, never
+    /// server, or `permit` allows exactly this method and `https` address, and this
+    /// body if the permit names one (stories 8.6 and 8.9, `sync/engine/real/permit.rs`). The permit is used up. It checks the gate, never
     /// retries, and never follows a redirect (it uses
     /// the [`Policy::none`] client, so a 301, 302, 303, 307 or 308 comes back
     /// as a status instead of a second send). Any received status, including
@@ -295,16 +312,22 @@ impl Client {
         // A test server: the flag AND the address that the request really goes to. A real site:
         // only the permit counts.
         let url = self.endpoint.url(path);
+        // Made once: the text that the permit is checked against is the text that is sent.
+        let body = body.map(Value::to_string);
         let allowed = if self.endpoint.local {
             endpoint::is_loopback(&url)
         } else {
-            permit.is_some_and(|permit| permit.allows(&method, &url))
+            permit.is_some_and(|permit| permit.allows(&method, &url, body.as_deref()))
         };
         if !allowed {
             return Err(OnceFailure::of(ApiError::Held));
         }
         if self.gate.as_ref().is_some_and(|open| !open()) {
             return Err(OnceFailure::of(ApiError::Held));
+        }
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return Ok(script(&method, path, body.as_deref()));
         }
         let mut request = self
             .direct
@@ -314,7 +337,7 @@ impl Client {
         if let Some(body) = body {
             request = request
                 .header(header::CONTENT_TYPE, "application/json")
-                .body(body.to_string());
+                .body(body);
         }
         let mut response = request.send().await.map_err(|error| {
             let is_connect = error.is_connect();
@@ -402,6 +425,17 @@ impl Client {
     ) -> Result<Value, Failed> {
         if self.gate.as_ref().is_some_and(|open| !open()) {
             return Err(Failed::of(ApiError::Held));
+        }
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            let reply = script(method, path, None);
+            return match reply.status {
+                200 => {
+                    serde_json::from_slice(&reply.body).map_err(|_| Failed::of(ApiError::BadReply))
+                }
+                401 => Err(Failed::of(ApiError::Unauthorized)),
+                other => Err(Failed::of(ApiError::Status(other))),
+            };
         }
         let mut request = self
             .http

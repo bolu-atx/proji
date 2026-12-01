@@ -96,8 +96,8 @@ pub struct RealView {
 }
 
 const OFF: &str = "Off. proji changes nothing on this Jira site.";
-const NEVER: &str =
-    "Never allowed: moves between sprints or the backlog, reordering, and every other project.";
+const NEVER: &str = "Never allowed: reordering, moves to closed sprints, and every other project.";
+const MOVE_NOTE: &str = "A move changes the sprint for everyone, and can change the scope of an active sprint. Jira decides where the issues land in the list, and may move their subtasks too.";
 const EMAIL_NOTE: &str = "Jira can send email to watchers for each change.";
 
 fn action_text(action: Action) -> &'static str {
@@ -106,6 +106,7 @@ fn action_text(action: Action) -> &'static str {
         Action::Assignee => "Change the assignee",
         Action::Comment => "Add a comment",
         Action::Labels => "Add and remove labels",
+        Action::Move => "Move issues between sprints and the backlog",
     }
 }
 
@@ -226,6 +227,9 @@ impl Here {
                 .iter()
                 .map(|&action| format!("Allowed: {}", action_text(action))),
         );
+        if permission.actions.contains(&Action::Move) {
+            lines.push(MOVE_NOTE.to_owned());
+        }
         lines.push(NEVER.to_owned());
         lines.push(EMAIL_NOTE.to_owned());
         lines

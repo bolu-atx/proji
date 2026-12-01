@@ -10,7 +10,8 @@
 //! `apply_verdict` (which settles part 0 only).
 //!
 //! - A place move: in the target and not in the old place is done. In the old place and not in the
-//!   target is "not made", only after the 60 seconds. Anything else stays unclear.
+//!   target is "not made", only after the 60 seconds and never on a real site (story 8.9). Anything
+//!   else stays unclear.
 //! - A change of order only: done only if a complete list shows exactly the wanted order next to the
 //!   anchor. Every other result stays unclear, never "not made".
 //! - A place move with an anchor is done by its place. If the list does not prove the order, the
@@ -19,13 +20,15 @@
 use std::sync::Arc;
 
 use super::Engine;
+use super::moves::part_words;
 use super::writes::{Ready, Scope, on_outbox, take_lock};
 use crate::pending::moves::check_unclear;
 use crate::pending::words::{self, Words};
 use crate::pending::{
     ChangeKind, FieldCheck, PendingChange, PendingState, apply_field_check, move_words,
 };
-use crate::store::outbox::{Message, Row, WriteStep};
+use crate::store::name;
+use crate::store::outbox::{Message, Row};
 use crate::writes_view::{AnswerKind, WriteAnswer, say};
 
 /// The outcomes in the row saved under the write lock.
@@ -103,7 +106,12 @@ impl Engine {
         // A board that cannot be named is not refreshed (there is no board to ask about).
         let board: Option<u32> = moved.board.parse().ok();
         let lists = self.read_to_check_move(&ready.client, &row.change).await;
-        let verdicts = check_unclear(&row.change, &lists, started);
+        let mut verdicts = check_unclear(&row.change, &lists, started);
+        // On a real site the old place proves nothing: Jira may have moved the issue, and someone may
+        // have moved it back. "Not made" would ask the person to undo that. They can close the change.
+        if !name::is_test_name(&self.db_name) {
+            verdicts.retain(|verdict| verdict.check == FieldCheck::Done);
+        }
         // At least one issue was proved where it was sent: the board should read again (rule 8).
         // The kind of the answer is not `Done` when other issues were not made.
         let any_done = verdicts
@@ -163,7 +171,8 @@ impl Engine {
         if next != fresh.change {
             let now = self.now_secs();
             let saved = on_outbox(outbox, move |outbox| {
-                outbox.save(WriteStep::Result, &next, message.as_ref(), now, None)
+                let message = message.or_else(|| part_words(&next));
+                outbox.save_checked(&next, message.as_ref(), now)
             })
             .await;
             if saved.is_err() {

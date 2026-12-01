@@ -20,8 +20,6 @@ use jira::token::TokenSource;
 
 use common::{EMAIL, FAKE_TOKEN, block_on};
 
-/// What a real site answers to a move (story 8.6: never), and to a menu with no permission.
-const MOVES_REFUSED: &str = "Moves cannot be sent to Jira";
 const NOT_ALLOWED: &str = "Changes are not allowed on this site";
 const NOT_AVAILABLE: &str = "Changes to Jira are not available yet";
 
@@ -114,8 +112,8 @@ fn a_real_site_name_stops_a_move_before_prepare_the_outbox_or_any_request() {
     let answer = block_on(engine.move_issues(request()));
     assert_eq!(answer.outcome, MoveOutcome::NotSent);
     assert!(answer.unavailable);
-    assert_eq!(answer.title, MOVES_REFUSED);
-    assert!(answer.issues.iter().all(|r| r.title == MOVES_REFUSED));
+    assert_eq!(answer.title, NOT_ALLOWED);
+    assert!(answer.issues.iter().all(|r| r.title == NOT_ALLOWED));
     let columns = block_on(engine.column_moves("10".to_owned(), vec!["10002".to_owned()]));
     assert!(columns.text.unwrap().starts_with(NOT_ALLOWED));
     assert_eq!(

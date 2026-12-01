@@ -1009,15 +1009,16 @@ removes it. Disconnect removes it first.
 4. `Engine::real_permit` then makes a `Permit` for one method and one `https` address. What makes one
    in `real/permit.rs` is visible only to `real.rs` and its modules, so no other code can make one, and only unit tests can answer the two questions for Jira.
    `WriteClient::with_permit` holds it, and `Client::send_once` takes a real address only with a permit for exactly
-   that request. Sending uses it up. The move and rank methods ask for a test server themselves.
+   that request. Sending uses it up. A move's permit also covers the exact text of the body, because its address does not
+   name the issues (see "Moves on a real site"). Ranking and kanban moves ask for a test server themselves.
 5. `Client::post` (reads by POST) sends only the two search paths.
 
 Checking an unclear change only reads. It needs the same site and account, not the permission, so turning the
 permission off never leaves a change that cannot be checked. A local test server ignores the file.
 
 **Left open:** Jira could move an issue to another project between the question and the request. A loopback tunnel in
-`JIRA_API_BASE` counts as a test server, as before. Jira sends its usual notifications for a change. No request to a
-real site has been made. The Rust tests that get a permit are unit tests, and in those no HTTP client resolves any name
+`JIRA_API_BASE` counts as a test server, as before. Jira sends its usual notifications for a change. The app and its tests
+have made no change on a real site that is recorded here. The Rust tests that get a permit are unit tests, and in those no HTTP client resolves any name
 (`api/no_names.rs`), so a network that answers every name changes nothing. The tests in `ext/jira/tests/` cannot make a
 permit or put a permission in place of the file. Like the app, they could get one only through every check, with a
 permission file, a token and Jira's own answers. None of them does. After a change of site or account outside Settings, the file stays and allows nothing. It counts again if the
@@ -1196,8 +1197,7 @@ never bring the old value back. Syncs run one at a time, so a later sync is neve
 
 ### Moving and ranking issues (story 8.4, Rust half)
 
-**Local test server only**, under the same five layers. On a real site a move is refused before anything is
-saved and before any request. The rules are pure functions in
+**With a local test server**, under the same five layers. A real site has more rules, at the end of this section. The rules are pure functions in
 `pending/moves.rs` (`request_kind`, `plan_steps`, `check_before_send`, `check_unclear`, `issue_results`), a
 place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pending/move_words.rs`, the flow is
 `sync/engine/moves.rs`, its reads `moves_read.rs`, its check `moves_check.rs`, and TSX gets
@@ -1209,16 +1209,40 @@ restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
 
 | # | Step | A crash right after leaves |
 | --- | --- | --- |
-| 1 | check the input, then `Engine::ready` (local, the account, no hold) | nothing |
+| 1 | check the input, then `Engine::ready` (a test server or a permission, the account, no hold) | nothing |
 | 2 | take the write lock (`change-<site>.sqlite.lock`, held to the last save) | nothing |
 | 3 | `Outbox::recover`, no other open change for these issues, no hold | rows made final |
 | 4 | fresh reads (account, board, open sprints, one COMPLETE list per place), then `check_before_send` | nothing |
 | 5 | save every issue as `Saved` | `S S S` > `N N N` |
 | 6 | for each group: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: `S S S` > `N N N` for the first group, `D S S` > `D N N` for the second |
 | 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` for the first group; `D G S` > `D U N` for the second |
-| 8 | gate again | same as 7 |
+| 8 | on a real site, every check again and the permit; then gate again | same as 7 |
 | 9 | send ONE request for the group | same as 7 |
 | 10 | save each issue's result, before the next group is marked | `D S S` > `D N N`; for the second group `D D S` > `D D N`; a save that fails leaves the file saying `Sending` (`G S S` > `U N N`, or `D G S` > `D U N` for the second group) |
+
+**Moves on a real site (story 8.9).** They need the action `move` in the permission. It is off by default, and an
+older build reads a file with that word as no permission.
+
+- **What can go out:** at most 50 issues (one request), each to another place, with no order and no rank field.
+  `route_of` refuses the rest before any client is made. The request is `POST /rest/agile/1.0/sprint/{id}/issue` or
+  `POST /rest/agile/1.0/backlog/{board}/issue`.
+- **Right before the request** (`real/place.rs`): fresh, complete lists of the backlog and of every open sprint of the
+  board. Each issue is in the place that the person saw, and only there, and the list names the allowed project for it.
+  The target is the backlog or one of these sprints. Then the account, the project of the first issue, the permission
+  file, the settings, the hold and the stop signal, as for other changes. No request is for each issue. proji does not
+  check which project a board is for or which board made a sprint: Jira decides that.
+- **After the request:** no answer is enough for `Done`. Issues that can have moved are saved as `Unclear`
+  (`to_confirm`). Then `confirm_move` reads the lists of the new and old places, at most 5 times, 2 seconds apart.
+  An issue is `Done` only if it is in the new list and not in the old one, in reads that started in a later second
+  than the request ended. The rest stays unclear, for the normal check. The write lock is held during these reads.
+  No new look starts after the settings change, and a 401 of the old token then pauses nothing.
+- **Never "not made":** neither these reads nor a later check says that a move on a real site was not made. Jira may have
+  moved the issue, and someone may have moved it back. A person can close the change.
+- **The words follow the results** (`Outbox::save_checked`): when every issue is done, the old "not confirmed" words go. When
+  only some are done, the words say if the rest is not known or did not move (`part_words`). This also counts for the check on a test server.
+- **Tests:** in unit tests, `Client::with_script` answers after the permit check. It does not exist in a normal build.
+- **Why** (one issue of a team-managed project, 2026-12-01, #100): Jira answered 204 for the sprint and
+  **200** for the backlog, and its reads showed the first move only at the third look.
 
 A group after one that is not completely `Done` is held (`gate_groups`): it is saved `NotSent` and never sent,
 because its anchor would not be certain. A `Retry-After` sets the shared hold and a 401 pauses (`write_result_

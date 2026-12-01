@@ -12,9 +12,10 @@ built (story 8.4, #34). Their Rust and headless UI
 tests run in the gate, and so do the end-to-end scenarios, which do not cover every screen. The tests use made-up data and
 a mock Jira.
 **Changes to Jira can be sent to a local test server, and to a real site only with a permission that a person turns
-on in Settings (story 8.6). No change on a real site has been approved or made.** Not done: the speed checks (#27 and story 1.2), the release
-checklist (#20) and most checks by a person in a real window. The local Jira launcher has not been run. No results from
-a real Jira site have been recorded. The docs describe the target unless they say that something works today.
+on in Settings (stories 8.6 and 8.9).** On 2026-12-01 the user approved one trial: a script, not the app, moved one SCRUM issue
+to a sprint and back (results on #100). **No other change by an agent is approved.** The user can make changes in the app. Not done: the speed checks (#27 and story 1.2), the release
+checklist (#20) and most checks by a person in a real window. The local Jira launcher has not been run. The only other results
+from a real Jira site are those of reads (GET). The docs describe the target unless they say that something works today.
 
 ## Read first
 

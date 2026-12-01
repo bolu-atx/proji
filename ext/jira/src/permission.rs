@@ -10,8 +10,9 @@
 //! - A request goes to a real site only with a `Permit` for exactly its method and address.
 //!   `Client::send_once` refuses a real address without it. Permits are made in
 //!   `sync/engine/real/permit.rs`, which only `sync/engine/real.rs` can ask for one.
-//! - There is no action for a move between sprints or the backlog, or for ranking: no permit can
-//!   exist for them.
+//! - A move between sprints or the backlog (story 8.9) is one action, for up to 50 issues.
+//!   Its address does not name them, so its permit also covers the exact text of the body.
+//! - There is no action for ranking: no permit can exist for it.
 //! - For a local test server the permission counts for nothing: the rules of `sync/engine/writes.rs`
 //!   stay as they are, and [`allowed_here`] refuses.
 
@@ -35,14 +36,35 @@ pub enum Action {
     Comment,
     /// Add or remove one label.
     Labels,
+    /// Move issues between sprints and the backlog. Never a new order.
+    Move,
+}
+
+/// Where a move puts its issues.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MoveTo {
+    /// A sprint.
+    Sprint(u64),
+    /// The backlog of this board.
+    Backlog(u64),
+}
+
+/// One request, as its permit covers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Request {
+    pub(crate) method: Method,
+    pub(crate) path: String,
+    /// The exact text of the body, if the address does not name the issue.
+    pub(crate) body: Option<String>,
 }
 
 /// Every action, in the order screens show them.
-pub const ACTIONS: [Action; 4] = [
+pub const ACTIONS: [Action; 5] = [
     Action::Status,
     Action::Assignee,
     Action::Comment,
     Action::Labels,
+    Action::Move,
 ];
 
 impl Action {
@@ -53,6 +75,7 @@ impl Action {
             Action::Assignee => "assignee",
             Action::Comment => "comment",
             Action::Labels => "labels",
+            Action::Move => "move",
         }
     }
 
@@ -61,15 +84,40 @@ impl Action {
         ACTIONS.into_iter().find(|action| action.word() == word)
     }
 
-    /// The one request that makes this change to one issue.
-    pub(crate) fn request(self, issue_id: &str) -> (Method, String) {
-        let issue = format!("/rest/api/3/issue/{issue_id}");
-        match self {
-            Action::Status => (Method::POST, format!("{issue}/transitions")),
-            Action::Assignee => (Method::PUT, format!("{issue}/assignee")),
-            Action::Comment => (Method::POST, format!("{issue}/comment")),
-            Action::Labels => (Method::PUT, issue),
+    /// The one request that makes this change to one issue, or that moves all of `issues`. `to` is for
+    /// a move only: a move without it, or another action with it, has no request.
+    pub(crate) fn request(self, issues: &[String], to: Option<MoveTo>) -> Option<Request> {
+        let one = match issues {
+            [one] => format!("/rest/api/3/issue/{one}"),
+            _ => String::new(),
+        };
+        if self != Action::Move && one.is_empty() {
+            return None;
         }
+        let issue = one;
+        let (method, path) = match (self, to) {
+            (Action::Status, None) => (Method::POST, format!("{issue}/transitions")),
+            (Action::Assignee, None) => (Method::PUT, format!("{issue}/assignee")),
+            (Action::Comment, None) => (Method::POST, format!("{issue}/comment")),
+            (Action::Labels, None) => (Method::PUT, issue),
+            (Action::Move, Some(to)) => {
+                let place = match to {
+                    MoveTo::Sprint(sprint) => format!("sprint/{sprint}"),
+                    MoveTo::Backlog(board) => format!("backlog/{board}"),
+                };
+                return Some(Request {
+                    method: Method::POST,
+                    path: format!("/rest/agile/1.0/{place}/issue"),
+                    body: Some(serde_json::json!({"issues": issues}).to_string()),
+                });
+            }
+            _ => return None,
+        };
+        Some(Request {
+            method,
+            path,
+            body: None,
+        })
     }
 }
 
@@ -143,7 +191,13 @@ pub enum Refusal {
     Held,
     /// The settings changed, or proji is stopping.
     Changed,
-    /// The issue ID cannot be part of a request.
+    /// Jira did not give everything that a move needs.
+    BoardUnknown,
+    /// An issue is not in the place that the person saw, or not only there.
+    NotThere,
+    /// The target sprint is not an open sprint of this board.
+    BadTarget,
+    /// The issue ID cannot be part of a request, or there is no such request.
     BadIssue,
 }
 

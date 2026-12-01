@@ -380,11 +380,29 @@ pub mod say {
     }
 
     /// A move or a rank on a real site.
-    pub fn moves_local() -> Words {
+    pub fn moves_real() -> Words {
         Words {
-            title: "Moves cannot be sent to Jira",
-            what_to_do: "proji does not move issues between sprints or the backlog, or reorder them, on a real site. Nothing was sent. Open the issue in Jira.",
-            screen_name: "Moves cannot be sent to Jira",
+            title: "This move cannot be sent to Jira",
+            what_to_do: "On a real site, proji moves at most 50 issues at a time between sprints and the backlog. It never reorders issues there. Nothing was sent. Choose fewer issues, or use Jira.",
+            screen_name: "This move cannot be sent to Jira",
+        }
+    }
+
+    /// Some issues of a move are seen in their new place, and some are not known.
+    pub fn moves_partly_confirmed() -> Words {
+        Words {
+            title: "Not every issue is confirmed",
+            what_to_do: "proji could not see every issue in its new place. Check the change before trying again.",
+            screen_name: "Not every issue is confirmed",
+        }
+    }
+
+    /// Some issues of a move are done, and the others are known not to have moved.
+    pub fn moves_mixed() -> Words {
+        Words {
+            title: "Some issues did not move",
+            what_to_do: "The result of each issue is known. Refresh the board to see where each one is.",
+            screen_name: "Some issues did not move",
         }
     }
 
@@ -429,6 +447,18 @@ pub mod say {
                 "Nothing was sent. Wait until the hold ends, then try again.",
             ),
             Refusal::Changed => words("The settings changed", "Nothing was sent. Try again."),
+            Refusal::BoardUnknown => words(
+                "Jira did not give all of the board",
+                "Nothing was sent. Try again, or move the issue in Jira.",
+            ),
+            Refusal::NotThere => words(
+                "An issue is not where you saw it",
+                "Nothing was sent. Refresh the board, then try again.",
+            ),
+            Refusal::BadTarget => words(
+                "This sprint is not open on this board",
+                "Nothing was sent. Refresh the board, then choose an active or future sprint.",
+            ),
             Refusal::NotReal | Refusal::BadIssue => words(
                 "This change cannot be sent",
                 "Nothing was sent. Open the issue in Jira.",

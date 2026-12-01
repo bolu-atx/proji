@@ -1,4 +1,4 @@
-import { cleanup, Text, View } from "nsh";
+import { cleanup, effect, Text, View } from "nsh";
 import { Command, type CommandRef } from "nsh/base";
 
 import { Icon } from "./icon";
@@ -48,6 +48,8 @@ export function ChoiceList(props: {
   /** How long the list is on screen before a row can be chosen in any way, in milliseconds (`UNREAD_MS` for a list that sends after another
    * list). NSH does not say if Return or a press chose. Default: 0. */
   chooseAfter?: number;
+  /** What must be read before a choice, if it is not the rows. When it changes, `chooseAfter` starts again. */
+  chooseAfterFor?: string | null;
   ref?: (ref: CommandRef) => void;
 }) {
   // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
@@ -65,8 +67,14 @@ export function ChoiceList(props: {
     if (props.autoFocus === true && props.searchable !== true) pending = requestAnimationFrame(() => command.focus());
   };
   let waiting = props.chooseAfter !== undefined;
-  const timer = waiting ? setTimeout(() => (waiting = false), props.chooseAfter) : undefined;
-  cleanup(() => clearTimeout(timer));
+  effect(() => {
+    void props.chooseAfterFor;
+    const wait = props.chooseAfter;
+    waiting = wait !== undefined;
+    if (wait === undefined) return;
+    const timer = setTimeout(() => (waiting = false), wait);
+    return () => clearTimeout(timer);
+  });
   const choose = (id: string) => {
     if (!waiting) props.onSelect(id);
   };

@@ -2,9 +2,13 @@
 //! one request only. In unit tests no client resolves a name (`api/no_names.rs`), and the sites
 //! here are names: nothing can leave this Mac.
 
+use super::super::place::MoveFacts;
 use super::*;
 use crate::api::{ApiError, Client, Timeouts};
+use crate::boards::{Sprint, SprintState};
 use crate::endpoint::Endpoint;
+use crate::pending::Place;
+use crate::pending::moves::PlaceList;
 use crate::permission::{ACTIONS, Action};
 use crate::secret::Secret;
 use crate::store::name;
@@ -45,9 +49,60 @@ struct World {
     jira: Option<Project>,
     held: bool,
     unchanged: bool,
+    /// From, to and what Jira said, for a move on board 7.
+    moved: Option<(Vec<Place>, Place, Option<MoveFacts>)>,
+}
+
+fn sprint(id: u64) -> Sprint {
+    Sprint {
+        id,
+        name: format!("Sprint {id}"),
+        state: SprintState::Future,
+        start: None,
+        end: None,
+        complete: None,
+        origin_board_id: Some(7),
+        goal: None,
+    }
+}
+
+fn list(place: Place, ids: &[&str]) -> PlaceList {
+    PlaceList {
+        place,
+        issues: ids.iter().map(|id| (*id).to_owned()).collect(),
+    }
+}
+
+/// Board 7 of the project, with sprints 5 and 6. Issue 101 is in the backlog.
+fn facts() -> MoveFacts {
+    MoveFacts {
+        projects: ["100", "101", "102"]
+            .into_iter()
+            .map(|id| (id.to_owned(), project("10", "APP")))
+            .collect(),
+        sprints: vec![sprint(5), sprint(6)],
+        lists: vec![
+            list(Place::Backlog, &["100", "101"]),
+            list(Place::Sprint(5), &["102"]),
+            list(Place::Sprint(6), &[]),
+        ],
+    }
 }
 
 impl World {
+    /// A move of issue 101 from the backlog to sprint 5.
+    fn moving() -> Self {
+        World {
+            action: Action::Move,
+            moved: Some((vec![Place::Backlog], Place::Sprint(5), Some(facts()))),
+            ..World::right()
+        }
+    }
+
+    fn facts(&mut self) -> &mut MoveFacts {
+        self.moved.as_mut().unwrap().2.as_mut().unwrap()
+    }
+
     fn right() -> Self {
         World {
             permission: Some(permission()),
@@ -60,10 +115,16 @@ impl World {
             jira: Some(project("10", "APP")),
             held: false,
             unchanged: true,
+            moved: None,
         }
     }
 
     fn grant(&self, issue: &str) -> Result<Permit, Refusal> {
+        self.grant_all(&[issue])
+    }
+
+    fn grant_all(&self, issues: &[&str]) -> Result<Permit, Refusal> {
+        let issues: Vec<String> = issues.iter().map(|id| (*id).to_owned()).collect();
         let here = Here {
             endpoint: &self.endpoint,
             db_name: &self.db_name,
@@ -76,8 +137,14 @@ impl World {
             jira_project: self.jira.as_ref(),
             held: self.held,
             unchanged: self.unchanged,
+            moved: self.moved.as_ref().map(|(from, to, facts)| MoveNow {
+                board: 7,
+                from,
+                to: *to,
+                facts: facts.as_ref(),
+            }),
         };
-        grant(self.permission.as_ref(), &here, &now, issue)
+        grant(self.permission.as_ref(), &here, &now, &issues)
     }
 }
 
@@ -105,10 +172,10 @@ fn everything_right_gives_a_permit_for_exactly_one_request_of_each_action() {
         world.action = action;
         let permit = world.grant("101").unwrap();
         let address = format!("{SITE}{path}");
-        assert!(permit.allows(&method, &address), "{action:?}");
+        assert!(permit.allows(&method, &address, None), "{action:?}");
         for other in [Method::GET, Method::POST, Method::PUT, Method::DELETE] {
             if other != method {
-                assert!(!permit.allows(&other, &address), "{action:?} {other}");
+                assert!(!permit.allows(&other, &address, None), "{action:?} {other}");
             }
         }
         for wrong in [
@@ -119,9 +186,87 @@ fn everything_right_gives_a_permit_for_exactly_one_request_of_each_action() {
             format!("https://other.invalid{path}"),
             format!("http://proji-test.invalid{path}"),
         ] {
-            assert!(!permit.allows(&method, &wrong), "{action:?} {wrong}");
+            assert!(!permit.allows(&method, &wrong, None), "{action:?} {wrong}");
         }
     }
+}
+
+/// A permit for a request whose address does not name the issue (story 8.9).
+fn with_body(body: &serde_json::Value) -> Permit {
+    Permit {
+        method: Method::POST,
+        address: format!("{SITE}/rest/agile/1.0/sprint/5/issue"),
+        body: Some(body.to_string()),
+    }
+}
+
+/// Bodies that a permit to move only issue 101 must never allow.
+fn other_bodies() -> Vec<Option<serde_json::Value>> {
+    use serde_json::json;
+    vec![
+        None,
+        Some(json!({})),
+        Some(json!({"issues": []})),
+        Some(json!({"issues": ["102"]})),
+        Some(json!({"issues": ["101", "102"]})),
+        Some(json!({"issues": ["101", "101"]})),
+        Some(json!({"issues": [101]})),
+        Some(json!({"issues": ["101"], "rankBeforeIssue": "102"})),
+        Some(json!({"issues": ["101"], "rankAfterIssue": "102"})),
+        Some(json!({"issues": ["101"], "rankCustomFieldId": 10019})),
+    ]
+}
+
+#[test]
+fn a_permit_with_a_body_allows_only_exactly_that_text() {
+    let body = serde_json::json!({"issues": ["101"]});
+    let permit = with_body(&body);
+    let address = format!("{SITE}/rest/agile/1.0/sprint/5/issue");
+    let text = body.to_string();
+    assert!(permit.allows(&Method::POST, &address, Some(&text)));
+    for other in other_bodies() {
+        let other = other.map(|value| value.to_string());
+        assert!(
+            !permit.allows(&Method::POST, &address, other.as_deref()),
+            "{other:?}"
+        );
+    }
+    // The same JSON with other text is another body.
+    assert!(!permit.allows(&Method::POST, &address, Some("{\"issues\": [\"101\"]}")));
+    // The right body does not make up for another address or method.
+    let other_sprint = format!("{SITE}/rest/agile/1.0/sprint/6/issue");
+    assert!(!permit.allows(&Method::POST, &other_sprint, Some(&text)));
+    assert!(!permit.allows(&Method::PUT, &address, Some(&text)));
+}
+
+#[test]
+fn send_once_compares_the_body_that_it_sends() {
+    let path = "/rest/agile/1.0/sprint/5/issue";
+    let right = serde_json::json!({"issues": ["101"]});
+    let client = Client::new(
+        endpoint(SITE, None),
+        "tester@example.com".to_owned(),
+        Secret::new("test-token".to_owned()),
+        Timeouts::default(),
+    )
+    .unwrap();
+    let send = |body: Option<&serde_json::Value>| {
+        let permit = Some(with_body(&right));
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(client.send_once(Method::POST, path, body, permit))
+            .unwrap_err()
+    };
+    for other in other_bodies() {
+        let failed = send(other.as_ref());
+        assert_eq!(failed.error, ApiError::Held, "{other:?}");
+        assert!(!failed.is_connect, "{other:?}");
+    }
+    // The right body goes as far as the network, which no unit test has.
+    let failed = send(Some(&right));
+    assert!(failed.is_connect, "{:?}", failed.error);
 }
 
 #[test]
@@ -364,3 +509,5 @@ fn a_permitted_write_client_sends_its_one_change_once_and_never_a_move() {
     assert_eq!(assigned.outcome, WriteOutcome::NotSent);
     assert_eq!(held.outcome, WriteOutcome::NotSent);
 }
+
+mod moves;

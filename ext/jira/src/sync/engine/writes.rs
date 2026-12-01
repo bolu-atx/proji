@@ -291,14 +291,11 @@ impl Engine {
             return Err(Box::new(no(say::gate_closed())));
         }
         let test = name::is_test_name(&self.db_name);
-        // A real site, before anything: a move never, and a change only with a permission. A check
-        // of an unclear change only reads.
+        // A real site, before anything: only with a permission. `move_issues` has already refused each
+        // move that no permission can allow. A check of an unclear change only reads.
         // It is read once here, so that a difference from the one kept for the screens is not lost.
         let mut found = None;
         if !test && need != Need::Check {
-            if need == Need::Move {
-                return Err(Box::new(not_here(say::moves_local())));
-            }
             match self.permission().await {
                 Ok(read) if read.permission.is_some() => found = Some(read),
                 Ok(_) => {
@@ -343,7 +340,8 @@ impl Engine {
         // What is allowed on a real site is checked with the saved data, before any request.
         let action = match need {
             Need::Read(action) | Need::Write(action) => Some(action),
-            Need::Check | Need::Move => None,
+            Need::Move => Some(Action::Move),
+            Need::Check => None,
         };
         if let (Some(found), Some(action)) = (&found, action) {
             let checked = self
@@ -404,8 +402,13 @@ impl Engine {
 
     /// What a failed read does to the shared state: a 401 pauses, a 429 sets the hold.
     pub(super) fn read_failed_effects(&self, error: ApiError) {
+        self.read_failed_at(error, self.generation());
+    }
+
+    /// The same for a read that began under the settings generation `generation` (`fail_at`).
+    pub(super) fn read_failed_at(&self, error: ApiError, generation: u64) {
         if matches!(error, ApiError::Unauthorized | ApiError::RateLimited { .. }) {
-            self.fail(&SyncError::Api(error, Where::Account));
+            self.fail_at(&SyncError::Api(error, Where::Account), generation);
             self.wake_status();
             let _ = self.poke.send(());
         }
@@ -584,7 +587,14 @@ impl Engine {
             Sender::Test(writer) => writer.clone(),
             Sender::Real(real) => {
                 let permit = self
-                    .real_permit(&ready.client, &scope.account, &issue_id, real, &ready.mine)
+                    .real_permit(
+                        &ready.client,
+                        &scope.account,
+                        std::slice::from_ref(&issue_id),
+                        real,
+                        None,
+                        &ready.mine,
+                    )
                     .await;
                 let writer = permit.and_then(|permit| {
                     WriteClient::with_permit(&ready.client, permit)
