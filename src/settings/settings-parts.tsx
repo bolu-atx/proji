@@ -4,10 +4,10 @@ import type { JSX } from "nsh/types";
 import { Icon } from "../ui/icon";
 import type { Notice } from "./settings-state";
 
-/** A heading for one part of the view. A heading for screen readers. */
-export function Section(props: { title: string; testID: string; children?: JSX.Element }) {
+/** A heading for one part of a tab. A heading for screen readers. The `first` part of a tab has no line above it: the tabs have one. */
+export function Section(props: { title: string; testID: string; first?: boolean; children?: JSX.Element }) {
   return (
-    <View testID={props.testID} role="group" accessibilityLabel={props.title} class="gap-3 border-t border-border pt-4">
+    <View testID={props.testID} role="group" accessibilityLabel={props.title} class={props.first ? "gap-3" : "gap-3 border-t border-border pt-4"}>
       <Text role="header" class="text-[13px] font-medium leading-5 text-foreground">{props.title}</Text>
       {props.children}
     </View>

@@ -24,6 +24,17 @@ async function launch(params: Record<string, unknown> = {}, options: { width?: n
   return app;
 }
 
+/** Opens a tab. Account is the first one. */
+async function tab(app: App, id: "account" | "sync" | "changes" | "files") {
+  await app.press(`id:settings-tab-${id}`);
+  await app.waitUntil(() => app.accessibility(`id:settings-tab-${id}`)?.selected === true);
+}
+async function launchSync(params: Record<string, unknown> = {}, options: { width?: number; height?: number } = {}) {
+  const app = await launch(params, options);
+  await tab(app, "sync");
+  return app;
+}
+
 const has = (app: App, part: string) => app.texts().some((text) => text.includes(part));
 /** What the stand-in was asked: only the record's own text, because the page has words such as "disconnect" too. */
 async function record(app: App): Promise<string> {
@@ -47,11 +58,13 @@ test("it draws the connection, the settings, the token source and the paths, and
   expect(app.texts()).toContain("https://acme.atlassian.net");
   expect(app.texts()).toContain("ada@example.com");
   expect(app.texts()).toContain("Ada Lovelace");
+  expect(has(app, "The file credentials.json, as plain text")).toBe(true);
+  expect(has(app, "cannot be changed here")).toBe(true);
+  await tab(app, "sync");
   expect(app.texts()).toContain("APP, OPS");
   expect(app.value("id:settings-days")).toBe("90");
-  expect(has(app, "The file credentials.json, as plain text")).toBe(true);
+  await tab(app, "files");
   expect(has(app, "/config.toml")).toBe(true);
-  expect(has(app, "cannot be changed here")).toBe(true);
   expect(has(app, "makes no request until you press a check")).toBe(true);
   expect(app.accessibility("id:settings-title")?.role).toBe("header");
   const calls = await record(app);
@@ -62,12 +75,14 @@ test("it draws the connection, the settings, the token source and the paths, and
 test("a test run, a broken file and an environment token each say why nothing can be changed", async () => {
   const test_ = await launch({ view: "test" });
   expect(has(test_, "This is a test")).toBe(true);
-  expect(test_.enabled("id:settings-check")).toBe(false);
-  expect(test_.enabled("id:settings-save")).toBe(false);
   expect(test_.shows("id:settings-token")).toBe(false);
   expect(test_.enabled("id:settings-disconnect")).toBe(false);
+  await tab(test_, "sync");
+  expect(test_.enabled("id:settings-check")).toBe(false);
+  expect(test_.enabled("id:settings-save")).toBe(false);
   const broken = await launch({ view: "broken" });
   expect(has(broken, "The config file is not valid")).toBe(true);
+  expect(broken.shows("id:settings-tabs")).toBe(false);
   expect(broken.shows("id:settings-days")).toBe(false);
   const env = await launch({ view: "env" });
   expect(has(env, "JIRA_API_TOKEN")).toBe(true);
@@ -78,7 +93,7 @@ test("a test run, a broken file and an environment token each say why nothing ca
 });
 
 test("Check shows what will change, Save writes it once, and a double press of the key saves once", async () => {
-  const app = await launch();
+  const app = await launchSync();
   expect(app.enabled("id:settings-save")).toBe(false);
   await checked(app);
   expect(has(app, "Closed issues are kept for 30 days")).toBe(true);
@@ -94,7 +109,7 @@ test("Check shows what will change, Save writes it once, and a double press of t
 });
 
 test("a failed check shows Rust's problem and leaves Save disabled", async () => {
-  const app = await launch({ review: "fail" });
+  const app = await launchSync({ review: "fail" });
   await app.clear("id:settings-days");
   await app.type("id:settings-days", "30");
   await app.press("id:settings-check");
@@ -105,7 +120,7 @@ test("a failed check shows Rust's problem and leaves Save disabled", async () =>
 });
 
 test("a check that finds nothing changed offers no save", async () => {
-  const app = await launch({ review: "same" });
+  const app = await launchSync({ review: "same" });
   await app.press("id:settings-check");
   await app.waitFor("id:settings-review");
   expect(has(app, "Nothing changed.")).toBe(true);
@@ -113,7 +128,7 @@ test("a check that finds nothing changed offers no save", async () => {
 });
 
 test("a failed save shows the problem and the working settings stay on screen", async () => {
-  const app = await launch({ save: "fail" });
+  const app = await launchSync({ save: "fail" });
   await checked(app);
   await app.press("id:settings-save");
   await app.waitFor("id:settings-problem");
@@ -122,7 +137,7 @@ test("a failed save shows the problem and the working settings stay on screen", 
 });
 
 test("an answer that comes after a new edit is dropped", async () => {
-  const app = await launch({ review: "slow", ms: 600 });
+  const app = await launchSync({ review: "slow", ms: 600 });
   await app.clear("id:settings-days");
   await app.type("id:settings-days", "30");
   await app.press("id:settings-check");
@@ -133,7 +148,7 @@ test("an answer that comes after a new edit is dropped", async () => {
 });
 
 test("Load asks Jira only when pressed, and the project and field rows show the ID", async () => {
-  const app = await launch();
+  const app = await launchSync();
   await app.press("id:settings-load");
   await app.waitFor("id:settings-project-list");
   expect(app.texts()).toContain("Operations (OPS)");
@@ -144,14 +159,14 @@ test("Load asks Jira only when pressed, and the project and field rows show the 
   await app.press("id:settings-field-customfield_10016");
   expect(app.texts()).toContain("customfield_10016");
   expect(app.enabled("id:settings-save")).toBe(false); // an edit makes a check out of date
-  const failed = await launch({ choices: "fail" });
+  const failed = await launchSync({ choices: "fail" });
   await failed.press("id:settings-load");
   await failed.waitFor("id:settings-problem");
   expect(has(failed, "Jira cannot be reached")).toBe(true);
 });
 
 test("the usual periods fill the field, and a project key can be added and removed", async () => {
-  const app = await launch();
+  const app = await launchSync();
   await app.press("id:settings-days-180");
   expect(app.value("id:settings-days")).toBe("180");
   await app.type("id:settings-add-project", "web");
@@ -160,7 +175,7 @@ test("the usual periods fill the field, and a project key can be added and remov
 });
 
 test("typing in a field never runs an action", async () => {
-  const app = await launch();
+  const app = await launchSync();
   await app.type("id:settings-days", "s,k,j,g,i");
   const calls = await record(app);
   for (const request of ["checkSettings", "saveSettings", "disconnect", "loadSettingsChoices"]) expect(calls).not.toContain(request);
@@ -171,7 +186,7 @@ test("Esc leaves at once when nothing changed, and asks first when something did
   const app = await launch();
   await app.keyboard.press("escape");
   await app.waitUntil(() => app.texts().includes("left"));
-  const edited = await launch();
+  const edited = await launchSync();
   await edited.press("id:settings-days-30");
   await edited.keyboard.press("escape");
   await edited.waitFor("id:settings-discard-panel");
@@ -331,20 +346,20 @@ test("a Disconnect that stops part way says what was removed and what is left", 
 });
 
 test("the busy word is a live region and the problem is an alert", async () => {
-  const app = await launch({ review: "slow", ms: 500 });
+  const app = await launchSync({ review: "slow", ms: 500 });
   await app.press("id:settings-check");
   await app.waitUntil(() => has(app, "Checking the settings with Jira"));
   expect(app.accessibility("id:settings-busy")?.role).toBeDefined();
   expect(app.enabled("id:settings-check")).toBe(false); // a second press does nothing
   await app.wait(700);
-  const failing = await launch({ review: "fail" });
+  const failing = await launchSync({ review: "fail" });
   await failing.press("id:settings-check");
   await failing.waitFor("id:settings-problem");
   expect(failing.accessibility("id:settings-problem")?.role).toBe("alert");
 });
 
 test("a narrow window keeps every control reachable and draws in dark mode too", async () => {
-  const narrow = await launch({}, { width: 760, height: 600 });
+  const narrow = await launchSync({}, { width: 760, height: 600 });
   expect(narrow.shows("id:settings-days")).toBe(true);
   const dark = await open("./test-app.tsx", { platform: "macos", width: 900, height: 700, colorScheme: "dark", clock: {}, host: { params: {} } });
   await dark.waitFor("id:settings-title");

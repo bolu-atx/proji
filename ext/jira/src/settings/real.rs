@@ -81,6 +81,10 @@ pub struct RealView {
     pub text: String,
     /// What is allowed now, line by line. Empty when nothing is.
     pub lines: Vec<String>,
+    /// The ID of the project that can change now, if it is one of `projects`. Only for the form to start with.
+    pub allowed_project: Option<String>,
+    /// The words of the actions that are allowed now. Only for the form to start with.
+    pub allowed_actions: Vec<String>,
     /// The synced projects.
     pub projects: Vec<RealProject>,
     /// Every action.
@@ -298,6 +302,8 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
                 on: false,
                 text: why,
                 lines: Vec::new(),
+                allowed_project: None,
+                allowed_actions: Vec::new(),
                 projects: Vec::new(),
                 actions,
                 review: None,
@@ -309,6 +315,8 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
         .config_folder()
         .ok()
         .map(|folder| file::read(&folder.path));
+    let mut allowed_project = None;
+    let mut allowed_actions = Vec::new();
     let (on, text, lines) = match saved {
         Some(Ok(Some(permission)))
             if permission.site == here.site && permission.account_id == here.account_id =>
@@ -318,6 +326,16 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
                 .iter()
                 .find(|(project, _)| *project == permission.project)
                 .map_or_else(|| permission.project.key.clone(), Here::project_text);
+            allowed_project = here
+                .projects
+                .iter()
+                .any(|(project, _)| *project == permission.project)
+                .then(|| permission.project.id.clone());
+            allowed_actions = permission
+                .actions
+                .iter()
+                .map(|action| action.word().to_owned())
+                .collect();
             let text = format!("On for project {}.", permission.project.key);
             (true, text, here.lines(&permission, project))
         }
@@ -338,6 +356,8 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
         on,
         text,
         lines,
+        allowed_project,
+        allowed_actions,
         projects: here
             .projects
             .iter()

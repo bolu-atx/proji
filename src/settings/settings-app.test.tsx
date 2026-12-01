@@ -52,6 +52,8 @@ test("Cmd+, and a click open Settings, which starts no sync and no check, and th
 test("leaving Settings with an unsaved change asks first, from the rail and from a key", async () => {
   const { app } = await launch();
   await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-tab-sync");
+  await app.press("id:settings-tab-sync");
   await app.waitFor("id:settings-days");
   await app.press("id:settings-days-30");
   await app.press("id:rail:issues");
@@ -62,6 +64,8 @@ test("leaving Settings with an unsaved change asks first, from the rail and from
   expect(app.shows("id:settings-screen")).toBe(false);
   // The change is gone: Settings opens again with what is saved.
   await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-tab-sync");
+  await app.press("id:settings-tab-sync");
   await app.waitFor("id:settings-days");
   expect(app.value("id:settings-days")).toBe("90");
 });

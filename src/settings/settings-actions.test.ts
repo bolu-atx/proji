@@ -8,9 +8,12 @@ import { settingsActions, SETTINGS_CLOSED_ID, SETTINGS_OPEN_ID } from "./setting
 import type { Settings } from "./settings-state";
 
 const calls: string[] = [];
-const on = { open: true, edit: true, save: true, checkToken: true, saveToken: true, confirm: true, discarding: true, plan: false, real: true };
+const on = { open: true, edit: true, save: true, checkToken: true, saveToken: true, confirm: true, discarding: true, plan: false, real: true, tab: "changes" };
 const fake = {
   open: () => on.open,
+  tab: () => on.tab,
+  canSwitch: () => true,
+  go: () => {},
   busy: () => null,
   plan: () => (on.plan ? {} : null),
   discarding: () => (on.discarding ? () => {} : null),
@@ -33,6 +36,11 @@ const fake = {
     canReview: () => on.real,
     canAllow: () => on.real,
     canOff: () => on.real,
+    canEdit: () => on.real,
+    editing: () => on.real,
+    busy: () => false,
+    edit: () => calls.push("realEdit"),
+    cancel: () => calls.push("realCancel"),
     review: () => calls.push("realReview"),
     allow: () => calls.push("realAllow"),
     off: () => calls.push("realOff"),
@@ -82,6 +90,8 @@ test("each action runs its call, and is disabled when its state says so", () => 
     ["settings.saveToken", "saveToken"],
     ["settings.disconnect", "showPlan"],
     ["settings.discard", "discard"],
+    ["settings.realEdit", "realEdit"],
+    ["settings.realCancel", "realCancel"],
     ["settings.realReview", "realReview"],
     ["settings.realAllow", "realAllow"],
     ["settings.realOff", "realOff"],
@@ -91,11 +101,16 @@ test("each action runs its call, and is disabled when its state says so", () => 
     find(id).run();
     expect(calls).toEqual([call]);
   }
+  // A yes is only for what shows: on another tab there is none.
+  on.tab = "sync";
+  for (const id of ["settings.realReview", "settings.realAllow"]) expect(find(id).enabled?.()).toBe(false);
+  expect(find("settings.realOff").enabled?.()).toBe(true);
+  on.tab = "changes";
   on.save = false;
   on.confirm = false;
   on.discarding = false;
   on.real = false;
-  for (const id of ["settings.realReview", "settings.realAllow", "settings.realOff"]) expect(find(id).enabled?.()).toBe(false);
+  for (const id of ["settings.realEdit", "settings.realCancel", "settings.realReview", "settings.realAllow", "settings.realOff"]) expect(find(id).enabled?.()).toBe(false);
   expect(find("settings.save").enabled?.()).toBe(false);
   expect(find("settings.confirmDisconnect").enabled?.()).toBe(false);
   expect(find("settings.discard").enabled?.()).toBe(false);

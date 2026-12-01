@@ -17,6 +17,8 @@ const inAll = () => openList({ storage: { "issues.view": "all", "issues.layout.a
 /** Opens Settings and changes the period, so that leaving would lose something. */
 async function unsaved(app: ListApp) {
   await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-tab-sync");
+  await app.press("id:settings-tab-sync");
   await app.waitFor("id:settings-days");
   await app.press("id:settings-days-30");
 }
