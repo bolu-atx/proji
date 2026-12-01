@@ -70,6 +70,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       disconnectPlan: () => session.disconnectPlan(),
       disconnect: (shown) => session.disconnect(shown),
       onChanges: (listener) => session.onChanges(listener),
+      requestUse: () => session.requestUse(),
       changesAvailable: () => session.changesAvailable(),
       readChanges: (issueId) => session.readChanges(issueId),
       allowedStatusChanges: (issueId) => session.allowedStatusChanges(issueId),

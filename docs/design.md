@@ -46,6 +46,7 @@ The app follows the system's light or dark setting.
 | Main action | `primary` |
 | Status icons | `status-todo`, `status-progress`, `status-done` |
 | Messages | `warning`, `success`, `destructive` |
+| The request light | `success`, `caution`, `destructive`. `caution` is yellow, and only the middle lamp uses it (`warning` is too much like red in the light theme). On 2026-12-01 all three had at least 3:1 with `sidebar` and `sidebar-accent` in both themes |
 | A person's circle | `avatar-1` to `avatar-6`, with `primary-foreground` initials. The same in both themes |
 
 - Do not put hex colors or Tailwind palette colors, such as `bg-zinc-900`, in

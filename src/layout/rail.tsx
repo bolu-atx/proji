@@ -1,8 +1,10 @@
 import { View } from "nsh";
+import type { RequestUse } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import type { IconName } from "../ui/icon";
 import { RailItem } from "../ui/rail-item";
+import { RequestLight } from "../usage/request-light";
 import { RAIL_WIDTH } from "./sizes";
 
 /** A view that works, for the rail. Its `actionId` is the action that switches to it (`Cmd+1` to
@@ -20,6 +22,8 @@ export function Rail(props: {
   views: readonly RailView[];
   /** Views at the bottom of the rail (Settings). */
   footer?: readonly RailView[];
+  /** The request light, below everything (story 6.5). */
+  requestUse?: () => RequestUse | null;
   current: () => string | null;
   shortcuts: Shortcuts;
   onFocusIn: () => void;
@@ -59,6 +63,7 @@ export function Rail(props: {
             />
           )}
         </Each>
+        <If when={props.requestUse?.()}>{(use) => <RequestLight use={use()} />}</If>
       </View>
     </View>
   );

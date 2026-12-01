@@ -436,6 +436,12 @@ impl Session {
         })
     }
 
+    /// How many requests proji made, and how near Jira's rate limit is (story 6.5). From memory, at once.
+    /// It sends nothing.
+    pub fn request_use(&self) -> crate::usage::RequestUse {
+        crate::usage::shared().read()
+    }
+
     /// Whether changes to Jira can be made here (a test server, or a permitted real site). Read only: it sends
     /// nothing and decides nothing about sending, because the checks in the write engine stay as they are.
     pub fn changes_available(&self) -> ChangesAvailable {
@@ -447,12 +453,7 @@ impl Session {
         this: Instance<Self>,
         issue_id: String,
     ) -> Result<ChangesRead, String> {
-        let closed = Self::closed_changes(&issue_id);
-        Self::with_engine(this, closed, move |e| async move {
-            e.read_changes((!issue_id.is_empty()).then_some(issue_id))
-                .await
-        })
-        .await
+        Self::read_changes_now(this, issue_id).await
     }
 
     /// Reads the status changes that Jira allows now. See `writes.rs` for where changes can go.
@@ -474,14 +475,10 @@ impl Session {
         list: u32,
         change_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(issue_id.clone());
-        Self::with_engine(this, closed, move |e| async move {
-            e.change_status(issue_id, list, change_id).await
-        })
-        .await
+        Self::change_status_now(this, issue_id, list, change_id).await
     }
 
-    /// Moves or ranks issues on a board, for a local test server only (story 8.4). One answer with a
+    /// Moves or ranks issues on a board (stories 8.4 and 8.9, `sync/engine/moves.rs`). One answer with a
     /// result for each issue. Nothing is sent again by itself: ask `checkChange` for an unclear move.
     pub async fn move_issues(
         this: Instance<Self>,

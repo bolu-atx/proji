@@ -5,7 +5,7 @@
 // Commands use app.host.send → host.on (receiving events needs no host capability). Replies use
 // open's Clipboard.write stand-in. Only JSON crosses; no session methods leave the app.
 
-import type { ChangeInfo, ChangesAvailable } from "jira";
+import type { ChangeInfo, ChangesAvailable, RequestUse } from "jira";
 import type { App } from "nsh/test";
 
 import type { BridgeCommand, BridgeData, BridgeMessage, BridgeOp, BridgeScript, BridgeSnapshot, BridgeTarget } from "./bridge-protocol";
@@ -115,6 +115,11 @@ export class StandInClient {
   /** Rejects a held call (oldest by default) with `message`. */
   fail(target: BridgeTarget, message: string, index = 0) {
     return this.send({ op: "release", target, index, reject: message });
+  }
+
+  /** What `requestUse` answers from now on. */
+  setRequestUse(use: RequestUse) {
+    return this.send({ op: "requestUse", use });
   }
 
   /** The open changes changed: listeners hear a new revision. */

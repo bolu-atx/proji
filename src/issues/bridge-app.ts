@@ -61,6 +61,7 @@ export function createBridgeStandIn(data: BridgeData = {}, notify?: () => void) 
   const stand = createStandIn({
     boards: { ...data.boards, ...gate.options },
     changes: data.changes,
+    requestUse: data.requestUse,
     samples: data.samples,
     status: data.status,
     attention: data.attention,
@@ -155,6 +156,9 @@ export function createBridgeStandIn(data: BridgeData = {}, notify?: () => void) 
         if (command.reject !== undefined) wait.reject(new Error(command.reject));
         // A release with no value of a held `find` or `read` answers what the stand-in answers for it (with the data it has now).
         else wait.resolve(command.value === undefined && wait.plain !== undefined ? wait.plain() : command.value);
+        break;
+      case "requestUse":
+        stand.setRequestUse(command.use);
         break;
       case "fireChanges":
         stand.changes.fire(command.available);

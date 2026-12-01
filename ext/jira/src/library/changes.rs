@@ -25,6 +25,33 @@ fn sentence(words: crate::pending::Words) -> String {
 }
 
 impl Session {
+    /// The body of `read_changes` in `library.rs`.
+    pub(super) async fn read_changes_now(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<ChangesRead, String> {
+        let closed = Self::closed_changes(&issue_id);
+        Self::with_engine(this, closed, move |e| async move {
+            e.read_changes((!issue_id.is_empty()).then_some(issue_id))
+                .await
+        })
+        .await
+    }
+
+    /// The body of `change_status` in `library.rs`.
+    pub(super) async fn change_status_now(
+        this: Instance<Self>,
+        issue_id: String,
+        list: u32,
+        change_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.change_status(issue_id, list, change_id).await
+        })
+        .await
+    }
+
     /// The body of `changes_available` in `library.rs`. Read only: no request, no file. The words
     /// about a real site come from the permission as it was last read or saved.
     pub(crate) fn changes_available_now(engine: Option<&Arc<Engine>>) -> ChangesAvailable {

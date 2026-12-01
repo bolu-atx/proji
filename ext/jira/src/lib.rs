@@ -43,6 +43,7 @@ pub mod sync;
 pub mod timeline;
 pub mod timeline_view;
 pub mod token;
+pub mod usage;
 pub mod views;
 pub mod writes;
 pub mod writes_view;
