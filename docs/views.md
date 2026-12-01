@@ -218,6 +218,15 @@ sprints, burndown charts, velocity, capacity planning and reports.
   IDs, and the counts and points of the sections, do not change. While the rows on screen are grouped, reordering is off and the move menu
   says why (`PlanningRead.rankOff`). Rust refuses it too (`planning_move.rs`). Moving to another sprint or the backlog still works with a
   test server.
+- **Hidden completed work (story 7.8).** In the Display menu of Planning, "Hide completed issues" and "Hide completed epics"
+  (`plan.hideIssues`, `plan.hideEpics`, no keys) are off by default and saved for each board (`planning.hide.<board>`). Completed is
+  Jira's done category of the last sync. An unknown category, an issue that is not available and an open change hide nothing. An epic
+  is an issue at the epic level, or one that the sidebar lists. Only the second choice hides it (its row and its sidebar entry), by its
+  OWN status: its other issues stay. An epic that the filter names stays in the sidebar. Rust hides rows after the counts
+  (`agile/hide.rs`), so the counts, points and epic progress do not change. An open section says how many are hidden on its last
+  line (the keys skip it), a closed one in its header, and the sidebar for epics. A section with only hidden issues says so.
+  A done issue with an open change, such as a reopening, also stays hidden until a sync says that it is not done. The list of
+  open changes still shows the change: it does not read the rows. Hidden rows drop out of the move choice. Reordering treats them like rows that a filter hides.
 - **Planning.** Groups (active sprints, future sprints, backlog) can be closed, remembered for each board (`planning.closed.<board>`). An issue in two groups is two rows with two IDs (`<group>/<issue>`). The epic sidebar shows progress with text and a bar. Filters (epic, label, assignee) are saved for each board and view (`planning.filters.<board>`, `sprint.filters.<board>`); with a filter on, totals show the matching and the whole amount.
 - **Sprint.** Any number of lanes in one sideways scroll, plus lanes for unmapped, unknown and not-saved issues. Limits, the header and the totals use every card: a filter only hides cards. `j`/`k` and `←`/`→` use Rust's targets. The sprint choice is saved for each board (`sprint.pick.<board>`: the chosen sprint and the last active one, rules in `agile/sprints.rs`). Days left follow this Mac's time zone, and the view prepares again at the end of the day (`dayEndsInMs`, and a card that Rust says is stale).
 - **Shown fields (story 7.4).** "Display" (`d`) turns the assignee, the due date and the labels on or off. The choice is

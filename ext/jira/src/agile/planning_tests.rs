@@ -29,6 +29,7 @@ fn plan_input(
         below: Vec::new(),
         matching: None,
         collapsed: Vec::new(),
+        hide: Hide::default(),
         times: times(),
     }
 }

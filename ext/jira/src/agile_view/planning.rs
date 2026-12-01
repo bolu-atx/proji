@@ -9,6 +9,7 @@ use std::sync::Arc;
 use crate::agile::assemble::Assembled;
 use crate::agile::days::Times;
 use crate::agile::filters;
+use crate::agile::hide::{self, Hide};
 use crate::agile::planning::{GroupKind, PlanGroup, Planning, PlanningInput};
 use crate::agile_view::facts::Copies;
 use crate::agile_view::people;
@@ -32,6 +33,10 @@ pub const EMPTY_SPRINT: &str = "This sprint has no issues.";
 pub const EMPTY_BACKLOG: &str = "The backlog is empty.";
 /// The sentence of a group that a filter empties.
 pub const NO_MATCH: &str = "No issue of this group matches the filters.";
+/// The sentence of a group that shows nothing only because its completed issues are hidden.
+pub const ALL_HIDDEN: &str = "Only completed issues are here, and they are hidden.";
+/// The same with a filter on.
+pub const MATCHES_HIDDEN: &str = "Only completed issues match the filters, and they are hidden.";
 
 /// One place in the flat list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,8 +93,26 @@ fn empty_text(group: &PlanGroup) -> &'static str {
         } else {
             EMPTY_SPRINT
         }
+    } else if group.hidden > 0 && group.count == group.total {
+        ALL_HIDDEN
+    } else if group.hidden > 0 {
+        MATCHES_HIDDEN
     } else {
         NO_MATCH
+    }
+}
+
+/// A line that only says something. The keys skip it, and it cannot be selected.
+fn sentence(id: String, text: String) -> PlanItem {
+    PlanItem {
+        id,
+        kind: ItemKind::Empty,
+        stale: false,
+        issue_id: None,
+        group: None,
+        person: None,
+        row: None,
+        text: Some(text),
     }
 }
 
@@ -125,6 +148,7 @@ fn blank(
         items: Vec::new(),
         groups: Vec::new(),
         epics: Vec::new(),
+        epics_hidden: None,
         filters: filters::info(filters, &[], &[], &HashMap::new()),
         rank_off: None,
         selected: None,
@@ -141,6 +165,7 @@ fn blank(
         planning: Planning {
             groups: Vec::new(),
             epics: Vec::new(),
+            epics_hidden: 0,
         },
         places: Vec::new(),
         ids: Vec::new(),
@@ -239,6 +264,11 @@ pub fn build(
         below: data.below.clone(),
         matching: matching.clone(),
         collapsed: query.collapsed.clone(),
+        hide: Hide {
+            issues: query.hide_issues,
+            epics: query.hide_epics,
+            chosen: query.filters.epics.clone(),
+        },
         times: times.clone(),
     });
     let copies = Copies::new(&data.raw.issues);
@@ -285,19 +315,7 @@ pub fn build(
             let empty = format!("empty:{}", group.id);
             places.push(Place::Empty(g));
             ids.push(empty.clone());
-            items.insert(
-                empty.clone(),
-                PlanItem {
-                    id: empty,
-                    kind: ItemKind::Empty,
-                    stale: false,
-                    issue_id: None,
-                    group: None,
-                    person: None,
-                    row: None,
-                    text: Some(empty_text(group).to_owned()),
-                },
-            );
+            items.insert(empty.clone(), sentence(empty, empty_text(group).to_owned()));
             continue;
         }
         // The places of the rows as they show: in Jira's order, or under the people.
@@ -368,6 +386,12 @@ pub fn build(
                 },
             );
         }
+        if group.hidden > 0 {
+            let note = format!("hidden:{}", group.id);
+            places.push(Place::Empty(g));
+            ids.push(note.clone());
+            items.insert(note.clone(), sentence(note, hide::rows_note(group.hidden)));
+        }
     }
     let by_id: HashMap<String, usize> = ids.iter().cloned().zip(0..).collect();
     let mut by_issue: HashMap<String, usize> = HashMap::new();
@@ -424,6 +448,7 @@ pub fn build(
             .map(|group| group.id.clone())
             .collect(),
         epics,
+        epics_hidden: hide::epics_text(planning.epics_hidden),
         filters: filters::info(
             &query.filters,
             &members,

@@ -17,13 +17,15 @@
 //!   counts every issue of every group once (also a filtered-out one), and the
 //!   other saved issues below the same epics (`store/boards/below.rs`). It is
 //!   done by Jira's status category, not by the board's done column, which is for
-//!   the points of a sprint. A category that is not known is named separately.
+//!   placing issues. A category that is not known is named separately.
+//! - Completed work can be hidden (`hide`). That comes after the counts and changes none of them.
 
 use super::fields::{self, BoardFields};
 use std::collections::{HashMap, HashSet};
 
 use crate::agile::days::{Dates, Times};
 use crate::agile::epics::Epic;
+use crate::agile::hide::{self, Hide};
 use crate::agile::index::Index;
 use crate::agile::points::PointsTotal;
 use crate::agile::text::{self, NO_EPIC, NOT_AVAILABLE, NOT_AVAILABLE_NAME, UNKNOWN_EPIC};
@@ -80,6 +82,8 @@ pub struct PlanningInput {
     pub matching: Option<Vec<String>>,
     /// The stable IDs of the groups that are collapsed.
     pub collapsed: Vec<String>,
+    /// The completed work to hide.
+    pub hide: Hide,
     /// The current moment and the time zone.
     pub times: Times,
 }
@@ -133,8 +137,10 @@ pub struct PlanGroup {
     pub meta_text: String,
     /// The dates as words. Empty for the backlog.
     pub dates_text: String,
-    /// The number of rows that show.
+    /// The number of issues that match the filter, also the hidden ones.
     pub count: usize,
+    /// How many of them are completed and hidden.
+    pub hidden: usize,
     /// The number of issues of the group.
     pub total: usize,
     /// The count as words: `4 issues`, or `2 of 4 issues` with a filter on.
@@ -177,6 +183,8 @@ pub struct Planning {
     pub groups: Vec<PlanGroup>,
     /// The epic sidebar, without the "All epics" choice, which is a filter.
     pub epics: Vec<EpicItem>,
+    /// How many completed epics are hidden.
+    pub epics_hidden: usize,
 }
 
 impl Planning {
@@ -192,6 +200,7 @@ impl Planning {
             below,
             matching,
             collapsed,
+            hide,
             times,
         } = input;
         let index = Index::new(&board, &issues, &times);
@@ -199,6 +208,8 @@ impl Planning {
             .as_ref()
             .map(|ids| ids.iter().map(String::as_str).collect());
         let collapsed: HashSet<&str> = collapsed.iter().map(String::as_str).collect();
+        let mut epics = epic_items(&index, &sprints, &members, &backlog, &below);
+        let hidden = hide::Rows::new(&hide, &epics);
         let mut groups = Vec::new();
         for (kind, state) in [
             (GroupKind::Active, SprintState::Active),
@@ -222,6 +233,7 @@ impl Planning {
                     ids,
                     matches.as_ref(),
                     &collapsed,
+                    &hidden,
                 ));
             }
         }
@@ -236,9 +248,14 @@ impl Planning {
             &backlog,
             matches.as_ref(),
             &collapsed,
+            &hidden,
         ));
-        let epics = epic_items(&index, &sprints, &members, &backlog, &below);
-        Planning { groups, epics }
+        let epics_hidden = hide::epics(&hide, &index, &mut epics);
+        Planning {
+            groups,
+            epics,
+            epics_hidden,
+        }
     }
 }
 
@@ -258,6 +275,7 @@ fn group(
     ids: &[String],
     matches: Option<&HashSet<&str>>,
     collapsed: &HashSet<&str>,
+    hidden: &hide::Rows,
 ) -> PlanGroup {
     let GroupSpec {
         kind,
@@ -275,13 +293,18 @@ fn group(
     }
     let shows = |id: &str| matches.is_none_or(|set| set.contains(id));
     let mut rows = Vec::new();
+    let mut count = 0;
     for id in &unique {
         if shows(id) {
-            rows.push(row(index, &group_id, id));
+            count += 1;
+            if !index.find(id).is_some_and(|(_, one)| hidden.hides(one)) {
+                rows.push(row(index, &group_id, id));
+            }
         }
     }
     let total = unique.len();
-    let count = rows.len();
+    let hidden = count - rows.len();
+    let hidden_text = hide::rows_text(hidden);
     let all_estimates: Vec<Estimate> = unique
         .iter()
         .filter_map(|id| index.find(id).map(|(_, issue)| issue.estimate))
@@ -309,8 +332,12 @@ fn group(
         meta.push(dates.text.clone());
     }
     meta.push(count_text.clone());
-    let meta_text = meta.join(" · ");
     let is_collapsed = collapsed.contains(group_id.as_str());
+    // An open section says it on a line of its own: a narrow header has no room for it.
+    if is_collapsed && !hidden_text.is_empty() {
+        meta.push(hidden_text.clone());
+    }
+    let meta_text = meta.join(" · ");
     let mut parts = vec![title.to_owned()];
     if !state_text.is_empty() {
         parts.push(state_text.to_owned());
@@ -320,6 +347,9 @@ fn group(
     }
     parts.push(count_text.clone());
     parts.push(points.text.clone());
+    if !hidden_text.is_empty() {
+        parts.push(hidden_text);
+    }
     parts.push(
         if is_collapsed {
             "Collapsed"
@@ -335,6 +365,7 @@ fn group(
         meta_text,
         dates_text: dates.text,
         count,
+        hidden,
         total,
         count_text,
         points,

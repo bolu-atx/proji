@@ -44,6 +44,7 @@ export function PlanningSidebar(props: { planning: Planning; issues: Issues; sho
         <Each of={epics()} key={(epic) => epic.id}>
           {(epic) => <Epic epic={epic} planning={planning} />}
         </Each>
+        <If when={planning.read()?.epicsHidden}>{(text) => <Text testID="epics-hidden" class="px-2 pt-1 text-xs leading-4 text-muted-foreground">{text()}</Text>}</If>
       </Scroll>
       <SyncPanel issues={props.issues} shortcuts={props.shortcuts} />
     </View>

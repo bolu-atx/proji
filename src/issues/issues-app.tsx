@@ -316,6 +316,8 @@ export function IssuesApp(props: {
     },
     toggleByPerson: () => display()?.byPerson?.toggle(),
     canByPerson: () => display()?.byPerson !== undefined && display()?.ready() === true,
+    toggleHide: (what) => display()?.hide?.toggle(what),
+    canHide: () => display()?.hide !== undefined && display()?.ready() === true,
     canStepSprint(by) {
       const list = sprint.read()?.sprints ?? [];
       const at = list.findIndex((item) => item.current);

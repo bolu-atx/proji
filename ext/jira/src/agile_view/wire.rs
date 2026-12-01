@@ -294,6 +294,10 @@ pub struct PlanningQuery {
     pub collapsed: Vec<String>,
     /// Group the issues of each sprint and the backlog by person.
     pub by_person: bool,
+    /// Hide the completed issues that are not epics.
+    pub hide_issues: bool,
+    /// Hide the completed epics.
+    pub hide_epics: bool,
     /// The item that is selected now.
     pub selected: Option<String>,
     /// Its place among the items, to find a neighbour when it is gone.
@@ -315,6 +319,8 @@ pub struct PlanningRead {
     pub groups: Vec<String>,
     /// The epic sidebar.
     pub epics: Vec<BoardEpic>,
+    /// How many completed epics are hidden, in words, if any are.
+    pub epics_hidden: Option<String>,
     /// The chips and the types of the filter menu.
     pub filters: FilterInfo,
     /// Why the rows cannot be reordered now, if they cannot: they are grouped by person.

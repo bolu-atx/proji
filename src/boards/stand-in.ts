@@ -62,6 +62,8 @@ export interface BoardWorld {
   columns: string[];
   sprints: MadeUpSprint[];
   backlog: string[];
+  /** The epic of the sidebar is done. */
+  doneEpic?: boolean;
   issues: Record<string, BoardIssue>;
 }
 
@@ -272,34 +274,43 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       const collapsed = query.collapsed.includes(id);
       const rows = ids.filter((one) => world.issues[one] === undefined || world.issues[one]!.column === "unavailable" || matches(world.issues[one]!, query.filters));
       rows.forEach((one) => matchingIds.add(one));
+      // Rust's rules have their own tests (`agile/hide.rs`).
+      const visible = rows.filter((one) => !(query.hideIssues && world.issues[one]?.kind === "done"));
+      const hiddenText = visible.length === rows.length ? "" : `${rows.length - visible.length} completed hidden`;
       const count = filtered ? `${rows.length} of ${issuesText(ids.length)}` : issuesText(ids.length);
       const state = groupStateText(kind);
       const dates = kind === "backlog" ? "" : "Nov 23 – Dec 2";
-      const metaText = [state, dates, count].filter((part) => part !== "").join(" · ");
+      const metaText = [state, dates, count, collapsed ? hiddenText : ""].filter((part) => part !== "").join(" · ");
       const points = pointsText(world, rows, ids, filtered);
-      const name = `${[title, state, dates, count, points, collapsed ? "Collapsed" : "Expanded"].filter((part) => part !== "").join(". ")}.`;
+      const name = `${[title, state, dates, count, points, hiddenText, collapsed ? "Collapsed" : "Expanded"].filter((part) => part !== "").join(". ")}.`;
       items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, place: placeOf(id), kind, title, metaText, pointsText: points, collapsed, name }, person: null, row: null, text: null });
       order.push(id);
       if (collapsed) return;
-      if (rows.length === 0) {
+      if (visible.length === 0) {
         const empty = `empty:${id}`;
-        items.set(empty, { id: empty, kind: "empty", stale: false, issueId: null, group: null, person: null, row: null, text: ids.length === 0 ? "This sprint has no issues." : "No issue of this group matches the filters." });
+        items.set(empty, { id: empty, kind: "empty", stale: false, issueId: null, group: null, person: null, row: null, text: ids.length === 0 ? "This sprint has no issues." : hiddenText !== "" ? "Only completed issues are here, and they are hidden." : "No issue of this group matches the filters." });
         order.push(empty);
       }
-      const sorted = query.byPerson ? byPeople(rows) : rows;
+      const sorted = query.byPerson ? byPeople(visible) : visible;
       let last: string | null = null;
       for (const one of sorted) {
         const title = personOf(one);
         if (query.byPerson && title !== last) {
           last = title;
           const heading = `person:${id}:${title}`;
-          const under = rows.filter((other) => personOf(other) === title).length;
+          const under = visible.filter((other) => personOf(other) === title).length;
           items.set(heading, { id: heading, kind: "person", stale: false, issueId: null, group: null, person: { title, count: under, name: `${title}, ${issuesText(under)}` }, row: null, text: null });
           order.push(heading);
         }
         const row = rowOf(id, one);
         items.set(row.id, { id: row.id, kind: "row", stale: false, issueId: row.unavailable ? null : one, group: null, person: null, row, text: null });
         order.push(row.id);
+      }
+      if (visible.length > 0 && hiddenText !== "") {
+        const note = `hidden:${id}`;
+        const gone = rows.length - visible.length;
+        items.set(note, { id: note, kind: "empty", stale: false, issueId: null, group: null, person: null, row: null, text: gone === 1 ? "1 completed issue is hidden." : `${gone} completed issues are hidden.` });
+        order.push(note);
       }
     };
     if (show) {
@@ -319,10 +330,11 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       groups,
       epics: show
         ? [
-            { id: "epic:50", filter: "epic:50", title: "Faster sync", key: "APP-50", progressText: "1/2", percent: 50, name: "Faster sync. 1 of 2 done." },
+            ...(query.hideEpics && world.doneEpic === true && !query.filters.epics.includes("epic:50") ? [] : [{ id: "epic:50", filter: "epic:50", title: "Faster sync", key: "APP-50", progressText: "1/2", percent: 50, name: "Faster sync. 1 of 2 done." }]),
             { id: "epic:none", filter: "none", title: "No epic", key: null, progressText: "0/3", percent: 0, name: "No epic. 0 of 3 done." },
           ]
         : [],
+      epicsHidden: show && query.hideEpics && world.doneEpic === true && !query.filters.epics.includes("epic:50") ? "1 completed epic hidden" : null,
       filters: filterInfo(query.filters),
       rankOff: query.byPerson ? RANK_OFF : null,
       selected,

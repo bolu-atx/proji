@@ -176,6 +176,8 @@ fn planning_query() -> PlanningQuery {
         filters: Filters::default(),
         collapsed: Vec::new(),
         by_person: false,
+        hide_issues: false,
+        hide_epics: false,
         selected: None,
         selected_index: None,
     }
@@ -785,5 +787,6 @@ fn a_planning_row_says_pending_and_the_assignee_filter_agrees_with_the_cards() {
     assert!(!old.read.items.iter().any(|id| id == "sprint:1/1"));
 }
 
+mod hidden;
 mod lane_people;
 mod people;

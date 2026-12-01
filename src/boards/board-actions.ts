@@ -28,6 +28,10 @@ export interface BoardControls {
   toggleByPerson(): void;
   /** Whether there is a board to group. */
   canByPerson(): boolean;
+  /** Hides or shows the completed issues or epics of Planning (story 7.8). */
+  toggleHide(what: "issues" | "epics"): void;
+  /** Whether Planning has a board. */
+  canHide(): boolean;
 }
 
 export function boardActions(controls: BoardControls): Action[] {
@@ -38,6 +42,8 @@ export function boardActions(controls: BoardControls): Action[] {
     { id: "board.project", label: "Choose a project for the boards", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.hasProjects(), run: () => controls.chooseProject() },
     { id: "board.refresh", label: "Refresh this board", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.hasBoard(), run: () => controls.refreshBoard() },
     { id: "board.byPerson", label: "Turn Group by person on or off", group: "Boards", keys: [], contexts: ["planning", "sprint"], enabled: () => controls.canByPerson(), run: () => controls.toggleByPerson() },
+    { id: "plan.hideIssues", label: "Turn Hide completed issues on or off", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canHide(), run: () => controls.toggleHide("issues") },
+    { id: "plan.hideEpics", label: "Turn Hide completed epics on or off", group: "Boards", keys: [], contexts: ["planning"], enabled: () => controls.canHide(), run: () => controls.toggleHide("epics") },
     { id: "sprint.next", label: "Show the next sprint", group: "Sprint", keys: [], contexts: ["sprint"], enabled: () => controls.canStepSprint(1), run: () => controls.stepSprint(1) },
     { id: "sprint.previous", label: "Show the previous sprint", group: "Sprint", keys: [], contexts: ["sprint"], enabled: () => controls.canStepSprint(-1), run: () => controls.stepSprint(-1) },
   ];

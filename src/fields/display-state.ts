@@ -7,7 +7,7 @@ import type { Layer } from "../shortcuts/action";
 import type { Field, Shown } from "./fields";
 
 /** The actions that run while the menu is open: the menu's rows run them through the one action list. */
-const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels", "board.byPerson"] as const;
+const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels", "board.byPerson", "plan.hideIssues", "plan.hideEpics"] as const;
 
 export function createDisplay(options: {
   /** The fields that show now. */
@@ -18,6 +18,8 @@ export function createDisplay(options: {
   ready: () => boolean;
   /** Only Planning and Sprint have it (stories 7.6 and 7.7): whether it is grouped by person, and a change of that. */
   byPerson?: { on: () => boolean; toggle: () => void };
+  /** Only Planning has it (story 7.8): the completed work that it hides, and a change of that. */
+  hide?: { on: (what: "issues" | "epics") => boolean; toggle: (what: "issues" | "epics") => void };
   /** Moves the keyboard focus back to the list. */
   focusList: () => void;
 }) {
@@ -38,6 +40,7 @@ export function createDisplay(options: {
     shown: options.shown,
     ready: options.ready,
     byPerson: options.byPerson,
+    hide: options.hide,
     open: open as () => boolean,
     setOpen,
     layer,

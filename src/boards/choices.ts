@@ -4,7 +4,7 @@
 // choice that points at something that is gone (a board, a sprint, a group) is dropped by Rust's answer, never breaks a view.
 //
 // Keys: `boards.project`, `boards.board.<project key>`, `planning.closed.<board>`, `planning.filters.<board>`,
-// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` and `sprint.person.<board>` (grouped by person), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
+// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` and `sprint.person.<board>` (grouped by person), `planning.hide.<board>` (the completed work that is hidden), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
 
 import { Storage } from "nsh";
 import type { Filters } from "jira";
@@ -20,6 +20,7 @@ const SPRINT_FILTERS = "sprint.filters.";
 const PICK = "sprint.pick.";
 const PERSON = "planning.person.";
 const SPRINT_PERSON = "sprint.person.";
+const HIDE = "planning.hide.";
 const MAX_KEYS = 900;
 
 /** The filters these views offer: epic, label and assignee. Another type never filters here. */
@@ -63,6 +64,21 @@ export function parsePick(value: unknown): SprintPick {
 
 export const pickText = (pick: SprintPick): string => JSON.stringify({ current: pick.current, lastActive: pick.lastActive });
 
+/** The completed work that Planning hides (story 7.8). */
+export interface Hide {
+  issues: boolean;
+  epics: boolean;
+}
+export const NO_HIDE: Hide = { issues: false, epics: false };
+
+/** The saved choice: `issues`, `epics` or `issues,epics`. Anything else hides nothing. */
+export function parseHide(value: unknown): Hide {
+  if (value !== "issues" && value !== "epics" && value !== "issues,epics") return NO_HIDE;
+  return { issues: value !== "epics", epics: value !== "issues" };
+}
+
+export const hideText = (hide: Hide): string => [hide.issues ? "issues" : "", hide.epics ? "epics" : ""].filter((part) => part !== "").join(",");
+
 /** Everything saved for one board. */
 export interface BoardChoices {
   closed: string[];
@@ -73,11 +89,12 @@ export interface BoardChoices {
   byPerson: boolean;
   /** Sprint is grouped by person. */
   sprintByPerson: boolean;
+  hide: Hide;
   planningFields: Shown;
   sprintFields: Shown;
 }
 
-export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, sprintByPerson: false, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
+export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, sprintByPerson: false, hide: NO_HIDE, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
 
 export interface Saved {
   project: string | null;
@@ -106,6 +123,7 @@ export async function loadSaved(): Promise<Saved> {
         [PICK, (id: number, text: unknown) => Object.assign(entry(id), { pick: parsePick(text) })],
         [PERSON, (id: number, text: unknown) => Object.assign(entry(id), { byPerson: text === "on" })],
         [SPRINT_PERSON, (id: number, text: unknown) => Object.assign(entry(id), { sprintByPerson: text === "on" })],
+        [HIDE, (id: number, text: unknown) => Object.assign(entry(id), { hide: parseHide(text) })],
         [fieldsKey("planning", ""), (id: number, text: unknown) => Object.assign(entry(id), { planningFields: parseShown(text, "planning") })],
         [fieldsKey("sprint", ""), (id: number, text: unknown) => Object.assign(entry(id), { sprintFields: parseShown(text, "sprint") })],
       ] as const) {
@@ -135,3 +153,4 @@ export const saveSprintFilters = (board: number, filters: Filters) => save(SPRIN
 export const savePick = (board: number, pick: SprintPick) => save(PICK + board, pickText(pick));
 export const saveByPerson = (board: number, on: boolean) => save(PERSON + board, on ? "on" : "off");
 export const saveSprintByPerson = (board: number, on: boolean) => save(SPRINT_PERSON + board, on ? "on" : "off");
+export const saveHide = (board: number, hide: Hide) => save(HIDE + board, hideText(hide));
