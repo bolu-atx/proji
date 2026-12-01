@@ -147,6 +147,8 @@ pub struct ChangeInfo {
     pub can_check: bool,
     /// True if a person may close the change after a warning (the change is unclear).
     pub can_close: bool,
+    /// True if a person may cancel the change (it is queued).
+    pub can_cancel: bool,
 }
 
 /// The changes of one issue, or all open ones.
@@ -478,6 +480,123 @@ pub mod say {
             title: "Changes are not available",
             what_to_do: "The file that keeps your changes cannot be used. Reading issues still works. The file was left as it is.",
             screen_name: "Changes are not available",
+        }
+    }
+
+    /// The change is in the queue.
+    pub fn queued() -> Words {
+        Words {
+            title: "Saved. It will be sent soon",
+            what_to_do: "You can keep working. Until it is sent, you can cancel it.",
+            screen_name: "Saved. It will be sent soon",
+        }
+    }
+
+    /// A person cancelled a queued change.
+    pub fn queue_cancelled() -> Words {
+        Words {
+            title: "Cancelled",
+            what_to_do: "Nothing was sent.",
+            screen_name: "Cancelled",
+        }
+    }
+
+    /// The change is not queued any more.
+    pub fn too_late_to_cancel() -> Words {
+        Words {
+            title: "It is too late to cancel",
+            what_to_do: "This change is not waiting any more. Read the changes to see its result.",
+            screen_name: "It is too late to cancel",
+        }
+    }
+
+    /// The cancel could not be saved.
+    pub fn cancel_failed() -> Words {
+        Words {
+            title: "The change could not be cancelled",
+            what_to_do: "It may still be sent. Try to cancel it again.",
+            screen_name: "The change could not be cancelled",
+        }
+    }
+
+    /// A queued change waited too long.
+    pub fn queue_too_old() -> Words {
+        Words {
+            title: "It waited too long",
+            what_to_do: "It could not be sent within 10 minutes, so nothing was sent. Look at the issue, then try again.",
+            screen_name: "It waited too long",
+        }
+    }
+
+    /// The clocks cannot prove how long a queued change waited.
+    pub fn queue_clock() -> Words {
+        Words {
+            title: "The clock of this Mac changed",
+            what_to_do: "proji cannot tell how long this change waited, so nothing was sent. Try again.",
+            screen_name: "The clock of this Mac changed",
+        }
+    }
+
+    /// The settings, the token or the permission changed after the change was queued.
+    pub fn queue_changed() -> Words {
+        Words {
+            title: "The settings or permission changed",
+            what_to_do: "This change was made before that, so nothing was sent. Try again.",
+            screen_name: "The settings or permission changed",
+        }
+    }
+
+    /// The sign-in is paused.
+    pub fn queue_paused() -> Words {
+        Words {
+            title: "Sync is paused",
+            what_to_do: "Nothing was sent. Fix the sign-in, sync once, then try again.",
+            screen_name: "Sync is paused",
+        }
+    }
+
+    /// The session closed first.
+    pub fn queue_closed() -> Words {
+        Words {
+            title: "proji closed before this was sent",
+            what_to_do: "Nothing was sent. Make the change again if you still need it.",
+            screen_name: "proji closed before this was sent",
+        }
+    }
+
+    /// The owner of a queued change is gone.
+    pub fn queue_abandoned() -> Words {
+        Words {
+            title: "proji stopped before this was sent",
+            what_to_do: "Nothing was sent. Make the change again if you still need it.",
+            screen_name: "proji stopped before this was sent",
+        }
+    }
+
+    /// A claimed change was stopped before its request.
+    pub fn queue_stopped() -> Words {
+        Words {
+            title: "It was stopped before it was sent",
+            what_to_do: "Nothing was sent. Make the change again if you still need it.",
+            screen_name: "It was stopped before it was sent",
+        }
+    }
+
+    /// Jira shows another value than the change was based on.
+    pub fn value_changed() -> Words {
+        Words {
+            title: "The issue changed in Jira",
+            what_to_do: "Someone changed it after you last saw it, so nothing was sent. Look at it, then try again.",
+            screen_name: "The issue changed in Jira",
+        }
+    }
+
+    /// The saved files cannot be checked.
+    pub fn settings_unknown() -> Words {
+        Words {
+            title: "The settings cannot be checked",
+            what_to_do: "Nothing was sent. Check the settings, then try again.",
+            screen_name: "The settings cannot be checked",
         }
     }
 

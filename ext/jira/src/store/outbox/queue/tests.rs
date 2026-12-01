@@ -200,6 +200,11 @@ fn recovery_leaves_queued_changes_alone_and_makes_a_claimed_one_not_sent() {
     assert_eq!(state(&outbox, "a"), PendingState::NotSent);
     assert_eq!(state(&outbox, "b"), PendingState::Queued);
     assert_eq!(outbox.queue_owners().unwrap(), ["me"]);
+    // It says why: nobody waits for its answer.
+    let loaded = outbox.load(SITE, ACCOUNT).unwrap();
+    let why = loaded.rows[0].message.as_ref().map(|m| m.title.as_str());
+    assert_eq!(why, Some("It was stopped before it was sent"));
+    assert!(loaded.rows[1].message.is_none());
 }
 
 #[test]

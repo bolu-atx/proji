@@ -332,3 +332,47 @@ pub fn write_world(
 pub fn assert_no_secrets(world: &World) {
     assert_files_clean(&world.data_dir());
 }
+
+/// Waits until a queued change has ended, and gives its end as the answer. Any other answer comes
+/// back as it is. The sending is the real one, on the queue's own thread.
+pub fn settled(
+    engine: &jira::sync::engine::Engine,
+    answer: jira::writes_view::WriteAnswer,
+) -> jira::writes_view::WriteAnswer {
+    use jira::pending::PendingState;
+    use jira::writes_view::{AnswerKind, WriteAnswer};
+    if answer.kind != AnswerKind::Queued {
+        return answer;
+    }
+    let local = answer.local_id.clone().expect("a queued change has an ID");
+    let path = engine.store().path();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    let outbox = jira::store::outbox::Outbox::open(path.parent().unwrap(), name, None).unwrap();
+    let mut ended = None;
+    wait_for("the queued change to end", || {
+        let loaded = outbox.load(name, "acc-1").unwrap();
+        let row = loaded
+            .rows
+            .into_iter()
+            .find(|row| row.change.local_id() == local)
+            .expect("the change is saved");
+        let waits = matches!(
+            row.change.state(),
+            PendingState::Queued | PendingState::Saved | PendingState::Sending
+        );
+        ended = (!waits).then_some(row);
+        ended.is_some()
+    });
+    let row = ended.unwrap();
+    let (title, what_to_do) = row
+        .message
+        .map(|m| (m.title, m.what_to_do))
+        .unwrap_or_default();
+    WriteAnswer {
+        kind: jira::moves_view::kind_of(row.change.state()),
+        screen_name: title.clone(),
+        title,
+        what_to_do,
+        ..answer
+    }
+}

@@ -58,16 +58,17 @@ use crate::pending::{
     ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
     mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
 };
-use crate::permission::{Action, Refusal};
+use crate::permission::Action;
 use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
-use crate::store::{StoreError, name, read};
+use crate::store::{StoreError, read};
 use crate::sync::{SyncError, Where, lock};
 use crate::writes::{WriteClient, WriteOutcome, WriteResult};
 use crate::writes_view::{AnswerKind, QuestionKind, WriteAnswer, say};
 
 use super::Engine;
-use super::details::{Flow, Mode, on_blocking};
+use super::details::{Mode, on_blocking};
+use super::queue::Pass;
 use super::real::Real;
 
 /// The outbox, the site and the account that a flow works in.
@@ -231,6 +232,8 @@ impl Engine {
             outbox.recover(self.now_secs())?;
             drop(held);
         }
+        // A failure changes nothing: the next queued change tries again.
+        let _ = self.settle_abandoned(&outbox);
         let outbox = Arc::new(outbox);
         self.prune_outbox(&outbox);
         // What the screens show of the changes now, so the first check after this start can tell what changed.
@@ -277,129 +280,6 @@ impl Engine {
         })
     }
 
-    /// Everything a write needs, or the answer that says why not. See the layers in the module
-    /// text. The only request that can go out here is `/myself`, and only after the first checks.
-    pub(super) async fn ready(
-        self: &Arc<Self>,
-        issue_id: &str,
-        mode: Mode,
-        need: Need,
-    ) -> Result<Ready, Box<WriteAnswer>> {
-        let no = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, false);
-        let not_here = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, true);
-        if self.cancel.is_set() {
-            return Err(Box::new(no(say::gate_closed())));
-        }
-        let test = name::is_test_name(&self.db_name);
-        // A real site, before anything: only with a permission. `move_issues` has already refused each
-        // move that no permission can allow. A check of an unclear change only reads.
-        // It is read once here, so that a difference from the one kept for the screens is not lost.
-        let mut found = None;
-        if !test && need != Need::Check {
-            match self.permission().await {
-                Ok(read) if read.permission.is_some() => found = Some(read),
-                Ok(_) => {
-                    return Err(Box::new(not_here(say::real_refused(Refusal::NoPermission))));
-                }
-                Err(words) => return Err(Box::new(not_here(words))),
-            }
-        }
-        let prepare = self.prepare.clone();
-        let prepared = on_blocking(move || prepare())
-            .await
-            .map_err(|_| Box::new(no(say::read_failed())))?;
-        let prepared = match prepared {
-            Ok(prepared) => prepared,
-            Err(failure) => {
-                return Err(Box::new(text_answer(
-                    AnswerKind::NotSent,
-                    issue_id,
-                    &failure.problem.title,
-                    &failure.problem.fix,
-                )));
-            }
-        };
-        // A test data file goes only to a test server, and a real one only to its site.
-        if prepared.client.endpoint().local != test {
-            return Err(Box::new(not_here(say::live_unavailable())));
-        }
-        if self.hold().is_some() {
-            return Err(Box::new(no(say::gate_closed())));
-        }
-        let scope = self.scope().await.map_err(|words| {
-            // An outbox that cannot be used makes changes unavailable, not just refused.
-            let unavailable = words.title == say::outbox_unavailable().title;
-            Box::new(answer(
-                AnswerKind::NotSent,
-                None,
-                issue_id,
-                words,
-                unavailable,
-            ))
-        })?;
-        // What is allowed on a real site is checked with the saved data, before any request.
-        let action = match need {
-            Need::Read(action) | Need::Write(action) => Some(action),
-            Need::Move => Some(Action::Move),
-            Need::Check => None,
-        };
-        if let (Some(found), Some(action)) = (&found, action) {
-            let checked = self
-                .real_before(found, &prepared.client, &scope.account, issue_id, action)
-                .await;
-            if let Err(words) = checked {
-                return Err(Box::new(not_here(words)));
-            }
-        }
-        let mine = self.new_cancel();
-        let client = match self.details_client(&scope.account, None, mode, &mine).await {
-            Ok((client, _)) => self.gated(&client, mode),
-            Err(Flow::Halt(_)) => return Err(Box::new(no(say::gate_closed()))),
-            Err(Flow::Done(parts)) => {
-                return Err(Box::new(text_answer(
-                    AnswerKind::NotSent,
-                    issue_id,
-                    "Jira could not be checked",
-                    parts.text.as_deref().unwrap_or("Try again."),
-                )));
-            }
-        };
-        let sender = if test {
-            match WriteClient::for_test_server(&client) {
-                Some(writer) => Sender::Test(writer),
-                None => return Err(Box::new(not_here(say::live_unavailable()))),
-            }
-        } else if client.endpoint().local {
-            // The kept client must be one for the real site too.
-            return Err(Box::new(not_here(say::live_unavailable())));
-        } else if let Some(action) = action {
-            let Some(permission) = found.and_then(|found| found.permission) else {
-                return Err(Box::new(not_here(say::real_refused(Refusal::NoPermission))));
-            };
-            let source = self.settings_source.clone();
-            let Some(settings) = on_blocking(move || source())
-                .await
-                .ok()
-                .and_then(Result::ok)
-            else {
-                return Err(Box::new(no(say::read_failed())));
-            };
-            Sender::Real(Real {
-                action,
-                settings,
-                permission,
-            })
-        } else {
-            Sender::ReadOnly
-        };
-        Ok(Ready {
-            scope,
-            client,
-            sender,
-            mine,
-        })
-    }
-
     /// What a failed read does to the shared state: a 401 pauses, a 429 sets the hold.
     pub(super) fn read_failed_effects(&self, error: ApiError) {
         self.read_failed_at(error, self.generation());
@@ -417,13 +297,12 @@ impl Engine {
     /// A hold or a pause from the result of a write. A `Retry-After` sets the shared hold (the later
     /// end wins); a 401 pauses as a sync's 401 does.
     pub(super) fn write_result_effects(&self, result: &WriteResult) {
-        let error = match (result.wait, result.status) {
-            (Some(wait), _) => Some(ApiError::RateLimited { wait }),
-            (None, Some(401)) => Some(ApiError::Unauthorized),
-            _ => None,
-        };
-        if let Some(error) = error {
-            self.read_failed_effects(error);
+        if let Some(wait) = result.wait {
+            self.read_failed_effects(ApiError::RateLimited { wait });
+        }
+        // Also after a wait: when it ends, the sign-in still does not work.
+        if result.status == Some(401) {
+            self.read_failed_effects(ApiError::Unauthorized);
         }
     }
 
@@ -471,12 +350,24 @@ impl Engine {
         };
         let answer = self.locked_change(&ready, &plan, candidate).await;
         drop(held);
+        self.after_change(scope, &issue_id, answer.kind).await;
+        answer
+    }
+
+    /// What follows a change, with the write lock free again.
+    pub(super) async fn after_change(
+        self: &Arc<Self>,
+        scope: &Scope,
+        issue_id: &str,
+        kind: AnswerKind,
+    ) {
         self.changes_updated();
-        if answer.kind == AnswerKind::Done {
+        if kind == AnswerKind::Done {
             // The new value is saved normally by the safe details code. A failure changes nothing:
             // the change is still done.
-            let _ = self.refresh_details(issue_id, Mode::Explicit).await;
-            self.changes_updated();
+            let _ = self
+                .refresh_details(issue_id.to_owned(), Mode::Explicit)
+                .await;
             // This `Done` may still wait for a newer read (the refresh failed, or the clock went back). Record what
             // the screens show, so that the next sync's check only tells them when it changes.
             let (site, account) = (scope.site.clone(), scope.account.clone());
@@ -484,11 +375,11 @@ impl Engine {
             if let Ok(loaded) = loaded {
                 self.remember_shown(&loaded);
             }
+            self.changes_updated();
         }
-        answer
     }
 
-    /// Steps 3 to 8, with the write lock held.
+    /// Steps 3 and 4, then [`Engine::send_saved`], with the write lock held.
     async fn locked_change(
         self: &Arc<Self>,
         ready: &Ready,
@@ -498,7 +389,6 @@ impl Engine {
         let scope = &ready.scope;
         let outbox = &scope.outbox;
         let issue_id = candidate.issue_id().to_owned();
-        let local = candidate.local_id().to_owned();
         let not_sent = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
         // 3. Rows of dead processes become final. Then the checks, with nothing else changing them.
         let (site, account, now) = (scope.site.clone(), scope.account.clone(), self.now_secs());
@@ -562,6 +452,25 @@ impl Engine {
             return not_sent(say::save_failed());
         }
         self.changes_updated();
+        self.send_saved(ready, plan.draft_edit, candidate, None)
+            .await
+    }
+
+    /// Steps 5 to 8 for a change that is `Saved`, with the write lock held: the ONE way to send a
+    /// change that is not a move. A queued change has a `pass`, and it is checked once more right
+    /// before the request.
+    pub(super) async fn send_saved(
+        self: &Arc<Self>,
+        ready: &Ready,
+        draft_edit: Option<i64>,
+        candidate: PendingChange,
+        pass: Option<&Pass>,
+    ) -> WriteAnswer {
+        let scope = &ready.scope;
+        let outbox = &scope.outbox;
+        let issue_id = candidate.issue_id().to_owned();
+        let local = candidate.local_id().to_owned();
+        let now = self.now_secs();
         // 5. Sending, saved durably BEFORE the request.
         let Ok(sending) = mark_sending(&candidate, candidate.all_parts()) else {
             let words = say::gate_closed();
@@ -616,6 +525,14 @@ impl Engine {
                     .await;
             }
         };
+        // Last of all, after every wait for Jira.
+        if let Some(pass) = pass
+            && let Err(words) = self.pass_ok(pass).await
+        {
+            return self
+                .settle_not_sent(outbox, &sending, &issue_id, words)
+                .await;
+        }
         if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
             let words = say::gate_closed();
             return self
@@ -657,7 +574,7 @@ impl Engine {
             .then(|| match sending.kind() {
                 ChangeKind::Comment(comment) => Some(CommentDone {
                     issue_id: comment.issue_id.clone(),
-                    draft_edit: plan.draft_edit.unwrap_or(-1),
+                    draft_edit: draft_edit.unwrap_or(-1),
                     comment_id: result.comment_id.clone(),
                 }),
                 _ => None,

@@ -216,11 +216,17 @@ fn every_kind_still_saves_and_loads_in_the_new_file() {
 }
 
 fn add(engine: &Arc<Engine>, issue: &str, label: &str) -> jira::writes_view::WriteAnswer {
-    block_on(engine.change_label(issue.to_owned(), label.to_owned(), true))
+    settled(
+        engine,
+        block_on(engine.change_label(issue.to_owned(), label.to_owned(), true)),
+    )
 }
 
 fn remove(engine: &Arc<Engine>, issue: &str, label: &str) -> jira::writes_view::WriteAnswer {
-    block_on(engine.change_label(issue.to_owned(), label.to_owned(), false))
+    settled(
+        engine,
+        block_on(engine.change_label(issue.to_owned(), label.to_owned(), false)),
+    )
 }
 
 fn listed(engine: &Engine, issue: &str) -> Vec<String> {

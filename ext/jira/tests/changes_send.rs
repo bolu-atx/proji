@@ -68,7 +68,10 @@ fn change(engine: &Arc<Engine>, issue: &str, transition: &str) -> WriteAnswer {
         "the list could not be read: {:?}",
         list.text
     );
-    block_on(engine.change_status(issue.to_owned(), list.list, transition.to_owned()))
+    settled(
+        engine,
+        block_on(engine.change_status(issue.to_owned(), list.list, transition.to_owned())),
+    )
 }
 
 fn failing(step: WriteStep) -> Options {
@@ -148,13 +151,25 @@ fn real_engine(
 fn every_write_action(engine: &Arc<Engine>) -> Vec<WriteAnswer> {
     let id = "10".to_owned();
     vec![
-        block_on(engine.change_status(id.clone(), 1, "21".to_owned())),
-        block_on(engine.assign(id.clone(), Target::Me)),
-        block_on(engine.assign(id.clone(), Target::Nobody)),
-        block_on(engine.assign(id.clone(), Target::Person("acc-2".to_owned()))),
+        settled(
+            engine,
+            block_on(engine.change_status(id.clone(), 1, "21".to_owned())),
+        ),
+        settled(engine, block_on(engine.assign(id.clone(), Target::Me))),
+        settled(engine, block_on(engine.assign(id.clone(), Target::Nobody))),
+        settled(
+            engine,
+            block_on(engine.assign(id.clone(), Target::Person("acc-2".to_owned()))),
+        ),
         block_on(engine.post_comment(id.clone(), true, true)),
-        block_on(engine.change_label(id.clone(), "new".to_owned(), true)),
-        block_on(engine.change_label(id.clone(), "old".to_owned(), false)),
+        settled(
+            engine,
+            block_on(engine.change_label(id.clone(), "new".to_owned(), true)),
+        ),
+        settled(
+            engine,
+            block_on(engine.change_label(id.clone(), "old".to_owned(), false)),
+        ),
     ]
 }
 
@@ -203,10 +218,13 @@ fn a_real_endpoint_behind_a_test_file_name_stops_at_the_endpoint_check() {
         prepared.clone(),
         probe.clone(),
     );
+    // A comment makes its client first. The other changes have no saved account here, so they stop
+    // before they are queued. `changes_queue.rs` has the case of one that IS queued.
+    let comment = block_on(engine.post_comment("10".to_owned(), true, true));
+    assert!(comment.unavailable);
+    assert_eq!(comment.title, NOT_AVAILABLE);
     for answer in every_write_action(&engine) {
         assert_eq!(answer.kind, AnswerKind::NotSent);
-        assert!(answer.unavailable);
-        assert_eq!(answer.title, NOT_AVAILABLE);
     }
     assert!(prepared.load(Ordering::SeqCst) >= 1);
     assert_eq!(
@@ -273,10 +291,16 @@ fn a_list_that_is_old_or_has_another_number_is_refused() {
     let (_w, opened, wire) = write_world(moving_options(&moving));
     let engine = &opened.engine;
     let list = block_on(engine.allowed_status_changes("10".to_owned()));
-    let wrong = block_on(engine.change_status("10".to_owned(), list.list + 7, "21".to_owned()));
+    let wrong = settled(
+        engine,
+        block_on(engine.change_status("10".to_owned(), list.list + 7, "21".to_owned())),
+    );
     assert_eq!(wrong.kind, AnswerKind::NotSent);
     moving.offset.fetch_add(121, Ordering::SeqCst);
-    let old = block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned()));
+    let old = settled(
+        engine,
+        block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned())),
+    );
     assert_eq!(old.kind, AnswerKind::NotSent);
     assert_eq!(wire.write_count(), 0);
 }
@@ -285,13 +309,19 @@ fn a_list_that_is_old_or_has_another_number_is_refused() {
 fn assign_me_a_person_and_nobody_send_the_right_bodies() {
     let (w, opened, wire) = write_world(options());
     let engine = &opened.engine;
-    let me = block_on(engine.assign("10".to_owned(), Target::Me));
+    let me = settled(engine, block_on(engine.assign("10".to_owned(), Target::Me)));
     assert_eq!(me.kind, AnswerKind::Done, "{me:?}");
     let people = block_on(engine.search_people("11".to_owned(), String::new(), 0));
     assert!(people.text.is_none());
-    let person = block_on(engine.assign("11".to_owned(), Target::Person("acc-ana1".to_owned())));
+    let person = settled(
+        engine,
+        block_on(engine.assign("11".to_owned(), Target::Person("acc-ana1".to_owned()))),
+    );
     assert_eq!(person.kind, AnswerKind::Done, "{person:?}");
-    let nobody = block_on(engine.assign("10".to_owned(), Target::Nobody));
+    let nobody = settled(
+        engine,
+        block_on(engine.assign("10".to_owned(), Target::Nobody)),
+    );
     assert_eq!(nobody.kind, AnswerKind::Done, "{nobody:?}");
     let bodies: Vec<String> = w
         .server
@@ -323,7 +353,10 @@ fn an_inactive_or_unknown_person_cannot_be_chosen_and_nothing_is_sent() {
         .unwrap();
     assert!(!old.selectable);
     for who in ["acc-bob", "acc-nobody"] {
-        let answer = block_on(engine.assign("10".to_owned(), Target::Person(who.to_owned())));
+        let answer = settled(
+            engine,
+            block_on(engine.assign("10".to_owned(), Target::Person(who.to_owned()))),
+        );
         assert_eq!(answer.kind, AnswerKind::NotSent, "{who}");
     }
     assert_eq!(wire.write_count(), 0);
@@ -333,7 +366,7 @@ fn an_inactive_or_unknown_person_cannot_be_chosen_and_nothing_is_sent() {
 
 #[test]
 fn a_failed_first_save_sends_nothing_and_leaves_nothing() {
-    let (w, opened, wire) = write_world(failing(WriteStep::Saved));
+    let (w, opened, wire) = write_world(failing(WriteStep::Queued));
     let answer = change(&opened.engine, "10", "21");
     assert_eq!(answer.kind, AnswerKind::NotSent);
     assert_eq!(wire.write_count(), 0);
@@ -344,7 +377,8 @@ fn a_failed_first_save_sends_nothing_and_leaves_nothing() {
 fn a_failed_sending_save_sends_nothing_and_a_restart_makes_the_saved_row_not_sent() {
     let hook: Arc<dyn Fn(WriteStep) -> Result<(), StoreError> + Send + Sync> =
         Arc::new(|step| match step {
-            // Both saves fail: the row stays `Saved` in the file, as after a crash.
+            // Both saves fail, so the row stays `Saved` until the queue recovers it. It must not wait
+            // for a restart: nobody gets an answer.
             WriteStep::Sending | WriteStep::NotSent => Err(StoreError::Injected("x".to_owned())),
             _ => Ok(()),
         });
@@ -355,7 +389,8 @@ fn a_failed_sending_save_sends_nothing_and_a_restart_makes_the_saved_row_not_sen
     let answer = change(&opened.engine, "10", "21");
     assert_eq!(answer.kind, AnswerKind::NotSent);
     assert_eq!(wire.write_count(), 0, "never sent without a saved Sending");
-    assert_eq!(states(&w, &opened.engine), vec![PendingState::Saved]);
+    assert_eq!(states(&w, &opened.engine), vec![PendingState::NotSent]);
+    assert!(!answer.title.is_empty(), "it says why");
     let again = w.open(options());
     assert_eq!(states(&w, &again.engine), vec![PendingState::NotSent]);
     assert_eq!(wire.write_count(), 0);
@@ -379,8 +414,8 @@ fn a_failed_result_save_is_unclear_and_nothing_is_ever_sent_again() {
     assert_eq!(wire.write_count(), 1);
     assert_eq!(
         states(&w, engine),
-        vec![PendingState::Sending],
-        "the file still says Sending"
+        vec![PendingState::Unclear],
+        "the queue settles it at once, not at the next start"
     );
     // The SAME transition again: the first one is already the issue's status, so it is refused before any lock is taken. Nothing is sent
     // and the row is never made sendable again (it stays `Sending`, or `Unclear` once something recovers it).
@@ -451,14 +486,19 @@ fn a_live_sender_keeps_others_from_recovering_or_sending() {
     let (w, opened, wire) = write_world(options());
     let engine = &opened.engine;
     let ob = outbox(&w, engine);
+    let list = block_on(engine.allowed_status_changes("10".to_owned()));
     let held = jira::sync::lock::try_lock(ob.path())
         .unwrap()
         .expect("free");
-    let answer = change(engine, "10", "21");
-    assert_eq!(answer.kind, AnswerKind::NotSent, "busy: {answer:?}");
+    let answer = block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned()));
+    assert_eq!(answer.kind, AnswerKind::Queued, "{answer:?}");
+    // It is not refused. It waits, for as long as the other process holds the lock.
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(states(&w, engine), vec![PendingState::Queued]);
     assert_eq!(wire.write_count(), 0);
     drop(held);
-    assert_eq!(change(engine, "10", "21").kind, AnswerKind::Done);
+    assert_eq!(settled(engine, answer).kind, AnswerKind::Done);
+    assert_eq!(wire.write_count(), 1);
 }
 
 #[test]
@@ -471,11 +511,19 @@ fn two_sessions_never_send_the_same_change_twice() {
     // The first request is slow, so the second session tries while the first still holds the lock.
     wire.script(Rule::ok().slow(Duration::from_millis(800)));
     let results = std::thread::scope(|scope| {
-        let one =
-            scope.spawn(|| block_on(a.change_status("10".to_owned(), la.list, "21".to_owned())));
+        let one = scope.spawn(|| {
+            settled(
+                &a,
+                block_on(a.change_status("10".to_owned(), la.list, "21".to_owned())),
+            )
+        });
         std::thread::sleep(Duration::from_millis(250));
-        let two =
-            scope.spawn(|| block_on(b.change_status("10".to_owned(), lb.list, "21".to_owned())));
+        let two = scope.spawn(|| {
+            settled(
+                &b,
+                block_on(b.change_status("10".to_owned(), lb.list, "21".to_owned())),
+            )
+        });
         (one.join().unwrap(), two.join().unwrap())
     });
     assert_eq!(results.0.kind, AnswerKind::Done);
@@ -494,10 +542,15 @@ fn a_429_with_retry_after_sets_the_shared_hold_and_the_change_is_unclear() {
     assert_eq!(answer.kind, AnswerKind::Unclear);
     assert_eq!(wire.write_count(), 1);
     // The hold is shared: the next write, and a sync, send nothing.
+    // A queued change waits for the end of the hold.
     let next = block_on(engine.assign("11".to_owned(), Target::Me));
-    assert_eq!(next.kind, AnswerKind::NotSent);
+    assert_eq!(next.kind, AnswerKind::Queued);
+    std::thread::sleep(Duration::from_millis(600));
     assert_eq!(wire.write_count(), 1);
-    assert_eq!(states(&w, engine), vec![PendingState::Unclear]);
+    assert_eq!(
+        states(&w, engine),
+        vec![PendingState::Unclear, PendingState::Queued]
+    );
     assert!(
         engine.status().last_failure.is_some(),
         "the sidebar shows it"
@@ -570,7 +623,7 @@ fn rows_of_another_account_never_block_and_are_never_shown() {
         .insert(&foreign, &Default::default(), None, 1)
         .unwrap();
     assert_eq!(
-        block_on(engine.assign("10".to_owned(), Target::Me)).kind,
+        settled(engine, block_on(engine.assign("10".to_owned(), Target::Me))).kind,
         AnswerKind::Done
     );
     assert_eq!(wire.write_count(), 1);

@@ -36,6 +36,7 @@ impl Engine {
         // The requests made with the old sign-in end, and the kept client goes.
         self.cancel_details();
         self.drop_client();
+        self.cancel_queue(crate::writes_view::say::queue_changed());
         let read = (self.settings_source)();
         if let Ok(settings) = &read {
             self.set_configured(settings.clone());

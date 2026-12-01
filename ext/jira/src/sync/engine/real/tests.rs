@@ -536,14 +536,26 @@ fn what_is_not_allowed_is_refused_before_anything_is_saved_or_asked() {
 }
 
 #[test]
-fn what_is_allowed_gets_as_far_as_asking_jira_who_is_signed_in() {
+fn what_is_allowed_is_queued_and_gets_as_far_as_asking_jira_who_is_signed_in() {
     let world = world(Ok(Some(all())));
-    let (kind, title) = world.label("101");
-    assert_eq!(
-        (kind, title.as_str()),
-        (AnswerKind::NotSent, "Jira could not be checked")
-    );
-    assert_eq!(world.changes("101"), 0);
+    assert_eq!(world.label("101").0, AnswerKind::Queued);
+    // The queue makes a client to ask Jira. No name resolves here, so the change waits.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while world.prepares.load(Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < end, "it never asked");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let states = || -> Vec<_> {
+        let read = block_on(world.engine.read_changes(Some("101".to_owned())));
+        let of = |one: &crate::writes_view::ChangeInfo| (one.state, one.can_cancel);
+        read.changes.iter().map(of).collect()
+    };
+    use crate::writes_view::StateView;
+    assert_eq!(states(), [(StateView::Queued, true)]);
+    // The end of the session settles it: it is never sent later.
+    world.engine.stop();
+    world.engine.join_all();
+    assert_eq!(states(), [(StateView::NotSent, false)]);
 }
 
 #[test]
@@ -702,8 +714,10 @@ fn a_permission_that_the_screens_did_not_show_is_refused_once_and_then_shown() {
         "the screens are told"
     );
     assert_eq!(world.changes("201"), 0);
-    // Now the screens name it: the same change gets as far as asking Jira.
-    assert_eq!(world.label("201").1, "Jira could not be checked");
+    // Now the screens name it: the same change is queued.
+    assert_eq!(world.label("201").0, AnswerKind::Queued);
+    world.engine.stop();
+    world.engine.join_all();
 }
 
 #[test]

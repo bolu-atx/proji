@@ -355,6 +355,12 @@ impl WriteClient {
                 "The assignment was rejected",
                 "Jira clearly said no before changing anything. The person may not take this issue.",
             ),
+            // The spec does not list it for this request, so it proves nothing about the change.
+            // But the sign-in does not work, and that pauses everything else.
+            401 => WriteResult {
+                status: Some(401),
+                ..unclear_status(reply.retry_after)
+            },
             status if (300..400).contains(&status) => unclear_redirect(),
             _ => unclear_status(reply.retry_after),
         }

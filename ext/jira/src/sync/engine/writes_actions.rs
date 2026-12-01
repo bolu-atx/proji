@@ -1,17 +1,18 @@
 //! The actions of the change flows (stories 8.1 to 8.3): the allowed status changes, the choice of
-//! one, the search of people, the assignment, the drafts of comments and the posting. Each ends in
-//! [`Engine::run_change`] (see `writes.rs` for the order and the layers that keep every write to a
-//! local test server). All of them are `async`, return ready words, and never panic.
+//! one, the search of people, the assignment, the drafts of comments and the posting. A status and
+//! an assignee change go in the queue (`queue.rs`). A comment still ends in [`Engine::run_change`]
+//! (see `writes.rs` for the order and the layers). All of them are `async`, return ready words, and never panic.
 
 use std::sync::Arc;
 
 use super::Engine;
-use super::details::Mode;
+use super::details::{Mode, on_blocking};
 use super::writes::{Need, Plan, answer, on_outbox};
 use super::writes_state::{KeptList, LIST_FOR, SeenPerson};
 use crate::pending::{AssigneeChange, ChangeKind, CommentChange, StatusChange, Words};
 use crate::permission::Action;
 use crate::store::outbox::{DraftSave, Extra};
+use crate::store::seen;
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
     AllowedChangeRow, AllowedChanges, AnswerKind, DraftRead, DraftSaved, PeoplePage, PersonRow,
@@ -201,11 +202,8 @@ impl Engine {
         list: u32,
         change_id: String,
     ) -> WriteAnswer {
-        let ready = match self
-            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Status))
-            .await
-        {
-            Ok(ready) => ready,
+        let begun = match self.queue_begin(&issue_id, Action::Status).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
@@ -246,7 +244,7 @@ impl Engine {
             draft_edit: None,
             warning: false,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 
     /// Searches the people who can be assigned to the issue, one page. A search that began later
@@ -337,19 +335,16 @@ impl Engine {
 
     /// Assigns the issue to a person, to the checked account, or to nobody.
     pub async fn assign(self: &Arc<Self>, issue_id: String, target: Target) -> WriteAnswer {
-        let ready = match self
-            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Assignee))
-            .await
-        {
-            Ok(ready) => ready,
+        let begun = match self.queue_begin(&issue_id, Action::Assignee).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
         let (to, to_name) = match target {
             Target::Nobody => (None, None),
             Target::Me => (
-                Some(ready.scope.account.clone()),
-                ready.scope.account_name.clone(),
+                Some(begun.scope.account.clone()),
+                begun.scope.account_name.clone(),
             ),
             Target::Person(account) => {
                 let seen = self
@@ -363,20 +358,19 @@ impl Engine {
                 }
             }
         };
-        let current = match ready.client.issue_current(&issue_id).await {
-            Ok(current) => current,
-            Err(error) => {
-                self.read_failed_effects(error);
-                return no(say::old_unknown());
-            }
+        // What the person sees. It is compared with Jira right before the change is sent.
+        let (store, id) = (self.store.clone(), issue_id.clone());
+        let seen = on_blocking(move || seen::assignee(&store, &id)).await;
+        let Ok(Ok(Some(from))) = seen else {
+            return no(say::old_unknown());
         };
-        if current.assignee == to {
+        if from == to {
             return no(say::nothing_to_change());
         }
         let plan = Plan {
             kind: ChangeKind::Assignee(AssigneeChange {
                 issue_id: issue_id.clone(),
-                from: current.assignee,
+                from,
                 to,
             }),
             extra: Extra {
@@ -386,7 +380,7 @@ impl Engine {
             draft_edit: None,
             warning: false,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 
     /// Saves the draft of an issue's comment, after an edit. An older edit never replaces a newer

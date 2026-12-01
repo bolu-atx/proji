@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use super::Engine;
-use super::details::{Mode, on_blocking};
-use super::writes::{Need, Plan, answer};
+use super::details::on_blocking;
+use super::writes::{Plan, answer};
 use crate::pending::{ChangeKind, LabelChange, Words};
 use crate::permission::Action;
 use crate::store::labels as saved;
@@ -128,32 +128,21 @@ impl Engine {
         }
     }
 
-    /// Adds or removes one label. The labels are read from Jira just before: if that read fails,
-    /// or Jira already has what is asked for, nothing is sent.
+    /// Puts the change of one label in the queue. The labels are read from Jira right before it is
+    /// sent: if Jira already has what is asked for, nothing is sent.
     pub async fn change_label(
         self: &Arc<Self>,
         issue_id: String,
         label: String,
         add: bool,
     ) -> WriteAnswer {
-        let need = Need::Write(Action::Labels);
-        let ready = match self.ready(&issue_id, Mode::Explicit, need).await {
-            Ok(ready) => ready,
+        let begun = match self.queue_begin(&issue_id, Action::Labels).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
         if let Some(problem) = change_problem(&label, add) {
             return no(say::label_not_allowed(problem));
-        }
-        let current = match ready.client.issue_labels(&issue_id).await {
-            Ok(current) => current,
-            Err(error) => {
-                self.read_failed_effects(error);
-                return no(say::old_unknown());
-            }
-        };
-        if current.contains(&label) == add {
-            return no(say::nothing_to_change());
         }
         let plan = Plan {
             kind: ChangeKind::Label(LabelChange {
@@ -165,7 +154,7 @@ impl Engine {
             draft_edit: None,
             warning: false,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 }
 

@@ -602,6 +602,18 @@ impl Session {
         .await
     }
 
+    /// Cancels a queued change, if its turn has not come. `title` and `whatToDo` say what happened.
+    pub async fn cancel_change(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.cancel_change(local_id).await
+        })
+        .await
+    }
+
     /// Closes an unclear change without a check, after the person accepted the warning.
     pub async fn close_unclear_change(
         this: Instance<Self>,

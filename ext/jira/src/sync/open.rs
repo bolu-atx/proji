@@ -17,7 +17,7 @@ use crate::config;
 use crate::credentials::CredentialsFailure;
 use crate::endpoint::{self, API_BASE_VAR, EndpointError};
 use crate::folders::{self, Kind};
-use crate::permission::{Permission, file};
+use crate::permission::{Permission, file, stamp};
 use crate::problem;
 use crate::report::Problem;
 use crate::store::{Store, name};
@@ -108,6 +108,13 @@ pub fn open_with(
         let (env, home) = (env.clone(), home.clone());
         let read = move || permission_now(&env, home.as_deref());
         options.permission = Some(PermissionSource(Arc::new(read)));
+    }
+    if options.stamp.is_none() {
+        let (env, home) = (env.clone(), home.clone());
+        options.stamp = Some(Arc::new(move || {
+            let folder = folders::locate(Kind::Config, &*env, home.as_deref()).ok()?;
+            stamp::of(&folder.path)
+        }));
     }
     let (engine, wakes) = Engine::new(
         Arc::new(store),

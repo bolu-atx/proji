@@ -13,6 +13,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
+use crate::endpoint::Endpoint;
 use crate::pending::Place;
 use crate::pending::Words;
 use crate::pending::moves::PlaceList;
@@ -187,14 +188,14 @@ impl Engine {
     pub(super) async fn real_before(
         self: &Arc<Self>,
         found: &Found,
-        client: &Client,
+        endpoint: &Endpoint,
         account: &str,
         issue_id: &str,
         action: Action,
     ) -> Result<(), Words> {
         let project = self.saved_project(issue_id).await;
         let here = Here {
-            endpoint: client.endpoint(),
+            endpoint,
             db_name: &self.db_name,
             account,
             saved_project: project.as_ref(),
