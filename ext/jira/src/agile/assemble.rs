@@ -237,6 +237,7 @@ impl Assembled {
                     .unwrap_or(Estimate::Absent),
                 blockers: blocks[place].clone(),
                 status_note: None,
+                reopened: false,
                 assignee_note: None,
                 move_note: None,
                 move_waiting: false,

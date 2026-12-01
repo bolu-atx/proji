@@ -192,8 +192,9 @@ sent (paging follows `isLast`, then `total`).
   never changes another menu.
 - **Number keys (story 7.10).** In Planning's "Move to…" and in both lists of Sprint's "Move to column…", `1` to `9` choose the
   first nine rows and `0` the tenth. The rows show their numbers. A number does what choosing the row does, with the same checks, so
-  it can change a real site at once, as Return does. It acts only on the list that is on screen (`src/ui/menu-numbers.ts`). Sprint's second
-  list takes numbers only after half a second on screen, so the second tap of a double tap never sends a change that nobody read. A row that
+  it can change a real site at once, as Return does. It acts only on the list that is on screen (`src/ui/menu-numbers.ts`). In Sprint's second
+  list a number, Return or a press chooses only after half a second on screen, so the second tap of a double tap never sends a change
+  that nobody read. Planning's menu lists the places first (active sprints, future sprints, the backlog), then the four moves inside the group. A row that
   cannot be chosen keeps its number, and the key does nothing. Holding a key does not repeat it. The
   keypad gives the same keys. NSH matches the character that a key types, so on a layout whose number row types other characters
   (such as AZERTY) only the keypad works. Screen readers do not say the numbers.
@@ -232,8 +233,8 @@ sprints, burndown charts, velocity, capacity planning and reports.
   OWN status: its other issues stay. An epic that the filter names stays in the sidebar. Rust hides rows after the counts
   (`agile/hide.rs`), so the counts, points and epic progress do not change. An open section says how many are hidden on its last
   line (the keys skip it), a closed one in its header, and the sidebar for epics. A section with only hidden issues says so.
-  A done issue with an open change, such as a reopening, also stays hidden until a sync says that it is not done. The list of
-  open changes still shows the change: it does not read the rows. Hidden rows drop out of the move choice. Reordering treats them like rows that a filter hides.
+  A done issue (or epic) that was just reopened shows at once: it has an open change to a status that is known not to be done. The
+  counts, points and progress still wait for the sync. Hidden rows drop out of the move choice. Reordering treats them like rows that a filter hides.
 - **Planning.** Groups (active sprints, future sprints, backlog) can be closed, remembered for each board (`planning.closed.<board>`). An issue in two groups is two rows with two IDs (`<group>/<issue>`). The epic sidebar shows progress with text and a bar. Filters (epic, label, assignee) are saved for each board and view (`planning.filters.<board>`, `sprint.filters.<board>`); with a filter on, totals show the matching and the whole amount.
 - **Sprint.** Any number of lanes in one sideways scroll, plus lanes for unmapped, unknown and not-saved issues. Limits, the header and the totals use every card: a filter only hides cards. `j`/`k` and `←`/`→` use Rust's targets. The sprint choice is saved for each board (`sprint.pick.<board>`: the chosen sprint and the last active one, rules in `agile/sprints.rs`). Days left follow this Mac's time zone, and the view prepares again at the end of the day (`dayEndsInMs`, and a card that Rust says is stale).
 - **Shown fields (story 7.4).** "Display" (`d`) turns the assignee, the due date and the labels on or off. The choice is

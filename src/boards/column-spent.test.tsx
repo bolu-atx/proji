@@ -3,6 +3,7 @@
 
 import { expect, test } from "nsh/test";
 
+import { UNREAD_MS } from "../ui/menu-numbers";
 import { createStandIn, openSprint } from "./bridge-driver";
 
 type App = Awaited<ReturnType<typeof openSprint>>["app"];
@@ -13,6 +14,7 @@ const refused = { kind: "rejected", issueId: "1", title: "Jira said no", whatToD
 async function toList(app: App) {
   await app.press("label:Move to Doing");
   await app.waitFor("id:column-list");
+  await app.wait(UNREAD_MS + 200); // before that, nothing can be chosen
 }
 async function openAndSend(app: App) {
   await app.keyboard.press("m");

@@ -2,8 +2,8 @@
 // place text and titles. Choosing one moves the rows there at once. The state (`planning-state.ts`)
 // keeps what the menu opened with — the row IDs, their group, the board ID and the list of targets —
 // and the choice sends exactly those rows: a refresh, a highlight, a filter or a board change behind
-// the menu never changes what moves. The four moves inside the group come first, with the same saved rows:
-// they are how the mouse runs them. Grouped by person they are off, and the footer says why (Rust's words). This menu only shows those saved targets; the choice uses them.
+// the menu never changes what moves. The places come first, in Rust's order (active sprints, future sprints, the
+// backlog). The four moves inside the group come last, with the same saved rows: they are how the mouse runs them. Grouped by person they are off, and the footer says why (Rust's words). This menu only shows those saved targets; the choice uses them.
 
 import { computed } from "nsh";
 
@@ -25,8 +25,8 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
   const planning = () => props.planning;
   const item = (id: string, text: string, disabled = false): ChoiceItem => ({ id, label: text, text, detail: null, checked: false, disabled });
   const items = computed<ChoiceItem[]>(() => [
-    ...RANKS.map(([kind, action]) => item(`${RANK}${kind}`, props.shortcuts.labelOf(action), planning().rankOff() !== null)),
     ...planning().moveTargets().map((target) => item(target.place, target.title)),
+    ...RANKS.map(([kind, action]) => item(`${RANK}${kind}`, props.shortcuts.labelOf(action), planning().rankOff() !== null)),
   ]);
   const choose = (id: string) => {
     if (id.startsWith(RANK)) planning().controls.moveInGroup(id.slice(RANK.length) as RankKind);

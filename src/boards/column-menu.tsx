@@ -86,7 +86,7 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
             items={changes()}
             marks="none"
             numbered
-            numbersAfter={UNREAD_MS}
+            chooseAfter={UNREAD_MS}
             autoFocus
             empty={column().text() ?? ""}
             footer={column().list()?.changes.length === 0 ? null : column().text()}

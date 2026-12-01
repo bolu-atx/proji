@@ -1,7 +1,6 @@
 // Choosing a row of a move menu with a number key (story 7.10). Only a list that is on screen can be chosen from: it adds itself when it
 // is made and takes itself away when it goes. So a number does nothing between Sprint's two lists, and one that was pressed for the
-// first list never chooses in the second. The second one can change a real site, so it takes numbers only after it has been on screen
-// for a moment (`UNREAD_MS`): the second tap of a double tap comes before anyone can read the list, and it is dropped, not kept. A number does what choosing its row does: it calls the list's own `onSelect`.
+// first list never chooses in the second. A number does what choosing its row does, with the same wait (`ChoiceList`'s `chooseAfter`).
 
 import { signal, untracked } from "nsh";
 
@@ -12,7 +11,8 @@ interface Row {
   id: string;
   disabled?: boolean;
 }
-/** How long a list that sends is on screen before a number chooses in it. */
+/** How long a list that sends is on screen before anything chooses in it: a number, Return or a press. The second tap of a double tap
+ * comes before anyone can read the list. It is dropped, not kept. */
 export const UNREAD_MS = 500;
 
 interface NumberedList {
@@ -26,12 +26,9 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"] as const;
 const shown = signal<NumberedList | null>(null);
 
 /** Takes the number keys for a list. The result gives them back, unless another list has them by then. */
-export function takeNumbers(list: NumberedList, wait = 0): () => void {
-  // Until the wait is over no list has the keys, also not the one before.
-  shown.set(wait === 0 ? list : null);
-  const timer = wait === 0 ? undefined : setTimeout(() => shown.set(list), wait);
+export function takeNumbers(list: NumberedList): () => void {
+  shown.set(list);
   return () => {
-    clearTimeout(timer);
     if (untracked(shown) === list) shown.set(null);
   };
 }
