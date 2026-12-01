@@ -222,10 +222,7 @@ export function createSettings(options: {
       discarding.set(null);
       return;
     }
-    if (untracked(real.editing)) {
-      real.cancel();
-      return;
-    }
+    if (untracked(real.editing) && real.cancel()) return;
     leave(next);
   }
 

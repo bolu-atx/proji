@@ -48,6 +48,20 @@ function script(): SettingsScript {
   // `real`: `on` changes are allowed already; `local` a test server, where nothing can be allowed.
   if (param("real") === "on") out.real = (request) => sampleReal(request, request.step !== "off");
   if (param("real") === "slow") out.real = (request) => (request.step === "allow" ? (later(() => sampleReal(request)) as never) : sampleReal(request));
+  if (param("real") === "slowOff") out.real = (request) => (request.step === "off" ? (later(() => sampleReal(request, false)) as never) : sampleReal(request, true));
+  // `lost`: the yes is saved, but the call fails. `file`: a slow yes, and every look reads what is saved at that moment.
+  if (param("real") === "lost" || param("real") === "file") {
+    let on = false;
+    out.real = (request) => {
+      if (request.step === "allow" && param("real") === "lost") {
+        on = true;
+        throw new Error("The call stopped.");
+      }
+      if (request.step === "allow") return later(() => sampleReal(request, (on = true))) as never;
+      if (request.step === "off") on = false;
+      return sampleReal(request, on);
+    };
+  }
   if (param("real") === "local") out.real = (request) => ({ ...sampleReal(request), canAllow: false, on: false, text: "A test server replaces Jira. Changes go there, and there is nothing to allow.", projects: [], review: null });
   const plan = param("plan");
   if (plan === "warn" || plan === "changed") out.plan = () => samplePlan({ warnings: WARNINGS, fingerprint: "fp-warn" });

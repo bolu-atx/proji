@@ -129,7 +129,7 @@ export function settingsActions(settings: Settings, host: SettingsHost): Action[
       keys: [],
       contexts: inView,
       enabled: () => settings.open() && settings.real.editing() && !settings.real.busy(),
-      run: () => settings.real.cancel(),
+      run: () => void settings.real.cancel(),
     },
     {
       id: "settings.realReview",

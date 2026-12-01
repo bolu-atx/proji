@@ -128,3 +128,45 @@ for (const [what, id] of [
     expect(app.shows("id:settings-real-form")).toBe(false);
   });
 }
+
+async function allowComment(app: App) {
+  await app.press("id:settings-real-project-10");
+  await app.press("id:settings-real-action-comment");
+  await app.press("id:settings-real-review");
+  await app.waitFor("id:settings-real-reviewed");
+  await app.press("id:settings-real-allow");
+}
+
+test("a yes that fails after it was saved: the screen looks again, says that changes are on, and shows the error", async () => {
+  const app = await launch({ real: "lost" });
+  await allowComment(app);
+  await app.waitUntil(() => app.texts().includes("On for project APP."));
+  expect(app.texts()).toContain("The call stopped.");
+  expect(app.shows("id:settings-real-reviewed")).toBe(false);
+  expect(app.enabled("id:settings-real-off")).toBe(true);
+  expect((await calls(app)).filter((line) => line.startsWith("realChanges allow"))).toHaveLength(1);
+});
+
+test("Esc leaves while a yes is saved, and Settings opens again only with what was saved", async () => {
+  const app = await launch({ real: "file", ms: 600 });
+  await allowComment(app);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:settings-tabs"));
+  await app.keyboard.press("mod+,");
+  await app.waitFor("id:settings-tab-changes");
+  await app.press("id:settings-tab-changes");
+  await app.waitFor("id:settings-real");
+  await app.wait(200); // the yes is still being saved
+  expect(app.texts()).not.toContain("Off. proji changes nothing on this Jira site.");
+  await app.waitUntil(() => app.texts().includes("On for project APP."));
+  expect(app.shows("id:settings-real-form")).toBe(false);
+});
+
+test("Esc leaves while the form is open and what is allowed is turned off", async () => {
+  const app = await launch({ real: "slowOff", ms: 600 });
+  await app.press("id:settings-real-edit");
+  await app.waitFor("id:settings-real-form");
+  await app.press("id:settings-real-off");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:settings-tabs"));
+});

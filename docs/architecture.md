@@ -762,6 +762,8 @@ allowed on this site) and Files. Settings opens on Account, or on the tab of the
 another tab shows. A yes is only for what shows: another tab closes the Disconnect panel and the form of the changes with its review,
 and no other tab can show while Disconnect runs. While something is allowed, that form is behind "Change what's allowed" and starts with
 what is allowed now (`RealView.allowedProject`, `allowedActions`: only to fill the form). Nothing drops the answer to "Allow changes" or "Turn off changes" while Settings is open.
+If that call fails, the file can still have changed, so the screen forgets what it showed and looks again. A look waits for a change
+that is still being saved, also when Settings was closed and opened again (`real-state.ts`).
 
 - **Reads** (`read.rs`): files only. No request, no command, no token. Shows the site, the email, the account name of the saved
   issues, which token source applies (`JIRA_API_TOKEN`, `token_command`, `credentials.json`, none), the projects, the start field, the

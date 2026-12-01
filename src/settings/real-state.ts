@@ -9,6 +9,8 @@ import type { RealRequest, RealView } from "jira";
 
 import type { SettingsSession } from "./controls";
 
+const noop = () => {};
+
 export function createRealChanges(options: {
   session: () => SettingsSession | null;
   /** Something may be allowed or not any more: the change screens look again. */
@@ -21,29 +23,53 @@ export function createRealChanges(options: {
   const failure = signal<string | null>(null);
   const editing = signal(false);
   let writing = false; // the answer to a yes or to "Turn off" says what is allowed now, so nothing may drop it
+  let lastWrite: Promise<void> = Promise.resolve();
   let serial = 0; // an answer to an older request, or to one from before the view closed, changes nothing
 
   async function run(step: RealRequest["step"], fingerprint: string | null = null) {
     const session = options.session();
     if (session === null) return;
     const mine = ++serial;
-    writing = step === "allow" || step === "off";
+    const request: RealRequest = { step, project: untracked(project), actions: untracked(actions), fingerprint };
+    const writes = step === "allow" || step === "off";
+    writing = writes;
     busy.set(true);
     failure.set(null);
+    // A look never overtakes a change of the file, also when Settings closed and opened again in between.
+    const before = lastWrite;
+    const call = (async () => {
+      await before;
+      return session.realChanges(request);
+    })();
+    if (writes) lastWrite = call.then(noop, noop);
     try {
-      const answer = await session.realChanges({ step, project: untracked(project), actions: untracked(actions), fingerprint });
+      const answer = await call;
       if (mine !== serial) return;
       view.set(answer);
-      if (writing && answer.problem == null) clear();
+      if (writes && answer.problem == null) clear();
     } catch (error) {
-      if (mine === serial) failure.set(error instanceof Error && error.message ? error.message : "The call did not finish. Try again.");
+      if (mine !== serial) return;
+      failure.set(error instanceof Error && error.message ? error.message : "The call did not finish. Try again.");
+      if (writes) await lookAgain(session, mine);
     } finally {
       if (mine === serial) {
         writing = false;
         busy.set(false);
       }
       // Also after a late or a failed answer: the file may have changed.
-      if (step === "allow" || step === "off") options.changed();
+      if (writes) options.changed();
+    }
+  }
+
+  /** A change that failed can still have changed the file. So what shows is not true any more, and only a new look says what is. */
+  async function lookAgain(session: SettingsSession, mine: number) {
+    view.set(null);
+    clear();
+    try {
+      const answer = await session.realChanges({ step: "view", project: null, actions: [], fingerprint: null });
+      if (mine === serial) view.set(answer);
+    } catch {
+      // Nothing is known. The failure shows, and "Turn off" is still there.
     }
   }
 
@@ -78,7 +104,7 @@ export function createRealChanges(options: {
     canReview,
     canAllow,
     /** "Turn off" is offered whenever something is allowed, and for a saved file that allows nothing here. */
-    canOff: () => !busy() && view() !== null,
+    canOff: () => !busy() && (view() !== null || failure() !== null),
     load: () => void run("view"),
     /** "Change what's allowed": the form, with what is allowed now. It changes nothing by itself. */
     edit() {
@@ -89,12 +115,13 @@ export function createRealChanges(options: {
       editing.set(true);
       edited();
     },
-    /** Closes the form. A review that is open or on its way is dropped. What is allowed stays. */
-    cancel() {
-      if (writing) return;
-      if (untracked(view) === null) return; // the first look is on its way, and there is no form
+    /** Closes the form. A review that is open or on its way is dropped. What is allowed stays. False if it did nothing:
+     * a change is being saved, or there is no form yet. */
+    cancel(): boolean {
+      if (writing || untracked(view) === null) return false;
       clear();
       edited();
+      return true;
     },
     choose(id: string) {
       if (writing) return;
