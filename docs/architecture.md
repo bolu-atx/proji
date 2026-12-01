@@ -757,6 +757,12 @@ to get one, and (later) a second way with device OAuth. OAuth is not built and h
 `Library.open` replaces all of them, and `scripts/check-app-opens.py` checks that the stand-in covers each one. TSX
 (`src/settings/`, the view at the bottom of the rail, `Cmd+,`) only draws what Rust returns.
 
+**Tabs** (`TABS` in `settings-state.ts`): Account (connection, token, Disconnect), Sync (what proji reads), Jira changes (what is
+allowed on this site) and Files. Settings opens on Account, or on the tab of the setting it was opened for. What is typed stays when
+another tab shows. A yes is only for what shows: another tab closes the Disconnect panel and the form of the changes with its review,
+and no other tab can show while Disconnect runs. While something is allowed, that form is behind "Change what's allowed" and starts with
+what is allowed now (`RealView.allowedProject`, `allowedActions`: only to fill the form). Nothing drops the answer to "Allow changes" or "Turn off changes" while Settings is open.
+
 - **Reads** (`read.rs`): files only. No request, no command, no token. Shows the site, the email, the account name of the saved
   issues, which token source applies (`JIRA_API_TOKEN`, `token_command`, `credentials.json`, none), the projects, the start field, the
   period and the paths. In a test run (`JIRA_API_BASE`) nothing can be saved or removed, as in onboarding.

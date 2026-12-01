@@ -30,6 +30,17 @@ export interface Notice {
 /** Where the focus goes when Settings opens for one setting. */
 export type Place = "projects" | "closed" | "token";
 
+/** The tabs, in their order. Each holds one kind of setting. */
+export const TABS = [
+  { id: "account", title: "Account" },
+  { id: "sync", title: "Sync" },
+  { id: "changes", title: "Jira changes" },
+  { id: "files", title: "Files" },
+] as const;
+export type Tab = (typeof TABS)[number]["id"];
+
+const TAB_OF: Record<Place, Tab> = { projects: "sync", closed: "sync", token: "account" };
+
 /** The days as a number for Rust. Text that is not a whole number gives 0, which Rust refuses with its own sentence. */
 const toDays = (text: string): number => (/^\d{1,6}$/.test(text.trim()) ? Number(text.trim()) : 0);
 
@@ -53,6 +64,7 @@ export function createSettings(options: {
   const view = signal<SettingsView | null>(null);
   const busy = signal<Busy | null>(null);
   const place = signal<Place | null>(null);
+  const tab = signal<Tab>("account");
   // What the person edits. Set from `view` when it is read.
   const projects = signal<string[]>([]);
   const field = signal("");
@@ -135,10 +147,25 @@ export function createSettings(options: {
     }
   }
 
+  /** While Disconnect runs, its panel stays on screen. */
+  const canSwitch = () => busy() !== "disconnect";
+
+  /** Shows a tab, and puts the focus on one of its settings if `at` says so. What is edited stays, also a typed token. A
+   * question that waits for a yes (the Disconnect panel, the form of the changes) closes: a yes is only for what shows. */
+  function go(next: Tab, at: Place | null = null) {
+    if (!untracked(canSwitch)) return;
+    place.set(at);
+    if (untracked(tab) === next) return;
+    plan.set(null);
+    real.cancel();
+    tab.set(next);
+  }
+
   /** Opens the view. `at` puts the focus on one setting (the timeline's notice does). It reads files only. */
   function show(at: Place | null = null) {
     if (open()) {
-      place.set(at);
+      if (at === null) place.set(null);
+      else go(TAB_OF[at], at);
       return;
     }
     closed = false;
@@ -148,6 +175,7 @@ export function createSettings(options: {
     problem.set(null);
     discarding.set(null);
     place.set(at);
+    tab.set(at === null ? "account" : TAB_OF[at]);
     open.set(true);
     void read(mine());
     real.load();
@@ -194,6 +222,10 @@ export function createSettings(options: {
       discarding.set(null);
       return;
     }
+    if (untracked(real.editing)) {
+      real.cancel();
+      return;
+    }
     leave(next);
   }
 
@@ -230,6 +262,7 @@ export function createSettings(options: {
     if (!canEdit()) return;
     const session = current();
     if (session === null) return;
+    go("sync");
     const number = begin("choices");
     problem.set(null);
     const seen = edits;
@@ -249,6 +282,7 @@ export function createSettings(options: {
     if (!canEdit()) return;
     const session = current();
     if (session === null) return;
+    go("sync");
     const number = begin("check");
     problem.set(null);
     message.set(null);
@@ -268,7 +302,7 @@ export function createSettings(options: {
 
   const canSave = () => {
     const now = review();
-    return now !== null && now.ok && now.changed && busy() === null && view()?.blocked == null;
+    return tab() === "sync" && now !== null && now.ok && now.changed && busy() === null && view()?.blocked == null;
   };
 
   async function save() {
@@ -306,6 +340,7 @@ export function createSettings(options: {
     if (!canCheckToken()) return;
     const session = current();
     if (session === null) return;
+    go("account");
     const number = begin("tokenCheck");
     const typed = token();
     token.set(""); // handed over once, now. It is cleared when the call fails, too.
@@ -325,7 +360,7 @@ export function createSettings(options: {
     }
   }
 
-  const canSaveToken = () => tokenResult()?.ok === true && plainOk() && busy() === null;
+  const canSaveToken = () => tab() === "account" && tokenResult()?.ok === true && plainOk() && busy() === null;
 
   async function saveToken() {
     if (!canSaveToken()) return;
@@ -358,11 +393,12 @@ export function createSettings(options: {
     if (busy() !== null || plan() !== null) return;
     const session = current();
     if (session === null) return;
+    go("account");
     const number = begin("plan");
     outcome.set(null);
     try {
       const answer = await session.disconnectPlan();
-      if (!fresh(number)) return;
+      if (!fresh(number) || untracked(tab) !== "account") return; // another tab shows now: the panel would not be seen
       plan.set(answer);
     } catch (error) {
       if (fresh(number)) problem.set(stopped(error));
@@ -371,7 +407,7 @@ export function createSettings(options: {
     }
   }
 
-  const canConfirmDisconnect = () => plan() !== null && plan()?.blocked == null && busy() === null;
+  const canConfirmDisconnect = () => tab() === "account" && plan() !== null && plan()?.blocked == null && busy() === null;
 
   /** Disconnects. Only the confirm button and its action reach this: the panel asked first. The yes is the fingerprint of the
    * plan that the panel shows: if Rust finds other warnings when it runs, nothing is removed and the answer carries the new
@@ -423,6 +459,9 @@ export function createSettings(options: {
     view: view as () => SettingsView | null,
     busy: busy as () => Busy | null,
     place: place as () => Place | null,
+    tab: tab as () => Tab,
+    canSwitch,
+    go,
     projects: projects as () => string[],
     field: field as () => string,
     days: days as () => string,

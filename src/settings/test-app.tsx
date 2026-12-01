@@ -47,6 +47,7 @@ function script(): SettingsScript {
   if (param("disconnect") === "slow") out.disconnect = () => later(() => ({ done: true, problem: null, removed: [], left: [], text: "The connection is removed.", notes: [], plan: null })) as never;
   // `real`: `on` changes are allowed already; `local` a test server, where nothing can be allowed.
   if (param("real") === "on") out.real = (request) => sampleReal(request, request.step !== "off");
+  if (param("real") === "slow") out.real = (request) => (request.step === "allow" ? (later(() => sampleReal(request)) as never) : sampleReal(request));
   if (param("real") === "local") out.real = (request) => ({ ...sampleReal(request), canAllow: false, on: false, text: "A test server replaces Jira. Changes go there, and there is nothing to allow.", projects: [], review: null });
   const plan = param("plan");
   if (plan === "warn" || plan === "changed") out.plan = () => samplePlan({ warnings: WARNINGS, fingerprint: "fp-warn" });

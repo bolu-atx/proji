@@ -112,6 +112,8 @@ fn it_is_off_until_a_person_reviews_a_choice_and_says_yes() {
     let view = world.apply(&request(RealStep::View, None, &[]));
     assert!(view.can_allow && !view.on);
     assert_eq!(view.text, OFF);
+    assert_eq!(view.allowed_project, None);
+    assert!(view.allowed_actions.is_empty());
     assert_eq!(view.projects.len(), 2);
     assert_eq!(view.actions.len(), 4);
     assert!(world.engine.real_note().is_none());
@@ -135,6 +137,9 @@ fn it_is_off_until_a_person_reviews_a_choice_and_says_yes() {
     let allowed = world.allow("10", &["comment", "status"]);
     assert!(allowed.on, "{allowed:?}");
     assert_eq!(allowed.text, "On for project APP.");
+    // The form starts with what is allowed.
+    assert_eq!(allowed.allowed_project.as_deref(), Some("10"));
+    assert_eq!(allowed.allowed_actions, ["status", "comment"]);
     let saved = world.file().unwrap();
     assert_eq!(
         (saved.site.as_str(), saved.account_id.as_str()),
