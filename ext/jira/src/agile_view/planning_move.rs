@@ -26,6 +26,7 @@
 //!   waiting), no new move builds on its order: a rank is refused when any issue of the group's
 //!   full order waits, or when any waiting issue on the board moves TO this group, and a place
 //!   move is refused when a selected issue waits. The words say to wait for the next sync.
+//! - While Planning is grouped by person every rank is refused, and `Place` still works.
 //! - `Place` moves the block to another group of this board, with no `before` or `after`: it
 //!   lands at the end of the target group. The target must be another group of this board, never
 //!   a closed sprint (closed sprints are never groups, so every group here can be a target, and
@@ -150,6 +151,10 @@ pub(crate) fn request(prepared: &PreparedPlanning, request: &PlanningMoveRequest
     }
     if request.to_place.is_some() {
         return bad();
+    }
+    // Grouped by person, the rows are not in Jira's order: "above" and "below" would mislead.
+    if prepared.read.rank_off.is_some() {
+        return refused(false, None, move_words::grouped());
     }
     let place = group_place(group);
     if full.iter().any(|issue| open.ids.contains(issue.as_str()))

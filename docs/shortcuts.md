@@ -130,6 +130,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Filter issues (story 4.3) | `f` | List. Opens the filter menu: choose the type, then its values. `Esc` clears the search text, goes back, then closes |
 | Choose the shown fields (story 7.4) | `d` | List, Planning, Sprint. Opens the "Display" menu. `Return` checks or unchecks a field, and the menu stays open. `Esc` closes it |
 | Show or hide the assignee, the due date, the labels | No key | List, Planning, Sprint (palette and the menu) |
+| Turn Group by person on or off (story 7.6) | No key | Planning (palette and the Display menu). While the rows are grouped, the four reorder actions are off |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |

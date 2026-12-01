@@ -25,7 +25,7 @@ const setup = { isChecking: () => false, start() {} };
 const timeline = { panEarlier() {}, panLater() {}, zoomIn() {}, zoomOut() {}, today() {}, toSelected() {}, toggleBlockers() {}, toggleNoDates() {}, nameWider() {}, nameNarrower() {}, hasIssue: () => true };
 const moves: MoveControls = {
   toggleSelect: note("select"), canToggleSelect: () => true, openMoveTo: note("moveTo"), canMoveTo: () => true,
-  moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true,
+  moveUp: note("up"), moveDown: note("down"), moveFirst: note("first"), moveLast: note("last"), canMove: () => true, toggleByPerson: note("byPerson"), canByPerson: () => true,
   canResultCheck: () => true, canResultClose: () => true, canResultDismiss: () => true,
   resultCheck: note("resultCheck"), resultClose: note("resultClose"), resultDismiss: note("resultDismiss"),
 };
@@ -115,5 +115,5 @@ test("the move actions have their keys, only in Planning, and run their control"
   }
   calls.length = 0;
   for (const a of moveActions(moves)) a.run();
-  expect(calls).toEqual(["select", "moveTo", "up", "down", "first", "last", "resultCheck", "resultClose", "resultDismiss"]);
+  expect(calls).toEqual(["select", "moveTo", "up", "down", "first", "last", "byPerson", "resultCheck", "resultClose", "resultDismiss"]);
 });

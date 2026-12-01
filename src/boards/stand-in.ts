@@ -168,6 +168,9 @@ function pointsText(world: BoardWorld, matching: readonly string[], all: readonl
   return `${amounts} Story Points${missing > 0 ? `, ${missingText(missing)}` : ""}`;
 }
 
+/** Why the rows cannot be reordered while they are grouped (Rust's words in the app). */
+export const RANK_OFF = "Reordering is off while issues are grouped by person.";
+
 /** The stand-in. `session` has the board calls; the rest is for the test. */
 export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   const world = options.world ?? sampleWorld();
@@ -178,6 +181,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   let order: string[] = [];
   let planningId = 0;
   let planningBoard = 0;
+  let planningByPerson = false;
   let cards = new Map<string, BoardCard>();
   let lanes: BoardLane[] = [];
   let sprintId = 0;
@@ -251,6 +255,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
     const screen = screenOf(query.board);
     planningId++;
     planningBoard = query.board;
+    planningByPerson = query.byPerson;
     items = new Map();
     order = [];
     const groups: string[] = [];
@@ -268,17 +273,30 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       const metaText = [state, dates, count].filter((part) => part !== "").join(" · ");
       const points = pointsText(world, rows, ids, filtered);
       const name = `${[title, state, dates, count, points, collapsed ? "Collapsed" : "Expanded"].filter((part) => part !== "").join(". ")}.`;
-      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, place: placeOf(id), kind, title, metaText, pointsText: points, collapsed, name }, row: null, text: null });
+      items.set(id, { id, kind: "group", stale: false, issueId: null, group: { id, place: placeOf(id), kind, title, metaText, pointsText: points, collapsed, name }, person: null, row: null, text: null });
       order.push(id);
       if (collapsed) return;
       if (rows.length === 0) {
         const empty = `empty:${id}`;
-        items.set(empty, { id: empty, kind: "empty", stale: false, issueId: null, group: null, row: null, text: ids.length === 0 ? "This sprint has no issues." : "No issue of this group matches the filters." });
+        items.set(empty, { id: empty, kind: "empty", stale: false, issueId: null, group: null, person: null, row: null, text: ids.length === 0 ? "This sprint has no issues." : "No issue of this group matches the filters." });
         order.push(empty);
       }
-      for (const one of rows) {
+      // Rust's order has its own tests. Here: A to Z, then the issues with nobody, then the ones that are not available.
+      const personOf = (one: string) => (world.issues[one] === undefined || world.issues[one]!.column === "unavailable" ? "Not available" : fieldsOf(world.issues[one]).assignee);
+      const place = (name: string) => (name === "Not available" ? "3" : name === "Unassigned" ? "2" : `1${name}`);
+      const sorted = query.byPerson ? rows.slice().sort((a, b) => place(personOf(a)).localeCompare(place(personOf(b)))) : rows;
+      let last: string | null = null;
+      for (const one of sorted) {
+        const title = personOf(one);
+        if (query.byPerson && title !== last) {
+          last = title;
+          const heading = `person:${id}:${title}`;
+          const under = rows.filter((other) => personOf(other) === title).length;
+          items.set(heading, { id: heading, kind: "person", stale: false, issueId: null, group: null, person: { title, count: under, name: `${title}, ${issuesText(under)}` }, row: null, text: null });
+          order.push(heading);
+        }
         const row = rowOf(id, one);
-        items.set(row.id, { id: row.id, kind: "row", stale: false, issueId: row.unavailable ? null : one, group: null, row, text: null });
+        items.set(row.id, { id: row.id, kind: "row", stale: false, issueId: row.unavailable ? null : one, group: null, person: null, row, text: null });
         order.push(row.id);
       }
     };
@@ -287,7 +305,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       for (const sprint of world.sprints.filter((one) => one.state === "future")) make(`sprint:${sprint.id}`, sprint.name, "future", sprint.issues);
       make("backlog", "Backlog", "backlog", world.backlog);
     }
-    const selectable = order.filter((id) => items.get(id)!.kind !== "empty");
+    const selectable = order.filter((id) => !["empty", "person"].includes(items.get(id)!.kind));
     const selected = query.selected !== null && query.selected !== undefined && selectable.includes(query.selected) ? query.selected : (selectable[Math.min(query.selectedIndex ?? 0, selectable.length - 1)] ?? null);
     const members = new Set([...world.sprints.flatMap((sprint) => sprint.issues), ...world.backlog]);
     const countText = filtered ? `${matchingIds.size} of ${issuesText(members.size)}` : issuesText(members.size);
@@ -304,6 +322,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
           ]
         : [],
       filters: filterInfo(query.filters),
+      rankOff: query.byPerson ? RANK_OFF : null,
       selected,
       selectedIssue: selected === null ? null : (items.get(selected)?.issueId ?? null),
       selectedIndex: selected === null ? null : order.indexOf(selected),
@@ -315,7 +334,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
   function stepPlanning(request: BoardStepRequest): BoardStepResult {
     const none: BoardStepResult = { stale: false, select: null, issueId: null, index: null, lane: null, toggle: null };
     if (request.prepared !== planningId) return { ...none, stale: true };
-    const selectable = order.filter((id) => items.get(id)!.kind !== "empty");
+    const selectable = order.filter((id) => !["empty", "person"].includes(items.get(id)!.kind));
     const at = request.selected === null || request.selected === undefined ? -1 : selectable.indexOf(request.selected);
     const go = (id: string | undefined): BoardStepResult => (id === undefined ? none : { ...none, select: id, issueId: items.get(id)?.issueId ?? null, index: order.indexOf(id) });
     const item = request.selected === null || request.selected === undefined ? undefined : items.get(request.selected);
@@ -525,6 +544,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
         return { stale: false, request: { board: planningBoard, issues: block, fromPlaces: block.map(() => place), toPlace: request.toPlace, before: null, after: null }, title: "", whatToDo: "", screenName: "" };
       }
       if (request.toPlace !== undefined && request.toPlace !== null) return bad();
+      if (planningByPerson) return { stale: false, request: null, title: "Reordering is off", whatToDo: "The issues are grouped by person.", screenName: "Reordering is off" };
       const rest = visible.filter((id) => !moved.has(id));
       const rank = (before: string | null, after: string | null): PlanningMove => {
         if (before === null && after === null) return nothing();

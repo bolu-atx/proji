@@ -1,9 +1,9 @@
-// One item of the Planning list: a group header, an issue row or the sentence of an empty group. An item keeps no state: a `List`
+// One item of the Planning list: a group header, a person's heading, an issue row or the sentence of an empty group. An item keeps no state: a `List`
 // gives one component other items as it scrolls, so every binding reads `props.id()` through `planning.itemOf` (Rust's memory),
 // and the selection is read by ID.
 
 import { Image, Text, View } from "nsh";
-import type { BoardGroup, BoardRow } from "jira";
+import type { BoardGroup, BoardRow, PersonHeading } from "jira";
 
 import chevron from "../../assets/icons/chevron-right.svg";
 import { spokenName } from "../fields/fields";
@@ -42,6 +42,18 @@ function Header(props: Props & { group: () => BoardGroup }) {
   );
 }
 
+/** The heading of one person inside a sprint or the backlog (story 7.6). It cannot be selected: a press does nothing. */
+function Person(props: Props & { person: () => PersonHeading }) {
+  return (
+    <View testID={`row:${props.id()}`} role="treeitem" accessibilityLabel={props.person().name} accessibilityLevel={2} class="flex-row items-center gap-2 px-4" style={{ height: PLAN_H }}>
+      <Icon name="user" tone="muted" small />
+      <Text class="min-w-0 shrink truncate text-xs font-medium text-foreground">{props.person().title}</Text>
+      <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{String(props.person().count)}</Text>
+    </View>
+  );
+}
+
+/** An issue row. It is one level lower while the rows on screen are under people. */
 function Issue(props: Props & { row: () => BoardRow }) {
   const selected = () => props.planning.selectedId() === props.id();
   const chosen = () => props.planning.isSelected(props.id());
@@ -59,7 +71,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
       testID={`row:${props.id()}`}
       role="treeitem"
       accessibilityLabel={label()}
-      accessibilityLevel={2}
+      accessibilityLevel={props.planning.rankOff() === null ? 2 : 3}
       accessibilityState={{ selected: selected() || chosen() }}
       class="flex-row items-center gap-2 px-4"
       classList={{ "bg-accent": selected(), "hover:bg-accent/50": !selected(), "opacity-60": props.row().unavailable }}
@@ -115,6 +127,7 @@ export function PlanItemView(props: Props) {
       {(now) => (
         <>
           <If when={now().group}>{(group) => <Header id={props.id} planning={props.planning} group={group} />}</If>
+          <If when={now().person}>{(person) => <Person id={props.id} planning={props.planning} person={person} />}</If>
           <If when={now().row}>{(row) => <Issue id={props.id} planning={props.planning} row={row} />}</If>
           <If when={now().text}>
             {(text) => (

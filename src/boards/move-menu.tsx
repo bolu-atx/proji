@@ -3,7 +3,7 @@
 // keeps what the menu opened with — the row IDs, their group, the board ID and the list of targets —
 // and the choice sends exactly those rows: a refresh, a highlight, a filter or a board change behind
 // the menu never changes what moves. The four moves inside the group come first, with the same saved rows:
-// they are how the mouse runs them. This menu only shows those saved targets; the choice uses them.
+// they are how the mouse runs them. Grouped by person they are off, and the footer says why (Rust's words). This menu only shows those saved targets; the choice uses them.
 
 import { computed } from "nsh";
 
@@ -23,9 +23,9 @@ const RANK = "rank:"; // a place is "backlog" or "sprint-<ID>", so it never star
 
 export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
   const planning = () => props.planning;
-  const item = (id: string, text: string): ChoiceItem => ({ id, label: text, text, detail: null, checked: false });
+  const item = (id: string, text: string, disabled = false): ChoiceItem => ({ id, label: text, text, detail: null, checked: false, disabled });
   const items = computed<ChoiceItem[]>(() => [
-    ...RANKS.map(([kind, action]) => item(`${RANK}${kind}`, props.shortcuts.labelOf(action))),
+    ...RANKS.map(([kind, action]) => item(`${RANK}${kind}`, props.shortcuts.labelOf(action), planning().rankOff() !== null)),
     ...planning().moveTargets().map((target) => item(target.place, target.title)),
   ]);
   const choose = (id: string) => {
@@ -51,7 +51,7 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
       // read behind it never disables it.
       disabled={planning().movesLocked() || !(planning().moveMenu() || planning().canMoveTo())}
     >
-      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" autoFocus empty="There is nowhere to move the rows." onSelect={choose} onCancel={close} />
+      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
     </PopupMenu>
   );
 }

@@ -167,6 +167,8 @@ pub enum GroupWire {
 pub enum ItemKind {
     /// A group header.
     Group,
+    /// A person's heading inside a group. It cannot be selected.
+    Person,
     /// An issue row.
     Row,
     /// A sentence under an open group that shows no row.
@@ -230,6 +232,17 @@ pub struct BoardRow {
     pub name: String,
 }
 
+/// The heading of one person inside a group, while Planning is grouped by person.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PersonHeading {
+    /// The person's name, `Unassigned`, `Assignee unknown` or `Not available`.
+    pub title: String,
+    /// The rows under it.
+    pub count: u32,
+    /// The name a screen reader says.
+    pub name: String,
+}
+
 /// One item of the Planning list.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct PlanItem {
@@ -243,6 +256,8 @@ pub struct PlanItem {
     pub issue_id: Option<String>,
     /// The header of a group.
     pub group: Option<BoardGroup>,
+    /// The heading of a person.
+    pub person: Option<PersonHeading>,
     /// A row.
     pub row: Option<BoardRow>,
     /// The sentence of an empty group.
@@ -277,6 +292,8 @@ pub struct PlanningQuery {
     pub filters: Filters,
     /// The group IDs that are closed.
     pub collapsed: Vec<String>,
+    /// Group the issues of each sprint and the backlog by person.
+    pub by_person: bool,
     /// The item that is selected now.
     pub selected: Option<String>,
     /// Its place among the items, to find a neighbour when it is gone.
@@ -300,6 +317,8 @@ pub struct PlanningRead {
     pub epics: Vec<BoardEpic>,
     /// The chips and the types of the filter menu.
     pub filters: FilterInfo,
+    /// Why the rows cannot be reordered now, if they cannot: they are grouped by person.
+    pub rank_off: Option<String>,
     /// What to select.
     pub selected: Option<String>,
     /// The issue of the selected item.

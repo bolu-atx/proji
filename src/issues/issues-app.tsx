@@ -358,6 +358,8 @@ export function IssuesApp(props: {
       moveFirst: planning.controls.moveFirst,
       moveLast: planning.controls.moveLast,
       canMove: planning.canMove,
+      toggleByPerson: planning.byPerson.toggle,
+      canByPerson: planning.display.ready,
       canResultCheck: planning.canResultCheck,
       canResultClose: planning.canResultClose,
       canResultDismiss: planning.canResultDismiss,

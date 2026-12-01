@@ -137,6 +137,7 @@ fn data(
         members: ids.iter().map(|id| member(id, Some(2.0))).collect(),
     };
     ViewData {
+        account_id: None,
         raw: BoardRaw {
             revision: 5,
             found: true,
@@ -173,6 +174,7 @@ fn planning_query() -> PlanningQuery {
         board: 7,
         filters: Filters::default(),
         collapsed: Vec::new(),
+        by_person: false,
         selected: None,
         selected_index: None,
     }
@@ -780,3 +782,5 @@ fn a_planning_row_says_pending_and_the_assignee_filter_agrees_with_the_cards() {
     let old = plan(&d, &query);
     assert!(!old.read.items.iter().any(|id| id == "sprint:1/1"));
 }
+
+mod people;

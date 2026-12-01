@@ -11,6 +11,7 @@ use crate::agile::days::Times;
 use crate::agile::filters;
 use crate::agile::planning::{GroupKind, PlanGroup, Planning, PlanningInput};
 use crate::agile_view::facts::Copies;
+use crate::agile_view::people;
 use crate::agile_view::screen;
 use crate::agile_view::wire::{
     BoardEpic, BoardGroup, BoardRow, BoardScreen, BoardStepKind, BoardStepRequest, BoardStepResult,
@@ -36,6 +37,7 @@ pub const NO_MATCH: &str = "No issue of this group matches the filters.";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Place {
     Group(usize),
+    Person,
     Row(usize, usize),
     Empty(usize),
 }
@@ -124,6 +126,7 @@ fn blank(
         groups: Vec::new(),
         epics: Vec::new(),
         filters: filters::info(filters, &[], &[], &HashMap::new()),
+        rank_off: None,
         selected: None,
         selected_issue: None,
         selected_index: None,
@@ -160,6 +163,7 @@ fn blank(
             backlog: Vec::new(),
             issues: Vec::new(),
             assignee_ids: HashMap::new(),
+            people: HashMap::new(),
             // A board that shows no board has no open move to guard either.
             move_waiting: crate::agile::MoveWaiting::default(),
         }),
@@ -268,6 +272,7 @@ pub fn build(
                     collapsed: group.collapsed,
                     name: group.name.clone(),
                 }),
+                person: None,
                 row: None,
                 text: None,
             },
@@ -287,13 +292,44 @@ pub fn build(
                     stale: false,
                     issue_id: None,
                     group: None,
+                    person: None,
                     row: None,
                     text: Some(empty_text(group).to_owned()),
                 },
             );
             continue;
         }
-        for (r, row) in group.rows.iter().enumerate() {
+        // The places of the rows as they show: in Jira's order, or under the people.
+        let mut order: Vec<(usize, Option<String>)> = Vec::new();
+        let mut headings = HashMap::new();
+        if query.by_person {
+            for person in people::of(&group.id, &group.rows, &assembled.people) {
+                let title = person.heading.title.clone();
+                order.extend(person.rows.iter().map(|&r| (r, Some(title.clone()))));
+                headings.insert(person.rows[0], person);
+            }
+        } else {
+            order.extend((0..group.rows.len()).map(|r| (r, None)));
+        }
+        for (r, person) in order {
+            let row = &group.rows[r];
+            if let Some(heading) = headings.remove(&r) {
+                places.push(Place::Person);
+                ids.push(heading.id.clone());
+                items.insert(
+                    heading.id.clone(),
+                    PlanItem {
+                        id: heading.id,
+                        kind: ItemKind::Person,
+                        stale: false,
+                        issue_id: None,
+                        group: None,
+                        person: Some(heading.heading),
+                        row: None,
+                        text: None,
+                    },
+                );
+            }
             places.push(Place::Row(g, r));
             ids.push(row.id.clone());
             let issue_id = (!row.unavailable).then(|| row.issue_id.clone());
@@ -305,6 +341,7 @@ pub fn build(
                     stale: false,
                     issue_id,
                     group: None,
+                    person: None,
                     row: Some(BoardRow {
                         id: row.id.clone(),
                         status: row.status.clone(),
@@ -321,7 +358,11 @@ pub fn build(
                         points: row.points.clone(),
                         unavailable: row.unavailable,
                         move_note: row.move_note.clone(),
-                        name: row.name.clone(),
+                        // The keys skip the headings, so the row says whose it is.
+                        name: match person {
+                            Some(person) => format!("{} Under {person}.", row.name),
+                            None => row.name.clone(),
+                        },
                     }),
                     text: None,
                 },
@@ -359,7 +400,7 @@ pub fn build(
         .collect();
     let selectable: Vec<bool> = places
         .iter()
-        .map(|place| !matches!(place, Place::Empty(_)))
+        .map(|place| !matches!(place, Place::Empty(_) | Place::Person))
         .collect();
     let picked = pick(
         &ids,
@@ -389,6 +430,7 @@ pub fn build(
             &assembled.issues,
             &assembled.assignee_ids,
         ),
+        rank_off: query.by_person.then(|| people::RANK_OFF.to_owned()),
         selected: picked.map(|at| ids[at].clone()),
         selected_issue,
         selected_index: picked.map(|at| u32::try_from(at).unwrap_or(u32::MAX)),
@@ -483,7 +525,7 @@ impl PreparedPlanning {
     }
 
     fn selectable(&self, at: usize) -> bool {
-        !matches!(self.places[at], Place::Empty(_))
+        !matches!(self.places[at], Place::Empty(_) | Place::Person)
     }
 
     /// What a key does. Rust decides from the items that show now.

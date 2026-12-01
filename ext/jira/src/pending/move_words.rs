@@ -14,6 +14,15 @@ pub fn board_changed() -> Words {
     }
 }
 
+/// Planning is grouped by person, so its rows are not in Jira's order.
+pub fn grouped() -> Words {
+    Words {
+        title: "Reordering is off",
+        what_to_do: "The issues are grouped by person, not in Jira's order. Turn off Group by person in the Display menu. Nothing was sent.",
+        screen_name: "Reordering is off while grouped, nothing sent",
+    }
+}
+
 /// The target sprint is closed, gone, or not shown by this board.
 pub fn sprint_not_open() -> Words {
     Words {

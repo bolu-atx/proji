@@ -148,6 +148,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       board: board() ?? 0,
       filters: filters(),
       collapsed: collapsed(),
+      byPerson: saved().byPerson,
       selected: selectedId(),
       selectedIndex: indexOf(selectedId()),
     }));
@@ -449,8 +450,10 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     }
     return targets;
   }
+  /** Why the rows ON SCREEN cannot be reordered, in Rust's words, or `null`. Not the newest choice: its rows may not be here yet. */
+  const rankOff = (): string | null => read()?.rankOff ?? null;
   const canMove = (): boolean => {
-    if (moving()) return false;
+    if (moving() || rankOff() !== null) return false;
     const rows = moveCandidates();
     return rows.length > 0 && rows.every(isMoveRow);
   };
@@ -527,6 +530,16 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       return open.planningChoices({ kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
+  const byPerson = {
+    on: () => saved().byPerson,
+    toggle() {
+      const id = untracked(board);
+      if (id === null) return;
+      choice.patch(id, { byPerson: !untracked(saved).byPerson }, "byPerson");
+      scrollToSelection = true;
+      request();
+    },
+  };
   // The fields that a row shows (story 7.4), kept for each board.
   const display = createDisplay({
     shown: () => saved().planningFields,
@@ -535,6 +548,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       if (id !== null) choice.patch(id, { planningFields: next }, "planningFields");
     },
     ready: () => board() !== null,
+    byPerson,
     focusList: () => focus.main(),
   });
   const columns = computed(() => fitting(display.shown(), listWidth()));
@@ -709,6 +723,8 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     canToggleSelect,
     /** Whether a rank move can start on the rows. */
     canMove,
+    rankOff,
+    byPerson,
     /** Whether moves are locked (a move is being sent, or waits for a newer read). */
     movesLocked: () => moving(),
     canMoveTo,

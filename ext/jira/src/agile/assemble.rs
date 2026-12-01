@@ -21,6 +21,7 @@ use crate::issue::unknown;
 use crate::store::boards::read::{EstimateState, IssueSource, SprintRaw};
 use crate::store::boards::view::ViewData;
 use crate::views::blocks::Block;
+use crate::views::groups::{self, Group};
 
 /// One board, ready for the rules.
 #[derive(Debug, Clone)]
@@ -37,6 +38,9 @@ pub struct Assembled {
     pub issues: Vec<AgileIssue>,
     /// The account ID of the assignee of each issue (by issue ID), for the assignee filter.
     pub assignee_ids: HashMap<String, String>,
+    /// The person's group of each issue (by issue ID), for Planning by person. It comes from the
+    /// values of the last sync: an open change moves no issue to another person.
+    pub people: HashMap<String, Group>,
     /// The open moves of this board, for the safety rule of `planning_move`. It covers the members
     /// that are not saved too, which `issues` leaves out.
     pub move_waiting: MoveWaiting,
@@ -172,6 +176,9 @@ impl Assembled {
         let blocks = blocks(data, &chosen, &gone);
         let mut issues = Vec::with_capacity(chosen.len());
         let mut assignee_ids = HashMap::new();
+        let mut people = HashMap::new();
+        // Two issues can name one person differently: the copy that changed last names the group.
+        let mut newest: HashMap<String, (Option<&str>, Group)> = HashMap::new();
         for (place, &at) in chosen.iter().enumerate() {
             let issue = &raw.issues[at];
             let not_known = |bit: u8| issue.unknown_fields & u32::from(bit) != 0;
@@ -184,6 +191,20 @@ impl Assembled {
                     (None, None) => Assignee::Unassigned,
                 }
             };
+            let person = groups::assignee(
+                data.account_id.as_deref(),
+                issue.assignee_account_id.as_deref(),
+                issue.assignee_name.as_deref(),
+                issue.partial || not_known(unknown::ASSIGNEE),
+            );
+            let updated = issue.updated.as_deref();
+            let named = newest
+                .entry(person.id.clone())
+                .or_insert_with(|| (updated, person.clone()));
+            if updated > named.0 {
+                *named = (updated, person.clone());
+            }
+            people.insert(issue.id.clone(), person);
             if let Some(account) = &issue.assignee_account_id {
                 assignee_ids.insert(issue.id.clone(), account.clone());
             }
@@ -222,6 +243,9 @@ impl Assembled {
                 move_waiting_to: Vec::new(),
             });
         }
+        for person in people.values_mut() {
+            person.clone_from(&newest[&person.id].1);
+        }
         let mut assembled = Assembled {
             settings,
             sprints,
@@ -229,6 +253,7 @@ impl Assembled {
             backlog,
             issues,
             assignee_ids,
+            people,
             move_waiting: crate::agile::MoveWaiting::default(),
         };
         // Open changes: words and the assignee filter only. Lanes, limits, groups, totals and
