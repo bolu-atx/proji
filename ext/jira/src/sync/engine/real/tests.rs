@@ -36,7 +36,11 @@ struct Answers {
     after: Vec<Vec<PlaceList>>,
     /// How many lists were read after a move.
     listed: usize,
+    /// Runs while a list is read, and answers in its place.
+    during_list: Option<DuringList>,
 }
+
+type DuringList = Arc<dyn Fn() -> Result<PlaceList, ReadFail> + Send + Sync>;
 
 struct Fake(Arc<Mutex<Answers>>);
 
@@ -67,6 +71,10 @@ impl RealReads for Fake {
         let mut answers = self.0.lock().unwrap();
         let look = (answers.listed / 2).min(answers.after.len().saturating_sub(1));
         answers.listed += 1;
+        if let Some(during) = answers.during_list.clone() {
+            drop(answers);
+            return Box::pin(async move { during() });
+        }
         let found = answers.after.get(look).cloned().unwrap_or_default();
         let list = found.into_iter().find(|list| list.place == place);
         Box::pin(async move { list.ok_or(ReadFail::Moved) })
@@ -130,9 +138,15 @@ fn world(permission: Saved) -> World {
         board: Err(ReadFail::Stopped),
         after: Vec::new(),
         listed: 0,
+        during_list: None,
     }));
     let source = permission.clone();
+    // Each look at the clock is one second later: a read counts only in a later second.
+    let (start, ticks) = (std::time::SystemTime::now(), AtomicUsize::new(0));
     let options = Options {
+        clock: Some(Arc::new(move || {
+            start + std::time::Duration::from_secs(ticks.fetch_add(1, Ordering::SeqCst) as u64)
+        })),
         permission: Some(PermissionSource(Arc::new(move || {
             source.lock().unwrap().clone()
         }))),
@@ -714,3 +728,5 @@ fn an_unreadable_permission_right_before_the_request_sends_nothing() {
     let title = say::permission_unreadable().title.to_owned();
     assert_eq!(answer, (AnswerKind::NotSent, title));
 }
+
+mod moves;

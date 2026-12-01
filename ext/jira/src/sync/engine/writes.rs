@@ -402,8 +402,13 @@ impl Engine {
 
     /// What a failed read does to the shared state: a 401 pauses, a 429 sets the hold.
     pub(super) fn read_failed_effects(&self, error: ApiError) {
+        self.read_failed_at(error, self.generation());
+    }
+
+    /// The same for a read that began under the settings generation `generation` (`fail_at`).
+    pub(super) fn read_failed_at(&self, error: ApiError, generation: u64) {
         if matches!(error, ApiError::Unauthorized | ApiError::RateLimited { .. }) {
-            self.fail(&SyncError::Api(error, Where::Account));
+            self.fail_at(&SyncError::Api(error, Where::Account), generation);
             self.wake_status();
             let _ = self.poke.send(());
         }

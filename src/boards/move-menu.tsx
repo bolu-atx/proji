@@ -61,7 +61,7 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
           </View>
         )}
       </If>
-      <ChoiceList chooseAfter={note() ? UNREAD_MS : undefined} testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" numbered autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
+      <ChoiceList chooseAfter={note() ? UNREAD_MS : undefined} chooseAfterFor={note()} testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" numbered autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
     </PopupMenu>
   );
 }

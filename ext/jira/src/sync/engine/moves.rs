@@ -10,6 +10,7 @@
 //! the backlog, on 2026-12-01). Step 10 saves those issues as `Unclear` ([`to_confirm`]). Then
 //! `Engine::confirm_move` only reads: an issue is `Done` when complete lists show it in its new place
 //! and not in its old one. Jira's reads can be late, so it looks a few times. A crash leaves `Unclear`.
+//! No check there ever says "not made": Jira may have moved the issue, and someone may have moved it back.
 //!
 //! One move is up to 1,000 issues, sent in groups of at most 50, one request at a time. The write
 //! lock is held from before the first save until the last result is saved.
@@ -131,6 +132,20 @@ fn route_of(moved: &MoveChange) -> Option<Route> {
         from,
         to,
     })
+}
+
+/// The words of a move with a known result for each issue, if some moved and some did not.
+pub(super) fn settled_words(change: &PendingChange) -> Option<Message> {
+    let count = |state| {
+        change
+            .parts()
+            .iter()
+            .filter(|part| part.state == state)
+            .count()
+    };
+    let (done, unclear) = (count(PendingState::Done), count(PendingState::Unclear));
+    let mixed = done > 0 && done < change.parts().len() && unclear == 0;
+    mixed.then(|| Message::of(say::moves_mixed()))
 }
 
 /// How often a real site is asked where the issues are after a move, and the wait before each time.
@@ -396,55 +411,6 @@ impl Engine {
         }
     }
 
-    /// A saved move whose request ended a while ago with no clear result, for the same tests.
-    #[cfg(test)]
-    pub(super) async fn unclear_move(
-        self: &Arc<Self>,
-        ready: &Ready,
-        request: IssueMoveRequest,
-    ) -> PendingChange {
-        let owner = Owner {
-            local_id: "unclear",
-            site: &ready.scope.site,
-            account: &ready.scope.account,
-        };
-        let kind = ChangeKind::Move(change_of(request));
-        let saved = PendingChange::new(owner, kind).unwrap();
-        let (outbox, ended) = (&ready.scope.outbox, self.now_secs() - 5);
-        outbox
-            .insert(&saved, &Extra::default(), None, ended)
-            .unwrap();
-        let sending = mark_sending(&saved, saved.all_parts()).unwrap();
-        outbox
-            .save(WriteStep::Sending, &sending, None, ended, None)
-            .unwrap();
-        let unclear = crate::pending::mark_unclear(&sending, saved.all_parts(), ended).unwrap();
-        outbox
-            .save(WriteStep::Result, &unclear, None, ended, None)
-            .unwrap();
-        unclear
-    }
-
-    /// Steps 5 to 10 of a move, for the tests of a real site: the reads of step 4 need a network.
-    #[cfg(test)]
-    pub(super) async fn send_saved_move(
-        self: &Arc<Self>,
-        ready: &Ready,
-        request: IssueMoveRequest,
-    ) -> MoveAnswer {
-        let moved = change_of(request);
-        let local = self.new_local_id();
-        let owner = Owner {
-            local_id: &local,
-            site: &ready.scope.site,
-            account: &ready.scope.account,
-        };
-        let candidate = PendingChange::new(owner, ChangeKind::Move(moved.clone())).unwrap();
-        self.save_and_send(ready, candidate, &moved, None)
-            .await
-            .answer
-    }
-
     /// Steps 6 to 10 for each group, in order.
     async fn send_groups(
         self: &Arc<Self>,
@@ -591,7 +557,8 @@ impl Engine {
                 break;
             }
             let waited = self.cancel.guard(tokio::time::sleep(CONFIRM_WAIT)).await;
-            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() {
+            let newer = self.generation() != ready.mine.generation();
+            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() || newer {
                 break;
             }
             let started = self.now_secs();
@@ -604,7 +571,8 @@ impl Engine {
                 match read {
                     Ok(list) => lists.push(list),
                     Err(ReadFail::Api(error)) => {
-                        self.read_failed_effects(error);
+                        // A 401 of an old token never pauses the new sign-in.
+                        self.read_failed_at(error, ready.mine.generation());
                         return change;
                     }
                     Err(_) => return change,
@@ -620,14 +588,15 @@ impl Engine {
             if next == change {
                 continue;
             }
-            let all = next
-                .parts()
-                .iter()
-                .all(|part| part.state == PendingState::Done);
-            let message = (!all).then(|| Message::of(say::moves_partly_confirmed()));
+            let some = |state| next.parts().iter().any(|part| part.state == state);
+            let message = if some(PendingState::Unclear) {
+                Some(Message::of(say::moves_partly_confirmed()))
+            } else {
+                settled_words(&next)
+            };
             let (snapshot, now) = (next.clone(), self.now_secs());
             let saved = on_outbox(&ready.scope.outbox, move |outbox| {
-                outbox.save(WriteStep::Result, &snapshot, message.as_ref(), now, None)
+                outbox.save_checked(&snapshot, message.as_ref(), now)
             })
             .await;
             if saved.is_err() {
@@ -706,6 +675,9 @@ impl Engine {
         }
     }
 }
+
+#[cfg(test)]
+mod testing;
 
 #[cfg(test)]
 mod tests {

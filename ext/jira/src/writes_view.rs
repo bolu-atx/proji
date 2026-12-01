@@ -397,6 +397,15 @@ pub mod say {
         }
     }
 
+    /// Some issues of a move are done, and the others are known not to have moved.
+    pub fn moves_mixed() -> Words {
+        Words {
+            title: "Some issues did not move",
+            what_to_do: "The result of each issue is known. Refresh the board to see where each one is.",
+            screen_name: "Some issues did not move",
+        }
+    }
+
     /// Why a change may not go to a real site.
     pub fn real_refused(refusal: Refusal) -> Words {
         let words = |title: &'static str, what_to_do: &'static str| Words {

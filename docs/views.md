@@ -62,7 +62,7 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 On a real site, reordering is refused. Moves between sprints and the backlog need their own permission (story 8.9),
 with at most 50 issues at a time. The move menu then says the site and the project, and nothing can be chosen in its first
-half second. A move is done only when Jira's lists show the issues in their new place: until then it is
+half second, or in the half second after that text changes. A move is done only when Jira's lists show the issues in their new place: until then it is
 unclear. Story 8.4 adds moving Planning rows: `x` chooses the highlighted row, `Esc` clears the choice,
 `Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
 card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result

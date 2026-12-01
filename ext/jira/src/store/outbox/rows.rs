@@ -117,14 +117,39 @@ impl Outbox {
         now: i64,
         done: Option<&CommentDone>,
     ) -> Result<(), StoreError> {
+        self.save_row(step, change, message, false, now, done)
+    }
+
+    /// Saves a change after a check. Like [`Outbox::save`], but if every part is done, `message`
+    /// takes the place of the old one, also when it is `None`: "not confirmed" is not true any more.
+    pub fn save_checked(
+        &self,
+        change: &PendingChange,
+        message: Option<&Message>,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let done = |part: &crate::pending::Part| part.state == crate::pending::PendingState::Done;
+        let replace = change.parts().iter().all(done);
+        self.save_row(WriteStep::Result, change, message, replace, now, None)
+    }
+
+    fn save_row(
+        &self,
+        step: WriteStep,
+        change: &PendingChange,
+        message: Option<&Message>,
+        replace: bool,
+        now: i64,
+        done: Option<&CommentDone>,
+    ) -> Result<(), StoreError> {
         let finished = (!change.is_open()).then_some(now);
         self.store.write(|tx| {
             let changed = tx.execute(
                 "UPDATE changes SET parts = ?2, updated_at = ?3,
                      finished_at = COALESCE(finished_at, ?4),
-                     message_title = COALESCE(?5, message_title),
-                     message_todo = COALESCE(?6, message_todo),
-                     message_screen = COALESCE(?7, message_screen)
+                     message_title = CASE WHEN ?8 THEN ?5 ELSE COALESCE(?5, message_title) END,
+                     message_todo = CASE WHEN ?8 THEN ?6 ELSE COALESCE(?6, message_todo) END,
+                     message_screen = CASE WHEN ?8 THEN ?7 ELSE COALESCE(?7, message_screen) END
                  WHERE local_id = ?1",
                 params![
                     change.local_id(),
@@ -134,6 +159,7 @@ impl Outbox {
                     message.map(|m| m.title.as_str()),
                     message.map(|m| m.what_to_do.as_str()),
                     message.map(|m| m.screen_name.as_str()),
+                    replace,
                 ],
             )?;
             if changed != 1 {

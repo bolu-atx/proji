@@ -147,7 +147,15 @@ pub struct Client {
     token: Secret,
     retry: Option<Retry>,
     gate: Option<Gate>,
+    /// Answers in place of a network. Only in unit tests.
+    #[cfg(test)]
+    script: Option<Script>,
 }
+
+/// What a unit test answers to a request that passed every check: its method, path and body.
+#[cfg(test)]
+pub(crate) type Script =
+    std::sync::Arc<dyn Fn(&Method, &str, Option<&str>) -> RawReply + Send + Sync>;
 
 /// Never shows the token.
 impl std::fmt::Debug for Client {
@@ -230,7 +238,16 @@ impl Client {
             token,
             retry: None,
             gate: None,
+            #[cfg(test)]
+            script: None,
         })
+    }
+
+    /// The same client with made-up answers, for a unit test.
+    #[cfg(test)]
+    pub(crate) fn with_script(mut self, script: Script) -> Self {
+        self.script = Some(script);
+        self
     }
 
     /// The same client with a retry policy. Only for requests that read data.
@@ -307,6 +324,10 @@ impl Client {
         }
         if self.gate.as_ref().is_some_and(|open| !open()) {
             return Err(OnceFailure::of(ApiError::Held));
+        }
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return Ok(script(&method, path, body.as_deref()));
         }
         let mut request = self
             .direct
@@ -404,6 +425,17 @@ impl Client {
     ) -> Result<Value, Failed> {
         if self.gate.as_ref().is_some_and(|open| !open()) {
             return Err(Failed::of(ApiError::Held));
+        }
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            let reply = script(method, path, None);
+            return match reply.status {
+                200 => {
+                    serde_json::from_slice(&reply.body).map_err(|_| Failed::of(ApiError::BadReply))
+                }
+                401 => Err(Failed::of(ApiError::Unauthorized)),
+                other => Err(Failed::of(ApiError::Status(other))),
+            };
         }
         let mut request = self
             .http
