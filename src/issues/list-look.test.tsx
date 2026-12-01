@@ -78,19 +78,23 @@ test("labels hide in a narrow main area and show in a wide one, before the title
   expect(narrow.app.shows("id:row:170")).toBe(true);
 });
 
-test("every row keeps its title and stays inside the list, also with markers, a warning or a deep indent", async () => {
-  for (const [width, height] of [[1000, 640], [1100, 700], [1200, 750], [1280, 800]] as const) {
-    const { app } = await openList({ storage: TREE, width, height: 1600 });
-    const main = app.layout("id:pane:main")!;
-    const bad: string[] = [];
-    for (const row of sampleRead(listQuery("all", "tree")).rows) {
-      const title = app.layout(`id:title:${row.id}`);
-      if (title === null || title.width < 48) bad.push(`${row.key}: title ${title?.width ?? "none"}`);
-      const date = app.layout(`id:date:${row.id}`);
-      if (date && date.x + date.width > main.x + main.width + 1) bad.push(`${row.key}: date cut off`);
+test("every row keeps its title and stays inside the list, also with markers, a warning, a parent's key or a deep indent", async () => {
+  for (const layout of ["tree", "status"] as const) {
+    const rows = sampleRead(listQuery("all", layout)).rows.filter((row) => row.kind === "issue");
+    for (const width of [1000, 1100, 1200, 1280]) {
+      const { app } = await openList({ storage: { "issues.view": "all", "issues.layout.all": layout }, width, height: 1600 });
+      await app.waitFor(`id:title:${rows[0]!.id}`);
+      const list = app.layout("id:list")!;
+      const bad: string[] = [];
+      for (const row of rows) {
+        const title = app.layout(`id:title:${row.id}`);
+        if (title === null || title.width < 48) bad.push(`${row.key}: title ${title?.width ?? "none"}`);
+        const date = app.layout(`id:date:${row.id}`);
+        if (date === null || date.x + date.width > list.x + list.width + 1) bad.push(`${row.key}: date ${date === null ? "none" : "cut off"}`);
+      }
+      expect({ layout, width, bad }).toEqual({ layout, width, bad: [] });
+      app.dispose();
     }
-    expect({ window: `${width}x${height}`, bad }).toEqual({ window: `${width}x${height}`, bad: [] });
-    app.dispose();
   }
 });
 
