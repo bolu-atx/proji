@@ -199,3 +199,99 @@ fn planning_by_person_puts_the_account_of_the_last_sync_first() {
         .collect();
     assert_eq!(people, ["Zoe Sample", "Ada Example"]);
 }
+
+/// What a real site showed on 2026-11-30: Jira's backlog list leaves out the done issues, so the board lists only
+/// the open ones, and every epic stayed at 0 of N. The issue sync has saved the done ones.
+#[test]
+fn epic_progress_counts_the_saved_issues_that_no_list_of_the_board_has() {
+    let (_dir, store) = store();
+    let make = |id: &str, level: i32, parent: Option<(&str, i32)>, category: &str| {
+        let mut issue = json_issue(id, &format!("APP-{id}"));
+        issue["fields"]["issuetype"]["hierarchyLevel"] = json!(level);
+        issue["fields"]["status"] =
+            json!({"id": category, "name": category, "statusCategory": {"key": category}});
+        if let Some((parent, level)) = parent {
+            issue["fields"]["parent"] = json!({"id": parent, "key": format!("APP-{parent}"),
+                "fields": {"summary": "Parent", "issuetype": {"id": "1", "name": "Type", "hierarchyLevel": level}}});
+        }
+        parse(&issue, None)
+    };
+    let epic = Some(("100", 1));
+    let open = vec![
+        make("100", 1, None, "new"),
+        make("1", 0, epic, "new"),
+        make("2", 0, epic, "indeterminate"),
+        make("3", -1, Some(("2", 0)), "new"),
+    ];
+    // On no list: a done child, a done subtask of an open child, and an epic below the epic with its own done child.
+    let off = vec![
+        make("4", 0, epic, "done"),
+        make("5", -1, Some(("2", 0)), "done"),
+        make("200", 1, epic, "done"),
+        make("6", 0, Some(("200", 1)), "done"),
+    ];
+    let members = open.iter().cloned();
+    let members = members.map(|issue| entry(issue, Estimate::Null)).collect();
+    commit(&store, &batch(T1, [open, off].concat()));
+    list_boards(&store, vec![scrum(1)]);
+    put(&store, &data(1, Some(FIELD), Vec::new(), members, T2));
+
+    let prepared = planning::prepare(&store, &query(), &times(), &shown(), 1).unwrap();
+    let epics = &prepared.read.epics;
+    let found = epics.iter().find(|one| one.id == "epic:100").unwrap();
+    assert_eq!((found.progress_text.as_str(), found.percent), ("2/5", 40));
+    assert!(epics.iter().all(|one| one.id != "epic:200"), "{epics:?}");
+    // Only the progress counts them: the rows and the count of the board are as before.
+    assert_eq!(prepared.read.count_text, "4 issues");
+    let rows = prepared.read.items.iter().filter(|id| id.contains('/'));
+    assert_eq!(rows.count(), 4);
+}
+
+/// The epic progress follows the rules of the epic on a row (`agile/epics.rs`) and of the Issues
+/// list: an issue that is saved only as a parent does not count, but the ones below it do. Below an
+/// issue with no level, or a parent that is not available, the epic is not known.
+#[test]
+fn epic_progress_counts_no_context_issue_and_nothing_whose_epic_is_not_known() {
+    let (_dir, store) = store();
+    let make = |id: &str, parent: &str| {
+        let mut issue = json_issue(id, &format!("APP-{id}"));
+        issue["fields"]["status"] =
+            json!({"id": "4", "name": "Done", "statusCategory": {"key": "done"}});
+        issue["fields"]["parent"] = json!({"id": parent, "key": format!("APP-{parent}")});
+        parse(&issue, None)
+    };
+    let mut epic = json_issue("100", "APP-100");
+    epic["fields"]["issuetype"]["hierarchyLevel"] = json!(1);
+    let listed = make("1", "100");
+    let issues = vec![
+        parse(&epic, None),
+        listed.clone(),
+        make("2", "100"), // saved only as a parent
+        make("3", "2"),   // below it
+        make("4", "100"), // no level
+        make("5", "4"),   // below it
+        make("6", "100"), // not available, as Jira says to its child
+        make("7", "6"),   // the child
+    ];
+    commit(&store, &batch(T1, issues));
+    let set = |sql: &str| {
+        let write = |tx: &rusqlite::Transaction<'_>| tx.execute_batch(sql).map_err(Into::into);
+        store.write(write).unwrap();
+    };
+    set("UPDATE issues SET is_context = 1 WHERE id = '2';
+         UPDATE issues SET type_level = NULL WHERE id = '4';
+         INSERT INTO parent_unavailable (parent_id, checked_at)
+             VALUES ('6', '2027-01-01T00:00:00Z');");
+    list_boards(&store, vec![scrum(1)]);
+    let members = vec![entry(listed, Estimate::Null)];
+    put(&store, &data(1, Some(FIELD), Vec::new(), members, T2));
+
+    let prepared = planning::prepare(&store, &query(), &times(), &shown(), 1).unwrap();
+    let epics = prepared.read.epics.iter();
+    let text = epics.filter(|one| one.id == "epic:100");
+    let text: Vec<&str> = text.map(|one| one.progress_text.as_str()).collect();
+    // 1, 3, 4 and 6: not 2 (a context issue), and not 5 or 7 (their epic is not known).
+    assert_eq!(text, ["4/4"]);
+    // Sprint has no epic progress, so its read does not look for these issues.
+    assert!(read_view(&store, 1).unwrap().below.is_empty());
+}

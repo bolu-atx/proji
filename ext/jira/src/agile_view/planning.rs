@@ -19,7 +19,7 @@ use crate::agile_view::wire::{
     PlanningQuery, PlanningRead, ScreenKind,
 };
 use crate::day::Day;
-use crate::store::boards::view::{ViewData, read_view};
+use crate::store::boards::view::{ViewData, read_planning};
 use crate::store::{Store, StoreError};
 use crate::sync::clock::Shown;
 use crate::views::choices::{ChoiceList, FilterInfo};
@@ -180,7 +180,7 @@ pub fn prepare(
     shown: &Shown,
     id: u32,
 ) -> Result<PreparedPlanning, StoreError> {
-    let data = read_view(store, query.board)?;
+    let data = read_planning(store, query.board)?;
     Ok(build(&data, query, times, shown, id))
 }
 
@@ -236,6 +236,7 @@ pub fn build(
         members: assembled.members.clone(),
         backlog: assembled.backlog.clone(),
         issues: assembled.issues.clone(),
+        below: data.below.clone(),
         matching: matching.clone(),
         collapsed: query.collapsed.clone(),
         times: times.clone(),

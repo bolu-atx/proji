@@ -141,8 +141,8 @@ pub struct AgileIssue {
     pub status_id: Option<String>,
     /// The status name, if known.
     pub status_name: Option<String>,
-    /// The status category key (`new`, `indeterminate` or `done`), if known. No
-    /// rule here uses it: columns follow the board's status IDs.
+    /// The status category key (`new`, `indeterminate` or `done`), if known. Only
+    /// the epic progress uses it: columns follow the board's status IDs.
     pub status_category: Option<String>,
     /// Jira's issue type level: `-1` for a subtask, `0` for a base type and `1`
     /// for an epic (`docs/relationships.md`). `None` means not known.

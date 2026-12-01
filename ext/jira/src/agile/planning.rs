@@ -14,9 +14,10 @@
 //!   matching amount and the whole amount. A filter never changes a row's data.
 //! - The epic sidebar has one item for each epic of the board, then "No epic"
 //!   and, when some issues' epic chain is not known, "Epic not known". Progress
-//!   counts every issue of every group once (also a filtered-out one), and is
-//!   done by the board's done column (`columns`). A status that is not known is
-//!   named separately.
+//!   counts every issue of every group once (also a filtered-out one), and the
+//!   other saved issues below the same epics (`store/boards/below.rs`). It is
+//!   done by Jira's status category, not by the board's done column, which is for
+//!   the points of a sprint. A category that is not known is named separately.
 
 use super::fields::{self, BoardFields};
 use std::collections::{HashMap, HashSet};
@@ -30,8 +31,10 @@ use crate::agile::{AgileIssue, BoardSettings};
 use crate::blockers::cmp_keys;
 use crate::boards::issues::Estimate;
 use crate::boards::{Sprint, SprintState};
+use crate::store::boards::below::Below;
+use crate::views::StatusKind;
 use crate::views::blocks::Marker;
-use crate::views::text::issues;
+use crate::views::text::{issues, status_kind};
 
 /// What a Planning group is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +74,8 @@ pub struct PlanningInput {
     /// Every issue the rules may read: the members and every parent that an epic
     /// chain reaches.
     pub issues: Vec<AgileIssue>,
+    /// The saved issues below the epics, for the epic progress only.
+    pub below: Vec<Below>,
     /// The IDs that match the filter. `None` when no filter is on.
     pub matching: Option<Vec<String>>,
     /// The stable IDs of the groups that are collapsed.
@@ -157,7 +162,7 @@ pub struct EpicItem {
     pub done: usize,
     /// The issues of the board under it.
     pub total: usize,
-    /// The issues under it whose status is not known. They may be done.
+    /// The issues under it whose status category is not known. They may be done.
     pub status_unknown: usize,
     /// `1/4`, with `, 1 status not known` when that applies.
     pub progress_text: String,
@@ -184,6 +189,7 @@ impl Planning {
             members,
             backlog,
             issues,
+            below,
             matching,
             collapsed,
             times,
@@ -231,7 +237,7 @@ impl Planning {
             matches.as_ref(),
             &collapsed,
         ));
-        let epics = epic_items(&index, &sprints, &members, &backlog);
+        let epics = epic_items(&index, &sprints, &members, &backlog, &below);
         Planning { groups, epics }
     }
 }
@@ -397,6 +403,7 @@ fn epic_items(
     sprints: &[Sprint],
     members: &[Vec<String>],
     backlog: &[String],
+    below: &[Below],
 ) -> Vec<EpicItem> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut order: Vec<usize> = Vec::new();
@@ -421,8 +428,11 @@ fn epic_items(
         let Some(issue) = index.issue_at(at) else {
             continue;
         };
-        let done = usize::from(index.columns().is_done(issue.status_id.as_deref()));
-        let status_unknown = usize::from(issue.status_id.is_none());
+        // Jira's category, as the status icons have it. Not the board's done column: a board can have
+        // columns after Done, or no column for a done status, and then nothing would ever be done.
+        let kind = status_kind(issue.status_category.as_deref());
+        let done = usize::from(kind == StatusKind::Done);
+        let status_unknown = usize::from(kind == StatusKind::Unknown);
         let acc = match index.epic_of(at) {
             Epic::Named(id) => named.entry(id.as_str()).or_insert_with(|| {
                 let (key, title) = index
@@ -442,6 +452,18 @@ fn epic_items(
         acc.total += 1;
         acc.done += done;
         acc.status_unknown += status_unknown;
+    }
+    // The rest of the work of the same epics, such as the done issues that Jira's backlog list leaves
+    // out. They add no epic. `seen` holds every member, also one that is not available.
+    for issue in below {
+        if let Some(acc) = named.get_mut(issue.epic.as_str())
+            && seen.insert(issue.id.as_str())
+        {
+            let kind = status_kind(issue.category.as_deref());
+            acc.total += 1;
+            acc.done += usize::from(kind == StatusKind::Done);
+            acc.status_unknown += usize::from(kind == StatusKind::Unknown);
+        }
     }
     let mut items: Vec<EpicItem> = named
         .into_iter()
