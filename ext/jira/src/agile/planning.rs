@@ -174,6 +174,8 @@ pub struct EpicItem {
     pub status_unknown: usize,
     /// `1/4`, with `, 1 status not known` when that applies.
     pub progress_text: String,
+    /// The line below the number, if the number can be too low.
+    pub note: Option<String>,
     /// The name a screen reader says.
     pub name: String,
 }
@@ -523,8 +525,8 @@ fn say_missing(epics: &mut [EpicItem], missing: &[String]) {
     for epic in epics {
         let id = epic.id.strip_prefix("epic:").unwrap_or_default();
         if missing.contains(id) {
-            epic.progress_text.push_str(", older done work not counted");
-            epic.name.push_str(" Some older done work not counted.");
+            epic.note = Some("Older done work not counted".to_owned());
+            epic.name.push_str(" Older done work not counted.");
         }
     }
 }
@@ -569,6 +571,7 @@ fn item(id: String, acc: Acc) -> EpicItem {
         total: acc.total,
         status_unknown: acc.status_unknown,
         progress_text,
+        note: None,
         name,
     }
 }

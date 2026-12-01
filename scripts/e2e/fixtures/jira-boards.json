@@ -277,6 +277,114 @@
       }
     },
     {
+      "id": "8010",
+      "key": "APP-210",
+      "project": "APP",
+      "parent": "8001",
+      "changed": "@now-200d",
+      "fields": {
+        "summary": "Older work, first",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-200d"
+      }
+    },
+    {
+      "id": "8011",
+      "key": "APP-211",
+      "project": "APP",
+      "parent": "8001",
+      "changed": "@now-200d",
+      "fields": {
+        "summary": "Older work, second",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-200d"
+      }
+    },
+    {
+      "id": "8012",
+      "key": "APP-212",
+      "project": "APP",
+      "parent": "8001",
+      "changed": "@now-200d",
+      "fields": {
+        "summary": "Older work, third",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10001",
+          "name": "Story",
+          "hierarchyLevel": 0,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-200d"
+      }
+    },
+    {
+      "id": "8013",
+      "key": "APP-213",
+      "project": "APP",
+      "parent": "8002",
+      "changed": "@now-200d",
+      "fields": {
+        "summary": "An older subtask of an open issue",
+        "status": {
+          "id": "5",
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
+        },
+        "issuetype": {
+          "id": "10003",
+          "name": "Subtask",
+          "hierarchyLevel": -1,
+          "subtask": true
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-300d",
+        "updated": "@now-200d"
+      }
+    },
+    {
       "id": "8008",
       "key": "OPS-301",
       "project": "OPS",

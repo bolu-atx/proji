@@ -242,8 +242,8 @@ fn epic_progress_counts_the_saved_issues_that_no_list_of_the_board_has() {
     let epics = &prepared.read.epics;
     let found = epics.iter().find(|one| one.id == "epic:100").unwrap();
     // No older done work was read (story 7.9), and the text says so.
-    let text = "2/5, older done work not counted";
-    assert_eq!((found.progress_text.as_str(), found.percent), (text, 40));
+    assert_eq!((found.progress_text.as_str(), found.percent), ("2/5", 40));
+    assert_eq!(found.note.as_deref(), Some("Older done work not counted"));
     assert!(epics.iter().all(|one| one.id != "epic:200"), "{epics:?}");
     // Only the progress counts them: the rows and the count of the board are as before.
     assert_eq!(prepared.read.count_text, "4 issues");
@@ -295,7 +295,7 @@ fn epic_progress_counts_no_context_issue_and_nothing_whose_epic_is_not_known() {
     let text = epics.filter(|one| one.id == "epic:100");
     let text: Vec<&str> = text.map(|one| one.progress_text.as_str()).collect();
     // 1, 3, 4 and 6: not 2 (a context issue), and not 5 or 7 (their epic is not known).
-    assert_eq!(text, ["4/4, older done work not counted"]);
+    assert_eq!(text, ["4/4"]);
     // Sprint has no epic progress, so its read does not look for these issues.
     assert!(read_view(&store, 1).unwrap().below.is_empty());
 }

@@ -417,6 +417,7 @@ pub fn build(
             title: epic.title.clone(),
             key: epic.key.clone(),
             progress_text: epic.progress_text.clone(),
+            note: epic.note.clone(),
             percent: (epic.done * 100)
                 .checked_div(epic.total)
                 .map_or(0, |share| u32::try_from(share).unwrap_or(100)),

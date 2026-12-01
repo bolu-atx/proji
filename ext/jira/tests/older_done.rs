@@ -18,7 +18,7 @@ use serde_json::json;
 use common::batch::*;
 use common::board_data::*;
 
-const MISSING: &str = "older done work not counted";
+const MISSING: &str = "Older done work not counted";
 
 fn make(id: &str, level: i32, parent: Option<(&str, i32)>, category: &str) -> Issue {
     let mut issue = json_issue(id, &format!("APP-{id}"));
@@ -106,15 +106,21 @@ fn epic(store: &Store) -> BoardEpic {
     epics.find(|one| one.id == "epic:100").unwrap().clone()
 }
 
+/// The number, and the line below it if there is one.
 fn text(store: &Store) -> String {
-    epic(store).progress_text
+    let epic = epic(store);
+    match epic.note {
+        Some(note) => format!("{}, {note}", epic.progress_text),
+        None => epic.progress_text,
+    }
 }
 
 #[test]
 fn older_done_issues_and_their_subtasks_count_only_in_the_progress() {
     let (_dir, store) = scene();
     let before = epic(&store);
-    assert_eq!(before.progress_text, format!("0/2, {MISSING}"));
+    assert_eq!(before.progress_text, "0/2", "the number stays short");
+    assert_eq!(before.note.as_deref(), Some(MISSING));
     assert!(before.name.contains(MISSING), "{}", before.name);
     let issues = n(&store, "SELECT count(*) FROM issues");
     let all = vec![

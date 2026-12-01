@@ -64,6 +64,8 @@ export interface BoardWorld {
   backlog: string[];
   /** The epic of the sidebar is done. */
   doneEpic?: boolean;
+  /** The epic "Faster sync" says that its older done work is not counted. */
+  olderMissing?: boolean;
   issues: Record<string, BoardIssue>;
 }
 
@@ -330,7 +332,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       groups,
       epics: show
         ? [
-            ...(query.hideEpics && world.doneEpic === true && !query.filters.epics.includes("epic:50") ? [] : [{ id: "epic:50", filter: "epic:50", title: "Faster sync", key: "APP-50", progressText: "1/2", percent: 50, name: "Faster sync. 1 of 2 done." }]),
+            ...(query.hideEpics && world.doneEpic === true && !query.filters.epics.includes("epic:50") ? [] : [{ id: "epic:50", filter: "epic:50", title: "Faster sync", key: "APP-50", progressText: "1/2", percent: 50, note: world.olderMissing === true ? "Older done work not counted" : null, name: "Faster sync. 1 of 2 done." }]),
             { id: "epic:none", filter: "none", title: "No epic", key: null, progressText: "0/3", percent: 0, name: "No epic. 0 of 3 done." },
           ]
         : [],

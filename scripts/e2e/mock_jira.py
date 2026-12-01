@@ -17,7 +17,7 @@ with "unknown mock request:" and the runner fails the scenario):
                                       each exactly once. The fixture's "priorities" list gives the
                                       order. A fixture with none answers 404, as a site that refuses
                                       the read does: the sync still works and the order is unknown.
-  POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter; a text search is in mock_search.py
+  POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter; a text search is in mock_search.py, older done work in mock_older.py
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
   GET  /rest/agile/1.0/board                       } the boards, sprints and board issues of
   GET  /rest/agile/1.0/board/<ID>/configuration    } story 7.1: six routes, in mock_boards.py,
@@ -106,6 +106,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 
 import mock_boards  # noqa: E402  (it needs the path above)
+import mock_older  # noqa: E402
 import mock_search  # noqa: E402
 import mock_writes  # noqa: E402
 from mock_times import jira_stamp, moment, resolve_now  # noqa: E402
@@ -590,7 +591,8 @@ def route(fixture, method, path, body, log, rule=None, query=""):
             return 404, {"errorMessages": ["No project could be found with key"]}
         return 200, found["full"]
     if method == "POST" and path == "/rest/api/3/search/jql":
-        return mock_search.answer(fixture, body, log, moment, after_page, rule) or search(fixture, body, log, rule)
+        older = mock_older.answer(fixture, body, log, moment, changed_at)
+        return older or mock_search.answer(fixture, body, log, moment, after_page, rule) or search(fixture, body, log, rule)
     if method == "POST" and path == "/rest/api/3/issue/bulkfetch":
         return bulk(fixture, body)
     return 404, {"errorMessages": ["unsupported fixture request"]}
