@@ -5,6 +5,8 @@ import arrowRight from "../../assets/icons/arrow-right.svg";
 import copy from "../../assets/icons/copy.svg";
 import messageSquare from "../../assets/icons/message-square.svg";
 import tag from "../../assets/icons/tag.svg";
+import moon from "../../assets/icons/moon.svg";
+import sun from "../../assets/icons/sun.svg";
 import check from "../../assets/icons/check.svg";
 import externalLink from "../../assets/icons/external-link.svg";
 import circleDot from "../../assets/icons/circle-dot.svg";
@@ -51,8 +53,10 @@ const ICONS = {
   kanban,
   "chart-gantt": chartGantt,
   settings,
-  // The title bar: the person who is signed in.
+  // The title bar: the person who is signed in, and the button for light and dark.
   user,
+  sun,
+  moon,
   // The details pane's buttons. They also use `external-link` and `user`.
   "arrow-left": arrowLeft,
   "arrow-right": arrowRight,

@@ -1,7 +1,8 @@
-import { Text, View } from "nsh";
+import { colorScheme, Text, View } from "nsh";
 import type { JSX } from "nsh/types";
 
 import { appActions } from "../app-actions";
+import { loadColorScheme } from "../color-scheme-state";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
 import type { FindHost } from "../find/find-host";
@@ -88,6 +89,7 @@ export function AppLayout(props: {
     layer: () => layers.layer() ?? props.layer?.() ?? null,
   });
   loadHintBar();
+  void loadColorScheme();
 
   return (
     <View testID="root" class="flex-1 bg-background">
@@ -110,6 +112,15 @@ export function AppLayout(props: {
         <If when={props.realBadge?.()}>
           {(badge) => <Text testID="title-real" class="shrink-0 pr-3 text-xs font-medium text-warning">{badge()}</Text>}
         </If>
+        {/* The icon is what a press shows: the sun for light, the moon for dark. */}
+        <View onFocusIn={layout.otherFocused} class="flex-row items-center">
+          <IconButton
+            testID="color-scheme-toggle"
+            icon={colorScheme() === "dark" ? "sun" : "moon"}
+            label={shortcuts.labelOf("colorScheme.toggle")}
+            onPress={() => shortcuts.run("colorScheme.toggle")}
+          />
+        </View>
         <If when={props.accountName?.()}>
           {(name) => (
             <View testID="title-account" accessible role="group" accessibilityLabel={`Signed in as ${name()}`} class="max-w-64 min-w-0 flex-row items-center gap-2">

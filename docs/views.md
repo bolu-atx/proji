@@ -32,7 +32,10 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
   project, it shows nothing.
 - At the right, it shows the name of the account of the saved issues (`SyncStatus.accountName`). It needs no request, so it
   works offline. Before the first sync, it shows nothing.
-- Both are plain text, so a press on them still moves the window. Long names are cut off with "…".
+- Beside the person's icon, at its left, a button switches between light and dark (`src/color-scheme-state.ts`, no key, also in the palette).
+  Its icon shows what a press gives. The choice is saved (`colorScheme`). With no choice the app follows the Mac, and "Use the
+  light or dark setting of this Mac" in the palette goes back to that. Onboarding has no button.
+- The project and the name are plain text, so a press on them still moves the window. Long names are cut off with "…".
 
 ## Rail
 

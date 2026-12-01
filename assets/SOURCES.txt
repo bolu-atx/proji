@@ -66,3 +66,7 @@ arrow-left.svg, arrow-right.svg, copy.svg, tag.svg, message-square.svg, circle-d
 c5f4b88076108eb1a0d95336e1aa7e7bb1419a3a92af96f6247d88cd3456f933, 288397fdb73bb4f783cf9eabb726ff47357df1d4e3f1201dd748090579f108b9,
 ea80e566c7a12628a447cb53179b19aea4f60b9143e2becd0d0f20bf260e5718, 85e11c07b29f5b67410e0f14c84799d9406320cd4575b7c8322f31910e0582cc,
 5812a3be783fdcd73efd2b6026e03131e4b8c6649e7d52aa2dc7bf2e2023a59d, c263f6a08a089c06ad40f408ad5da9100359ab52d379e6c571cd7c5bd74eaa87).
+
+Added with the light and dark button, from the same Lucide 1.84.0 archive (zip SHA-256 checked before use):
+sun.svg, moon.svg (SHA-256 in the order: a3955c8b0425fcc5c9ba12d2bdd77fe53b2cd5dd05e7742a56f342e996fb2ef8,
+205b959e940d5841f0ce1d09c933153da9d9c94130a54d5cc0c68c2af1d403da).
