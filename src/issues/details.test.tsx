@@ -171,13 +171,25 @@ test("people, the status and the priority have a mark beside the words, and each
   expect(app.texts()).toContain("In Progress");
 });
 
-test("the pane's buttons are icons that keep their names, and the tooltip has the name and the shortcut", async () => {
-  const { app } = await openList({ storage: STORAGE });
+test("four of the pane's buttons are icons, the change buttons also have a short word, and all keep their full names", async () => {
+  const { app } = await openList({ storage: STORAGE, width: 1000, height: 640 });
   await app.waitFor("id:details:open");
-  for (const [id, name] of [["back", "Go back"], ["forward", "Go forward"], ["open", "Open in Jira"], ["copy", "Copy issue key"], ["status", "Change the status"], ["assignee", "Change the assignee"], ["labels", "Change the labels"], ["comment", "Write a comment"]] as const) {
+  for (const [id, name] of [["back", "Go back"], ["forward", "Go forward"], ["open", "Open in Jira"], ["copy", "Copy issue key"]] as const) {
     expect(app.accessibility(`id:details:${id}`)?.name).toBe(name);
     expect(app.layout(`id:details:${id}`)!.width).toBe(28);
   }
+  const pane = app.layout("id:details")!;
+  for (const [id, name, word] of [["status", "Change the status", "Status"], ["assignee", "Change the assignee", "Assignee"], ["labels", "Change the labels", "Labels"], ["comment", "Write a comment", "Comment"]] as const) {
+    expect(app.accessibility(`id:details:${id}`)?.name).toBe(name);
+    expect(app.texts()).toContain(word);
+    const button = app.layout(`id:details:${id}`)!;
+    expect(button.width).toBeGreaterThan(50); // room for the word
+    expect(button.x + button.width).toBeLessThanOrEqual(pane.x + pane.width);
+  }
+  const top = (id: string) => app.layout(`id:details:${id}`)!.y;
+  expect([top("assignee"), top("comment")]).toEqual([top("status"), top("labels")]); // two rows of two
+  expect(top("labels")).toBeGreaterThan(top("status"));
+  expect(app.texts()).not.toContain("Change the status"); // only in the tooltip
   await app.hover("id:details:status");
   await app.waitFor("id:details:status:tooltip");
   expect(app.texts()).toContain("Change the status");

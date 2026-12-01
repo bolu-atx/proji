@@ -7,6 +7,7 @@ import { Text, View } from "nsh";
 import type { BodyView, CommentView, Property, RelRow, StatusKind } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
+import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
 import { IconButton } from "../ui/icon-button";
 import { Mark } from "../ui/mark";
@@ -74,11 +75,15 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
       </View>
       <If when={props.issues.changes?.()}>
         {() => (
-          <View testID="details:changes-buttons" class="flex-row flex-wrap gap-1">
-            <IconButton testID="details:status" icon="circle-dot" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
-            <IconButton testID="details:assignee" icon="user" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
-            <IconButton testID="details:labels" icon="tag" label={props.shortcuts.labelOf("changes.labels")} keys={keys("changes.labels")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.labels")} />
-            <IconButton testID="details:comment" icon="message-square" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
+          <View testID="details:changes-buttons" class="gap-1">
+            <View class="flex-row gap-1">
+              <Button testID="details:status" icon="circle-dot" text="Status" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
+              <Button testID="details:assignee" icon="user" text="Assignee" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
+            </View>
+            <View class="flex-row gap-1">
+              <Button testID="details:labels" icon="tag" text="Labels" label={props.shortcuts.labelOf("changes.labels")} keys={keys("changes.labels")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.labels")} />
+              <Button testID="details:comment" icon="message-square" text="Comment" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
+            </View>
           </View>
         )}
       </If>

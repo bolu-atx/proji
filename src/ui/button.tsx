@@ -21,10 +21,12 @@ const LOOK: Record<ButtonVariant, { box: string; text: string }> = {
 };
 
 /** A text button, 28 points high. A press, Space and Return run `onPress`. It shows the keyboard
- * focus with an outline. `keys` (the action's key, from `Shortcuts.keyOf`) adds a tooltip with the label
+ * focus with an outline. `text` shows in place of `label` where there is little room: it must be a word of
+ * `label`, which stays the accessible name and the tooltip. `keys` (the action's key, from `Shortcuts.keyOf`) adds a tooltip with the label
  * and the shortcut. */
 export function Button(props: {
   label: string;
+  text?: string;
   onPress: () => void;
   variant?: ButtonVariant;
   icon?: IconName;
@@ -39,6 +41,7 @@ export function Button(props: {
       <BaseButton
         testID={props.testID}
         ref={forwardRef(props)}
+        accessibilityLabel={props.text === undefined ? undefined : props.label}
         disabled={props.disabled}
         onPress={props.onPress}
         accessibilityHint={props.keys === undefined ? undefined : `Shortcut ${keyDescription(props.keys)}`}
@@ -46,7 +49,7 @@ export function Button(props: {
         class={`h-7 flex-row items-center justify-center gap-2 rounded-md px-3 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 ${look().box}`}
       >
         <If when={props.icon}>{(name) => <Icon name={name()} tone={props.variant === "primary" ? "primary" : props.variant === "destructive" ? "destructive" : "foreground"} />}</If>
-        <Text class={`text-xs font-medium ${look().text}`}>{props.label}</Text>
+        <Text class={`text-xs font-medium ${look().text}`}>{props.text ?? props.label}</Text>
       </BaseButton>
     </FocusEnd>
   );
