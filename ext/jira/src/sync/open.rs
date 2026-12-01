@@ -21,6 +21,7 @@ use crate::permission::{Permission, file};
 use crate::problem;
 use crate::report::Problem;
 use crate::store::{Store, name};
+use crate::sync::engine::real::PermissionSource;
 use crate::sync::engine::{Engine, Options, Prepare, SettingsSource, Wake};
 use crate::sync::kind::Settings;
 use crate::sync::problem as sync_problem;
@@ -105,7 +106,8 @@ pub fn open_with(
     let mut options = options;
     if options.permission.is_none() {
         let (env, home) = (env.clone(), home.clone());
-        options.permission = Some(Arc::new(move || permission_now(&env, home.as_deref())));
+        let read = move || permission_now(&env, home.as_deref());
+        options.permission = Some(PermissionSource(Arc::new(read)));
     }
     let (engine, wakes) = Engine::new(
         Arc::new(store),

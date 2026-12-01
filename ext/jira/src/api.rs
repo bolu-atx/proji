@@ -139,7 +139,7 @@ impl std::error::Error for ApiError {}
 pub struct Client {
     http: reqwest::Client,
     /// A second client that never follows redirects. Only [`Client::send_once`]
-    /// (the local-test-server write path) uses it, so a write is never sent
+    /// (the write path) uses it, so a write is never sent
     /// twice after a 301, 302, 303, 307 or 308.
     direct: reqwest::Client,
     endpoint: Endpoint,

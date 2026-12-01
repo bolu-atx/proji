@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::Words;
-use crate::permission::{self, Action, Here, Permission, Project, file};
+use crate::permission::{self, Action, Here, Permission, Project, Refusal, file};
 use crate::sync::cancel::Cancel;
 use crate::writes_view::say;
 
@@ -25,9 +25,20 @@ use permit::{Now, Permit, grant};
 pub(crate) mod permit;
 
 /// Reads the saved permission. The real one reads `real-changes.toml` in the config folder; an
-/// engine without one has no permission.
-pub type PermissionSource =
-    Arc<dyn Fn() -> Result<Option<Permission>, file::Failure> + Send + Sync>;
+/// engine without one has no permission. Only this crate can make one, so that no other code can
+/// put a permission in place of the file.
+#[derive(Clone)]
+pub struct PermissionSource(pub(crate) ReadPermission);
+
+type ReadPermission = Arc<dyn Fn() -> Result<Option<Permission>, file::Failure> + Send + Sync>;
+
+/// The permission as it was just read.
+pub(super) struct Found {
+    /// What is allowed, if anything is.
+    pub(super) permission: Option<Permission>,
+    /// True if the screens already showed exactly this one.
+    shown: bool,
+}
 
 /// A read that is still running.
 pub type Reading<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
@@ -72,19 +83,26 @@ pub struct Real {
     pub action: Action,
     /// The settings as they were when the change began.
     pub settings: Settings,
+    /// The permission that the change began with. It must still be the same one at the end.
+    pub permission: Permission,
 }
 
 impl Engine {
-    /// The permission as it is now. A file that cannot be read gives words, never a permission.
-    pub(super) async fn permission(self: &Arc<Self>) -> Result<Option<Permission>, Words> {
+    /// The permission as it is now. A file that cannot be read gives words, never a permission. If
+    /// it is not what the screens show, they are told to look again.
+    pub(super) async fn permission(self: &Arc<Self>) -> Result<Found, Words> {
         let source = self.permission_source.clone();
-        let read = on_blocking(move || source())
+        let read = on_blocking(move || (source.0)())
             .await
             .ok()
             .and_then(Result::ok);
         // The screens say what was last read: an unreadable file is shown as no permission.
-        self.remember_permission(read.clone().flatten());
-        read.ok_or_else(say::permission_unreadable)
+        let shown = self.remember_permission(read.clone().flatten());
+        if !shown {
+            self.changes_updated();
+        }
+        let permission = read.ok_or_else(say::permission_unreadable)?;
+        Ok(Found { permission, shown })
     }
 
     /// The project of the saved copy of an issue: a normal issue, else a board's copy. `None` if
@@ -112,15 +130,15 @@ impl Engine {
     }
 
     /// The check without Jira, before anything of a change is saved or asked: this issue, this
-    /// account and this action are allowed on this site.
+    /// account and this action are allowed on this site, by the permission that the screens showed.
     pub(super) async fn real_before(
         self: &Arc<Self>,
+        found: &Found,
         client: &Client,
         account: &str,
         issue_id: &str,
         action: Action,
     ) -> Result<(), Words> {
-        let allowed = self.permission().await?;
         let project = self.saved_project(issue_id).await;
         let here = Here {
             endpoint: client.endpoint(),
@@ -129,9 +147,12 @@ impl Engine {
             saved_project: project.as_ref(),
             action,
         };
-        permission::allowed_here(allowed.as_ref(), &here)
-            .map(|_| ())
-            .map_err(say::real_refused)
+        permission::allowed_here(found.permission.as_ref(), &here).map_err(say::real_refused)?;
+        // Another process changed it: the menu still names what was allowed before.
+        if !found.shown {
+            return Err(say::real_refused(Refusal::Changed));
+        }
+        Ok(())
     }
 
     /// Everything again, with what is true now, and the permit for the one request. Any question
@@ -149,7 +170,7 @@ impl Engine {
         let signed_in = signed_in.inspect_err(|error| self.read_failed_effects(*error));
         let jira_project = self.real_reads.project(client, issue_id).await;
         let jira_project = jira_project.inspect_err(|error| self.read_failed_effects(*error));
-        let allowed = self.permission().await?;
+        let allowed = self.permission().await?.permission;
         let saved_project = self.saved_project(issue_id).await;
         let source = self.settings_source.clone();
         let settings = on_blocking(move || source())
@@ -170,7 +191,8 @@ impl Engine {
             unchanged: !self.cancel.is_set()
                 && !mine.is_set()
                 && self.generation() == mine.generation()
-                && settings.as_ref() == Some(&real.settings),
+                && settings.as_ref() == Some(&real.settings)
+                && allowed.as_ref() == Some(&real.permission),
         };
         grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
     }

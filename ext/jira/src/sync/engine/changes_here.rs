@@ -21,14 +21,18 @@ impl Engine {
         &self.db_name
     }
 
-    /// Keeps the permission as it was last read or saved, so that screens need no file for it.
-    pub fn remember_permission(&self, permission: Option<Permission>) {
-        self.writes().real = permission;
+    /// Keeps the permission as it was last read or saved, so that screens need no file for it. True
+    /// if it was this one already.
+    pub fn remember_permission(&self, permission: Option<Permission>) -> bool {
+        let mut state = self.writes();
+        let same = state.real == permission;
+        state.real = permission;
+        same
     }
 
     /// Reads the permission once, for the screens. Blocking.
     pub(crate) fn refresh_permission(&self) {
-        let read = (self.permission_source)().ok().flatten();
+        let read = (self.permission_source.0)().ok().flatten();
         self.remember_permission(read);
     }
 

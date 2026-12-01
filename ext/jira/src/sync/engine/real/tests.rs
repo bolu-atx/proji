@@ -1,5 +1,5 @@
 //! Story 8.6: the engine on a real site. In unit tests no client resolves a name
-//! (`api/no_names.rs`), so nothing can leave this Mac. "Reached the network" means that every check passed and the one
+//! (`api/no_names.rs`), and the site here is a name, so nothing can leave this Mac. "Reached the network" means that every check passed and the one
 //! request was tried: it ends as a connection that failed. The two questions to Jira are answered
 //! here, not by a network.
 
@@ -15,7 +15,7 @@ use super::*;
 use crate::api::ApiError;
 use crate::moves_view::IssueMoveRequest;
 use crate::pending::{ChangeKind, CommentChange};
-use crate::permission::{ACTIONS, Refusal};
+use crate::permission::ACTIONS;
 use crate::store::outbox::Extra;
 use crate::sync::open::{SharedEnv, open_with, prepare_with};
 use crate::writes::outcome::not_sent_transport;
@@ -104,7 +104,9 @@ fn world(permission: Saved) -> World {
     }));
     let source = permission.clone();
     let options = Options {
-        permission: Some(Arc::new(move || *Box::new(source.lock().unwrap().clone()))),
+        permission: Some(PermissionSource(Arc::new(move || {
+            source.lock().unwrap().clone()
+        }))),
         real_reads: Some(Arc::new(Fake(answers.clone()))),
         ..Options::default()
     };
@@ -293,6 +295,7 @@ fn comment(world: &World, between: impl FnOnce(&World, &Ready)) -> (AnswerKind, 
             sender: Sender::Real(Real {
                 action: crate::permission::Action::Comment,
                 settings: (engine.settings_source)().ok().unwrap(),
+                permission: all(),
             }),
             mine: engine.new_cancel(),
         };
@@ -394,6 +397,45 @@ fn right_before_the_request_each_change_in_the_world_refuses_by_itself() {
         let answer = comment(&world, between);
         assert_eq!(answer, (AnswerKind::NotSent, refused(refusal)), "{what}");
     }
+}
+
+#[test]
+fn a_permission_that_the_screens_did_not_show_is_refused_once_and_then_shown() {
+    let world = world(Ok(Some(all())));
+    let badge = || world.engine.real_note().map(|note| note.badge);
+    assert_eq!(badge().as_deref(), Some("Real changes: APP"));
+    // Another process allows another project: the screens here still name APP.
+    let mut other = all();
+    other.project = Project {
+        id: "11".to_owned(),
+        key: "OPS".to_owned(),
+    };
+    *world.permission.lock().unwrap() = Ok(Some(other));
+    let before = world.engine.writes().revision;
+    let changed = (AnswerKind::NotSent, refused(Refusal::Changed));
+    assert_eq!(world.label("201"), changed);
+    assert_eq!(badge().as_deref(), Some("Real changes: OPS"));
+    assert_ne!(
+        world.engine.writes().revision,
+        before,
+        "the screens are told"
+    );
+    assert_eq!(world.changes("201"), 0);
+    // Now the screens name it: the same change gets as far as asking Jira.
+    assert_eq!(world.label("201").1, "Jira could not be checked");
+}
+
+#[test]
+fn a_change_keeps_the_permission_that_it_began_with() {
+    let world = world(Ok(Some(all())));
+    let answer = comment(&world, |w, _| {
+        // It still allows comments, and another change already showed it.
+        let mut fewer = all();
+        fewer.actions = vec![crate::permission::Action::Comment];
+        *w.permission.lock().unwrap() = Ok(Some(fewer.clone()));
+        w.engine.remember_permission(Some(fewer));
+    });
+    assert_eq!(answer, (AnswerKind::NotSent, refused(Refusal::Changed)));
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! The leave to send one request to a real site (story 8.6).
 //!
-//! [`grant`] and [`Now`] are visible only in `real.rs`, so `Engine::real_permit`, which asks Jira and
-//! reads the file, is the only way to a [`Permit`]. Other code can hold one and use it up, but
-//! cannot make one.
+//! [`grant`] and [`Now`] are visible only in `real.rs` and the modules in it, so `Engine::real_permit`,
+//! which asks Jira and reads the permission, is the only way to a [`Permit`]. Other code can hold one
+//! and use it up, but cannot make one.
 
 use reqwest::Method;
 

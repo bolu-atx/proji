@@ -293,13 +293,15 @@ impl Engine {
         let test = name::is_test_name(&self.db_name);
         // A real site, before anything: a move never, and a change only with a permission. A check
         // of an unclear change only reads.
+        // It is read once here, so that a difference from what the screens show is not lost.
+        let mut found = None;
         if !test && need != Need::Check {
             if need == Need::Move {
                 return Err(Box::new(not_here(say::moves_local())));
             }
             match self.permission().await {
-                Ok(Some(_)) => {}
-                Ok(None) => {
+                Ok(read) if read.permission.is_some() => found = Some(read),
+                Ok(_) => {
                     return Err(Box::new(not_here(say::real_refused(Refusal::NoPermission))));
                 }
                 Err(words) => return Err(Box::new(not_here(words))),
@@ -343,9 +345,9 @@ impl Engine {
             Need::Read(action) | Need::Write(action) => Some(action),
             Need::Check | Need::Move => None,
         };
-        if !test && let Some(action) = action {
+        if let (Some(found), Some(action)) = (&found, action) {
             let checked = self
-                .real_before(&prepared.client, &scope.account, issue_id, action)
+                .real_before(found, &prepared.client, &scope.account, issue_id, action)
                 .await;
             if let Err(words) = checked {
                 return Err(Box::new(not_here(words)));
@@ -373,6 +375,9 @@ impl Engine {
             // The kept client must be one for the real site too.
             return Err(Box::new(not_here(say::live_unavailable())));
         } else if let Some(action) = action {
+            let Some(permission) = found.and_then(|found| found.permission) else {
+                return Err(Box::new(not_here(say::real_refused(Refusal::NoPermission))));
+            };
             let source = self.settings_source.clone();
             let Some(settings) = on_blocking(move || source())
                 .await
@@ -381,7 +386,11 @@ impl Engine {
             else {
                 return Err(Box::new(no(say::read_failed())));
             };
-            Sender::Real(Real { action, settings })
+            Sender::Real(Real {
+                action,
+                settings,
+                permission,
+            })
         } else {
             Sender::ReadOnly
         };

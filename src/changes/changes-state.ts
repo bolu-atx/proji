@@ -166,6 +166,7 @@ export function createChanges(options: ChangesOptions) {
       refreshReal();
       stop = session.onChanges((event) => {
         revision.set(event.revision);
+        refreshReal(); // Rust found another permission than the one shown here
         options.changed(event.revision);
         void readPane();
         if (untracked(menu) === "list") void readList();

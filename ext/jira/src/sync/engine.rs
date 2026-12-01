@@ -271,7 +271,9 @@ impl Engine {
             saved_generation: AtomicU64::new(0),
             writes: Mutex::new(writes_state::State::default()),
             write_hook: options.write_hook,
-            permission_source: options.permission.unwrap_or_else(|| Arc::new(|| Ok(None))),
+            permission_source: options
+                .permission
+                .unwrap_or_else(|| real::PermissionSource(Arc::new(|| Ok(None)))),
             real_reads,
         });
         Ok((engine, receiver))

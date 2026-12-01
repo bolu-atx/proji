@@ -998,8 +998,8 @@ removes it. Disconnect removes it first.
 3. After "Sending" is saved, right before the request: Jira is asked who is signed in and which project the issue is
    in, the file is read again, the saved project is read again, and all of it must match, with no hold, no pause, no
    stop and no change of the settings. A question with no answer means no.
-4. `Engine::real_permit` then makes a `Permit` for one method and one `https` address. `real/permit.rs` is visible
-   only to `real.rs`, so no other code can make one, and only unit tests can answer the two questions for Jira.
+4. `Engine::real_permit` then makes a `Permit` for one method and one `https` address. What makes one
+   in `real/permit.rs` is visible only to `real.rs` and its modules, so no other code can make one, and only unit tests can answer the two questions for Jira.
    `WriteClient::with_permit` holds it, and `Client::send_once` takes a real address only with a permit for exactly
    that request. Sending uses it up. The move and rank methods ask for a test server themselves.
 5. `Client::post` (reads by POST) sends only the two search paths.
@@ -1011,13 +1011,15 @@ permission off never leaves a change that cannot be checked. A local test server
 `JIRA_API_BASE` counts as a test server, as before. Jira sends its usual notifications for a change. No request to a
 real site has been made. The Rust tests that get a permit are unit tests, and in those no HTTP client resolves any name
 (`api/no_names.rs`), so a network that answers every name changes nothing. The tests in `ext/jira/tests/` cannot make a
-permit. After a change of site or account outside Settings, the file stays and allows nothing. It counts again if the
+permit or put a permission in place of the file. Like the app, they could get one only through every check, with a
+permission file, a token and Jira's own answers. None of them does. After a change of site or account outside Settings, the file stays and allows nothing. It counts again if the
 same site and account come back.
 
 **Screens.** While changes are allowed, the title bar says `Real changes: <KEY>` and each change menu says the site and
 the project (`ChangesAvailable.badge` and `note`, from the permission as it was last read or saved). These words
-decide nothing: they do not check the account, and they can be old if another process changed the file. Every change
-still reads the file.
+decide nothing: they do not check the account, and they can be old if another process changed the file. But Rust
+refuses a change when the permission it reads is not the one that the screens last got, and tells them to look again
+(`Found.shown`). A change also keeps the permission it began with: another one at the end refuses it.
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 

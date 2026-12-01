@@ -1,6 +1,6 @@
 //! Story 8.6: each part of the check refuses when it is the only one that should, and a permit allows
-//! one request only. In unit tests no client resolves a name (`api/no_names.rs`): nothing can leave
-//! this Mac.
+//! one request only. In unit tests no client resolves a name (`api/no_names.rs`), and the sites
+//! here are names: nothing can leave this Mac.
 
 use super::*;
 use crate::api::{ApiError, Client, Timeouts};

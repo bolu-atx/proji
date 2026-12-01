@@ -25,6 +25,19 @@ test("the title bar and each change menu say that changes go to a real site", as
   }
 });
 
+test("an open menu and the title bar show another permission as soon as Rust says that it changed", async () => {
+  const stand = real();
+  const { app } = await openList({ stand, width: 1600, storage: { "issues.view": "all" } });
+  await app.keyboard.press("j");
+  await app.keyboard.press("s");
+  await app.waitFor("id:status-menu-real");
+  const note = "Changes go to https://acme.atlassian.net, project OPS.";
+  await stand.fireChanges({ available: true, text: null, note, badge: "Real changes: OPS" });
+  await app.waitUntil(() => app.accessibility("id:status-menu-real")?.name === note);
+  expect(app.texts()).toContain("Real changes: OPS");
+  expect(app.texts()).not.toContain(BADGE);
+});
+
 test("with a test server, or no permission, nothing says it", async () => {
   const { app } = await openList({ stand: createStandInClient(), width: 1600, storage: { "issues.view": "all" } });
   expect(app.shows("id:title-real")).toBe(false);

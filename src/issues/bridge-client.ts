@@ -5,7 +5,7 @@
 // Commands use app.host.send → host.on (receiving events needs no host capability). Replies use
 // open's Clipboard.write stand-in. Only JSON crosses; no session methods leave the app.
 
-import type { ChangeInfo } from "jira";
+import type { ChangeInfo, ChangesAvailable } from "jira";
 import type { App } from "nsh/test";
 
 import type { BridgeCommand, BridgeData, BridgeMessage, BridgeOp, BridgeScript, BridgeSnapshot, BridgeTarget } from "./bridge-protocol";
@@ -118,8 +118,8 @@ export class StandInClient {
   }
 
   /** The open changes changed: listeners hear a new revision. */
-  fireChanges() {
-    return this.send({ op: "fireChanges" });
+  fireChanges(available?: ChangesAvailable) {
+    return this.send(available === undefined ? { op: "fireChanges" } : { op: "fireChanges", available });
   }
 
   /** The saved board data changed: a new revision, and a change event. */
