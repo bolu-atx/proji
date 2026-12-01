@@ -173,6 +173,18 @@ impl Here {
             .as_deref()
             .and_then(|id| self.projects.iter().find(|(project, _)| project.id == id))
             .ok_or("Choose one project.")?;
+        let key = &chosen.0.key;
+        if self
+            .projects
+            .iter()
+            .filter(|(one, _)| one.key == *key)
+            .count()
+            > 1
+        {
+            return Err(format!(
+                "Two saved projects have the key {key}, so proji cannot tell which one Jira means. Nothing can be allowed for it."
+            ));
+        }
         let words: Vec<Action> = request
             .actions
             .iter()
@@ -202,7 +214,7 @@ impl Here {
         let mut lines = vec![
             format!("Site: {}", permission.site),
             format!("Account: {account} ({})", permission.account_id),
-            format!("Project: {project}"),
+            format!("Project: {project} (ID {})", permission.project.id),
         ];
         lines.extend(
             permission

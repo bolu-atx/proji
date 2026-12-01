@@ -1,5 +1,5 @@
-//! Settings, "Changes on this Jira site" (story 8.6), on temporary folders. The site is a `.invalid`
-//! name, which never resolves.
+//! Settings, "Changes on this Jira site" (story 8.6), on temporary folders. Nothing here makes a
+//! request.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -124,7 +124,7 @@ fn it_is_off_until_a_person_reviews_a_choice_and_says_yes() {
     let lines = reviewed.review.unwrap().lines;
     assert_eq!(lines[0], format!("Site: {SITE}"));
     assert_eq!(lines[1], "Account: Test Person (acc-1)");
-    assert_eq!(lines[2], "Project: APP, App Platform");
+    assert_eq!(lines[2], "Project: APP, App Platform (ID 10)");
     assert!(
         lines[3].contains("status") && lines[4].contains("comment"),
         "{lines:?}"
@@ -182,6 +182,36 @@ fn a_choice_needs_one_synced_project_and_a_known_action() {
             "{project:?} {actions:?}"
         );
     }
+}
+
+#[test]
+fn a_key_that_two_saved_projects_have_cannot_be_allowed() {
+    // A project was deleted and another one got its key: which one is meant is not known.
+    let world = world(Some("acc-1"));
+    let reviewed = world.apply(&request(RealStep::Review, Some("10"), &["comment"]));
+    let fingerprint = reviewed.review.unwrap().fingerprint;
+    world
+        .engine
+        .store()
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO projects (id, key, name, last_synced_at)
+                 VALUES ('12', 'APP', 'App Platform', '2027-01-01T00:00:00Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    for id in ["10", "12"] {
+        let mut yes = request(RealStep::Allow, Some(id), &["comment"]);
+        yes.fingerprint = Some(fingerprint.clone());
+        let answer = world.apply(&yes);
+        assert!(!answer.on && answer.review.is_none(), "{answer:?}");
+        assert!(answer.problem.unwrap().contains("Two saved projects"));
+        assert_eq!(world.file(), None);
+    }
+    let other = world.apply(&request(RealStep::Review, Some("11"), &["comment"]));
+    assert!(other.review.is_some());
 }
 
 #[test]

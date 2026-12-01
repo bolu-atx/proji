@@ -6,7 +6,7 @@
 //!   `client.endpoint().local` is true (the endpoint came from `JIRA_API_BASE` pointing at a
 //!   loopback address).
 //! - **A real site, for one permitted request** (story 8.6). [`WriteClient::with_permit`] takes the
-//!   [`Permit`] that `permission::grant` made for one method and address, after every check. Sending
+//!   [`Permit`] that `Engine::real_permit` got for one method and address, after every check. Sending
 //!   uses it up. There is no permit for a move or a rank: those methods ask for a test server
 //!   themselves.
 //!
@@ -43,7 +43,7 @@ pub use text::{MAX_COMMENT_CHARS, comment_adf};
 use std::sync::{Arc, Mutex};
 
 use crate::api::Client;
-use crate::permission::Permit;
+use crate::sync::engine::real::permit::Permit;
 
 /// A client that may send changes: to a local test server, or one permitted request to a real site.
 /// See the module text.
@@ -67,7 +67,7 @@ impl WriteClient {
 
     /// A write client for the ONE request that `permit` allows on a real site. A local test server
     /// gives `None`: it needs no permit, and a permit counts for nothing there.
-    pub fn with_permit(client: &Client, permit: Permit) -> Option<Self> {
+    pub(crate) fn with_permit(client: &Client, permit: Permit) -> Option<Self> {
         (!client.endpoint().local).then(|| Self {
             client: client.clone(),
             permit: Arc::new(Mutex::new(Some(permit))),

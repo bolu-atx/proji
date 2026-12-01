@@ -984,7 +984,9 @@ sent to a real site.**
 **The permission** (`permission.rs`, `permission/file.rs`) is `real-changes.toml` in the config folder: one site, one
 account ID, one project (ID and key) and a list of actions. It is read as strictly as the token file (owner, mode, no
 link, small, exactly its five keys). Missing or unreadable means no. Only Settings writes it (`settings/real.rs`):
-a person chooses one synced project and the actions, reads a review, and says yes to its fingerprint. "Turn off"
+a person chooses one synced project and the actions, reads a review, and says yes to its fingerprint. A key that two
+saved projects have cannot be chosen. The fingerprint stops a yes to something else than the review. It cannot prove
+that a person pressed the button: the UI is trusted for that. "Turn off"
 removes it. Disconnect removes it first.
 
 **The checks** (`sync/engine/real.rs`), for a data file and an endpoint that are not a test server's:
@@ -996,7 +998,8 @@ removes it. Disconnect removes it first.
 3. After "Sending" is saved, right before the request: Jira is asked who is signed in and which project the issue is
    in, the file is read again, the saved project is read again, and all of it must match, with no hold, no pause, no
    stop and no change of the settings. A question with no answer means no.
-4. `permission::grant` then makes a `Permit` for one method and one `https` address. Only it can make one.
+4. `Engine::real_permit` then makes a `Permit` for one method and one `https` address. `real/permit.rs` is visible
+   only to `real.rs`, so no other code can make one, and only unit tests can answer the two questions for Jira.
    `WriteClient::with_permit` holds it, and `Client::send_once` takes a real address only with a permit for exactly
    that request. Sending uses it up. The move and rank methods ask for a test server themselves.
 5. `Client::post` (reads by POST) sends only the two search paths.
@@ -1006,11 +1009,15 @@ permission off never leaves a change that cannot be checked. A local test server
 
 **Left open:** Jira could move an issue to another project between the question and the request. A loopback tunnel in
 `JIRA_API_BASE` counts as a test server, as before. Jira sends its usual notifications for a change. No request to a
-real site has been made: the tests use a `.invalid` name, which never resolves.
+real site has been made. The Rust tests that get a permit are unit tests, and in those no HTTP client resolves any name
+(`api/no_names.rs`), so a network that answers every name changes nothing. The tests in `ext/jira/tests/` cannot make a
+permit. After a change of site or account outside Settings, the file stays and allows nothing. It counts again if the
+same site and account come back.
 
 **Screens.** While changes are allowed, the title bar says `Real changes: <KEY>` and each change menu says the site and
 the project (`ChangesAvailable.badge` and `note`, from the permission as it was last read or saved). These words
-decide nothing.
+decide nothing: they do not check the account, and they can be old if another process changed the file. Every change
+still reads the file.
 
 ### The screens (stories 8.1 to 8.3, TSX half) and the open changes on boards and quick find
 

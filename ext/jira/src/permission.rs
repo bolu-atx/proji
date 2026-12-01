@@ -2,17 +2,18 @@
 //! it on in Settings.
 //!
 //! It names one site, one account, one project and a list of actions. Rust checks all of it again
-//! right before each request ([`decide`]), against what Jira says then. A part that is missing, not
+//! right before each request (`sync/engine/real.rs`), against what Jira says then. A part that is missing, not
 //! readable or not known means no.
 //!
 //! - The saved form is the private file `real-changes.toml` in the config folder (`file`). Only
 //!   Settings writes it.
-//! - A request goes to a real site only with a [`Permit`] for exactly its method and address, and
-//!   only [`grant`] makes one. `Client::send_once` refuses a real address without it.
+//! - A request goes to a real site only with a `Permit` for exactly its method and address.
+//!   `Client::send_once` refuses a real address without it. Permits are made in
+//!   `sync/engine/real/permit.rs`, which only `sync/engine/real.rs` can ask for one.
 //! - There is no action for a move between sprints or the backlog, or for ranking: no permit can
 //!   exist for them.
 //! - For a local test server the permission counts for nothing: the rules of `sync/engine/writes.rs`
-//!   stay as they are, and [`decide`] refuses.
+//!   stay as they are, and [`allowed_here`] refuses.
 
 pub mod file;
 
@@ -21,7 +22,7 @@ use reqwest::Method;
 use crate::config::normalize_site;
 use crate::endpoint::Endpoint;
 use crate::store::name;
-use crate::writes::{is_account_id, is_issue_id, is_numeric_id};
+use crate::writes::{is_account_id, is_numeric_id};
 
 /// What a person can allow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,7 +62,7 @@ impl Action {
     }
 
     /// The one request that makes this change to one issue.
-    fn request(self, issue_id: &str) -> (Method, String) {
+    pub(crate) fn request(self, issue_id: &str) -> (Method, String) {
         let issue = format!("/rest/api/3/issue/{issue_id}");
         match self {
             Action::Status => (Method::POST, format!("{issue}/transitions")),
@@ -161,7 +162,7 @@ pub struct Here<'a> {
     pub action: Action,
 }
 
-/// The check without Jira: used before anything is saved, and again as part of [`decide`].
+/// The check without Jira: used before anything is saved, and again right before the request.
 pub fn allowed_here<'a>(
     permission: Option<&'a Permission>,
     here: &Here<'_>,
@@ -188,77 +189,6 @@ pub fn allowed_here<'a>(
         return Err(Refusal::NotAllowed);
     }
     Ok(permission)
-}
-
-/// What is known right before a request.
-#[derive(Debug, Clone, Copy)]
-pub struct Now<'a> {
-    /// Who Jira says is signed in, asked just now with the client that sends.
-    pub signed_in: Option<&'a str>,
-    /// The project that Jira says the issue is in, asked just now.
-    pub jira_project: Option<&'a Project>,
-    /// True during a hold or a pause.
-    pub held: bool,
-    /// True if the settings and the token are as they were when this change began, and proji is not
-    /// stopping.
-    pub unchanged: bool,
-}
-
-/// The whole check. Every part must pass.
-pub fn decide(
-    permission: Option<&Permission>,
-    here: &Here<'_>,
-    now: &Now<'_>,
-) -> Result<(), Refusal> {
-    let permission = allowed_here(permission, here)?;
-    let signed_in = now.signed_in.ok_or(Refusal::AccountUnknown)?;
-    if signed_in != permission.account_id {
-        return Err(Refusal::OtherAccount);
-    }
-    let project = now.jira_project.ok_or(Refusal::ProjectUnknown)?;
-    if *project != permission.project {
-        return Err(Refusal::OtherProject);
-    }
-    if now.held {
-        return Err(Refusal::Held);
-    }
-    if !now.unchanged {
-        return Err(Refusal::Changed);
-    }
-    Ok(())
-}
-
-/// The leave to send ONE request to a real site: its method and its whole address. Only [`grant`]
-/// makes one, it cannot be copied, and sending it uses it up.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Permit {
-    method: Method,
-    address: String,
-}
-
-impl Permit {
-    /// True for exactly the request this permit was made for.
-    pub(crate) fn allows(&self, method: &Method, address: &str) -> bool {
-        self.method == *method && self.address == address && address.starts_with("https://")
-    }
-}
-
-/// [`decide`], and if it passes, the permit for the one request that makes this change.
-pub fn grant(
-    permission: Option<&Permission>,
-    here: &Here<'_>,
-    now: &Now<'_>,
-    issue_id: &str,
-) -> Result<Permit, Refusal> {
-    decide(permission, here, now)?;
-    if !is_issue_id(issue_id) {
-        return Err(Refusal::BadIssue);
-    }
-    let (method, path) = here.action.request(issue_id);
-    Ok(Permit {
-        method,
-        address: here.endpoint.url(&path),
-    })
 }
 
 #[cfg(test)]

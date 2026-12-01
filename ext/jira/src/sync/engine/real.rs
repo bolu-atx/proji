@@ -14,12 +14,15 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::Words;
-use crate::permission::{self, Action, Here, Now, Permission, Permit, Project, file};
+use crate::permission::{self, Action, Here, Permission, Project, file};
 use crate::sync::cancel::Cancel;
 use crate::writes_view::say;
 
 use super::details::on_blocking;
-use super::{Engine, Settings};
+use super::{Engine, Options, Settings};
+use permit::{Now, Permit, grant};
+
+pub(crate) mod permit;
 
 /// Reads the saved permission. The real one reads `real-changes.toml` in the config folder; an
 /// engine without one has no permission.
@@ -30,7 +33,7 @@ pub type PermissionSource =
 pub type Reading<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
 /// The two questions that are asked of Jira right before a change on a real site, with the client
-/// that sends it. Tests answer them without a network.
+/// that sends it. Only unit tests can answer them in its place ([`reads`]).
 pub trait RealReads: Send + Sync {
     /// The account ID of who is signed in.
     fn signed_in<'a>(&'a self, client: &'a Client) -> Reading<'a, String>;
@@ -39,7 +42,7 @@ pub trait RealReads: Send + Sync {
 }
 
 /// Asks Jira.
-pub(super) struct FromJira;
+struct FromJira;
 
 impl RealReads for FromJira {
     fn signed_in<'a>(&'a self, client: &'a Client) -> Reading<'a, String> {
@@ -49,6 +52,17 @@ impl RealReads for FromJira {
     fn project<'a>(&'a self, client: &'a Client, issue_id: &'a str) -> Reading<'a, Project> {
         Box::pin(client.issue_project(issue_id))
     }
+}
+
+/// Who answers the two questions: Jira. Only a unit test can put something else there. The option
+/// does not exist in any other build, so nothing else can make up the answers.
+pub(super) fn reads(options: &Options) -> Arc<dyn RealReads> {
+    #[cfg(test)]
+    if let Some(fake) = &options.real_reads {
+        return fake.clone();
+    }
+    let _ = options;
+    Arc::new(FromJira)
 }
 
 /// What a change on a real site needs to be checked again right before it is sent.
@@ -158,7 +172,7 @@ impl Engine {
                 && self.generation() == mine.generation()
                 && settings.as_ref() == Some(&real.settings),
         };
-        permission::grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
+        grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
     }
 }
 

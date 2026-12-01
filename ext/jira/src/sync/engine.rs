@@ -109,8 +109,9 @@ pub struct Options {
     /// Reads the permission for changes on a real site (story 8.6). `None`: there is none, except
     /// that `open_with` reads the file in the config folder.
     pub permission: Option<real::PermissionSource>,
-    /// What is asked of Jira right before a change on a real site. `None`: it is asked of Jira.
-    pub real_reads: Option<Arc<dyn real::RealReads>>,
+    /// Answers what is asked of Jira right before a change on a real site. Unit tests only.
+    #[cfg(test)]
+    pub(crate) real_reads: Option<Arc<dyn real::RealReads>>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -236,6 +237,7 @@ impl Engine {
         let stored = read::state(&store)?;
         let (wake, receiver) = unbounded_channel();
         let (poke, poke_receiver) = channel();
+        let real_reads = real::reads(&options);
         let clock = options.clock.unwrap_or_else(clock::system);
         let retry = options
             .retry
@@ -270,9 +272,7 @@ impl Engine {
             writes: Mutex::new(writes_state::State::default()),
             write_hook: options.write_hook,
             permission_source: options.permission.unwrap_or_else(|| Arc::new(|| Ok(None))),
-            real_reads: options
-                .real_reads
-                .unwrap_or_else(|| Arc::new(real::FromJira)),
+            real_reads,
         });
         Ok((engine, receiver))
     }

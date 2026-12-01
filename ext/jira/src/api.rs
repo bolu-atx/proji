@@ -10,6 +10,8 @@
 //! No error holds a reply body, a header or a request URL. An error says only
 //! what kind of problem it is.
 
+#[cfg(test)]
+mod no_names;
 pub mod retry;
 
 use std::time::Duration;
@@ -19,8 +21,8 @@ use reqwest::{Method, Url, header};
 use serde_json::Value;
 
 use crate::endpoint::{self, Endpoint};
-use crate::permission::Permit;
 use crate::secret::Secret;
+use crate::sync::engine::real::permit::Permit;
 
 pub use retry::{HOLD_LIMIT, Retry, Sleeper};
 
@@ -177,6 +179,15 @@ fn redirect_rule(attempt: Attempt<'_>) -> reqwest::redirect::Action {
     }
 }
 
+/// Where every HTTP client starts. In unit tests it resolves no names, so that no test can reach
+/// another machine by its name, whatever the network's DNS answers.
+fn http_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    #[cfg(test)]
+    let builder = builder.dns_resolver(no_names::NoNames);
+    builder
+}
+
 impl Client {
     /// Builds a client. Nothing is sent yet.
     pub fn new(
@@ -188,7 +199,7 @@ impl Client {
         // `no_proxy()` for every client, real site or test server: proji has no proxy
         // support. HTTP_PROXY, HTTPS_PROXY and ALL_PROXY are ignored, so the token
         // and the data go only between this Mac and the Jira site.
-        let builder = reqwest::Client::builder()
+        let builder = http_builder()
             .user_agent("proji")
             .connect_timeout(timeouts.connect)
             .timeout(timeouts.total)
@@ -198,7 +209,7 @@ impl Client {
         // The write path never follows a redirect, so a write is sent at most
         // once even after a 307 or 308 (reqwest would re-send the method and
         // body). Same timeouts, agent and proxy rules; only the policy differs.
-        let direct = reqwest::Client::builder()
+        let direct = http_builder()
             .user_agent("proji")
             .connect_timeout(timeouts.connect)
             .timeout(timeouts.total)
@@ -265,7 +276,7 @@ impl Client {
     /// Sends one write request, exactly once. Only the write path (`writes`) may
     /// call this. It refuses every address itself unless it is a local test
     /// server, or `permit` allows exactly this method and `https` address (story
-    /// 8.6, `permission.rs`). The permit is used up. It checks the gate, never
+    /// 8.6, `sync/engine/real/permit.rs`). The permit is used up. It checks the gate, never
     /// retries, and never follows a redirect (it uses
     /// the [`Policy::none`] client, so a 301, 302, 303, 307 or 308 comes back
     /// as a status instead of a second send). Any received status, including
@@ -565,6 +576,30 @@ mod tests {
         .unwrap_err();
         assert_eq!(failed.error, ApiError::Held);
         assert!(!failed.is_connect, "no network proved anything");
+    }
+
+    #[test]
+    fn in_unit_tests_no_client_reaches_a_machine_by_its_name() {
+        // This name always resolves. Without the refusing resolver, the listener gets a connection.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let site = format!(
+            "https://localhost:{}",
+            listener.local_addr().unwrap().port()
+        );
+        let client = Client::new(
+            crate::endpoint::resolve(&site, None).unwrap(),
+            "tester@example.com".to_owned(),
+            crate::secret::Secret::new("test-token".to_owned()),
+            Timeouts::default(),
+        )
+        .unwrap();
+        for http in [&client.http, &client.direct] {
+            let failed = block_on(async { http.get(&site).send().await }).unwrap_err();
+            assert!(failed.is_connect());
+            let reached = listener.accept().map(|_| ()).map_err(|error| error.kind());
+            assert_eq!(reached, Err(std::io::ErrorKind::WouldBlock));
+        }
     }
 
     #[test]

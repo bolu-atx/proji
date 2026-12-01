@@ -1,5 +1,5 @@
-//! Story 8.6: the engine on a real site. The site is a `.invalid` name, which never resolves, so
-//! nothing can leave this Mac. "Reached the network" means that every check passed and the one
+//! Story 8.6: the engine on a real site. In unit tests no client resolves a name
+//! (`api/no_names.rs`), so nothing can leave this Mac. "Reached the network" means that every check passed and the one
 //! request was tried: it ends as a connection that failed. The two questions to Jira are answered
 //! here, not by a network.
 
@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex};
 use super::super::details::Mode;
 use super::super::writes::{Need, Plan, Ready, Sender};
 use super::super::writes_actions::Target;
-use super::super::{Engine, Options};
 use super::*;
 use crate::api::ApiError;
 use crate::moves_view::IssueMoveRequest;
