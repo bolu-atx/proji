@@ -194,15 +194,14 @@ impl Usage {
                 _ => state.left.push_back((second, left)),
             }
         }
-        let near = headers.get("x-ratelimit-nearlimit");
-        if let Some(near) = near.and_then(|value| value.to_str().ok()) {
-            let near = near.trim();
+        // One `true` is enough if the header comes more than once.
+        for value in headers.get_all("x-ratelimit-nearlimit") {
+            let near = value.to_str().unwrap_or_default().trim();
             if near.eq_ignore_ascii_case("true") {
                 state.near_at = Some(now);
+                state.informed = true;
             }
-            state.informed |= ["true", "false"]
-                .iter()
-                .any(|known| near.eq_ignore_ascii_case(known));
+            state.informed |= near.eq_ignore_ascii_case("false");
         }
         if status == 429 {
             state.limited.push_back(now);
@@ -279,17 +278,16 @@ impl State {
             UseLevel::NoData => ("No data", "Jira sent no limit information"),
             UseLevel::Ok => ("OK", "Not near Jira's rate limit"),
             UseLevel::Near => ("Near", "Near Jira's rate limit"),
+            // A 503 with a wait can be maintenance: only a 429 is the rate limit.
+            UseLevel::Limited if self.limited.is_empty() => ("Limited", "Jira asked proji to wait"),
             UseLevel::Limited => ("Limited", "Jira is limiting requests"),
         };
         let mut lines = vec![meaning.to_owned()];
         if let Some(until) = self.wait_until {
             let seconds = until.saturating_sub(now).as_millis().div_ceil(1000);
             lines.push(match seconds {
-                0..=90 => format!("Jira asked proji to wait: {seconds} s left"),
-                _ => format!(
-                    "Jira asked proji to wait: {} min left",
-                    seconds.div_ceil(60)
-                ),
+                0..=90 => format!("Wait: {seconds} s left"),
+                _ => format!("Wait: {} min left", seconds.div_ceil(60)),
             });
         }
         lines.push(format!(

@@ -95,10 +95,7 @@ fn a_good_answer_near_the_limit_and_one_with_a_long_wait() {
         });
         assert!(block_on(plain.get("/rest/api/3/myself")).is_err());
         assert_eq!(usage.read().level, UseLevel::Limited, "{status}");
-        assert!(
-            has(&usage, "Jira asked proji to wait: 2 min left"),
-            "{status}"
-        );
+        assert!(has(&usage, "Wait: 2 min left"), "{status}");
         assert!(has(&usage, "Last minute: 1 request"), "{status}");
     }
 }
@@ -116,11 +113,7 @@ fn a_client_with_no_retries_reports_a_wait_too() {
     .unwrap()
     .with_usage(usage.clone());
     assert!(block_on(plain.get("/rest/api/3/myself")).is_err());
-    assert!(
-        has(&usage, "Jira asked proji to wait: 2 min left"),
-        "{:?}",
-        usage.read()
-    );
+    assert!(has(&usage, "Wait: 2 min left"), "{:?}", usage.read());
 }
 
 #[test]
@@ -141,7 +134,7 @@ fn a_change_counts_once_and_so_does_a_try_that_gets_no_answer() {
     assert_eq!(server.requests().len(), 1, "a change is never tried again");
     assert!(has(&usage, "Changes 1"), "{:?}", usage.read());
     assert!(has(&usage, "Least left in the last minute: 0 of 50"));
-    assert!(has(&usage, "Jira asked proji to wait: 40 s left"));
+    assert!(has(&usage, "Wait: 40 s left"));
 
     // Nothing listens on this port any more. A try with no answer was still sent.
     let usage = record();

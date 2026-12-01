@@ -11,7 +11,7 @@ const LAMPS = ["ok", "near", "limited"] as const;
 const use = (level: RequestUse["level"], word: string, lines: string[]): RequestUse => ({ level, word, lines, name: `Jira requests: ${word}. ${lines.join(". ")}.` });
 const OK = use("ok", "OK", ["Not near Jira's rate limit", "Last minute: 3 requests", "Last hour: 240 requests", "Issues 200 · Boards 40", "Least left in the last minute: 348 of 350"]);
 const NEAR = use("near", "Near", ["Near Jira's rate limit", "Last minute: 90 requests", "Last hour: 400 requests"]);
-const LIMITED = use("limited", "Limited", ["Jira is limiting requests", "Jira asked proji to wait: 2 min left", "Last minute: 0 requests"]);
+const LIMITED = use("limited", "Limited", ["Jira is limiting requests", "Wait: 2 min left", "Last minute: 0 requests"]);
 
 /** The lamps that are on. */
 const lit = (app: { shows: (id: string) => boolean }) => LAMPS.filter((lamp) => app.shows(`id:request-light:${lamp}:on`));
@@ -78,6 +78,6 @@ test("the light and the open tooltip follow Rust, and nothing is sent for it", a
     for (const line of next.lines) expect(app.texts()).toContain(line);
     expect(app.accessibility("id:request-light")?.name).toBe(next.name);
   }
-  expect(app.texts()).not.toContain("Jira asked proji to wait: 2 min left");
+  expect(app.texts()).not.toContain("Wait: 2 min left");
   expect({ ...stand.calls }).toEqual(calls);
 });

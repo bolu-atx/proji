@@ -160,12 +160,12 @@ fn a_wait_that_jira_asked_for_is_limited_until_it_ends() {
         w.answer(status, &[], Some(300));
         // A shorter wait does not end the longer one.
         w.answer(status, &[], Some(5));
-        assert!(w.has("Jira asked proji to wait: 5 min left"));
+        assert!(w.has("Wait: 5 min left"));
         w.wait(240_000);
-        assert!(w.has("Jira asked proji to wait: 60 s left"));
+        assert!(w.has("Wait: 60 s left"));
         w.wait(59_999);
         assert_eq!(w.level(), UseLevel::Limited, "{status}");
-        assert!(w.has("Jira asked proji to wait: 1 s left"));
+        assert!(w.has("Wait: 1 s left"));
         w.wait(1);
         assert_eq!(w.level(), UseLevel::NoData, "{status}");
     }
@@ -176,7 +176,7 @@ fn a_wait_that_jira_asked_for_is_limited_until_it_ends() {
     assert_eq!(w.level(), UseLevel::NoData);
     // Never longer than the engine waits.
     w.answer(429, &[], Some(u64::MAX));
-    assert!(w.has("Jira asked proji to wait: 60 min left"));
+    assert!(w.has("Wait: 60 min left"));
 }
 
 #[test]
@@ -236,4 +236,34 @@ fn the_kind_of_a_read_comes_from_its_path() {
     ] {
         assert_eq!(Kind::of_read(path), kind, "{path}");
     }
+}
+
+#[test]
+fn the_words_name_a_limit_only_after_a_429() {
+    let first = |w: &World| w.usage.read().lines[0].clone();
+    // A 503 with a wait can be maintenance.
+    let w = world();
+    w.answer(503, &[], Some(300));
+    assert_eq!(w.level(), UseLevel::Limited);
+    assert_eq!(first(&w), "Jira asked proji to wait");
+    assert!(w.has("Wait: 5 min left"));
+    w.answer(429, &[], None);
+    assert_eq!(first(&w), "Jira is limiting requests");
+    // A long wait after a 429 is still the limit, after its minute too.
+    let w = world();
+    w.answer(429, &[], Some(300));
+    w.wait(120_000);
+    assert_eq!(first(&w), "Jira is limiting requests");
+    assert!(w.has("Wait: 3 min left"));
+}
+
+#[test]
+fn one_true_among_several_warnings_is_near() {
+    let w = world();
+    let mut headers = HeaderMap::new();
+    for value in ["false", "true"] {
+        headers.append("x-ratelimit-nearlimit", HeaderValue::from_static(value));
+    }
+    w.usage.answered(200, &headers, None);
+    assert_eq!(w.level(), UseLevel::Near);
 }

@@ -317,7 +317,10 @@ and `X-RateLimit-Remaining`, and no `X-RateLimit-NearLimit`. Whether two endpoin
 | `limited` | a 429 in the last minute, or the wait of a `Retry-After` (on 429 or 503, at most an hour) is not over |
 
 A limit can fill up again in seconds, so a warning stays for a minute. The light can be green while another tool uses the limit up, until Jira's next
-answer. Nothing here decides when a request goes out: retries and holds are as before.
+answer. The words name a rate limit only if there was a 429 in the last hour: a 503 with a wait can be maintenance. The times use
+the same kind of clock as the holds (`Instant`). It may stop while the Mac sleeps, so a warning can last longer after a wake. The record is for the app, not for
+a site: after a change of the site, the old numbers can stay for up to an hour, and the light can show what the old site said until the new one answers.
+Nothing here decides when a request goes out: retries and holds are as before.
 
 ## Background sync (stories 3.1 to 3.4, Rust half)
 
