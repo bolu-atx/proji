@@ -102,6 +102,20 @@ fn empty_text(group: &PlanGroup) -> &'static str {
     }
 }
 
+/// A line that only says something. The keys skip it, and it cannot be selected.
+fn sentence(id: String, text: String) -> PlanItem {
+    PlanItem {
+        id,
+        kind: ItemKind::Empty,
+        stale: false,
+        issue_id: None,
+        group: None,
+        person: None,
+        row: None,
+        text: Some(text),
+    }
+}
+
 /// Everything the answers need that is not a read.
 fn day_ends_in_ms(times: &Times) -> f64 {
     let now = times
@@ -301,19 +315,7 @@ pub fn build(
             let empty = format!("empty:{}", group.id);
             places.push(Place::Empty(g));
             ids.push(empty.clone());
-            items.insert(
-                empty.clone(),
-                PlanItem {
-                    id: empty,
-                    kind: ItemKind::Empty,
-                    stale: false,
-                    issue_id: None,
-                    group: None,
-                    person: None,
-                    row: None,
-                    text: Some(empty_text(group).to_owned()),
-                },
-            );
+            items.insert(empty.clone(), sentence(empty, empty_text(group).to_owned()));
             continue;
         }
         // The places of the rows as they show: in Jira's order, or under the people.
@@ -383,6 +385,12 @@ pub fn build(
                     text: None,
                 },
             );
+        }
+        if group.hidden > 0 {
+            let note = format!("hidden:{}", group.id);
+            places.push(Place::Empty(g));
+            ids.push(note.clone());
+            items.insert(note.clone(), sentence(note, hide::rows_note(group.hidden)));
         }
     }
     let by_id: HashMap<String, usize> = ids.iter().cloned().zip(0..).collect();

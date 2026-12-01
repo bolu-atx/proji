@@ -105,8 +105,12 @@ fn the_counts_the_points_and_the_epic_progress_never_change() {
     for epic in &on.epics {
         assert!(off.epics.contains(epic), "{epic:?}");
     }
+    // An open section has a line of its own for it. A closed one has only its header.
+    assert_eq!(on.groups[0].meta_text, off.groups[0].meta_text);
+    let mut closed = input(hide(true, true));
+    closed.collapsed = vec!["sprint:1".to_owned()];
     assert_eq!(
-        on.groups[0].meta_text,
+        Planning::build(closed).groups[0].meta_text,
         format!("{} · 2 completed hidden", off.groups[0].meta_text)
     );
     assert!(on.groups[0].name.contains(". 2 completed hidden. "));

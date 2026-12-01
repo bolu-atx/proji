@@ -73,7 +73,15 @@ pub(crate) fn epics(hide: &Hide, index: &Index, epics: &mut Vec<EpicItem>) -> us
     all - epics.len()
 }
 
-/// `3 completed hidden`. Empty for none.
+/// The line at the end of an open section: `1 completed issue is hidden.`
+pub(crate) fn rows_note(hidden: usize) -> String {
+    match hidden {
+        1 => "1 completed issue is hidden.".to_owned(),
+        some => format!("{some} completed issues are hidden."),
+    }
+}
+
+/// For a section's header: `3 completed hidden`. Empty for none.
 pub(crate) fn rows_text(hidden: usize) -> String {
     match hidden {
         0 => String::new(),

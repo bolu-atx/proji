@@ -43,6 +43,7 @@ fn hidden_rows_are_not_items_and_the_line_above_the_list_does_not_change() {
             "sprint:1",
             "sprint:1/1",
             "sprint:1/3",
+            "hidden:sprint:1",
             "sprint:2",
             "empty:sprint:2",
             "backlog",
@@ -52,11 +53,23 @@ fn hidden_rows_are_not_items_and_the_line_above_the_list_does_not_change() {
     assert_eq!(on.read.count_text, off.read.count_text);
     assert_eq!(on.read.epics_hidden, None);
     let group = on.item("sprint:1", on.day).unwrap().group.unwrap();
-    assert!(
-        group.meta_text.ends_with("4 issues · 2 completed hidden"),
-        "{}",
-        group.meta_text
+    assert!(group.meta_text.ends_with("4 issues"), "{}", group.meta_text);
+    assert_eq!(
+        text(&on, "hidden:sprint:1").as_deref(),
+        Some("2 completed issues are hidden.")
     );
+    // The keys skip it, and it cannot be selected.
+    let mut query = hiding();
+    query.selected = Some("hidden:sprint:1".to_owned());
+    let picked = plan(&board(), &query).read.selected;
+    assert_ne!(picked.as_deref(), Some("hidden:sprint:1"));
+    let next = on.step(&BoardStepRequest {
+        prepared: on.id,
+        kind: BoardStepKind::Next,
+        selected: Some("sprint:1/3".to_owned()),
+        issue: None,
+    });
+    assert_eq!(next.select.as_deref(), Some("sprint:2"));
 }
 
 #[test]

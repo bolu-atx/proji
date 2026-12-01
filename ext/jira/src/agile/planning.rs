@@ -332,11 +332,12 @@ fn group(
         meta.push(dates.text.clone());
     }
     meta.push(count_text.clone());
-    if !hidden_text.is_empty() {
+    let is_collapsed = collapsed.contains(group_id.as_str());
+    // An open section says it on a line of its own: a narrow header has no room for it.
+    if is_collapsed && !hidden_text.is_empty() {
         meta.push(hidden_text.clone());
     }
     let meta_text = meta.join(" · ");
-    let is_collapsed = collapsed.contains(group_id.as_str());
     let mut parts = vec![title.to_owned()];
     if !state_text.is_empty() {
         parts.push(state_text.to_owned());

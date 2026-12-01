@@ -33,6 +33,7 @@ import { createMoveResults } from "./planning-results";
 /** A move inside the rows' own group. */
 export type RankKind = Exclude<PlanningMoveKind, "place">;
 import type { BoardChoice } from "./board-state";
+import type { Hide } from "./choices";
 
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
@@ -112,6 +113,8 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       filters: filters(),
       collapsed: collapsed(),
       byPerson: saved().byPerson,
+      hideIssues: saved().hide.issues,
+      hideEpics: saved().hide.epics,
       selected: selectedId(),
       selectedIndex: indexOf(selectedId()),
     }));
@@ -493,6 +496,18 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       request();
     },
   };
+  /** The completed work that is hidden (story 7.8). Rust decides what that is. */
+  const hide = {
+    on: (what: keyof Hide) => saved().hide[what],
+    toggle(what: keyof Hide) {
+      const id = untracked(board);
+      if (id === null) return;
+      const now = untracked(saved).hide;
+      choice.patch(id, { hide: { ...now, [what]: !now[what] } }, "hide");
+      scrollToSelection = true;
+      request();
+    },
+  };
   // The fields that a row shows (story 7.4), kept for each board.
   const display = createDisplay({
     shown: () => saved().planningFields,
@@ -502,6 +517,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     },
     ready: () => board() !== null,
     byPerson,
+    hide,
     focusList: () => focus.main(),
   });
   const columns = computed(() => fitting(display.shown(), listWidth()));

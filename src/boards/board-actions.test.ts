@@ -19,6 +19,7 @@ const issue: IssueControls = {
 const boards: BoardControls = {
   showPlanning: note("planning"), showSprint: note("sprint"), chooseBoard: note("board"), chooseProject: note("project"), refreshBoard: note("refresh"),
   hasBoard: () => true, hasProjects: () => true, stepSprint: (by) => calls.push(`step${by}`), canStepSprint: () => true, toggleByPerson: note("byPerson"), canByPerson: () => true,
+  toggleHide: (what) => calls.push(`hide ${what}`), canHide: () => true,
 };
 const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
@@ -46,6 +47,10 @@ test("Planning and Sprint have the keys and contexts of docs/views.md", () => {
   expect(list.get("sprint.next")?.contexts).toEqual(["sprint"]);
   expect(list.get("board.byPerson")?.contexts).toEqual(["planning", "sprint"]); // one action for both, and no key
   expect(list.get("board.byPerson")?.keys).toEqual([]);
+  for (const id of ["plan.hideIssues", "plan.hideEpics"]) {
+    expect(list.get(id)?.contexts).toEqual(["planning"]);
+    expect(list.get(id)?.keys).toEqual([]);
+  }
 });
 
 test("the list's keys, filter, details and issue actions also work in Planning and Sprint", () => {
@@ -63,7 +68,7 @@ test("the list's keys, filter, details and issue actions also work in Planning a
 test("each action runs its control", () => {
   calls.length = 0;
   for (const a of boardActions(boards)) a.run();
-  expect(calls).toEqual(["planning", "sprint", "board", "project", "refresh", "byPerson", "step1", "step-1"]);
+  expect(calls).toEqual(["planning", "sprint", "board", "project", "refresh", "byPerson", "hide issues", "hide epics", "step1", "step-1"]);
 });
 
 test("the column move has its key, only in Sprint, and runs its control", () => {
