@@ -82,6 +82,22 @@ test("Planning: the places come first (sprints, then the backlog), then the four
   expect(orders).toEqual([...orders].sort((a, b) => a - b));
 });
 
+test("Planning on a real site: the move menu names the site and project, and chooses nothing in its first half second", async () => {
+  const note = "Changes go to https://proji-test.invalid, project APP.";
+  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { available: { available: true, text: null, note, badge: "Real changes: APP" } } }) });
+  await app.keyboard.press("j");
+  await app.keyboard.press("m");
+  await app.waitFor("id:move-menu");
+  expect(app.accessibility("id:move-menu-real")?.name).toBe(note);
+  await app.keyboard.press("enter");
+  await app.keyboard.press("1");
+  await app.wait(800);
+  expect(sent(stand, "moveIssues")).toEqual([]);
+  expect(app.shows("id:move-menu")).toBe(true);
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => sent(stand, "moveIssues").length === 1);
+});
+
 test("Planning by person: a row that cannot be chosen shows its number, and its key does nothing", async () => {
   const { app, stand } = await openPlanning({ stand: createStandIn(), storage: { "planning.person.7": "on" } });
   await app.keyboard.press("j");

@@ -12,7 +12,7 @@ views.
 
 **Status:** the rail, the sidebar and `Cmd+\` exist (story 2.2). The Issues view works since
 stories 2.5 and 2.6: the rail shows it, and `Cmd+1` moves the focus to
-the list. **Planning and Sprint exist since stories 7.2 and 7.3:** `Cmd+2` or `g p`, `Cmd+3` or `g s`. People can move issues between sprints and in their order only with a local test server (story 8.4). With a permission (story 8.6) a Sprint card can move to another column on a real site, which is a status change. They show a Scrum board or a team-managed board with sprints (Rust's saved board state decides, never a type check in TSX). The code is in `ext/jira/src/agile/` (the rules, plus `assemble.rs` and `filters.rs`), `ext/jira/src/agile_view/` (what crosses to TSX) and `src/boards/`. **Gantt exists since stories 5.1 to
+the list. **Planning and Sprint exist since stories 7.2 and 7.3:** `Cmd+2` or `g p`, `Cmd+3` or `g s`. People can reorder issues only with a local test server (story 8.4). They can move issues between sprints and the backlog there too, and on a real site with a permission (story 8.9). With a permission (story 8.6) a Sprint card can move to another column on a real site, which is a status change. They show a Scrum board or a team-managed board with sprints (Rust's saved board state decides, never a type check in TSX). The code is in `ext/jira/src/agile/` (the rules, plus `assemble.rs` and `filters.rs`), `ext/jira/src/agile_view/` (what crosses to TSX) and `src/boards/`. **Gantt exists since stories 5.1 to
 5.3:** `Cmd+4` or `g t`, with the project of the Issues view if it shows one, else the last project, else a choice of the saved
 projects. The last view is saved (`app.view`) and shown at the next start. The sidebar starts hidden in Gantt in a window narrower than 1100 points. The
 rail takes a typed list of views (`src/layout/rail.tsx`). A test-only app shows
@@ -60,8 +60,10 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
 
 **Open changes (story 8).** A row or card shows a status or an assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`, `Bo (unclear)`). An open move or rank is only words too (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane. A card never moves to another lane or group for it: the lanes, limits, totals, counts, points, epic progress and blocked states use the synced values (`ext/jira/src/agile/pending.rs`). The assignee filter and its choices use the pending person, so they agree with the rows.
 
-On a real site, moves between sprints or the backlog and reordering are refused. With a local test server, story 8.4
-adds moving Planning rows: `x` chooses the highlighted row, `Esc` clears the choice,
+On a real site, reordering is refused. Moves between sprints and the backlog need their own permission (story 8.9),
+with at most 50 issues at a time. The move menu then says the site and the project, and nothing can be chosen in its first
+half second. A move is done only when Jira's lists show the issues in their new place: until then it is
+unclear. Story 8.4 adds moving Planning rows: `x` chooses the highlighted row, `Esc` clears the choice,
 `Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
 card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result
 belongs to the board it was sent from: another board never shows it, and it stays until dismissed. While a

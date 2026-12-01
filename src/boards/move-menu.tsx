@@ -5,10 +5,11 @@
 // the menu never changes what moves. The places come first, in Rust's order (active sprints, future sprints, the
 // backlog). The four moves inside the group come last, with the same saved rows: they are how the mouse runs them. Grouped by person they are off, and the footer says why (Rust's words). This menu only shows those saved targets; the choice uses them.
 
-import { computed } from "nsh";
+import { computed, Text, View } from "nsh";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { ChoiceList, type ChoiceItem } from "../ui/choice-list";
+import { UNREAD_MS } from "../ui/menu-numbers";
 import { PopupMenu } from "../ui/popup-menu";
 import type { Planning, RankKind } from "./planning-state";
 
@@ -33,6 +34,8 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
     else planning().controls.moveToPlace(id);
   };
   const close = () => planning().controls.closeMoveTo();
+  // On a real site the menu says where a move goes, and nothing can be chosen before anyone can read it.
+  const note = () => planning().changes()?.real()?.note;
   return (
     <PopupMenu
       testID="move-button"
@@ -51,7 +54,14 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
       // read behind it never disables it.
       disabled={planning().movesLocked() || !(planning().moveMenu() || planning().canMoveTo())}
     >
-      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" numbered autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
+      <If when={note()}>
+        {(text) => (
+          <View class="border-b border-border px-3 py-1.5">
+            <Text testID="move-menu-real" class="text-xs leading-4 text-warning">{text()}</Text>
+          </View>
+        )}
+      </If>
+      <ChoiceList chooseAfter={note() ? UNREAD_MS : undefined} testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" numbered autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
     </PopupMenu>
   );
 }
