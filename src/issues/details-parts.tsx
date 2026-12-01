@@ -7,8 +7,9 @@ import { Text, View } from "nsh";
 import type { BodyView, CommentView, Property, RelRow, StatusKind } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
-import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
+import { IconButton } from "../ui/icon-button";
+import { Mark } from "../ui/mark";
 import { ProgressText } from "../ui/progress-text";
 import { RichText } from "../ui/rich-text";
 import { StatusIcon } from "../ui/status-icon";
@@ -65,19 +66,19 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
         <StatusIcon kind={props.head().statusKind} />
         <Text class="text-[13px] text-foreground">{props.head().statusName}</Text>
       </View>
-      <View class="flex-row flex-wrap gap-2">
-        <Button testID="details:back" label={props.shortcuts.labelOf("nav.back")} keys={keys("nav.back")} disabled={!props.issues.shown.canBack()} onPress={() => props.shortcuts.run("nav.back")} />
-        <Button testID="details:forward" label={props.shortcuts.labelOf("nav.forward")} keys={keys("nav.forward")} disabled={!props.issues.shown.canForward()} onPress={() => props.shortcuts.run("nav.forward")} />
-        <Button testID="details:open" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
-        <Button testID="details:copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
+      <View class="flex-row flex-wrap gap-1">
+        <IconButton testID="details:back" icon="arrow-left" label={props.shortcuts.labelOf("nav.back")} keys={keys("nav.back")} disabled={!props.issues.shown.canBack()} onPress={() => props.shortcuts.run("nav.back")} />
+        <IconButton testID="details:forward" icon="arrow-right" label={props.shortcuts.labelOf("nav.forward")} keys={keys("nav.forward")} disabled={!props.issues.shown.canForward()} onPress={() => props.shortcuts.run("nav.forward")} />
+        <IconButton testID="details:open" icon="external-link" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
+        <IconButton testID="details:copy" icon="copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
       </View>
       <If when={props.issues.changes?.()}>
         {() => (
-          <View testID="details:changes-buttons" class="flex-row flex-wrap gap-2">
-            <Button testID="details:status" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
-            <Button testID="details:assignee" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
-            <Button testID="details:labels" label={props.shortcuts.labelOf("changes.labels")} keys={keys("changes.labels")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.labels")} />
-            <Button testID="details:comment" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
+          <View testID="details:changes-buttons" class="flex-row flex-wrap gap-1">
+            <IconButton testID="details:status" icon="circle-dot" label={props.shortcuts.labelOf("changes.status")} keys={keys("changes.status")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.status")} />
+            <IconButton testID="details:assignee" icon="user" label={props.shortcuts.labelOf("changes.assignee")} keys={keys("changes.assignee")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.assignee")} />
+            <IconButton testID="details:labels" icon="tag" label={props.shortcuts.labelOf("changes.labels")} keys={keys("changes.labels")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.labels")} />
+            <IconButton testID="details:comment" icon="message-square" label={props.shortcuts.labelOf("changes.comment")} keys={keys("changes.comment")} disabled={!props.issues.hasShownKey()} onPress={() => props.shortcuts.run("changes.comment")} />
           </View>
         )}
       </If>
@@ -171,7 +172,10 @@ export function Props(props: { items: () => readonly Property[] }) {
         {(item) => (
           <View testID={`details:prop:${item().id}`} class="min-h-7 flex-row items-start gap-3 py-1">
             <Text class="w-24 shrink-0 text-xs text-muted-foreground">{item().label}</Text>
-            <Text class={`flex-1 text-[13px] leading-5 ${item().known ? "text-foreground" : "text-muted-foreground"}`}>{item().value}</Text>
+            <View class="flex-1 flex-row items-start gap-2">
+              <If when={item().mark}>{(mark) => <Mark testID={`details:mark:${item().id}`} mark={mark()} />}</If>
+              <Text class={`flex-1 text-[13px] leading-5 ${item().known ? "text-foreground" : "text-muted-foreground"}`}>{item().value}</Text>
+            </View>
           </View>
         )}
       </Each>
@@ -212,7 +216,8 @@ export function CommentsTitle(props: { title: () => string }) {
 export function Comment(props: { comment: () => CommentView }) {
   return (
     <View testID={`details:comment:${props.comment().id}`} class="gap-1 border-t border-border px-4 py-2">
-      <View class="flex-row items-baseline gap-2">
+      <View class="flex-row items-center gap-2">
+        <Mark testID={`details:comment:${props.comment().id}:mark`} mark={props.comment().mark} />
         <Text class="text-[13px] font-medium text-foreground">{props.comment().author}</Text>
         <Text class="text-xs text-muted-foreground">{props.comment().dateText}</Text>
       </View>

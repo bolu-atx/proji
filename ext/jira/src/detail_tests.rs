@@ -10,7 +10,7 @@ fn reply() -> Value {
         "summary": "Title",
         "status": {"name": "In Progress", "statusCategory": {"key": "indeterminate"}},
         "issuetype": {"name": "Story"},
-        "priority": {"name": "High"},
+        "priority": {"id": "2", "name": "High"},
         "assignee": {"accountId": "a1", "displayName": "Ada", "emailAddress": "ada@example.com"},
         "reporter": null,
         "labels": ["x", "y"],
@@ -28,6 +28,8 @@ fn reply() -> Value {
 fn the_properties_are_read_and_a_person_keeps_no_email() {
     let detail = parse_detail(&reply(), "10", Some("customfield_10015")).unwrap();
     assert_eq!(detail.props["priority"], json!("High"));
+    assert_eq!(detail.props["priorityId"], json!("2"));
+    assert_eq!(detail.props["statusCategory"], json!("indeterminate"));
     assert_eq!(detail.props["labels"], json!(["x", "y"]));
     assert_eq!(detail.props["versions"], json!(["1.0"]));
     assert_eq!(detail.props["parent"], json!("APP-5"));
@@ -56,6 +58,7 @@ fn null_is_known_empty_and_absent_is_unknown() {
     thin["fields"]["duedate"] = json!("not a day");
     let detail = parse_detail(&thin, "10", None).unwrap();
     assert!(!detail.props.contains_key("priority"));
+    assert!(!detail.props.contains_key("priorityId"));
     assert!(!detail.props.contains_key("labels"));
     assert!(!detail.props.contains_key("due"), "unreadable is unknown");
     assert!(!detail.props.contains_key("start"), "no start field is set");

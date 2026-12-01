@@ -18,6 +18,10 @@ use crate::store::details::{Body, BodyKind, SavedDetail};
 use crate::sync::clock::{Shown, readable, readable_stamp};
 use crate::views::text::{Ctx, date, year_of_days};
 
+pub mod marks;
+
+use marks::Mark;
+
 /// What a body is, for the pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum BodyState {
@@ -55,6 +59,8 @@ pub struct Property {
     pub value: String,
     /// False if Jira did not send the property: it is not the same as an empty one.
     pub known: bool,
+    /// The mark beside the value: for the status, a priority, and people.
+    pub mark: Option<Mark>,
 }
 
 /// One comment.
@@ -64,6 +70,8 @@ pub struct CommentView {
     pub id: String,
     /// The author's name, or `Unknown person`.
     pub author: String,
+    /// The author's circle.
+    pub mark: Mark,
     /// When it was written, in local time, or `Date unknown`.
     pub date_text: String,
     /// The text.
@@ -190,7 +198,17 @@ fn properties(saved: &SavedDetail, shown: &Shown) -> Vec<Property> {
                 None => ("Unknown".to_owned(), false),
             },
         };
+        let text_of = |key: &str| props.get(key).and_then(Value::as_str);
+        let mark = match id {
+            "status" => Some(Mark::status(text_of("statusCategory"))),
+            // No priority has no dot: there is nothing to rank.
+            "priority" if props.get(id) == Some(&Value::Null) => None,
+            "priority" => Some(Mark::priority(text_of("priorityId"), &saved.priority_order)),
+            "assignee" | "reporter" => Some(Mark::saved_person(props.get(id))),
+            _ => None,
+        };
         Property {
+            mark,
             id: id.to_owned(),
             label: label.to_owned(),
             value,
@@ -278,6 +296,7 @@ pub fn build(saved: &SavedDetail, shown: &Shown) -> DetailsView {
         .iter()
         .map(|comment| CommentView {
             id: comment.id.clone(),
+            mark: Mark::person(comment.author_id.as_deref(), comment.author_name.as_deref()),
             author: comment
                 .author_name
                 .clone()
@@ -383,3 +402,6 @@ pub fn save_failed_text(saved_at: Option<&str>, shown: &Shown) -> String {
         keeps(saved_at, shown)
     )
 }
+
+#[cfg(test)]
+mod tests;

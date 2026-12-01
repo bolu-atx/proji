@@ -1178,7 +1178,7 @@ never moves `synced_at`, and another board's read writes another row, so neither
 | Timeline (`timeline_view::build::read`) | as the list | `apply_loaded` |
 | `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
-| Details pane (`Engine::read_details`) | status, assignee and labels properties, with words | `apply_detail_labels` before the view is built, then `apply_details` |
+| Details pane (`Engine::read_details`) | status, assignee and labels properties, with words, and the status and assignee marks | `apply_detail_labels` before the view is built, then `apply_details` |
 | Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
 | Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 

@@ -1,7 +1,13 @@
 import { Image } from "nsh";
 
+import arrowLeft from "../../assets/icons/arrow-left.svg";
+import arrowRight from "../../assets/icons/arrow-right.svg";
+import copy from "../../assets/icons/copy.svg";
+import messageSquare from "../../assets/icons/message-square.svg";
+import tag from "../../assets/icons/tag.svg";
 import check from "../../assets/icons/check.svg";
 import externalLink from "../../assets/icons/external-link.svg";
+import circleDot from "../../assets/icons/circle-dot.svg";
 import circleCheck from "../../assets/icons/circle-check.svg";
 import circleMinus from "../../assets/icons/circle-minus.svg";
 import circleX from "../../assets/icons/circle-x.svg";
@@ -47,6 +53,13 @@ const ICONS = {
   settings,
   // The title bar: the person who is signed in.
   user,
+  // The details pane's buttons. They also use `external-link` and `user`.
+  "arrow-left": arrowLeft,
+  "arrow-right": arrowRight,
+  copy,
+  "circle-dot": circleDot,
+  tag,
+  "message-square": messageSquare,
   // The setup check: passed, problem, not checked, checking.
   "circle-check": circleCheck,
   "circle-x": circleX,

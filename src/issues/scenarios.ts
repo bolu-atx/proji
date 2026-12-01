@@ -6,7 +6,7 @@ import type { Report } from "jira";
 import { badProjectReport, goodReport, noConfigReport } from "../setup/sample-reports";
 import type { SessionLike } from "./issues-state";
 import { SAMPLES, sampleStatus } from "./sample-data";
-import { manyComments, note, sampleComment, sampleDetails, sampleProperties, text } from "./sample-details";
+import { manyComments, note, sampleComment, sampleDetails, sampleProperties, text, unknownMark } from "./sample-details";
 import { sampleWorld } from "../boards/stand-in";
 import { jiraRead, jiraRow } from "../find/sample-find";
 import { closedStandIn, createStandIn, NO_NETWORK } from "./stand-in";
@@ -132,7 +132,7 @@ function detailsStandIn(name: string) {
     case "details-unknown":
       return createStandIn({
         details: saved({
-          properties: sampleProperties().map((p) => (["priority", "reporter", "due"].includes(p.id) ? { ...p, value: "Unknown", known: false } : p)),
+          properties: sampleProperties().map((p) => (["priority", "reporter", "due"].includes(p.id) ? { ...p, value: "Unknown", known: false, mark: unknownMark(p) } : p)),
           description: note("unknown", "The description is not known."),
         }),
       });

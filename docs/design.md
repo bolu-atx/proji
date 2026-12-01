@@ -46,6 +46,7 @@ The app follows the system's light or dark setting.
 | Main action | `primary` |
 | Status icons | `status-todo`, `status-progress`, `status-done` |
 | Messages | `warning`, `success`, `destructive` |
+| A person's circle | `avatar-1` to `avatar-6`, with `primary-foreground` initials. The same in both themes |
 
 - Do not put hex colors or Tailwind palette colors, such as `bg-zinc-900`, in
   components. Add a token only when it has a new meaning. Set it in both themes.
@@ -74,6 +75,7 @@ check in the packaged app.
 | Buttons and sidebar section names | 12, medium |
 | Keys, dates, counts and property names | 12, regular |
 | Labels and key hints | 11, regular |
+| Initials in a person's circle | 9, semibold. The name is always beside them |
 
 Use sentence case. Use `tabular-nums` for keys, dates and counts. Shorten list
 titles to one line with `truncate`. NSH does not support `numberOfLines` on
@@ -194,7 +196,14 @@ have no style. Build shadcn-style versions in `src/ui/`:
   medium weight, date in `muted-foreground`, a top border between comments). A failed refresh never hides saved details. The
   texts use the one rich text component: 13 on a 20 line, headings semibold, no images, math, alerts or raw HTML. The pane is a
   focusable `List` with the focus outline of the panes. Scroll position: kept for a refresh, top for a new issue. Tokens used:
-  `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`.
+  `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`, `destructive`, `avatar-*`.
+  Its buttons are icon buttons: the tooltip has the name and the shortcut. The status, the priority, people and comment
+  authors have a mark (`src/ui/mark.tsx`) beside the words, never in their place. Rust chooses it
+  (`detail_view/marks.rs`): the status category, the priority's place in the site's order (an unknown one is dashed), or a
+  circle of 20 with initials, in a color from the account ID. Nobody (a person icon in a dashed circle) and an unknown
+  person (a question mark) never have initials. No picture is loaded from Jira. Details saved before this have no status
+  category or priority ID, so they show the unknown marks until a refresh. A pending "done" keeps the earlier mark, as in
+  the header, until Jira confirms it. A name with no letter or digit has a person icon in the colored circle.
 - The relationships (story 4.2) are rows of the same list, after the properties and before the description (the
   mockups do not show the details pane). A section has a medium-weight title (and a done count with a tooltip, a muted summary
   line, a warning line with an icon for a loop). An entry is a row of 28 points or more: the status icon, the key in

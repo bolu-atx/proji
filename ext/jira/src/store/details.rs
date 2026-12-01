@@ -165,6 +165,8 @@ pub struct SavedDetail {
     pub issue_updated: Option<String>,
     /// The known properties (see `detail.rs`).
     pub props: Map<String, Value>,
+    /// The IDs of the site's priorities, in its order.
+    pub priority_order: Vec<String>,
     /// The description.
     pub description: Body,
     /// Every comment, oldest first.
@@ -288,8 +290,13 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Option<SavedDetail>, StoreE
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut order = tx.prepare_cached("SELECT id FROM priorities ORDER BY position, id")?;
+        let priority_order = order
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<String>>>()?;
         Ok(Some(SavedDetail {
             issue_id: issue_id.to_owned(),
+            priority_order,
             key,
             fetched_at,
             issue_updated,
