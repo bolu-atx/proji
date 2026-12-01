@@ -128,6 +128,7 @@ fn sprint_and_planning_read_the_same_board_and_a_missing_board_is_a_state() {
         current: None,
         last_active: None,
         filters: Filters::default(),
+        by_person: false,
         selected: None,
         selected_lane: None,
         selected_index: None,

@@ -18,7 +18,7 @@
 //!   there are instead of counting them as missing estimates.
 
 use super::fields::{self, BoardFields};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::agile::LimitVerdict;
 use crate::agile::columns::Place;
@@ -33,6 +33,7 @@ use crate::blockers::BlockedState;
 use crate::boards::Sprint;
 use crate::boards::issues::Estimate;
 use crate::views::blocks::Marker;
+use crate::views::groups::Group;
 use crate::views::text::issues;
 
 /// A card that was selected when the board was last read.
@@ -169,6 +170,9 @@ pub struct SprintInput {
     pub selected: Option<SelectedCard>,
     /// The IDs that match the filter. `None` when no filter is on.
     pub matching: Option<Vec<String>>,
+    /// The person's group of each saved issue, to put the cards of each lane under people (story
+    /// 7.7). An issue that is not in it comes last. `None` keeps the sprint's order.
+    pub people: Option<HashMap<String, Group>>,
     /// The current moment and the time zone.
     pub times: Times,
 }
@@ -207,6 +211,7 @@ impl SprintBoard {
             issues: all_issues,
             selected,
             matching,
+            people,
             times,
         } = input;
         let matches: Option<HashSet<&str>> = matching
@@ -278,6 +283,16 @@ impl SprintBoard {
         all_lanes.push(unmapped);
         all_lanes.push(unknown);
         all_lanes.push(unavailable);
+        // Before the places and the targets, so that the keys follow what shows. The sort is stable:
+        // under a person the cards keep the sprint's order.
+        if let Some(people) = &people {
+            for lane in &mut all_lanes {
+                lane.sort_by_cached_key(|card| {
+                    let person = people.get(&card.id).cloned();
+                    (person.is_none(), person)
+                });
+            }
+        }
         nav::assign(&mut all_lanes);
         let selection = nav::select(&all_lanes, selected.as_ref());
         let mut next = all_lanes.into_iter();

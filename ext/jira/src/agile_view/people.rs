@@ -1,10 +1,10 @@
-//! Planning by person (story 7.6): the rows of one section, under the people they are assigned to.
-//! Pure. It only places the rows: the section's counts, points and synced order stay the same.
+//! Planning and Sprint by person (stories 7.6 and 7.7): the rows of one section, or the cards of one
+//! lane, under the people they are assigned to. Pure. It changes no count, limit, point or total.
 
 use std::collections::{BTreeMap, HashMap};
 
 use crate::agile::planning::PlanRow;
-use crate::agile_view::wire::PersonHeading;
+use crate::agile_view::wire::{LaneHeading, PersonHeading};
 use crate::views::groups::Group;
 use crate::views::text::issues;
 
@@ -18,6 +18,48 @@ fn not_available() -> Group {
         title: "Not available".to_owned(),
         id: "group:unavailable".to_owned(),
     }
+}
+
+/// The person of an issue. `people` has none for an issue with no data.
+fn person_of(people: &HashMap<String, Group>, issue: &str) -> Group {
+    people.get(issue).cloned().unwrap_or_else(not_available)
+}
+
+fn heading(group: Group, count: usize) -> PersonHeading {
+    PersonHeading {
+        count: u32::try_from(count).unwrap_or(u32::MAX),
+        name: format!("{}, {}", group.title, issues(count)),
+        title: group.title,
+    }
+}
+
+/// The people of one Sprint lane (story 7.7). Its `cards` are already in the order of the people
+/// (`agile/board.rs`). The result is the items of the lane (headings and cards) and the headings.
+pub(super) fn of_lane(
+    lane: &str,
+    cards: &[String],
+    people: &HashMap<String, Group>,
+) -> (Vec<String>, Vec<LaneHeading>) {
+    let mut items = Vec::new();
+    let mut headings = Vec::new();
+    for under in cards.chunk_by(|a, b| person_of(people, a).id == person_of(people, b).id) {
+        let group = person_of(people, &under[0]);
+        let id = format!("person:{lane}:{}", group.id);
+        headings.push(LaneHeading {
+            id: id.clone(),
+            at: u32::try_from(items.len()).unwrap_or(u32::MAX),
+            person: heading(group, under.len()),
+        });
+        items.push(id);
+        items.extend_from_slice(under);
+    }
+    (items, headings)
+}
+
+/// The spoken name of a row or a card under a person. The keys skip the headings, so it says whose
+/// it is.
+pub(super) fn spoken(name: &str, person: &str) -> String {
+    format!("{name} Under {person}.")
 }
 
 /// One person of a section, and the places of their rows in `rows`, in Jira's order.
@@ -41,11 +83,7 @@ pub(super) fn of(section: &str, rows: &[PlanRow], people: &HashMap<String, Group
         .into_iter()
         .map(|(group, rows)| Person {
             id: format!("person:{section}:{}", group.id),
-            heading: PersonHeading {
-                count: u32::try_from(rows.len()).unwrap_or(u32::MAX),
-                name: format!("{}, {}", group.title, issues(rows.len())),
-                title: group.title,
-            },
+            heading: heading(group, rows.len()),
             rows,
         })
         .collect()

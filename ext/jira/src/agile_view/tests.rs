@@ -186,6 +186,7 @@ fn sprint_query() -> SprintQuery {
         current: None,
         last_active: None,
         filters: Filters::default(),
+        by_person: false,
         selected: None,
         selected_lane: None,
         selected_index: None,
@@ -783,4 +784,5 @@ fn a_planning_row_says_pending_and_the_assignee_filter_agrees_with_the_cards() {
     assert!(!old.read.items.iter().any(|id| id == "sprint:1/1"));
 }
 
+mod lane_people;
 mod people;

@@ -38,6 +38,7 @@ fn input(
         issues,
         selected,
         matching: None,
+        people: None,
         times: times(),
     }
 }
