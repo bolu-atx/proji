@@ -475,7 +475,10 @@ impl Overlay {
                         property.value =
                             format!("{} ({})", over.name.clone().unwrap_or_default(), over.label);
                         property.known = true;
-                        property.mark = Some(Mark::status(over.category.as_deref()));
+                        // As in `status_for`: "done" waits for Jira, and no category changes nothing.
+                        if over.category.as_deref().is_some_and(|new| new != "done") {
+                            property.mark = Some(Mark::status(over.category.as_deref()));
+                        }
                     }
                 }
                 "assignee" => {
@@ -616,13 +619,16 @@ mod tests {
             mark: Some(mark),
         };
         let ada = Mark::person(Some("acc-1"), Some("Ada Example"));
-        for (account, name, words, kind, initials) in [
+        // A pending "done" waits for Jira and an unknown category changes nothing: both keep To do.
+        for (account, name, words, kind, initials, category, kept) in [
             (
                 Some("acc-2"),
                 Some("Sam Sample"),
                 "Sam Sample (pending)",
                 MarkKind::Person,
                 "SS",
+                Some("done"),
+                StatusKind::Todo,
             ),
             (
                 Some("acc-2"),
@@ -630,8 +636,18 @@ mod tests {
                 "Unknown person (pending)",
                 MarkKind::UnknownPerson,
                 "",
+                Some("indeterminate"),
+                StatusKind::Progress,
             ),
-            (None, None, "Unassigned (pending)", MarkKind::Nobody, ""),
+            (
+                None,
+                None,
+                "Unassigned (pending)",
+                MarkKind::Nobody,
+                "",
+                None,
+                StatusKind::Todo,
+            ),
         ] {
             let mut table = Overlay::default();
             let over = AssigneeOver {
@@ -641,11 +657,15 @@ mod tests {
             };
             table.assignee.insert("1".to_owned(), over);
             let over = StatusOver {
-                name: Some("Done".to_owned()),
-                category: Some("done".to_owned()),
+                name: Some("Next".to_owned()),
+                category: category.map(str::to_owned),
                 label: "pending",
             };
             table.status.insert("1".to_owned(), over);
+            // The same rule as `status_for`, which the header uses.
+            let (mut name, mut header) = (None, Some("new".to_owned()));
+            table.status_for("1", &mut name, &mut header);
+            assert_eq!(Mark::status(header.as_deref()).status, kept);
             let mut details = DetailsView {
                 issue_id: "1".to_owned(),
                 updated_text: String::new(),
@@ -665,8 +685,8 @@ mod tests {
             let [status, assignee] = &details.properties[..] else {
                 panic!("two properties");
             };
-            assert_eq!(status.value, "Done (pending)");
-            assert_eq!(status.mark.as_ref().unwrap().status, StatusKind::Done);
+            assert_eq!(status.value, "Next (pending)");
+            assert_eq!(status.mark.as_ref().unwrap().status, kept);
             let mark = assignee.mark.as_ref().unwrap();
             assert_eq!(assignee.value, words);
             assert_eq!((mark.kind, mark.initials.as_str()), (kind, initials));

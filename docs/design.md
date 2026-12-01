@@ -75,6 +75,7 @@ check in the packaged app.
 | Buttons and sidebar section names | 12, medium |
 | Keys, dates, counts and property names | 12, regular |
 | Labels and key hints | 11, regular |
+| Initials in a person's circle | 9, semibold. The name is always beside them |
 
 Use sentence case. Use `tabular-nums` for keys, dates and counts. Shorten list
 titles to one line with `truncate`. NSH does not support `numberOfLines` on
@@ -201,7 +202,8 @@ have no style. Build shadcn-style versions in `src/ui/`:
   (`detail_view/marks.rs`): the status category, the priority's place in the site's order (an unknown one is dashed), or a
   circle of 20 with initials, in a color from the account ID. Nobody (a person icon in a dashed circle) and an unknown
   person (a question mark) never have initials. No picture is loaded from Jira. Details saved before this have no status
-  category or priority ID, so they show the unknown marks until a refresh.
+  category or priority ID, so they show the unknown marks until a refresh. A pending "done" keeps the earlier mark, as in
+  the header, until Jira confirms it. A name with no letter or digit has a person icon in the colored circle.
 - The relationships (story 4.2) are rows of the same list, after the properties and before the description (the
   mockups do not show the details pane). A section has a medium-weight title (and a done count with a tooltip, a muted summary
   line, a warning line with an icon for a loop). An entry is a row of 28 points or more: the status icon, the key in

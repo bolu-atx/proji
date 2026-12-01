@@ -52,7 +52,7 @@ pub struct Mark {
     pub status: StatusKind,
     /// For a priority.
     pub level: PriorityLevel,
-    /// For a person: one or two letters.
+    /// For a person: one or two letters. Empty if the name has none: then the circle has a person icon.
     pub initials: String,
     /// For a person: the color, from 1 to 6. The same account always has the same one.
     pub tone: u32,
@@ -95,14 +95,13 @@ impl Mark {
     /// the name if the account is not known.
     pub fn person(account: Option<&str>, name: Option<&str>) -> Self {
         let name = name.unwrap_or_default();
-        let initials = initials(name);
-        if initials.is_empty() {
+        if name.trim().is_empty() {
             return Self::of(MarkKind::UnknownPerson);
         }
         let from = account.filter(|id| !id.is_empty()).unwrap_or(name);
         let tone = fnv1a(from.as_bytes()) % TONES + 1;
         Self {
-            initials,
+            initials: initials(name),
             tone: u32::try_from(tone).unwrap_or(1),
             ..Self::of(MarkKind::Person)
         }
@@ -131,14 +130,20 @@ fn level(place: usize, count: usize) -> PriorityLevel {
 }
 
 /// The first letter of the first and of the last word. A word in brackets, such as `(Contractor)`,
-/// does not count. Empty if there is no letter or digit.
+/// counts only if there is no other. Empty if there is no letter or digit.
 fn initials(name: &str) -> String {
-    let letters: Vec<char> = name
+    let first = |word: &str| {
+        let letter = word.chars().find(|c| c.is_alphanumeric())?;
+        letter.to_uppercase().next()
+    };
+    let mut letters: Vec<char> = name
         .split_whitespace()
         .filter(|word| !word.starts_with(['(', '[']))
-        .filter_map(|word| word.chars().find(|c| c.is_alphanumeric()))
-        .filter_map(|c| c.to_uppercase().next())
+        .filter_map(first)
         .collect();
+    if letters.is_empty() {
+        letters = name.split_whitespace().filter_map(first).collect();
+    }
     match letters.as_slice() {
         [] => String::new(),
         [one] => one.to_string(),
@@ -161,6 +166,7 @@ mod tests {
             ("Ada Example (Contractor)", "AE"),
             ("\"Sam\" O'Sample", "SO"),
             ("山田 太郎", "山太"),
+            ("(Contractor)", "C"),
             ("", ""),
             (" - ", ""),
         ] {
@@ -177,6 +183,12 @@ mod tests {
             let tone = Mark::person(Some(&format!("acc-{id}")), Some("A")).tone;
             assert!((1..=6).contains(&tone));
         }
+        // A name with no letter is still a known person.
+        let dash = Mark::person(Some("acc-1"), Some("-"));
+        assert_eq!(
+            (dash.kind, dash.initials.as_str(), dash.tone),
+            (MarkKind::Person, "", ada.tone)
+        );
         assert_eq!(
             Mark::person(None, Some("Ada")),
             Mark::person(Some(""), Some("Ada"))

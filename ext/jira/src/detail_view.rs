@@ -402,3 +402,6 @@ pub fn save_failed_text(saved_at: Option<&str>, shown: &Shown) -> String {
         keeps(saved_at, shown)
     )
 }
+
+#[cfg(test)]
+mod tests;

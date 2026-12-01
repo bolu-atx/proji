@@ -27,7 +27,12 @@ function Avatar(props: { mark: MarkData }) {
     <View accessibilityElementsHidden class="size-5 shrink-0">
       <If when={props.mark.kind === "person"}>
         <View class={`size-5 items-center justify-center rounded-full ${TONES[props.mark.tone - 1] ?? TONES[0]}`}>
-          <Text class="text-[9px] font-semibold leading-3 text-primary-foreground">{props.mark.initials}</Text>
+          <If when={props.mark.initials !== ""}>
+            <Text class="text-[9px] font-semibold leading-3 text-primary-foreground">{props.mark.initials}</Text>
+          </If>
+          <If when={props.mark.initials === ""}>
+            <Icon name="user" tone="primary" small />
+          </If>
         </View>
       </If>
       <If when={props.mark.kind === "nobody"}>
