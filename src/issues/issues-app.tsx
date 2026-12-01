@@ -20,6 +20,7 @@ import type { Report } from "jira";
 
 import { changeActions } from "../changes/changes-actions";
 import { ChangesHost } from "../changes/changes-host";
+import { createQuit } from "../changes/quit-state";
 import { createChanges } from "../changes/changes-state";
 import { findHost } from "../find/find-host";
 import { createFind } from "../find/find-state";
@@ -261,6 +262,10 @@ export function IssuesApp(props: {
       await within(issues.session()?.close() ?? Promise.resolve(), QUIT_CLOSE_MS);
     }),
   );
+  // The Quit item and Cmd+Q only ask now: `quit-state.ts` always quits or shows its question. The listener goes with this window's
+  // content, so with no window (or in onboarding) they quit as before.
+  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), keep: () => Application.cancelQuitRequest() });
+  cleanup(Application.on("quitRequest", () => quit.requested()));
   /** The shown fields of the view on screen. The timeline has no choice. */
   const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
   const controls: IssueControls = {
@@ -390,11 +395,13 @@ export function IssuesApp(props: {
       commentOpen: () => changes.menu() === "comment",
       canPost: changes.comment.canPost,
       post: changes.comment.post,
-      screenOpen: () => changes.menu() !== null || changes.closing() !== null,
-      escape: () => changes.controls.escape(),
+      screenOpen: () => quit.question() !== null || changes.menu() !== null || changes.closing() !== null,
+      escape: () => (quit.question() !== null ? quit.keepOpen() : changes.controls.escape()),
       check: () => changes.controls.check(),
       askClose: () => changes.controls.askClose(),
       dismiss: () => changes.controls.dismiss(),
+      cancel: () => changes.controls.cancel(),
+      canCancel: changes.canCancel,
       canCheck: changes.canCheck,
       canClose: changes.canClose,
       canDismiss: changes.canDismiss,
@@ -419,8 +426,8 @@ export function IssuesApp(props: {
       realBadge={() => changes.real()?.badge ?? null}
       requestUse={requestUse}
       actions={actions}
-      layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
-      overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
+      layer={() => quit.layer() ?? changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      overlay={(shortcuts) => <ChangesHost changes={changes} quit={quit} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       detailsShown={() => !settings.open() && (!gantt() || timeline.detailsPane())}

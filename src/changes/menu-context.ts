@@ -54,10 +54,13 @@ export const unknownAnswer = (issueId: string, error: unknown): WriteAnswer => (
   localId: null,
 });
 
+/** Rust took the change: it is made, or it is queued and goes out by itself (story 8.10). A menu then closes, and waits for nothing. */
+export const accepted = (answer: Pick<WriteAnswer, "kind">): boolean => answer.kind === "done" || answer.kind === "queued";
+
 /** An answer that came after its menu closed, so no screen shows it: every kind is said. An unclear
  * change stays open, so the words say where it is (`changes.list`). */
 export function answeredLate(ctx: Pick<MenuContext, "answered" | "say">, answer: WriteAnswer) {
-  ctx.answered(answer); // it says a `done` answer
-  if (answer.kind === "done") return;
+  ctx.answered(answer); // it says an accepted answer
+  if (accepted(answer)) return;
   ctx.say(answer.kind === "unclear" ? `${sentence(answer)} “Show the open changes” has this change.` : sentence(answer));
 }

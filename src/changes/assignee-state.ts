@@ -14,7 +14,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { PersonRow, WriteAnswer } from "jira";
 
-import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
+import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
 import type { ChangesSession } from "./session";
 
 /** The fixed rows that come before the people. */
@@ -148,7 +148,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
         text.set(`${answer.title}. ${answer.whatToDo}`);
       } else result.set(answer);
     });
-    if (!answer.unavailable && answer.kind === "done") {
+    if (!answer.unavailable && accepted(answer)) {
       ctx.answered(answer);
       ctx.close();
     }

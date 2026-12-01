@@ -23,7 +23,7 @@
 //!   until a manual sync succeeds. Other failures delay the next automatic try by 1, 2, then 5
 //!   minutes. A manual sync may always be tried, except during a hold.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -165,6 +165,8 @@ pub struct Engine {
     /// The changes that this session sends in the background (story 8.10).
     queue: Mutex<queue::QueueState>,
     stamp_source: queue::StampSource,
+    /// How many changes are being sent now.
+    sending: AtomicUsize,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -259,6 +261,7 @@ impl Engine {
                 .unwrap_or_else(|| real::PermissionSource(Arc::new(|| Ok(None)))),
             real_reads,
             queue: queue::new_queue(),
+            sending: AtomicUsize::new(0),
             stamp_source: options.stamp.unwrap_or_else(|| Arc::new(|| None)),
         });
         Ok((engine, receiver))

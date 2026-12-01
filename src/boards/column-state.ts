@@ -23,7 +23,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { answeredLate, failure, NOT_OPEN, OPEN_AGAIN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
+import { accepted, answeredLate, failure, NOT_OPEN, OPEN_AGAIN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
 
 export type ColumnPhase = "columns" | "loading" | "ready" | "failed" | "unavailable";
 
@@ -205,13 +205,13 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     // in the menu that is open now.
     if (mine !== seq) {
       choosing.set(false);
-      if (sentIn === opening) spent.set(answer.kind !== "done");
+      if (sentIn === opening) spent.set(!accepted(answer));
       answeredLate(ctx, answer);
       return;
     }
     batch(() => {
       choosing.set(false);
-      spent.set(answer.kind !== "done");
+      spent.set(!accepted(answer));
       if (answer.unavailable) {
         phase.set("unavailable");
         text.set(`${answer.title}. ${answer.whatToDo}`);
@@ -220,7 +220,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
       result.set(answer);
     });
     if (answer.unavailable) return;
-    if (answer.kind === "done") {
+    if (accepted(answer)) {
       ctx.answered(answer);
       ctx.close();
     } else if (answer.kind === "notSent") {

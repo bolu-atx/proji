@@ -20,6 +20,7 @@
 //! long as the queue: the client is shared, and a connection must not end because the queue waits.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -39,7 +40,8 @@ use crate::store::outbox::queue::{Queued, Ticket, Which};
 use crate::store::outbox::{Message, Outbox};
 use crate::store::{StoreError, name};
 use crate::sync::cancel::Cancel;
-use crate::writes_view::{AnswerKind, WriteAnswer, say};
+use crate::sync::lock::SyncLock;
+use crate::writes_view::{AnswerKind, QuitQuestion, WriteAnswer, say};
 
 /// Gives the stamp of the saved settings, token file and permission (`permission/stamp.rs`).
 /// `None`: it cannot be told, and nothing is queued or sent. Blocking.
@@ -47,6 +49,10 @@ pub type StampSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
 /// The wait when another process sends, or the outbox cannot be read.
 const BUSY_WAIT: Duration = Duration::from_millis(250);
+
+/// How often something that is not queued tries to get the write lock: for 30 seconds.
+const QUEUE_TURN: Duration = Duration::from_millis(50);
+const QUEUE_TRIES: u32 = 600;
 
 /// The waits after connection problems: the last one repeats.
 const LATER_WAITS: [u64; 4] = [2, 5, 15, 30];
@@ -81,6 +87,15 @@ pub(super) struct Begun {
     /// Where it is saved.
     pub(super) scope: Scope,
     pass: Pass,
+}
+
+/// A change that is being sent. See [`Engine::count_sending`].
+pub(super) struct Sending(Arc<Engine>);
+
+impl Drop for Sending {
+    fn drop(&mut self) {
+        self.0.sending.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// What the thread does next.
@@ -291,6 +306,40 @@ impl Engine {
         }
     }
 
+    /// What the person is asked before proji quits, or `None` if nothing would be lost: a change of
+    /// this session waits, or any change is being sent. From memory only, so it cannot fail or wait.
+    pub fn quit_question(&self) -> Option<QuitQuestion> {
+        let sending = self.sending.load(Ordering::SeqCst) > 0;
+        (sending || !self.queue().passes.is_empty()).then(QuitQuestion::words)
+    }
+
+    /// Takes the write lock for something that is not queued: a comment, a move or a check. If it is
+    /// taken while this session's queue is at work, this waits for its turn. The person made both, so
+    /// "Another change is being sent" would refuse them for their own change. `Ok(None)`: another
+    /// copy of proji sends, or the wait was too long.
+    pub(super) async fn lock_after_queue(
+        self: &Arc<Self>,
+        outbox: &Arc<Outbox>,
+    ) -> Result<Option<SyncLock>, StoreError> {
+        let mut tries = QUEUE_TRIES;
+        loop {
+            let taken = take_lock(outbox).await?;
+            // Only for the queue. A move or a comment that is being sent still refuses the next one.
+            let at_work = !self.queue().passes.is_empty() && !self.cancel.is_set();
+            if taken.is_some() || !at_work || tries == 0 {
+                return Ok(taken);
+            }
+            tries -= 1;
+            tokio::time::sleep(QUEUE_TURN).await;
+        }
+    }
+
+    /// Counts a change as being sent until the result is dropped.
+    pub(super) fn count_sending(self: &Arc<Self>) -> Sending {
+        self.sending.fetch_add(1, Ordering::SeqCst);
+        Sending(self.clone())
+    }
+
     /// Waits for the queue's thread. Call [`Engine::stop`] first. A request that went out is waited
     /// for (it has a time limit), so that its result is saved.
     pub(super) fn join_queue(&self) {
@@ -355,7 +404,12 @@ impl Engine {
                 site: &site,
                 account: &account,
             };
-            outbox.settle_queued(which, &Message::of(say::queue_cancelled()), now)
+            let count = outbox.settle_queued(which, &Message::of(say::queue_cancelled()), now)?;
+            if count > 0 {
+                // The person did this, so there is no message for them to dismiss.
+                let _ = outbox.dismiss(&site, &account, &id);
+            }
+            Ok(count)
         })
         .await;
         let words = match settled {
@@ -507,6 +561,9 @@ impl Engine {
                 return Next::Wait(BUSY_WAIT);
             }
         }
+        // A pass is added after its row is saved. So if a pass was there BEFORE this read and its row is
+        // not in it, the row is not queued any more (another copy of proji can cancel it too).
+        let before: Vec<String> = self.queue().passes.keys().cloned().collect();
         let (site, account) = (scope.site.clone(), scope.account.clone());
         let listed = on_outbox(&scope.outbox, move |outbox| {
             outbox.queued(&owner, &site, &account)
@@ -515,6 +572,14 @@ impl Engine {
         let Ok(listed) = listed else {
             return Next::Wait(BUSY_WAIT);
         };
+        {
+            let mut queue = self.queue();
+            for id in before {
+                if !listed.iter().any(|one| one.change.local_id() == id) {
+                    queue.passes.remove(&id);
+                }
+            }
+        }
         // Each change is looked at, so that one that is too old never waits behind another.
         let mut first = None;
         let mut soonest = Duration::MAX;

@@ -19,7 +19,7 @@ import type { Layer } from "../shortcuts/action";
 import { createAssigneeMenu } from "./assignee-state";
 import { createComposer } from "./comment-state";
 import { createLabelsMenu } from "./labels-state";
-import { failure, type MenuContext, sentence, type Subject } from "./menu-context";
+import { accepted, failure, type MenuContext, sentence, type Subject } from "./menu-context";
 import type { ChangesSession } from "./session";
 import { createStatusMenu } from "./status-state";
 
@@ -91,7 +91,7 @@ export function createChanges(options: ChangesOptions) {
       options.openInJira(key);
     },
     answered(answer) {
-      if (answer.kind === "done") options.say(sentence(answer));
+      if (accepted(answer)) options.say(sentence(answer));
       void readPane();
       if (untracked(menu) === "list") void readList();
     },
@@ -188,6 +188,7 @@ export function createChanges(options: ChangesOptions) {
   }
   const firstOf = (read: ChangesRead | null, want: (one: ChangeInfo) => boolean): ChangeInfo | null => read?.changes.find(want) ?? null;
   const canCheckOf = (one: ChangeInfo) => one.canCheck && !untracked(busy).includes(one.localId);
+  const canCancelOf = (one: ChangeInfo) => one.canCancel && !untracked(busy).includes(one.localId);
   const canCloseOf = (one: ChangeInfo) => one.canClose && !untracked(busy).includes(one.localId);
 
   async function run(localId: string, call: (session: ChangesSession) => Promise<WriteAnswer>) {
@@ -245,6 +246,25 @@ export function createChanges(options: ChangesOptions) {
     check(localId?: string) {
       const id = localId ?? firstOf(untracked(pane), canCheckOf)?.localId;
       if (id !== undefined) void run(id, (session) => session.checkChange(id));
+    },
+    /** "Cancel the change": only a queued one, and only if its turn has not come. Rust says which, and the notice repeats it: the change may be gone from
+     * the screen by then. */
+    cancel(localId?: string) {
+      const id = localId ?? firstOf(untracked(pane), canCancelOf)?.localId;
+      const session = options.session();
+      if (id === undefined || session === null || untracked(busy).includes(id)) return;
+      mark(id, true);
+      void session
+        .cancelChange(id)
+        .then(
+          (answer) => options.say(sentence(answer)),
+          (error) => options.say(`${failure(error)}. The change may still be sent.`),
+        )
+        .then(() => {
+          mark(id, false);
+          void readPane();
+          if (untracked(menu) === "list") void readList();
+        });
     },
     /** "Close without checking": first Rust's warning, as a question with Cancel in focus. Nothing is closed until the yes. */
     askClose(localId?: string) {
@@ -321,6 +341,7 @@ export function createChanges(options: ChangesOptions) {
     hasTarget: () => options.target() !== null,
     canCheck: () => firstOf(pane(), canCheckOf) !== null,
     canClose: () => firstOf(pane(), canCloseOf) !== null,
+    canCancel: () => firstOf(pane(), canCancelOf) !== null,
     canDismiss: () => firstOf(pane(), (one) => one.message !== null && one.message !== undefined) !== null,
     /** Saves the comment draft now (the issue or the view changes, the window closes). */
     flush: () => comment.flush(),

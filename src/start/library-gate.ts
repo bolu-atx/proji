@@ -87,6 +87,8 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       readDraft: (issueId) => session.readDraft(issueId),
       postComment: (issueId, acceptUnchecked, acceptRepost) => session.postComment(issueId, acceptUnchecked, acceptRepost),
       checkChange: (localId) => session.checkChange(localId),
+      cancelChange: (localId) => session.cancelChange(localId),
+      quitQuestion: () => session.quitQuestion(),
       closeUnclearChange: (localId, warningAccepted) => session.closeUnclearChange(localId, warningAccepted),
       dismissChangeMessage: (localId) => session.dismissChangeMessage(localId),
       close: () => track((async () => session.close())()),

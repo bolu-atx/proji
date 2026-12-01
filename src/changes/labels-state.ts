@@ -12,7 +12,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { LabelRow, WriteAnswer } from "jira";
 
-import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
+import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
 
 /** Makes the state of the label menu. */
 export function createLabelsMenu(ctx: MenuContext) {
@@ -127,7 +127,7 @@ export function createLabelsMenu(ctx: MenuContext) {
         text.set(`${answer.title}. ${answer.whatToDo}`);
       } else result.set(answer);
     });
-    if (!answer.unavailable && answer.kind === "done") {
+    if (!answer.unavailable && accepted(answer)) {
       ctx.answered(answer);
       ctx.close();
     }

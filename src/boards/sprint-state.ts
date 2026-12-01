@@ -10,7 +10,7 @@
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { BoardCard, BoardStepRequest, BoardStepResult, ChoiceList, FilterKind, Filters, SprintQuery, SprintRead } from "jira";
 
-import { sentence } from "../changes/menu-context";
+import { accepted, sentence } from "../changes/menu-context";
 import { changeTarget } from "../changes/target";
 import { FILTER_FIELD, hasFilters, NO_FILTERS } from "../issues/choices";
 import { createDisplay } from "../fields/display-state";
@@ -88,7 +88,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       },
       openInJira: (key) => void issues.act.openKey(key),
       answered: (answer) => {
-        if (answer.kind === "done") issues.say(sentence(answer));
+        if (accepted(answer)) issues.say(sentence(answer));
         request();
       },
       say: (text) => issues.say(text),

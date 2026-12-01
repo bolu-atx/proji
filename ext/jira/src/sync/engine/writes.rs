@@ -22,7 +22,8 @@
 //! 3. `WriteClient::with_permit` takes the permit for this one request;
 //! 4. `Client::send_once` takes a real address only with a permit for exactly its method and path.
 //!
-//! A move or a rank never has a permit. Checking an unclear change only reads, and needs the same
+//! A rank never has a permit, and a move has its own flow (`moves.rs`). A queued change
+//! (`queue.rs`) comes in at step 5, after its claim, in `send_saved`. Checking an unclear change only reads, and needs the same
 //! site and account, not the permission. A local test server ignores the permission.
 //!
 //! The order of one change (each step is a durable commit unless it says otherwise):
@@ -333,7 +334,7 @@ impl Engine {
         let issue_id = candidate.issue_id().to_owned();
         let outbox = scope.outbox.clone();
         // 2. The write lock: one write at a time, for all windows and processes.
-        let held = match take_lock(&outbox).await {
+        let held = match self.lock_after_queue(&outbox).await {
             Ok(Some(held)) => held,
             Ok(None) => {
                 return answer(AnswerKind::NotSent, None, &issue_id, say::busy(), false);
@@ -471,6 +472,7 @@ impl Engine {
         let issue_id = candidate.issue_id().to_owned();
         let local = candidate.local_id().to_owned();
         let now = self.now_secs();
+        let _sending = self.count_sending();
         // 5. Sending, saved durably BEFORE the request.
         let Ok(sending) = mark_sending(&candidate, candidate.all_parts()) else {
             let words = say::gate_closed();

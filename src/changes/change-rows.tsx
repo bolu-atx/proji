@@ -11,6 +11,7 @@ import type { Changes } from "./changes-state";
 
 /** The icon of each state. The words come from Rust (`stateText`). */
 const ICON: Record<StateView, { name: IconName; tone: "success" | "warning" | "destructive" | "muted" }> = {
+  queued: { name: "clock", tone: "muted" },
   saved: { name: "clock", tone: "muted" },
   sending: { name: "loader-circle", tone: "muted" },
   unclear: { name: "circle-question-mark", tone: "warning" },
@@ -53,6 +54,9 @@ export function ChangeRow(props: { change: ChangeInfo; changes: Changes; /** The
       </If>
       <If when={result()}>{(answer) => <AnswerLine testID={`change:${change().localId}:result`} answer={answer()} />}</If>
       <View class="flex-row flex-wrap items-center gap-2 pl-6">
+        <If when={change().canCancel}>
+          <Button testID={`change:${change().localId}:cancel`} label="Cancel the change" disabled={busy()} onPress={() => props.changes.controls.cancel(change().localId)} />
+        </If>
         <If when={change().canCheck}>
           <Button testID={`change:${change().localId}:check`} label="Check again" disabled={busy()} onPress={() => props.changes.controls.check(change().localId)} />
         </If>

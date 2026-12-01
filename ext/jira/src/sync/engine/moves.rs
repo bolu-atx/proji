@@ -52,7 +52,7 @@ use std::time::Duration;
 use super::Engine;
 use super::details::{Mode, on_blocking};
 use super::real::Route;
-use super::writes::{Need, Ready, Sender, on_outbox, plain, take_lock};
+use super::writes::{Need, Ready, Sender, on_outbox, plain};
 use crate::api::ApiError;
 use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::pending::groups::group_inputs;
@@ -283,12 +283,14 @@ impl Engine {
         };
         // 2. The write lock: one write at a time, for all windows and processes.
         let outbox = ready.scope.outbox.clone();
-        let held = match take_lock(&outbox).await {
+        let held = match self.lock_after_queue(&outbox).await {
             Ok(Some(held)) => held,
             Ok(None) => return refuse(say::busy(), false),
             Err(_) => return refuse(say::outbox_unavailable(), true),
         };
+        let sending = self.count_sending();
         let run = self.locked_move(&ready, candidate, &moved).await;
+        drop(sending);
         drop(held);
         self.changes_updated();
         if run.any_done {

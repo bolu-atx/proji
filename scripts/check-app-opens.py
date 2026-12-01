@@ -128,6 +128,8 @@ CHANGE_MEMBERS = (
     "readDraft",
     "postComment",
     "checkChange",
+    "cancelChange",
+    "quitQuestion",
     "closeUnclearChange",
     "dismissChangeMessage",
 )
