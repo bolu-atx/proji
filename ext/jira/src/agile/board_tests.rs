@@ -77,7 +77,7 @@ fn the_columns_keep_the_boards_order_and_the_cards_keep_the_sprints_order() {
     assert_eq!(board.columns[2].count_text, "0 issues");
     assert_eq!(board.lanes, 7);
     assert_eq!(board.columns[0].name_text, "To do. 1 issue.");
-    // The last column with statuses is done, so only issue 4 is done.
+    // No issue has an estimate.
     assert_eq!(board.header.points.value_text, "0 of 0");
 }
 
@@ -237,36 +237,67 @@ fn the_header_counts_blocked_issues_and_names_the_unknown_ones() {
 }
 
 #[test]
-fn changed_columns_move_a_card_and_the_done_column_with_it() {
+fn changed_columns_move_a_card_and_never_change_the_points_done() {
     let mut moved = with_status("1", "2");
+    moved.status_category = Some("indeterminate".to_owned());
     moved.estimate = crate::boards::issues::Estimate::Value(3.0);
-    // The status is in the middle column, and the last column has statuses
-    // too: this column is not done.
-    let first = SprintBoard::build(input(
-        board(vec![
-            column("To do", &["1"]),
-            column("Doing", &["2"]),
-            column("Done", &["4"]),
-        ]),
-        &["1"],
-        vec![moved.clone()],
-        None,
-    ));
+    let build = |doing: &str, last: &str| {
+        SprintBoard::build(input(
+            board(vec![
+                column("To do", &["1"]),
+                column("Doing", &[doing]),
+                column("Done", &[last]),
+            ]),
+            &["1"],
+            vec![moved.clone()],
+            None,
+        ))
+    };
+    let first = build("2", "4");
     assert_eq!(first.columns[1].count, 1);
     assert_eq!(first.header.points.value_text, "0 of 3");
-    // The board maps the same status to its last column: now it is done.
-    let second = SprintBoard::build(input(
-        board(vec![
-            column("To do", &["1"]),
-            column("Doing", &["4"]),
-            column("Done", &["2"]),
-        ]),
-        &["1"],
-        vec![moved],
-        None,
-    ));
+    // The board maps the same status to its last column. Jira still says that it is in progress.
+    let second = build("4", "2");
     assert_eq!(second.columns[2].count, 1);
-    assert_eq!(second.header.points.value_text, "3 of 3");
+    assert_eq!(second.header.points.value_text, "0 of 3");
+}
+
+#[test]
+fn the_points_done_follow_jiras_category_in_any_column_and_in_none() {
+    let done = |id: &str, status: &str, points: f64| {
+        let mut issue = with_status(id, status);
+        issue.status_category = Some("done".to_owned());
+        issue.estimate = crate::boards::issues::Estimate::Value(points);
+        issue
+    };
+    // A done status before the last column, and one in no column.
+    let mut open = done("3", "5", 4.0);
+    open.status_category = Some("new".to_owned());
+    let columns = vec![
+        column("To do", &["1"]),
+        column("Done", &["4"]),
+        column("Later", &["5"]),
+    ];
+    let issues = vec![done("1", "4", 1.0), done("2", "9", 2.0), open];
+    let board = SprintBoard::build(input(board(columns), &["1", "2", "3"], issues, None));
+    assert_eq!(board.unmapped.count, 1);
+    assert_eq!(board.header.points.value_text, "3 of 7");
+}
+
+#[test]
+fn the_header_says_how_many_issues_have_a_status_category_that_is_not_known() {
+    let mut issues = vec![with_status("1", "4"), with_status("2", "4")];
+    issues[0].status_category = None;
+    issues[0].estimate = crate::boards::issues::Estimate::Value(1.0);
+    issues[1].status_category = Some("done".to_owned());
+    issues[1].estimate = crate::boards::issues::Estimate::Value(2.0);
+    let board = SprintBoard::build(input(settings(), &["1", "2"], issues, None));
+    assert_eq!(board.header.points.value_text, "2 of 3");
+    assert!(
+        board.header.points_text.contains("1 status not known"),
+        "{}",
+        board.header.points_text
+    );
 }
 
 #[test]

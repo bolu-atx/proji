@@ -8,7 +8,7 @@
 //! with no end day has none either: it says "No dates" only when both dates are
 //! missing.
 //!
-//! Done points are the points of the issues in the board's done column. The
+//! Done points are the points of the issues that are done by Jira's status category. The
 //! note about missing estimates describes the whole sprint, so the header never
 //! hides an issue that has no estimate or one that is not known.
 
@@ -49,10 +49,12 @@ pub(crate) struct Facts<'a> {
     pub sprint: &'a Sprint,
     /// Its dates in the given zone.
     pub dates: Dates,
-    /// The estimates of the issues in the done column.
+    /// The estimates of the issues that are done by Jira's status category.
     pub done: Vec<Estimate>,
     /// The estimates of every saved issue on the sprint.
     pub all: Vec<Estimate>,
+    /// The saved issues whose status category is not known. They are not in `done`.
+    pub status_unknown: usize,
     /// The issues that are blocked.
     pub blocked: usize,
     /// The issues whose blocked state is not known.
@@ -78,6 +80,11 @@ pub(crate) fn build(facts: Facts<'_>) -> Header {
         if !points.note_text.is_empty() {
             text.push_str(", ");
             text.push_str(&points.note_text);
+        }
+        match facts.status_unknown {
+            0 => {}
+            1 => text.push_str(", 1 status not known"),
+            more => text.push_str(&format!(", {more} statuses not known")),
         }
         text
     } else {
@@ -171,6 +178,7 @@ mod tests {
             dates: times.dates(sprint.start.as_deref(), sprint.end.as_deref()),
             done,
             all,
+            status_unknown: 0,
             blocked: 0,
             blocked_unknown: 0,
             unavailable: 0,
@@ -307,6 +315,7 @@ mod tests {
             dates,
             done: Vec::new(),
             all: Vec::new(),
+            status_unknown: 0,
             blocked: 0,
             blocked_unknown: 0,
             unavailable: 0,

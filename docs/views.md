@@ -121,7 +121,7 @@ sent (paging follows `isLast`, then `total`).
   estimates as "no estimate", not zero. Every issue on the board counts for
   points, subtasks included: the estimation and these rules do not exclude any.
 - Use the board's column order and status mapping. A board can have any number
-  of columns. The last column with statuses is its done column. Do not assume
+  of columns. An issue is done by Jira's status category, not by its column. Do not assume
   three columns, and do not put an unmapped status in a column. Show unmapped
   issues separately.
 - Blocker markers follow [relationships.md](relationships.md). The epic is the
@@ -164,7 +164,7 @@ sent (paging follows `isLast`, then `total`).
   as a parent does not count, but the issues below it do. Nothing counts below an issue with no level (if the board has levels) or
   below a parent that is not available, because there the epic is not known. Nor does an issue below a board-only one that is on no list. "No epic" and "Epic not known" count only the issues of the lists. Done follows Jira's status category, as the status
   icons do, not the board's done column: a board can have columns after Done, or no column for a done status. Statuses with an
-  unknown category are named. The points done in Sprint still use the done column.
+  unknown category are named. The points done in Sprint use the same rule, and the header names the unknown ones too.
 
 ### Sprint
 

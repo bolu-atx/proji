@@ -13,9 +13,9 @@
 //!    "Estimate not known", and zero is 0. Every issue of a group counts,
 //!    subtasks included: neither the board's estimation nor the docs exclude
 //!    any. Amounts add in millionths, so `0.1 + 0.2` is `0.3`.
-//! 2. **Columns** (`columns`): the done column is the LAST column with statuses,
-//!    matched by status ID. The status category is never used for columns. An
-//!    unmapped status is in no column and is not done; an unknown status ID is
+//! 2. **Columns** (`columns`): statuses are matched by status ID. The status
+//!    category is never used for columns, but it says what is done. An
+//!    unmapped status is in no column; an unknown status ID is
 //!    shown separately and is not known to be unmapped.
 //! 3. **Planning** (`planning`): active sprints in Jira's order, then future
 //!    sprints, then the backlog, with issues in Jira's order. With a filter on,
@@ -141,8 +141,8 @@ pub struct AgileIssue {
     pub status_id: Option<String>,
     /// The status name, if known.
     pub status_name: Option<String>,
-    /// The status category key (`new`, `indeterminate` or `done`), if known. Only
-    /// the epic progress uses it: columns follow the board's status IDs.
+    /// The status category key (`new`, `indeterminate` or `done`), if known. It
+    /// says what is done (epic progress, Sprint's points): columns follow the board's status IDs.
     pub status_category: Option<String>,
     /// Jira's issue type level: `-1` for a subtask, `0` for a base type and `1`
     /// for an epic (`docs/relationships.md`). `None` means not known.
