@@ -1,5 +1,6 @@
 import { colorScheme, Text, View } from "nsh";
 import type { JSX } from "nsh/types";
+import type { RequestUse } from "jira";
 
 import { appActions } from "../app-actions";
 import { loadColorScheme } from "../color-scheme-state";
@@ -55,6 +56,8 @@ export function AppLayout(props: {
   accountName?: () => string | null;
   /** While changes go to a real Jira site: Rust's short words, such as `Real changes: APP` (story 8.6). */
   realBadge?: () => string | null;
+  /** The numbers of the request light at the bottom of the rail (story 6.5). */
+  requestUse?: () => RequestUse | null;
   /** Whether the details pane shows. Default: always. */
   detailsShown?: () => boolean;
   /** Whether a view starts with its sidebar hidden, given the width of the panes together. */
@@ -131,7 +134,7 @@ export function AppLayout(props: {
         </If>
       </AppTitleBar>
       <View class="flex-1 flex-row">
-        <Rail views={props.views} footer={props.footerViews} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />
+        <Rail views={props.views} footer={props.footerViews} requestUse={props.requestUse} current={props.currentView} shortcuts={shortcuts} onFocusIn={layout.otherFocused} />
         <PaneGroup onWidth={layout.setGroupWidth}>
           <Pane
             testID="pane:sidebar"

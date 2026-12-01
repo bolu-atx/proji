@@ -2,7 +2,7 @@
 // (`sample-data.ts`), records what was asked, and lets a test send change and status events and
 // hold or fail reads. It never touches the network, a file, a token or a database.
 
-import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
+import type { Attention, ChoiceList, ChoicesQuery, DetailsRead, DetailsRefresh, DetailsView, Problem, RelationsRead, RequestUse, StartResult, SyncStatus, ViewQuery, ViewRead } from "jira";
 
 import { createBoardsStandIn, type BoardsStandInOptions } from "../boards/stand-in";
 import { type ChangesScript, createChangesStandIn } from "../changes/stand-in";
@@ -62,7 +62,11 @@ export interface StandInOptions {
   settings?: SettingsScript;
   /** What the change members answer (stories 8.1 to 8.3). The default answers from made-up data and sends nothing. */
   changes?: ChangesScript;
+  /** What `requestUse` answers at first (story 6.5). The default: no request yet. */
+  requestUse?: RequestUse;
 }
+
+const NO_REQUESTS: RequestUse = { level: "noData", word: "No data", lines: ["No requests to Jira yet"], name: "Jira requests: No data. No requests to Jira yet." };
 
 /** A stand-in session and what a test can do with it. */
 export function createStandIn(options: StandInOptions = {}) {
@@ -94,7 +98,10 @@ export function createStandIn(options: StandInOptions = {}) {
   };
   const started = (): StartResult => options.started ?? { outcome: "started", problem: null, status };
 
+  let requestUse = options.requestUse ?? NO_REQUESTS;
+
   const session: SessionLike = {
+    requestUse: () => requestUse,
     onChange(listener) {
       onChange.add(listener);
       return () => onChange.delete(listener);
@@ -153,6 +160,8 @@ export function createStandIn(options: StandInOptions = {}) {
 
   return {
     session,
+    /** What `requestUse` answers from now on. */
+    setRequestUse: (next: RequestUse) => void (requestUse = next),
     /** The board calls: what was asked, and the made-up world. */
     boards,
     queries,

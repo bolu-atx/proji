@@ -14,6 +14,7 @@
 mod no_names;
 pub mod retry;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::redirect::{Attempt, Policy};
@@ -23,6 +24,7 @@ use serde_json::Value;
 use crate::endpoint::{self, Endpoint};
 use crate::secret::Secret;
 use crate::sync::engine::real::permit::Permit;
+use crate::usage::{self, Kind, Usage};
 
 pub use retry::{HOLD_LIMIT, Retry, Sleeper};
 
@@ -147,6 +149,8 @@ pub struct Client {
     token: Secret,
     retry: Option<Retry>,
     gate: Option<Gate>,
+    /// Counts every try that is sent (story 6.5).
+    usage: Arc<Usage>,
     /// Answers in place of a network. Only in unit tests.
     #[cfg(test)]
     script: Option<Script>,
@@ -238,6 +242,7 @@ impl Client {
             token,
             retry: None,
             gate: None,
+            usage: usage::shared(),
             #[cfg(test)]
             script: None,
         })
@@ -254,6 +259,13 @@ impl Client {
     #[must_use]
     pub fn with_retry(mut self, retry: Retry) -> Self {
         self.retry = Some(retry);
+        self
+    }
+
+    /// The same client with its own record, for a test. Every other client uses the app's.
+    #[must_use]
+    pub fn with_usage(mut self, usage: Arc<Usage>) -> Self {
+        self.usage = usage;
         self
     }
 
@@ -339,6 +351,7 @@ impl Client {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body);
         }
+        self.usage.sent(Kind::Changes);
         let mut response = request.send().await.map_err(|error| {
             let is_connect = error.is_connect();
             OnceFailure {
@@ -357,6 +370,7 @@ impl Client {
         } else {
             None
         };
+        self.usage.answered(status, response.headers(), after);
         let mut bytes: Vec<u8> = Vec::new();
         // The server has answered, so no failure from here on can mean "not sent".
         while let Some(chunk) = response.chunk().await.map_err(|error| OnceFailure {
@@ -447,11 +461,19 @@ impl Client {
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body.to_string());
         }
+        self.usage.sent(Kind::of_read(path));
         let mut response = request
             .send()
             .await
             .map_err(|e| Failed::of(map_transport(e)))?;
         let status = response.status().as_u16();
+        // Also for a client that does not retry: the light says what Jira asked for.
+        let wait = response
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|text| retry::retry_after(text, std::time::SystemTime::now()));
+        self.usage.answered(status, response.headers(), wait);
         match status {
             200..=299 => {}
             401 => return Err(Failed::of(ApiError::Unauthorized)),

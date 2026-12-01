@@ -49,6 +49,7 @@ import { relationsActions, type RelationsControls } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
 import { menuNumberActions } from "../ui/menu-numbers";
+import { createRequestUse } from "../usage/request-use";
 import { IssuesSidebar } from "./sidebar";
 
 /** The views of the rail, in the order of docs/views.md. `Cmd+1` to `Cmd+4` (and `g i`, `g p`, `g s`, `g t`) switch to them. */
@@ -214,6 +215,7 @@ export function IssuesApp(props: {
   // The change screens (stories 8.1 to 8.3). The target is the issue that "Open in Jira" acts on in the view that shows. ONE `onChanges` listener, here:
   // it reads every view again (the views show open changes already: Rust applies them) and the shown issue's changes and details.
   const views = [issues, timeline, planning, sprint] as const;
+  const requestUse = createRequestUse(issues.session);
   const changes = createChanges({
     session: issues.session,
     target: () => pick(() => issues.target(), () => timeline.target(), () => planning.target(), () => sprint.target()),
@@ -415,6 +417,7 @@ export function IssuesApp(props: {
       projectName={projectName}
       accountName={() => issues.status()?.accountName ?? null}
       realBadge={() => changes.real()?.badge ?? null}
+      requestUse={requestUse}
       actions={actions}
       layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}

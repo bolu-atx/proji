@@ -8,7 +8,7 @@
 import { batch, cleanup, Clipboard, computed, openUrl, signal, untracked } from "nsh";
 
 import { Find, Views } from "jira";
-import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, GroupBy, Layout, MoveRequest, Moved, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameRequest, GroupBy, Layout, MoveRequest, Moved, RequestUse, StartResult, StepRequest, StepResult, SyncStatus, TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import type { BoardsSession } from "../boards/session";
 import type { Changes } from "../changes/changes-state";
@@ -33,6 +33,8 @@ export interface SessionLike extends DetailsSession, RelationsSession, BoardsSes
   onChange(listener: (value: ChangeEvent) => void): () => void;
   onStatus(listener: (value: SyncStatus) => void): () => void;
   status(): Promise<SyncStatus>;
+  /** How many requests proji made, and how near Jira's rate limit is (story 6.5). From memory, at once. It sends nothing. */
+  requestUse(): RequestUse;
   readView(query: ViewQuery): Promise<ViewRead>;
   /** The values of one filter type, from the saved issues of the view (story 4.3). */
   readChoices(query: ChoicesQuery): Promise<ChoiceList>;
