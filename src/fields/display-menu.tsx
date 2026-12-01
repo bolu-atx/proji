@@ -7,10 +7,10 @@ import type { Display } from "./display-state";
 import { FIELD_NAMES, FIELDS, type Field } from "./fields";
 
 /** The action, and the ID of its row. */
-const BY_PERSON = "plan.byPerson";
+const BY_PERSON = "board.byPerson";
 
 /** The "Display" menu in a view header (story 7.4): the three fields, each with a check box, and in
- * Planning "Group by person" (story 7.6). A choice
+ * Planning and Sprint "Group by person" (stories 7.6 and 7.7). A choice
  * runs its action through the one action list, so the menu, the palette and the keyboard run the
  * same code. The menu stays open, for more than one choice. */
 export function DisplayMenu(props: { display: Display; shortcuts: Shortcuts; note: string }) {

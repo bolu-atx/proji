@@ -358,9 +358,8 @@ pub fn build(
                         points: row.points.clone(),
                         unavailable: row.unavailable,
                         move_note: row.move_note.clone(),
-                        // The keys skip the headings, so the row says whose it is.
                         name: match person {
-                            Some(person) => format!("{} Under {person}.", row.name),
+                            Some(person) => people::spoken(&row.name, &person),
                             None => row.name.clone(),
                         },
                     }),

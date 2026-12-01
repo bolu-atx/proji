@@ -1,5 +1,6 @@
 // The lanes of the board: any number of them side by side in one sideways `Scroll`, each with its title (Rust's words, with its limit),
-// and one `List` of card IDs. Card heights are fixed, so the lane knows where a card is and scrolls to it natively. A lane scrolls up and
+// and one `List` of card IDs, with people's headings between them while grouped (story 7.7). The heights of cards and headings are
+// fixed, so the lane knows where a card is and scrolls to it natively. A lane scrolls up and
 // down by itself. The board scrolls sideways by a swipe or Shift and the wheel. Nothing scrolls while the user scrolls.
 
 import { cleanup, computed, effect, List, type ListRef, Scroll, Text, untracked, View } from "nsh";
@@ -8,8 +9,9 @@ import type { BoardLane } from "jira";
 
 import { afterFrame } from "../issues/scroll-track";
 import { Icon } from "../ui/icon";
-import { revealItem } from "./reveal";
-import { cardHeight, LANE_GAP, LANE_HEAD_H, LANE_W } from "./sizes";
+import { PersonHeading } from "./person-heading";
+import { revealItem, withHeadings } from "./reveal";
+import { cardHeight, LANE_GAP, LANE_HEAD_H, LANE_W, PERSON_H } from "./sizes";
 import { SprintCard } from "./sprint-card";
 import type { Sprint } from "./sprint-state";
 
@@ -57,7 +59,7 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
         role="list"
         accessibilityLabel={props.lane().title}
         class="flex-1 px-2"
-        each={props.lane().cards}
+        each={props.lane().items}
         keyExtractor={(id) => id}
         estimatedItemSize={cardHeight(props.sprint.display.shown())}
         onScroll={track.userScroll.onScroll}
@@ -71,7 +73,12 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
           props.register(number, view, list, viewport);
         }}
       >
-        {(id) => <SprintCard id={id} sprint={props.sprint} />}
+        {(id) => (
+          // A List gives one component other items as it scrolls: a heading can become a card.
+          <If when={props.lane().people.find((one) => one.id === id())} else={<SprintCard id={id} sprint={props.sprint} />}>
+            {(heading) => <PersonHeading testID={id()} person={heading().person} height={PERSON_H} />}
+          </If>
+        )}
       </List>
     </View>
   );
@@ -90,7 +97,14 @@ export function SprintLanes(props: { sprint: Sprint }) {
     const found = places.get(lane);
     if (found === undefined || sprint.scroll.userScrolling()) return;
     found.view?.reveal({ horizontal: "nearest", animated: false });
-    void revealItem(found.list, sprint.scroll.trackOf(lane), place, untracked(height), found.viewport);
+    // `place` is among the cards. The list also has headings, and the first card of a person shows with its heading.
+    const now = untracked(sprint.read)?.lanes.find((one) => one.lane === lane);
+    const id = now?.cards[place];
+    if (now === undefined || id === undefined) return;
+    const index = now.items.indexOf(id);
+    const headings = now.people.map((one) => one.at);
+    const heights = withHeadings(untracked(height), PERSON_H, headings);
+    void revealItem(found.list, sprint.scroll.trackOf(lane), index, heights, found.viewport, headings.includes(index - 1) ? index - 1 : index);
   };
   // Taller or lower cards move the cards below: the selected one is shown again when the lists have their new heights. The scroll events
   // that the new heights make are the app's own, not the user's (`scroll-track.ts`).

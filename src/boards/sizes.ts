@@ -19,5 +19,7 @@ export const CARD_LINE_H = 20;
  * that has none, so that every card has the same height. The assignee shares its line with the markers, so hiding it changes no height. */
 export const cardHeight = (shown: Shown): number => CARD_H + (shown.due ? CARD_LINE_H : 0) + (shown.labels ? CARD_LINE_H : 0);
 export const CARD_GAP = 8;
+/** The height of a person's heading in a lane. */
+export const PERSON_H = 32;
 /** The height of a lane's title. */
 export const LANE_HEAD_H = 56;

@@ -16,6 +16,7 @@ use crate::agile::filters;
 use crate::agile::limits::LimitVerdict;
 use crate::agile::sprints::{SprintList, SprintPick};
 use crate::agile_view::facts::Copies;
+use crate::agile_view::people;
 use crate::agile_view::planning::ms_left;
 use crate::agile_view::screen;
 use crate::agile_view::wire::{
@@ -254,6 +255,7 @@ pub fn build(
             _ => None,
         },
         matching,
+        people: query.by_person.then(|| assembled.people.clone()),
         times: times.clone(),
     });
     let status_of: HashMap<&str, Option<&str>> = assembled
@@ -310,6 +312,8 @@ pub fn build(
             warning: column.limit_warning.clone(),
             name: column.name_text.clone(),
             cards: Vec::new(),
+            items: Vec::new(),
+            people: Vec::new(),
         };
         add(&mut lane, &column.cards);
         lane_cards.push(lane.cards.clone());
@@ -340,10 +344,27 @@ pub fn build(
             warning: None,
             name: group.name.clone(),
             cards: Vec::new(),
+            items: Vec::new(),
+            people: Vec::new(),
         };
         add(&mut lane, &group.cards);
         lane_cards.push(lane.cards.clone());
         lanes.push(lane);
+    }
+    for lane in &mut lanes {
+        if !query.by_person {
+            lane.items = lane.cards.clone();
+            continue;
+        }
+        (lane.items, lane.people) = people::of_lane(&lane.id, &lane.cards, &assembled.people);
+        let mut title = "";
+        for id in &lane.items {
+            if let Some(heading) = lane.people.iter().find(|heading| heading.id == *id) {
+                title = &heading.person.title;
+            } else if let Some(card) = cards.get_mut(id) {
+                card.name = people::spoken(&card.name, title);
+            }
+        }
     }
     let shown_cards: usize = lanes.iter().map(|lane| lane.cards.len()).sum();
     read.empty_text = if members.is_empty() {

@@ -342,6 +342,8 @@ pub struct SprintQuery {
     pub last_active: Option<u32>,
     /// The filters.
     pub filters: Filters,
+    /// Group the cards of each lane by person.
+    pub by_person: bool,
     /// The card that is selected now.
     pub selected: Option<String>,
     /// Its lane (the number its card had).
@@ -416,6 +418,17 @@ pub enum VerdictWire {
     NotChecked,
 }
 
+/// A person's heading in a Sprint lane. It is lower than a card, and it cannot be selected.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct LaneHeading {
+    /// `person:<lane ID>:<group ID>`. It is in the lane's `items`.
+    pub id: String,
+    /// Its place among the lane's items.
+    pub at: u32,
+    /// The name and the number of cards under it.
+    pub person: PersonHeading,
+}
+
 /// One lane of the board.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct BoardLane {
@@ -445,6 +458,10 @@ pub struct BoardLane {
     pub name: String,
     /// The IDs of the cards that show, in order.
     pub cards: Vec<String>,
+    /// What shows, in order: the cards, with a heading above the cards of each person while grouped.
+    pub items: Vec<String>,
+    /// The headings in `items`, in order. Empty when not grouped.
+    pub people: Vec<LaneHeading>,
 }
 
 /// One card.
