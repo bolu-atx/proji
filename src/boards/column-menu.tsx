@@ -58,7 +58,7 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
         disabled={!props.sprint.canColumn()}
         onPress={() => props.shortcuts.run("sprint.column")}
       />
-      <ChangeDialog testID="column-menu" name={title()} title={title()} open={column().subject() !== null} onCancel={onCancel}>
+      <ChangeDialog testID="column-menu" note={props.sprint.changes()?.real()?.note} name={title()} title={title()} open={column().subject() !== null} onCancel={onCancel}>
         <If when={column().phase() === "columns"}>
           <ChoiceList
             testID="column-columns"

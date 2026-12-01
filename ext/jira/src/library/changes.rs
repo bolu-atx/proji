@@ -25,14 +25,18 @@ fn sentence(words: crate::pending::Words) -> String {
 }
 
 impl Session {
-    /// The body of `changes_available` in `library.rs`. Read only: no request, no file.
+    /// The body of `changes_available` in `library.rs`. Read only: no request, no file. The words
+    /// about a real site come from the permission as it was last read or saved.
     pub(crate) fn changes_available_now(engine: Option<&Arc<Engine>>) -> ChangesAvailable {
         let words = match engine {
             None => say::outbox_unavailable(),
             Some(engine) if engine.changes_here() => {
+                let real = engine.real_note();
                 return ChangesAvailable {
                     available: true,
                     text: None,
+                    note: real.as_ref().map(|real| real.note.clone()),
+                    badge: real.map(|real| real.badge),
                 };
             }
             Some(_) => say::live_unavailable(),
@@ -40,6 +44,8 @@ impl Session {
         ChangesAvailable {
             available: false,
             text: Some(sentence(words)),
+            note: None,
+            badge: None,
         }
     }
 

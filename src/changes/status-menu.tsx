@@ -30,7 +30,7 @@ export function StatusMenu(props: { changes: Changes; shortcuts: Shortcuts }) {
     return subject === null ? "Change the status" : `Change the status of ${subject.key}`;
   };
   return (
-    <ChangeDialog testID="status-menu" name={title()} title={title()} open={props.changes.menu() === "status"} onCancel={props.changes.controls.escape}>
+    <ChangeDialog testID="status-menu" note={props.changes.real()?.note} name={title()} title={title()} open={props.changes.menu() === "status"} onCancel={props.changes.controls.escape}>
       <If when={status.phase() === "loading"}>
         <View testID="status-loading" role="group" accessibilityLabel="Loading the changes of status" class="px-3 py-3">
           <Text class="text-[13px] text-muted-foreground">Loading the changes of status…</Text>

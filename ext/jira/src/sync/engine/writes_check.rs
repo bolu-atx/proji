@@ -33,7 +33,7 @@ use serde_json::Value;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{answer, on_outbox, take_lock, text_answer};
+use super::writes::{Need, answer, on_outbox, take_lock, text_answer};
 use crate::detail::Doc;
 use crate::pending::moves::unclear_end;
 use crate::pending::{
@@ -109,7 +109,7 @@ impl Engine {
             return answer(AnswerKind::NotSent, None, "", say::no_such_change(), false);
         };
         let issue_id = row.change.issue_id().to_owned();
-        let ready = match self.ready(&issue_id, mode).await {
+        let ready = match self.ready(&issue_id, mode, Need::Check).await {
             Ok(ready) => ready,
             Err(no) => return *no,
         };

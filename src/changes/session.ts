@@ -9,7 +9,8 @@ import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, Draft
 export interface ChangesSession {
   /** Rust keeps ONE listener for each session: call it once (`changes-state.ts` does, in one place). */
   onChanges(listener: (value: ChangesEvent) => void): () => void;
-  /** Whether changes can be made here (a local test server). Read only. It decides nothing about sending. */
+  /** Whether changes can be made here (a local test server, or a real site with a permission), and the words about a real site. Read only: it
+   * decides nothing about sending. */
   changesAvailable(): ChangesAvailable;
   /** The changes of one issue, or (empty ID) every open one. No network. */
   readChanges(issueId: string): Promise<ChangesRead>;

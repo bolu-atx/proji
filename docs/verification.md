@@ -644,9 +644,8 @@ data. The normal app saves its data in the user's own folders.
 Story 6.4 prepares a release that only reads. Nothing here publishes,
 uploads, signs or releases anything. Signing, notarization and
 distribution are the user's decisions and are not done. Changes to Jira
-are refused for real sites (writes only target the local test server, in
-stories 8.1 to 8.5), so this release is read-only for
-them.
+on a real site are off unless a person turns them on in Settings (story
+8.6), and none has been approved or made.
 
 ```bash
 nsh package --target macos

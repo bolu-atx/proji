@@ -11,7 +11,8 @@ syncs issues and boards in the background. Moving and ranking issues works in Pl
 built (story 8.4, #34). Their Rust and headless UI
 tests run in the gate, and so do the end-to-end scenarios, which do not cover every screen. The tests use made-up data and
 a mock Jira.
-**Changes to Jira can be sent only to a local test server.** Not done: the speed checks (#27 and story 1.2), the release
+**Changes to Jira can be sent to a local test server, and to a real site only with a permission that a person turns
+on in Settings (story 8.6). No change on a real site has been approved or made.** Not done: the speed checks (#27 and story 1.2), the release
 checklist (#20) and most checks by a person in a real window. The local Jira launcher has not been run. No results from
 a real Jira site have been recorded. The docs describe the target unless they say that something works today.
 
@@ -73,7 +74,7 @@ seconds.
 | `App.tsx` | App entry and main window |
 | `App.test.tsx` | Headless UI test |
 | `src/shortcuts/` | Action list types and checks, key bindings, sequences, test app |
-| `src/changes/` | The screens for changes to Jira (stories 8.1 to 8.3 and 8.5): status menu `s`, assignee menu `a`, label menu `l`, comment editor `c`, the changes of the shown issue, the list of open changes. Local test server only |
+| `src/changes/` | The screens for changes to Jira (stories 8.1 to 8.3 and 8.5): status menu `s`, assignee menu `a`, label menu `l`, comment editor `c`, the changes of the shown issue, the list of open changes. A local test server, or a real site with a permission (story 8.6) |
 | `src/app-actions.ts` | The app's action list |
 | `src/onboarding/` | First-run onboarding screen, its state and actions, and a test app. Rust side: `ext/jira/src/onboarding/` |
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
@@ -86,7 +87,7 @@ seconds.
 | `src/settings/` | The Settings view (story 6.3): state, actions, screen, stand-in and test app. Rust: `ext/jira/src/settings/`, called as `Session` members |
 | `src/boards/` | Planning and Sprint (stories 7.2 and 7.3): the shared board choice, the two states, the lists, lanes, cards, the sidebars, the actions and a stand-in. Rust side: `ext/jira/src/agile/` (rules), `ext/jira/src/agile_view/` (what crosses), `ext/jira/src/store/boards/view.rs` (the one read) |
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
-| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `sync/engine/moves*.rs`, `pending/moves.rs`, `moves_view.rs`, `writes_view.rs`, `library/changes.rs`, `library/moves.rs` | Changes to Jira (stories 8.1 to 8.5, local test server only; labels are in `sync/engine/writes_labels.rs`): the outbox file, the send protocol, the display overlay, the words, and moving/ranking issues in groups of 50 (the screens are in `src/boards/`). See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
+| `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `sync/engine/moves*.rs`, `pending/moves.rs`, `moves_view.rs`, `writes_view.rs`, `library/changes.rs`, `library/moves.rs` | Changes to Jira (stories 8.1 to 8.5, a test server, or a permitted real site: `permission.rs`, `sync/engine/real.rs`, `settings/real.rs`; labels are in `sync/engine/writes_labels.rs`): the outbox file, the send protocol, the display overlay, the words, and moving/ranking issues in groups of 50 (the screens are in `src/boards/`). See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |

@@ -27,6 +27,7 @@ pub mod moves_view;
 pub mod onboarding;
 pub mod overlay;
 pub mod pending;
+pub mod permission;
 pub mod priorities;
 pub mod problem;
 pub mod relations;

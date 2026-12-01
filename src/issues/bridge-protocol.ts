@@ -2,7 +2,7 @@
 // support only. Plain JSON data both ways, so nothing in it is a function that would be lost when
 // it crosses NSH's host channel. `App.tsx` never imports this file.
 
-import type { Attention, ChoicesQuery, DetailsView, FrameRequest, PlanningQuery, SprintQuery, StartResult, SyncStatus, ViewQuery } from "jira";
+import type { Attention, ChangesAvailable, ChoicesQuery, DetailsView, FrameRequest, PlanningQuery, SprintQuery, StartResult, SyncStatus, ViewQuery } from "jira";
 
 import type { BoardsData, BoardsOp, AnswerName, ChangesData } from "../boards/bridge-boards";
 import type { ChangesCall } from "../changes/stand-in";
@@ -65,7 +65,7 @@ export type BridgeOp =
   | { op: "status"; status: SyncStatus }
   | { op: "script"; target: BridgeTarget; script: BridgeScript | null }
   | { op: "release"; target: BridgeTarget; value?: unknown; index: number; /** Rejects the held call with this message instead. */ reject?: string }
-  | { op: "fireChanges" }
+  | { op: "fireChanges"; available?: ChangesAvailable }
   | BoardsOp;
 
 /** One command: its `seq` comes back in `stand.done`, so a test knows the app handled it. */

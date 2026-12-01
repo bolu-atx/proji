@@ -38,7 +38,7 @@ export function CommentEditor(props: { changes: Changes; shortcuts: Shortcuts })
   };
   return (
     <>
-      <ChangeDialog testID="comment-editor" name={title()} title={title()} open={props.changes.menu() === "comment"} onCancel={() => void composer.requestClose()} width={560}>
+      <ChangeDialog testID="comment-editor" note={props.changes.real()?.note} name={title()} title={title()} open={props.changes.menu() === "comment"} onCancel={() => void composer.requestClose()} width={560}>
         <If when={composer.notAvailable()}>{(text) => <NoteLine testID="comment-unavailable" text={text()} />}</If>
         <If when={composer.phase() === "loading" || composer.phase() === "posting"}>
           <View testID={composer.phase() === "posting" ? "comment-posting" : "comment-loading"} role="group" accessibilityLabel={composer.phase() === "posting" ? "Posting the comment" : "Loading the draft"} class="px-3 py-3">

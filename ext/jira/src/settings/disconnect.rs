@@ -2,7 +2,8 @@
 //!
 //! # What is removed, in this order
 //!
-//! First `credentials.json` (the token), then `config.toml` (the settings), then `<db>-wal`,
+//! First `real-changes.toml` (the permission for changes, if there is one), then `credentials.json`
+//! (the token), then `config.toml` (the settings), then `<db>-wal`,
 //! `<db>-shm` and `<db>` (the saved issues of this site). `<db>` is the file that `store/name.rs`
 //! makes from the saved site. Nothing else: no wildcard, no folder, no other site's or account's
 //! database, no file that proji does not know, and nothing through a link.
@@ -99,14 +100,24 @@ struct Target {
     what: &'static str,
 }
 
-fn targets(site: &str) -> Vec<Target> {
+/// The files of this connection, in the order they are removed. The permission for changes is
+/// one of them only where there is such a file.
+fn targets(site: &str, config_dir: &Path) -> Vec<Target> {
     let db = name::file_name(site, None);
     let t = |in_data: bool, name: String, what: &'static str| Target {
         in_data,
         name,
         what,
     };
-    vec![
+    // The permission goes first: whatever stops later, nothing can be changed any more.
+    let permission = there(&config_dir.join(crate::permission::file::FILE_NAME)).then(|| {
+        t(
+            false,
+            crate::permission::file::FILE_NAME.to_owned(),
+            "The permission for changes on this site (real-changes.toml)",
+        )
+    });
+    let mut list = vec![
         t(
             false,
             CREDENTIALS.to_owned(),
@@ -128,7 +139,11 @@ fn targets(site: &str) -> Vec<Target> {
             "The shared-memory file of the saved issues",
         ),
         t(true, db, "The saved issues of this site"),
-    ]
+    ];
+    if let Some(permission) = permission {
+        list.insert(0, permission);
+    }
+    list
 }
 
 fn path_of(target: &Target, config_dir: &Path, data_dir: &Path) -> PathBuf {
@@ -283,7 +298,7 @@ fn check(ctx: &Ctx, own_sync: bool, stopped: bool) -> Result<Ready, Problem> {
 }
 
 fn plan_of(ready: &Ready, warnings: Vec<String>) -> DisconnectPlan {
-    let removes = targets(&ready.config.site)
+    let removes = targets(&ready.config.site, &ready.config_dir)
         .iter()
         .filter(|target| {
             std::fs::symlink_metadata(path_of(target, &ready.config_dir, &ready.data_dir)).is_ok()
@@ -409,7 +424,7 @@ pub fn run(ctx: &Ctx, shown: &str, unsent: UnsentCheck<'_>, hook: Hook<'_>) -> D
         Ok(found) => found,
         Err(answer) => return *answer,
     };
-    let list = targets(&ready.config.site);
+    let list = targets(&ready.config.site, &ready.config_dir);
     // The folders, opened once. A folder that is not there holds nothing of ours.
     let config_located = match ctx.config_folder() {
         Ok(located) => located,

@@ -14,11 +14,14 @@ use tokio::sync::mpsc::UnboundedReceiver;
 use crate::api::Timeouts;
 use crate::check::{self, Inputs};
 use crate::config;
+use crate::credentials::CredentialsFailure;
 use crate::endpoint::{self, API_BASE_VAR, EndpointError};
 use crate::folders::{self, Kind};
+use crate::permission::{Permission, file};
 use crate::problem;
 use crate::report::Problem;
 use crate::store::{Store, name};
+use crate::sync::engine::real::PermissionSource;
 use crate::sync::engine::{Engine, Options, Prepare, SettingsSource, Wake};
 use crate::sync::kind::Settings;
 use crate::sync::problem as sync_problem;
@@ -45,6 +48,16 @@ pub fn prepare_with(env: SharedEnv, home: Option<PathBuf>) -> Prepare {
             timeouts: Timeouts::from_env(&*env),
         })
     })
+}
+
+/// The saved permission for changes on a real site, as it is now.
+fn permission_now(
+    env: &SharedEnv,
+    home: Option<&std::path::Path>,
+) -> Result<Option<Permission>, file::Failure> {
+    let folder = folders::locate(folders::Kind::Config, &**env, home)
+        .map_err(|_| file::Failure::File(CredentialsFailure::Unreadable))?;
+    file::read(&folder.path)
 }
 
 /// The settings of the file that the sync needs, as they are now. No token, no network.
@@ -89,6 +102,13 @@ pub fn open_with(
         let home = home.clone();
         Arc::new(move || settings_now(&env, home.as_deref()))
     };
+    // The permission for changes on a real site is the file in the config folder, read each time.
+    let mut options = options;
+    if options.permission.is_none() {
+        let (env, home) = (env.clone(), home.clone());
+        let read = move || permission_now(&env, home.as_deref());
+        options.permission = Some(PermissionSource(Arc::new(read)));
+    }
     let (engine, wakes) = Engine::new(
         Arc::new(store),
         prepare,
@@ -101,5 +121,6 @@ pub fn open_with(
     // The outbox (changes to Jira and drafts) opens now, so that open changes show from the first
     // read. A problem with it never blocks the issues: the changes say that they are not available.
     let _ = engine.init_changes();
+    engine.refresh_permission();
     Ok(Opened { engine, wakes })
 }
