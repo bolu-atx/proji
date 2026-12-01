@@ -160,7 +160,9 @@ sent (paging follows `isLast`, then `total`).
   each, but nothing below another epic (`store/boards/below.rs`). The second part matters: on a real site (2026-11-30, GET only) Jira's
   backlog list left out the done issues, so every epic stayed at 0. The rows, counts and points do not change. The issue sync keeps
   done issues only for the days in the settings (90 by default) and only in the synced projects. So older done work does not count,
-  and the numbers can go down later. "No epic" and "Epic not known" count only the issues of the lists. Done follows Jira's status category, as the status
+  and the numbers can go down later. An issue of a closed sprint counts if the issue sync has saved it. An issue that is saved only
+  as a parent does not count, but the issues below it do. Nothing counts below an issue with no level (if the board has levels) or
+  below a parent that is not available, because there the epic is not known. Nor does an issue below a board-only one that is on no list. "No epic" and "Epic not known" count only the issues of the lists. Done follows Jira's status category, as the status
   icons do, not the board's done column: a board can have columns after Done, or no column for a done status. Statuses with an
   unknown category are named. The points done in Sprint still use the done column.
 

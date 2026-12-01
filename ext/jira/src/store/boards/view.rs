@@ -39,7 +39,7 @@ pub struct ViewData {
     /// The other ends of the links that are not issues of the board's own read, with the best copy.
     pub ends: Vec<EndData>,
     /// The saved issues below the epics, also the ones on no list of the board. Only the epic
-    /// progress of Planning uses them.
+    /// progress of Planning uses them, so only [`read_planning`] fills it.
     pub below: Vec<Below>,
     /// The open changes of the current site and account (`crate::overlay`), read AFTER the board in
     /// its own snapshot. A change that ends between the two reads is missed until the next board
@@ -52,12 +52,21 @@ pub struct ViewData {
 
 /// Reads one board in one transaction, then the open changes. Never writes.
 pub fn read_view(store: &Store, board: u32) -> Result<ViewData, StoreError> {
-    let mut data = read_board(store, board)?;
+    read_with(store, board, false)
+}
+
+/// [`read_view`] for Planning: also the issues below the epics, in the same transaction.
+pub fn read_planning(store: &Store, board: u32) -> Result<ViewData, StoreError> {
+    read_with(store, board, true)
+}
+
+fn read_with(store: &Store, board: u32, epics: bool) -> Result<ViewData, StoreError> {
+    let mut data = read_board(store, board, epics)?;
     data.overlay = crate::overlay::Overlay::for_store(store);
     Ok(data)
 }
 
-fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
+fn read_board(store: &Store, board: u32, epics: bool) -> Result<ViewData, StoreError> {
     store.read(|tx| {
         let raw = read::read_in(tx, board)?;
         let account_id = tx.query_row(
@@ -77,7 +86,11 @@ fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
         }
         let parent_unavailable = unavailable_parents(tx, &raw)?;
         let ends = ends(tx, &raw)?;
-        let below = below::read(tx, &raw)?;
+        let below = if epics {
+            below::read(tx, &raw)?
+        } else {
+            Vec::new()
+        };
         Ok(ViewData {
             raw,
             account_id,

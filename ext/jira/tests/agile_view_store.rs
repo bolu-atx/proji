@@ -246,3 +246,52 @@ fn epic_progress_counts_the_saved_issues_that_no_list_of_the_board_has() {
     let rows = prepared.read.items.iter().filter(|id| id.contains('/'));
     assert_eq!(rows.count(), 4);
 }
+
+/// The epic progress follows the rules of the epic on a row (`agile/epics.rs`) and of the Issues
+/// list: an issue that is saved only as a parent does not count, but the ones below it do. Below an
+/// issue with no level, or a parent that is not available, the epic is not known.
+#[test]
+fn epic_progress_counts_no_context_issue_and_nothing_whose_epic_is_not_known() {
+    let (_dir, store) = store();
+    let make = |id: &str, parent: &str| {
+        let mut issue = json_issue(id, &format!("APP-{id}"));
+        issue["fields"]["status"] =
+            json!({"id": "4", "name": "Done", "statusCategory": {"key": "done"}});
+        issue["fields"]["parent"] = json!({"id": parent, "key": format!("APP-{parent}")});
+        parse(&issue, None)
+    };
+    let mut epic = json_issue("100", "APP-100");
+    epic["fields"]["issuetype"]["hierarchyLevel"] = json!(1);
+    let listed = make("1", "100");
+    let issues = vec![
+        parse(&epic, None),
+        listed.clone(),
+        make("2", "100"), // saved only as a parent
+        make("3", "2"),   // below it
+        make("4", "100"), // no level
+        make("5", "4"),   // below it
+        make("6", "100"), // not available, as Jira says to its child
+        make("7", "6"),   // the child
+    ];
+    commit(&store, &batch(T1, issues));
+    let set = |sql: &str| {
+        let write = |tx: &rusqlite::Transaction<'_>| tx.execute_batch(sql).map_err(Into::into);
+        store.write(write).unwrap();
+    };
+    set("UPDATE issues SET is_context = 1 WHERE id = '2';
+         UPDATE issues SET type_level = NULL WHERE id = '4';
+         INSERT INTO parent_unavailable (parent_id, checked_at)
+             VALUES ('6', '2027-01-01T00:00:00Z');");
+    list_boards(&store, vec![scrum(1)]);
+    let members = vec![entry(listed, Estimate::Null)];
+    put(&store, &data(1, Some(FIELD), Vec::new(), members, T2));
+
+    let prepared = planning::prepare(&store, &query(), &times(), &shown(), 1).unwrap();
+    let epics = prepared.read.epics.iter();
+    let text = epics.filter(|one| one.id == "epic:100");
+    let text: Vec<&str> = text.map(|one| one.progress_text.as_str()).collect();
+    // 1, 3, 4 and 6: not 2 (a context issue), and not 5 or 7 (their epic is not known).
+    assert_eq!(text, ["4/4"]);
+    // Sprint has no epic progress, so its read does not look for these issues.
+    assert!(read_view(&store, 1).unwrap().below.is_empty());
+}
