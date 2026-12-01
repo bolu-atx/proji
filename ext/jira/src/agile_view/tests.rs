@@ -165,6 +165,7 @@ fn data(
         },
         parent_unavailable: HashSet::new(),
         ends: Vec::new(),
+        below: Vec::new(),
         overlay: None,
     }
 }

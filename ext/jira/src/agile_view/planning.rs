@@ -236,6 +236,7 @@ pub fn build(
         members: assembled.members.clone(),
         backlog: assembled.backlog.clone(),
         issues: assembled.issues.clone(),
+        below: data.below.clone(),
         matching: matching.clone(),
         collapsed: query.collapsed.clone(),
         times: times.clone(),

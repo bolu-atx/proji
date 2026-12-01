@@ -199,3 +199,50 @@ fn planning_by_person_puts_the_account_of_the_last_sync_first() {
         .collect();
     assert_eq!(people, ["Zoe Sample", "Ada Example"]);
 }
+
+/// What a real site showed on 2026-11-30: Jira's backlog list leaves out the done issues, so the board lists only
+/// the open ones, and every epic stayed at 0 of N. The issue sync has saved the done ones.
+#[test]
+fn epic_progress_counts_the_saved_issues_that_no_list_of_the_board_has() {
+    let (_dir, store) = store();
+    let make = |id: &str, level: i32, parent: Option<(&str, i32)>, category: &str| {
+        let mut issue = json_issue(id, &format!("APP-{id}"));
+        issue["fields"]["issuetype"]["hierarchyLevel"] = json!(level);
+        issue["fields"]["status"] =
+            json!({"id": category, "name": category, "statusCategory": {"key": category}});
+        if let Some((parent, level)) = parent {
+            issue["fields"]["parent"] = json!({"id": parent, "key": format!("APP-{parent}"),
+                "fields": {"summary": "Parent", "issuetype": {"id": "1", "name": "Type", "hierarchyLevel": level}}});
+        }
+        parse(&issue, None)
+    };
+    let epic = Some(("100", 1));
+    let open = vec![
+        make("100", 1, None, "new"),
+        make("1", 0, epic, "new"),
+        make("2", 0, epic, "indeterminate"),
+        make("3", -1, Some(("2", 0)), "new"),
+    ];
+    // On no list: a done child, a done subtask of an open child, and an epic below the epic with its own done child.
+    let off = vec![
+        make("4", 0, epic, "done"),
+        make("5", -1, Some(("2", 0)), "done"),
+        make("200", 1, epic, "done"),
+        make("6", 0, Some(("200", 1)), "done"),
+    ];
+    let members = open.iter().cloned();
+    let members = members.map(|issue| entry(issue, Estimate::Null)).collect();
+    commit(&store, &batch(T1, [open, off].concat()));
+    list_boards(&store, vec![scrum(1)]);
+    put(&store, &data(1, Some(FIELD), Vec::new(), members, T2));
+
+    let prepared = planning::prepare(&store, &query(), &times(), &shown(), 1).unwrap();
+    let epics = &prepared.read.epics;
+    let found = epics.iter().find(|one| one.id == "epic:100").unwrap();
+    assert_eq!((found.progress_text.as_str(), found.percent), ("2/5", 40));
+    assert!(epics.iter().all(|one| one.id != "epic:200"), "{epics:?}");
+    // Only the progress counts them: the rows and the count of the board are as before.
+    assert_eq!(prepared.read.count_text, "4 issues");
+    let rows = prepared.read.items.iter().filter(|id| id.contains('/'));
+    assert_eq!(rows.count(), 4);
+}

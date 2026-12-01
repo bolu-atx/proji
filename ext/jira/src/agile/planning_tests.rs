@@ -26,6 +26,7 @@ fn plan_input(
             .collect(),
         backlog: backlog.iter().map(|id| (*id).to_owned()).collect(),
         issues,
+        below: Vec::new(),
         matching: None,
         collapsed: Vec::new(),
         times: times(),
@@ -371,6 +372,34 @@ fn epic_progress_counts_jiras_done_category_whatever_the_columns_are() {
             "{what}"
         );
     }
+}
+
+#[test]
+fn issues_below_an_epic_count_once_never_if_unavailable_and_add_no_epic() {
+    let mut epic = issue("9");
+    epic.type_level = Some(1);
+    let mut open = issue("1");
+    open.parent = Some("9".to_owned());
+    // "gone" is in the backlog and is not available: it is not in the issues.
+    let mut input = plan_input(settings(), vec![], vec![], &["1", "gone"], vec![epic, open]);
+    let below = |epic: &str, id: &str, category: Option<&str>| Below {
+        epic: epic.to_owned(),
+        id: id.to_owned(),
+        category: category.map(str::to_owned),
+    };
+    input.below = vec![
+        below("9", "1", Some("done")), // the copy of the list counts, and it is open
+        below("9", "gone", Some("done")),
+        below("9", "2", Some("done")),
+        below("9", "3", None),
+        below("77", "4", Some("done")), // an epic with nothing in the lists
+    ];
+    // A filter hides rows. It does not change the progress.
+    input.matching = Some(Vec::new());
+    let planning = Planning::build(input);
+    let ids: Vec<&str> = planning.epics.iter().map(|item| item.id.as_str()).collect();
+    assert_eq!(ids, ["epic:9", "epic:none"]);
+    assert_eq!(planning.epics[0].progress_text, "1/3, 1 status not known");
 }
 
 #[test]

@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use rusqlite::Transaction;
 
+use crate::store::boards::below::{self, Below};
 use crate::store::boards::read::{self, BoardRaw};
 use crate::store::{Store, StoreError};
 
@@ -37,6 +38,9 @@ pub struct ViewData {
     pub parent_unavailable: HashSet<String>,
     /// The other ends of the links that are not issues of the board's own read, with the best copy.
     pub ends: Vec<EndData>,
+    /// The saved issues below the epics, also the ones on no list of the board. Only the epic
+    /// progress of Planning uses them.
+    pub below: Vec<Below>,
     /// The open changes of the current site and account (`crate::overlay`), read AFTER the board in
     /// its own snapshot. A change that ends between the two reads is missed until the next board
     /// read: the safe side, since a missed change only drops words while the rows stay synced. A
@@ -67,22 +71,25 @@ fn read_board(store: &Store, board: u32) -> Result<ViewData, StoreError> {
                 account_id,
                 parent_unavailable: HashSet::new(),
                 ends: Vec::new(),
+                below: Vec::new(),
                 overlay: None,
             });
         }
         let parent_unavailable = unavailable_parents(tx, &raw)?;
         let ends = ends(tx, &raw)?;
+        let below = below::read(tx, &raw)?;
         Ok(ViewData {
             raw,
             account_id,
             parent_unavailable,
             ends,
+            below,
             overlay: None,
         })
     })
 }
 
-fn json(ids: &[String]) -> String {
+pub(super) fn json(ids: &[String]) -> String {
     serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned())
 }
 
