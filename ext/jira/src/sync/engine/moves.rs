@@ -134,18 +134,19 @@ fn route_of(moved: &MoveChange) -> Option<Route> {
     })
 }
 
-/// The words of a move with a known result for each issue, if some moved and some did not.
-pub(super) fn settled_words(change: &PendingChange) -> Option<Message> {
-    let count = |state| {
-        change
-            .parts()
-            .iter()
-            .filter(|part| part.state == state)
-            .count()
-    };
-    let (done, unclear) = (count(PendingState::Done), count(PendingState::Unclear));
-    let mixed = done > 0 && done < change.parts().len() && unclear == 0;
-    mixed.then(|| Message::of(say::moves_mixed()))
+/// The words of a move when only some of its issues are done: the rest is not known, or it is known
+/// that it did not move.
+pub(super) fn part_words(change: &PendingChange) -> Option<Message> {
+    let some = |state| change.parts().iter().any(|part| part.state == state);
+    let all = |state| change.parts().iter().all(|part| part.state == state);
+    if !some(PendingState::Done) || all(PendingState::Done) {
+        return None;
+    }
+    Some(Message::of(if some(PendingState::Unclear) {
+        say::moves_partly_confirmed()
+    } else {
+        say::moves_mixed()
+    }))
 }
 
 /// How often a real site is asked where the issues are after a move, and the wait before each time.
@@ -588,12 +589,7 @@ impl Engine {
             if next == change {
                 continue;
             }
-            let some = |state| next.parts().iter().any(|part| part.state == state);
-            let message = if some(PendingState::Unclear) {
-                Some(Message::of(say::moves_partly_confirmed()))
-            } else {
-                settled_words(&next)
-            };
+            let message = part_words(&next);
             let (snapshot, now) = (next.clone(), self.now_secs());
             let saved = on_outbox(&ready.scope.outbox, move |outbox| {
                 outbox.save_checked(&snapshot, message.as_ref(), now)

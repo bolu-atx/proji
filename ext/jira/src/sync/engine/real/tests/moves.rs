@@ -108,6 +108,95 @@ fn an_answer_alone_never_makes_a_move_done_and_jiras_lists_do() {
     }
 }
 
+/// The same two issues from sprint 5 to the backlog, as [`sent`]. The looks show them in the backlog.
+fn sent_back(status: u16, body: serde_json::Value, after: &[&[&str]]) -> (Row, usize) {
+    let world = world(Ok(Some(all())));
+    let mut facts = board();
+    facts.projects.insert("102".to_owned(), app());
+    facts.lists = vec![
+        list(Place::Backlog, &[]),
+        list(Place::Sprint(5), &["101", "102"]),
+    ];
+    let back = |look: Vec<PlaceList>| {
+        let swap = |one: PlaceList| PlaceList {
+            place: match one.place {
+                Place::Backlog => Place::Sprint(5),
+                Place::Sprint(_) => Place::Backlog,
+            },
+            ..one
+        };
+        look.into_iter().map(swap).collect()
+    };
+    {
+        let mut answers = world.answers.lock().unwrap();
+        answers.board = Ok(facts);
+        answers.after = looks(after).into_iter().map(back).collect();
+    }
+    let posts = Arc::new(AtomicUsize::new(0));
+    let counted = posts.clone();
+    let row = block_on(async {
+        let mut ready = ready_for(&world, Action::Move).await;
+        ready.client = ready
+            .client
+            .with_script(Arc::new(move |method, path, text| {
+                assert_eq!(method, reqwest::Method::POST);
+                assert_eq!(path, "/rest/agile/1.0/backlog/7/issue");
+                assert_eq!(text, Some("{\"issues\":[\"101\",\"102\"]}"));
+                counted.fetch_add(1, Ordering::SeqCst);
+                raw(status, &body)
+            }));
+        let mut request = two();
+        request.from_places = vec!["sprint-5".to_owned(); 2];
+        request.to_place = "backlog".to_owned();
+        world.engine.send_saved_move(&ready, request).await;
+        saved(&ready)
+    });
+    (row, posts.load(Ordering::SeqCst))
+}
+
+#[test]
+fn a_move_to_the_backlog_is_done_by_the_lists_also_after_the_200_that_jira_gives() {
+    for status in [200, 204] {
+        let body = serde_json::json!({});
+        let (row, posts) = sent_back(status, body.clone(), &[&[]]);
+        assert_eq!((states(&row), posts), (vec![Unclear; 2], 1), "{status}");
+        let (row, posts) = sent_back(status, body, &[&[], &["101", "102"]]);
+        assert_eq!((states(&row), posts), (vec![Done; 2], 1), "{status}");
+        assert_eq!(title(&row), None, "{status}");
+    }
+}
+
+#[test]
+fn a_207_keeps_what_jira_refused_and_confirms_the_rest() {
+    let body = serde_json::json!({"entries": [
+        {"issueId": 101, "status": 200}, {"issueId": 102, "status": 400}]});
+    let (row, posts) = sent_back(207, body.clone(), &[&[]]);
+    assert_eq!((states(&row), posts), (vec![Unclear, Rejected], 1));
+    let (row, posts) = sent_back(207, body, &[&["101"]]);
+    assert_eq!((states(&row), posts), (vec![Done, Rejected], 1));
+    assert_eq!(title(&row).as_deref(), Some("Some issues did not move"));
+}
+
+#[test]
+fn the_words_fit_when_a_later_check_proves_only_some_issues() {
+    let world = world(Ok(Some(all())));
+    let row = block_on(async {
+        let mut ready = ready_for(&world, Action::Move).await;
+        ready.client = ready.client.with_script(Arc::new(|_, path, _| {
+            let sprint = path.contains("/sprint/5/");
+            raw(200, &page(if sprint { &["101"] } else { &["102"] }))
+        }));
+        world.engine.unclear_move(&ready, two()).await;
+        let (row, started) = (saved(&ready), world.engine.now_secs() + 1000);
+        let engine = &world.engine;
+        engine.check_move(&ready.scope, &ready, row, started).await;
+        saved(&ready)
+    });
+    assert_eq!(states(&row), [Done, Unclear]);
+    let words = say::moves_partly_confirmed().title;
+    assert_eq!(title(&row).as_deref(), Some(words));
+}
+
 #[test]
 fn a_clear_no_stays_and_is_never_asked_about_again() {
     let (row, posts, listed) = sent(400, serde_json::json!({}), &[&["101", "102"]]);

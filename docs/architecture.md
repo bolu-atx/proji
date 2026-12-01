@@ -1235,11 +1235,11 @@ older build reads a file with that word as no permission.
   (`to_confirm`). Then `confirm_move` reads the lists of the new and old places, at most 5 times, 2 seconds apart.
   An issue is `Done` only if it is in the new list and not in the old one, in reads that started in a later second
   than the request ended. The rest stays unclear, for the normal check. The write lock is held during these reads.
-  They stop if the settings change, and a 401 of the old token then pauses nothing.
+  No new look starts after the settings change, and a 401 of the old token then pauses nothing.
 - **Never "not made":** neither these reads nor a later check says that a move on a real site was not made. Jira may have
   moved the issue, and someone may have moved it back. A person can close the change.
-- **The words follow the results** (`Outbox::save_checked`): when every issue is done, the old "not confirmed" words go. A
-  known mix says so (`settled_words`). This also counts for the check on a test server.
+- **The words follow the results** (`Outbox::save_checked`): when every issue is done, the old "not confirmed" words go. When
+  only some are done, the words say if the rest is not known or did not move (`part_words`). This also counts for the check on a test server.
 - **Tests:** in unit tests, `Client::with_script` answers after the permit check. It does not exist in a normal build.
 - **Why** (one issue of a team-managed project, 2026-12-01, #100): Jira answered 204 for the sprint and
   **200** for the backlog, and its reads showed the first move only at the third look.

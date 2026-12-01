@@ -10,7 +10,8 @@
 //! `apply_verdict` (which settles part 0 only).
 //!
 //! - A place move: in the target and not in the old place is done. In the old place and not in the
-//!   target is "not made", only after the 60 seconds. Anything else stays unclear.
+//!   target is "not made", only after the 60 seconds and never on a real site (story 8.9). Anything
+//!   else stays unclear.
 //! - A change of order only: done only if a complete list shows exactly the wanted order next to the
 //!   anchor. Every other result stays unclear, never "not made".
 //! - A place move with an anchor is done by its place. If the list does not prove the order, the
@@ -19,7 +20,7 @@
 use std::sync::Arc;
 
 use super::Engine;
-use super::moves::settled_words;
+use super::moves::part_words;
 use super::writes::{Ready, Scope, on_outbox, take_lock};
 use crate::pending::moves::check_unclear;
 use crate::pending::words::{self, Words};
@@ -170,7 +171,7 @@ impl Engine {
         if next != fresh.change {
             let now = self.now_secs();
             let saved = on_outbox(outbox, move |outbox| {
-                let message = message.or_else(|| settled_words(&next));
+                let message = message.or_else(|| part_words(&next));
                 outbox.save_checked(&next, message.as_ref(), now)
             })
             .await;

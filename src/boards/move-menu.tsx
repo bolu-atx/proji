@@ -35,7 +35,7 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
   };
   const close = () => planning().controls.closeMoveTo();
   // On a real site the menu says where a move goes, and nothing can be chosen before anyone can read it.
-  const note = () => planning().changes()?.real()?.note;
+  const note = computed(() => planning().changes()?.real()?.note); // an event with the same text changes nothing
   return (
     <PopupMenu
       testID="move-button"

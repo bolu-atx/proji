@@ -118,6 +118,19 @@ test("Planning: when the site note changes while the move menu is open, the half
   }
 });
 
+test("Planning: an event with the same site note does not start the half second again", async () => {
+  const here = { available: true, text: null, note: "Changes go to https://proji-test.invalid, project APP.", badge: "Real changes: APP" };
+  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { available: here } }) });
+  await app.keyboard.press("j");
+  await app.keyboard.press("m");
+  await app.waitFor("id:move-menu");
+  await app.wait(800);
+  await stand.fireChanges({ ...here });
+  await app.keyboard.press("enter");
+  await app.wait(300); // less than the half second
+  expect(sent(stand, "moveIssues").length).toBe(1);
+});
+
 test("Planning by person: a row that cannot be chosen shows its number, and its key does nothing", async () => {
   const { app, stand } = await openPlanning({ stand: createStandIn(), storage: { "planning.person.7": "on" } });
   await app.keyboard.press("j");
