@@ -50,7 +50,9 @@ fn the_file_holds_exactly_the_five_keys() {
     bad.push(format!("{good}\n[more]\na = 1"));
     bad.push(good.replace("\"10\"", "10"));
     bad.push(good.replace(SITE, "http://proji-test.invalid"));
-    bad.push(good.replace("\"comment\"", "\"move\""));
+    // A word that this build does not know. An older build reads a file that allows moves like this.
+    bad.push(good.replace("\"comment\"", "\"rank\""));
+    bad.push(good.replace("\"move\"", "\"later\""));
     bad.push(good.replace("\"comment\"", "\"status\""));
     bad.push(good.replace("\"comment\"", "1"));
     bad.push(format!("{}\nactions = []", without("actions")));

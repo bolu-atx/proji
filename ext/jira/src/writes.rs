@@ -7,8 +7,8 @@
 //!   loopback address).
 //! - **A real site, for one permitted request** (story 8.6). [`WriteClient::with_permit`] takes the
 //!   [`Permit`] that `Engine::real_permit` got for one method and address, after every check. Sending
-//!   uses it up. There is no permit for a move or a rank: those methods ask for a test server
-//!   themselves.
+//!   uses it up. A move's permit also covers the body (story 8.9). There is no permit for a rank, for
+//!   several issues or for a kanban board: those ask for a test server themselves.
 //!
 //! Its fields are private, there is no `Default`, and the endpoint never changes. Every write method
 //! checks again just before it sends, and writes go through `Client::send_once`, which refuses any
@@ -77,6 +77,13 @@ impl WriteClient {
     /// True while a permit is waiting to be used.
     fn holds_permit(&self) -> bool {
         self.permit.lock().is_ok_and(|permit| permit.is_some())
+    }
+
+    /// The same for a permit that is for a move.
+    fn holds_move_permit(&self) -> bool {
+        self.permit
+            .lock()
+            .is_ok_and(|permit| permit.as_ref().is_some_and(Permit::is_move))
     }
 
     /// Takes the permit: it can be used once.

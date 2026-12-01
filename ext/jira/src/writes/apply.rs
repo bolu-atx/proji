@@ -69,7 +69,21 @@ fn gate(client: &WriteClient) -> Option<WriteResult> {
     }
 }
 
-/// The same for a move or a rank. These go to a local test server only: there is no permit for them
+/// The same for a move to a sprint or to the backlog of a board: on a real site only with a permit for a
+/// move, for ONE issue and with no rank (story 8.9). `Client::send_once` then compares the whole body.
+fn move_gate(client: &WriteClient, issue_ids: &[String], rank: &RankTo) -> Option<WriteResult> {
+    if client.is_local() || !client.holds_move_permit() {
+        return local_gate(client);
+    }
+    (issue_ids.len() != 1 || *rank != RankTo::default()).then(|| {
+        WriteResult::not_sent(
+            "Not allowed",
+            "On a real Jira site, only one issue can move at a time, with no new order. Nothing was sent.",
+        )
+    })
+}
+
+/// The same for the other moves and a rank. These go to a local test server only: there is no permit for them
 /// (story 8.6), and one made for another change counts for nothing here.
 fn local_gate(client: &WriteClient) -> Option<WriteResult> {
     if client.is_local() {
@@ -432,7 +446,7 @@ impl WriteClient {
         sprint_id: &str,
         rank: &RankTo,
     ) -> WriteResult {
-        if let Some(no) = local_gate(self) {
+        if let Some(no) = move_gate(self, issue_ids, rank) {
             return no;
         }
         if !is_numeric_id(sprint_id) {
@@ -515,6 +529,9 @@ impl WriteClient {
         board_id: &str,
         rank: &RankTo,
     ) -> BatchMoveResult {
+        if let Some(no) = move_gate(self, issue_ids, rank) {
+            return batch_whole(no, &[]);
+        }
         self.move_board_like(
             issue_ids,
             &format!("/rest/agile/1.0/backlog/{board_id}/issue"),
@@ -535,6 +552,9 @@ impl WriteClient {
         board_id: &str,
         rank: &RankTo,
     ) -> BatchMoveResult {
+        if let Some(no) = local_gate(self) {
+            return batch_whole(no, &[]);
+        }
         self.move_board_like(
             issue_ids,
             &format!("/rest/agile/1.0/board/{board_id}/issue"),
@@ -586,7 +606,7 @@ impl WriteClient {
     }
 
     /// Shared send for the two board-shaped move endpoints. `clear` holds the
-    /// endpoint's clear rejection statuses (the board endpoint lists no 404).
+    /// endpoint's clear rejection statuses (the board endpoint lists no 404). The caller has asked its gate.
     async fn move_board_like(
         &self,
         issue_ids: &[String],
@@ -595,9 +615,6 @@ impl WriteClient {
         rank: &RankTo,
         clear: &[u16],
     ) -> BatchMoveResult {
-        if let Some(no) = local_gate(self) {
-            return batch_whole(no, &[]);
-        }
         if !is_numeric_id(board_id) {
             return batch_whole(
                 WriteResult::not_sent("Bad board ID", "The board must be an ID: digits only."),

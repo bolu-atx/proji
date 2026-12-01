@@ -6,7 +6,8 @@
 
 use reqwest::Method;
 
-use crate::permission::{Here, Permission, Project, Refusal, allowed_here};
+use super::place::MoveNow;
+use crate::permission::{Action, Here, Permission, Project, Refusal, allowed_here};
 use crate::writes::is_issue_id;
 
 /// What is known right before a request.
@@ -21,10 +22,16 @@ pub(super) struct Now<'a> {
     /// True if the settings and the token are as they were when this change began, and proji is not
     /// stopping.
     pub(super) unchanged: bool,
+    /// What a move needs. Only a move has it.
+    pub(super) moved: Option<MoveNow<'a>>,
 }
 
-/// The whole check. Every part must pass.
-fn decide(permission: Option<&Permission>, here: &Here<'_>, now: &Now<'_>) -> Result<(), Refusal> {
+/// The whole check, except the place of a move. Every part must pass.
+fn decide<'a>(
+    permission: Option<&'a Permission>,
+    here: &Here<'_>,
+    now: &Now<'_>,
+) -> Result<&'a Permission, Refusal> {
     let permission = allowed_here(permission, here)?;
     let signed_in = now.signed_in.ok_or(Refusal::AccountUnknown)?;
     if signed_in != permission.account_id {
@@ -40,7 +47,7 @@ fn decide(permission: Option<&Permission>, here: &Here<'_>, now: &Now<'_>) -> Re
     if !now.unchanged {
         return Err(Refusal::Changed);
     }
-    Ok(())
+    Ok(permission)
 }
 
 /// The leave to send ONE request to a real site: its method, its whole address and, if the address
@@ -55,6 +62,11 @@ pub(crate) struct Permit {
 }
 
 impl Permit {
+    /// True if this permit is for a move: only a move's permit covers a body.
+    pub(crate) fn is_move(&self) -> bool {
+        self.body.is_some()
+    }
+
     /// True for exactly the request this permit was made for.
     /// `body` is the text that is sent, not something that becomes it later.
     pub(crate) fn allows(&self, method: &Method, address: &str, body: Option<&str>) -> bool {
@@ -72,15 +84,21 @@ pub(super) fn grant(
     now: &Now<'_>,
     issue_id: &str,
 ) -> Result<Permit, Refusal> {
-    decide(permission, here, now)?;
+    let permission = decide(permission, here, now)?;
     if !is_issue_id(issue_id) {
         return Err(Refusal::BadIssue);
     }
-    let (method, path) = here.action.request(issue_id);
+    let to = match (here.action, &now.moved) {
+        (Action::Move, Some(moved)) => Some(moved.check(&permission.project, issue_id)?),
+        (Action::Move, None) => return Err(Refusal::BoardUnknown),
+        (_, None) => None,
+        (_, Some(_)) => return Err(Refusal::BadIssue),
+    };
+    let request = here.action.request(issue_id, to).ok_or(Refusal::BadIssue)?;
     Ok(Permit {
-        method,
-        address: here.endpoint.url(&path),
-        body: None,
+        method: request.method,
+        address: here.endpoint.url(&request.path),
+        body: request.body,
     })
 }
 

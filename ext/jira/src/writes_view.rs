@@ -429,6 +429,22 @@ pub mod say {
                 "Nothing was sent. Wait until the hold ends, then try again.",
             ),
             Refusal::Changed => words("The settings changed", "Nothing was sent. Try again."),
+            Refusal::BoardUnknown => words(
+                "Jira did not give all of the board",
+                "Nothing was sent. Try again, or move the issue in Jira.",
+            ),
+            Refusal::OtherBoard => words(
+                "This board is not only for the allowed project",
+                "Nothing was sent. Settings says which project can change. Move the issue in Jira.",
+            ),
+            Refusal::NotThere => words(
+                "The issue is not where you saw it",
+                "Nothing was sent. Refresh the board, then try again.",
+            ),
+            Refusal::BadTarget => words(
+                "The issue cannot be moved to this sprint",
+                "Nothing was sent. The sprint must be open, and Jira must say that this board made it. Move the issue in Jira.",
+            ),
             Refusal::NotReal | Refusal::BadIssue => words(
                 "This change cannot be sent",
                 "Nothing was sent. Open the issue in Jira.",

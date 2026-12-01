@@ -23,6 +23,7 @@ use super::{Engine, Options, Settings};
 use permit::{Now, Permit, grant};
 
 pub(crate) mod permit;
+pub(crate) mod place;
 
 /// Reads the saved permission. The real one reads `real-changes.toml` in the config folder; an
 /// engine without one has no permission. Only this crate can make one, so that no other code can
@@ -195,6 +196,7 @@ impl Engine {
                 && self.generation() == mine.generation()
                 && settings.as_ref() == Some(&real.settings)
                 && allowed.as_ref() == Some(&real.permission),
+            moved: None,
         };
         grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
     }

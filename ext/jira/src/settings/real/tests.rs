@@ -115,7 +115,7 @@ fn it_is_off_until_a_person_reviews_a_choice_and_says_yes() {
     assert_eq!(view.allowed_project, None);
     assert!(view.allowed_actions.is_empty());
     assert_eq!(view.projects.len(), 2);
-    assert_eq!(view.actions.len(), 4);
+    assert_eq!(view.actions.len(), 5);
     assert!(world.engine.real_note().is_none());
 
     let reviewed = world.apply(&request(
@@ -172,13 +172,31 @@ fn a_yes_to_something_else_than_was_reviewed_allows_nothing() {
 }
 
 #[test]
+fn moves_are_a_choice_of_their_own_and_the_review_says_what_a_move_does() {
+    let world = world(Some("acc-1"));
+    let lines = |actions: &[&str]| {
+        let view = world.apply(&request(RealStep::Review, Some("10"), actions));
+        view.review.unwrap().lines
+    };
+    let others = ["status", "assignee", "comment", "labels"];
+    assert!(!lines(&others).iter().any(|line| line == MOVE_NOTE));
+    assert!(lines(&["move"]).iter().any(|line| line == MOVE_NOTE));
+    assert!(lines(&["move"]).iter().any(|line| line == NEVER));
+    // A permission that allows the rest does not allow moves.
+    world.allow("10", &others);
+    assert!(!world.file().unwrap().actions.contains(&Action::Move));
+    world.allow("10", &["move"]);
+    assert_eq!(world.file().unwrap().actions, [Action::Move]);
+}
+
+#[test]
 fn a_choice_needs_one_synced_project_and_a_known_action() {
     let world = world(Some("acc-1"));
     for (project, actions) in [
         (None, &["comment"][..]),
         (Some("99"), &["comment"][..]),
         (Some("10"), &[][..]),
-        (Some("10"), &["move"][..]),
+        (Some("10"), &["sprint"][..]),
         (Some("10"), &["comment", "rank"][..]),
     ] {
         let answer = world.apply(&request(RealStep::Review, project, actions));
