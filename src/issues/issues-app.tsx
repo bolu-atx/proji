@@ -48,6 +48,7 @@ import { issueActions, type IssueControls } from "./issue-actions";
 import { relationsActions, type RelationsControls } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
+import { menuNumberActions } from "../ui/menu-numbers";
 import { IssuesSidebar } from "./sidebar";
 
 /** The views of the rail, in the order of docs/views.md. `Cmd+1` to `Cmd+4` (and `g i`, `g p`, `g s`, `g t`) switch to them. */
@@ -352,6 +353,7 @@ export function IssuesApp(props: {
     ...relationActions.filter(inRelations),
     ...issueActions(controls),
     ...boardActions(boards),
+    ...menuNumberActions(),
     ...moveActions({
       toggleSelect: planning.toggleSelect,
       canToggleSelect: planning.canToggleSelect,

@@ -132,6 +132,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Show or hide the assignee, the due date, the labels | No key | List, Planning, Sprint (palette and the menu) |
 | Turn Group by person on or off (stories 7.6 and 7.7) | No key | Planning, Sprint (palette and the Display menu). Each keeps its own choice. While the rows of Planning are grouped, its four reorder actions are off |
 | Turn Hide completed issues, or Hide completed epics, on or off (story 7.8) | No key | Planning (palette and the Display menu). Saved for each board |
+| Choose a row of a move menu (story 7.10) | `1` to `9`, `0` for the tenth | Only in the "Move to…" and "Move to column…" menus (`layerOnly`, and `noHint`: the rows show the keys, not the hint bar). No repeat |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
 | Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |

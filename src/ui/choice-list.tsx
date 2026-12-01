@@ -3,6 +3,8 @@ import { Command, type CommandRef } from "nsh/base";
 
 import { Icon } from "./icon";
 import { forwardRef } from "./forward-ref";
+import { Kbd } from "./kbd";
+import { numberKey, takeNumbers } from "./menu-numbers";
 
 /** One row of a [`ChoiceList`]. `label` is what screen readers say (it does not say that the row is
  * checked: NSH adds that from `checked`). `text`, `detail` and `end` are what the row draws. */
@@ -41,6 +43,8 @@ export function ChoiceList(props: {
   autoFocus?: boolean;
   /** Room for 13 rows before the list scrolls, for a menu whose choices must all be seen. Else 8. */
   tall?: boolean;
+  /** The first ten rows show a number, and its key chooses the row (`menu-numbers.ts`). The layer of the menu must allow the keys. Not with a search field. */
+  numbered?: boolean;
   ref?: (ref: CommandRef) => void;
 }) {
   // `renderItem` draws an item once and not its state, so it reads the item's text by ID when the
@@ -57,6 +61,8 @@ export function ChoiceList(props: {
     give(command);
     if (props.autoFocus === true && props.searchable !== true) pending = requestAnimationFrame(() => command.focus());
   };
+  if (props.numbered === true) cleanup(takeNumbers({ rows: () => props.items, choose: (id) => props.onSelect(id) }));
+  const keyOf = (id: string) => (props.numbered === true ? numberKey(props.items.findIndex((item) => item.id === id)) : undefined);
   return (
     <Command
       testID={props.testID}
@@ -95,6 +101,7 @@ export function ChoiceList(props: {
           {/* Without enough room, the detail gets shorter first, then the name. The count never does. */}
           <If when={find(entry.id)?.detail}>{(detail) => <Text class="min-w-0 truncate text-xs text-muted-foreground" style={{ flexShrink: 100 }}>{detail()}</Text>}</If>
           <If when={find(entry.id)?.end}>{(end) => <Text class="shrink-0 text-xs tabular-nums text-muted-foreground">{end()}</Text>}</If>
+          <If when={keyOf(entry.id)}>{(key) => <Kbd keys={key()} />}</If>
         </View>
       )}
       onSelect={(event) => props.onSelect(event.id)}

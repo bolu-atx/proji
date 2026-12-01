@@ -51,7 +51,7 @@ export function MoveMenu(props: { planning: Planning; shortcuts: Shortcuts }) {
       // read behind it never disables it.
       disabled={planning().movesLocked() || !(planning().moveMenu() || planning().canMoveTo())}
     >
-      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
+      <ChoiceList testID="move-menu" label={props.shortcuts.labelOf("plan.moveTo")} items={items()} marks="none" numbered autoFocus empty="There is nowhere to move the rows." footer={planning().rankOff()} onSelect={choose} onCancel={close} />
     </PopupMenu>
   );
 }

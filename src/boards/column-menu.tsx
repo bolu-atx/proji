@@ -65,6 +65,7 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
             label="Columns to move to"
             items={lanes()}
             marks="none"
+            numbered
             autoFocus
             empty="There is no other column to move to."
             onSelect={(id) => {
@@ -83,6 +84,7 @@ export function ColumnMenu(props: { sprint: Sprint; shortcuts: Shortcuts }) {
             label="Changes into this column"
             items={changes()}
             marks="none"
+            numbered
             autoFocus
             empty={column().text() ?? ""}
             footer={column().list()?.changes.length === 0 ? null : column().text()}
