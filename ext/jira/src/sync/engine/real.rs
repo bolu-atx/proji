@@ -13,14 +13,17 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
+use crate::pending::Place;
 use crate::pending::Words;
 use crate::permission::{self, Action, Here, Permission, Project, Refusal, file};
+use crate::sync::boards::ReadFail;
 use crate::sync::cancel::Cancel;
 use crate::writes_view::say;
 
 use super::details::on_blocking;
 use super::{Engine, Options, Settings};
 use permit::{Now, Permit, grant};
+use place::{MoveFacts, MoveNow};
 
 pub(crate) mod permit;
 pub(crate) mod place;
@@ -45,13 +48,18 @@ pub(super) struct Found {
 /// A read that is still running.
 pub type Reading<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
-/// The two questions that are asked of Jira right before a change on a real site, with the client
+/// The same for the reads of a board, which can also stop.
+pub type BoardReading<'a> = Pin<Box<dyn Future<Output = Result<MoveFacts, ReadFail>> + Send + 'a>>;
+
+/// What is asked of Jira right before a change on a real site, with the client
 /// that sends it. Only unit tests can answer them in its place ([`reads`]).
 pub trait RealReads: Send + Sync {
     /// The account ID of who is signed in.
     fn signed_in<'a>(&'a self, client: &'a Client) -> Reading<'a, String>;
     /// The project of one issue.
     fn project<'a>(&'a self, client: &'a Client, issue_id: &'a str) -> Reading<'a, Project>;
+    /// Everything that a move needs to know about the board. Only a move asks it.
+    fn board<'a>(&'a self, client: &'a Client, cancel: &'a Cancel, board: u64) -> BoardReading<'a>;
 }
 
 /// Asks Jira.
@@ -65,9 +73,13 @@ impl RealReads for FromJira {
     fn project<'a>(&'a self, client: &'a Client, issue_id: &'a str) -> Reading<'a, Project> {
         Box::pin(client.issue_project(issue_id))
     }
+
+    fn board<'a>(&'a self, client: &'a Client, cancel: &'a Cancel, board: u64) -> BoardReading<'a> {
+        Box::pin(place::read_facts(client, cancel, board))
+    }
 }
 
-/// Who answers the two questions: Jira. Only a unit test can put something else there. The option
+/// Who answers these questions: Jira. Only a unit test can put something else there. The option
 /// does not exist in any other build, so nothing else can make up the answers.
 pub(super) fn reads(options: &Options) -> Arc<dyn RealReads> {
     #[cfg(test)]
@@ -87,6 +99,14 @@ pub struct Real {
     pub settings: Settings,
     /// The permission that the change began with. It must still be the same one at the end.
     pub permission: Permission,
+}
+
+/// Where the one issue of a move is, and where it goes, as the person saw it.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Route {
+    pub(super) board: u64,
+    pub(super) from: Place,
+    pub(super) to: Place,
 }
 
 impl Engine {
@@ -159,16 +179,30 @@ impl Engine {
     }
 
     /// Everything again, with what is true now, and the permit for the one request. Any question
-    /// that gets no answer means no.
+    /// that gets no answer means no. `route` is for a move only.
     pub(super) async fn real_permit(
         self: &Arc<Self>,
         client: &Client,
         account: &str,
         issue_id: &str,
         real: &Real,
+        route: Option<Route>,
         mine: &Cancel,
     ) -> Result<Permit, Words> {
-        // The questions to Jira first, so that the file and the engine are looked at last.
+        // The questions to Jira first, so that the file and the engine are looked at last. The board
+        // needs the most requests, so it is the very first.
+        let mut facts = None;
+        if let Some(route) = route {
+            match self
+                .real_reads
+                .board(client, &self.cancel, route.board)
+                .await
+            {
+                Ok(read) => facts = Some(read),
+                Err(ReadFail::Api(error)) => self.read_failed_effects(error),
+                Err(_) => {}
+            }
+        }
         let signed_in = self.real_reads.signed_in(client).await;
         let signed_in = signed_in.inspect_err(|error| self.read_failed_effects(*error));
         let jira_project = self.real_reads.project(client, issue_id).await;
@@ -196,7 +230,12 @@ impl Engine {
                 && self.generation() == mine.generation()
                 && settings.as_ref() == Some(&real.settings)
                 && allowed.as_ref() == Some(&real.permission),
-            moved: None,
+            moved: route.map(|route| MoveNow {
+                board: route.board,
+                from: route.from,
+                to: route.to,
+                facts: facts.as_ref(),
+            }),
         };
         grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
     }

@@ -584,7 +584,14 @@ impl Engine {
             Sender::Test(writer) => writer.clone(),
             Sender::Real(real) => {
                 let permit = self
-                    .real_permit(&ready.client, &scope.account, &issue_id, real, &ready.mine)
+                    .real_permit(
+                        &ready.client,
+                        &scope.account,
+                        &issue_id,
+                        real,
+                        None,
+                        &ready.mine,
+                    )
                     .await;
                 let writer = permit.and_then(|permit| {
                     WriteClient::with_permit(&ready.client, permit)

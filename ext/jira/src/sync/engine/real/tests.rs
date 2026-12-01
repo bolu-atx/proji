@@ -31,6 +31,7 @@ type Saved = Result<Option<Permission>, file::Failure>;
 struct Answers {
     signed_in: Result<String, ApiError>,
     project: Result<Project, ApiError>,
+    board: Result<MoveFacts, ReadFail>,
 }
 
 struct Fake(Arc<Mutex<Answers>>);
@@ -43,6 +44,11 @@ impl RealReads for Fake {
 
     fn project<'a>(&'a self, _: &'a Client, _: &'a str) -> Reading<'a, Project> {
         let answer = self.0.lock().unwrap().project.clone();
+        Box::pin(async move { answer })
+    }
+
+    fn board<'a>(&'a self, _: &'a Client, _: &'a Cancel, _: u64) -> BoardReading<'a> {
+        let answer = self.0.lock().unwrap().board.clone();
         Box::pin(async move { answer })
     }
 }
@@ -101,6 +107,7 @@ fn world(permission: Saved) -> World {
     let answers = Arc::new(Mutex::new(Answers {
         signed_in: Ok(ME.to_owned()),
         project: Ok(app()),
+        board: Err(ReadFail::Stopped),
     }));
     let source = permission.clone();
     let options = Options {

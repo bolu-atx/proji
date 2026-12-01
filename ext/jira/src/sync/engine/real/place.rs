@@ -1,11 +1,15 @@
 //! The checks of a move on a real site (story 8.9): the board, the target, and where the issue is.
-//! Pure: it decides from what Jira said right before the request. Anything that is missing or
-//! different means no.
+//! [`MoveNow::check`] decides from what [`read_facts`] read right before the request. Anything that is
+//! missing or different means no.
 
+use crate::api::Client;
+use crate::boards::issues::IssueList;
 use crate::boards::{Sprint, SprintState};
 use crate::pending::Place;
 use crate::pending::moves::PlaceList;
 use crate::permission::{MoveTo, Project, Refusal};
+use crate::sync::boards::{MAX_OPEN_SPRINTS, ReadFail, reread};
+use crate::sync::cancel::Cancel;
 
 /// What Jira said about the board just now. It exists only if every read worked and every list is
 /// complete.
@@ -19,6 +23,42 @@ pub struct MoveFacts {
     pub sprints: Vec<Sprint>,
     /// The issues of the backlog and of each of these sprints.
     pub lists: Vec<PlaceList>,
+}
+
+/// Reads all of it, never from the cache: the board, its projects, its open sprints, then the backlog and
+/// each of these sprints. Any read that fails, or a list that keeps moving, means that there are no facts.
+pub(super) async fn read_facts(
+    client: &Client,
+    cancel: &Cancel,
+    board: u64,
+) -> Result<MoveFacts, ReadFail> {
+    let location = reread(cancel, || client.board_location(board), |_| false).await?;
+    let projects = reread(cancel, || client.board_projects(board), |list| list.moved).await?;
+    let open = reread(cancel, || client.open_sprints(board), |list| list.moved).await?;
+    if open.sprints.len() > MAX_OPEN_SPRINTS {
+        return Err(ReadFail::TooManySprints);
+    }
+    let moved = |list: &IssueList| list.moved;
+    let backlog = reread(cancel, || client.backlog_issues(board, None), moved).await?;
+    let mut lists = vec![(Place::Backlog, backlog)];
+    for one in &open.sprints {
+        let sprint = one.id;
+        let list = reread(cancel, || client.sprint_issues(board, sprint, None), moved).await?;
+        lists.push((Place::Sprint(sprint), list));
+    }
+    let ids = |list: IssueList| list.issues.into_iter().map(|one| one.issue.id).collect();
+    Ok(MoveFacts {
+        location,
+        projects: projects.projects,
+        sprints: open.sprints,
+        lists: lists
+            .into_iter()
+            .map(|(place, list)| PlaceList {
+                place,
+                issues: ids(list),
+            })
+            .collect(),
+    })
 }
 
 /// A move of one issue, and what Jira said.
