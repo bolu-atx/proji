@@ -199,7 +199,9 @@ have no style. Build shadcn-style versions in `src/ui/`:
   texts use the one rich text component: 13 on a 20 line, headings semibold, no images, math, alerts or raw HTML. The pane is a
   focusable `List` with the focus outline of the panes. Scroll position: kept for a refresh, top for a new issue. Tokens used:
   `foreground`, `muted-foreground`, `border`, `warning`, `ring`, `status-*`, `destructive`, `avatar-*`.
-  Its buttons are icon buttons: the tooltip has the name and the shortcut. The status, the priority, people and comment
+  Back, forward, open and copy are icon buttons. The four change buttons have an icon and one word (`Button`'s `text`), in two
+  rows of two.
+  Each tooltip has the full name and the shortcut, if there is one. The status, the priority, people and comment
   authors have a mark (`src/ui/mark.tsx`) beside the words, never in their place. Rust chooses it
   (`detail_view/marks.rs`): the status category, the priority's place in the site's order (an unknown one is dashed), or a
   circle of 20 with initials, in a color from the account ID. Nobody (a person icon in a dashed circle) and an unknown
