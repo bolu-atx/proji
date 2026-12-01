@@ -3,13 +3,14 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use jira::sync::engine::Engine;
 use jira::sync::open::Opened;
 use serde_json::json;
 
 use common::board_data::n;
-use common::board_world::{open, read_now, want};
+use common::board_world::{board_count, open, read_now, want};
 use common::fake_boards::FakeBoard;
 use common::fake_jira::{FakeIssue, days_ago};
 use common::world::*;
@@ -115,11 +116,15 @@ fn a_full_sync_reads_both_levels_with_one_request_each_and_three_fields() {
     // They are in no other table, and a delta never asks.
     let sql = "SELECT count(*) FROM issues WHERE id IN ('3', '4', '7001', '7002')";
     assert_eq!(n(engine.store(), sql), 0);
-    advance(&moving, &w.fake, 60);
+    // The board is due, so its step runs after the delta.
+    let reads = board_count(&w, "/board/1/configuration");
+    advance(&moving, &w.fake, 600);
     engine.enable_schedule();
     engine.tick();
     engine.join();
     assert!(!delta_jqls(&w.fake).is_empty(), "a delta ran");
+    let now = board_count(&w, "/board/1/configuration");
+    assert_eq!(now, reads + 1, "the board was read after the delta");
     assert_eq!(asked(&w), 2);
     assert!(w.fake.with(|s| s.unknown_jql.is_empty()));
     finish(engine);
@@ -240,17 +245,22 @@ fn a_reply_with_a_parent_that_was_not_asked_for_saves_nothing() {
 fn a_save_of_the_settings_during_the_read_saves_nothing_of_it() {
     let (w, _moving, opened) = ready();
     let engine = opened.engine.clone();
-    let (saving, once) = (engine.clone(), Arc::new(std::sync::Once::new()));
+    // The settings are saved during the last request of the read. Every answer of that read is
+    // good, so only the check of the settings at the save can refuse it. The read of the full
+    // sync that follows fails, so it saves nothing either.
+    let (saving, calls) = (engine.clone(), AtomicUsize::new(0));
     let hook = Arc::new(move || {
-        once.call_once(|| {
-            let _ = saving.settings_saved();
-            // What follows is the old sign-in's. The next full sync may read it again.
-            saving.stop();
-        });
+        if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+            saving.settings_saved().ok().unwrap();
+        }
     });
-    w.fake.with(|s| s.boards.older.hook = Some(hook));
+    w.fake.with(|s| {
+        s.boards.older.hook = Some(hook);
+        s.boards.older.fail = Some((2, 400));
+    });
     sync(&engine);
-    assert_eq!(asked(&w), 1);
+    assert!(asked(&w) >= 2, "the whole first read was answered");
     assert_eq!(covered(&engine), 0);
+    assert!(saved(&engine).is_empty());
     finish(&engine);
 }
