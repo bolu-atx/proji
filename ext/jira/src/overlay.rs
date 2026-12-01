@@ -134,13 +134,17 @@ fn secs(text: &str) -> Option<i64> {
     i64::try_from(d.as_secs()).ok()
 }
 
-/// When the read that made the saved values of an issue started: `issues.fetched_at`.
+/// When the read that made the saved values of an issue started: `fetched_at` of the normal issue, else
+/// of the board's copy, in the order that other readers use.
 pub fn read_started(store: &Store, issue_id: &str) -> Option<i64> {
     let text: Option<String> = store
         .read(|tx| {
             Ok(tx
                 .query_row(
-                    "SELECT fetched_at FROM issues WHERE id = ?1",
+                    "SELECT fetched_at FROM issues WHERE id = ?1
+                     UNION ALL
+                     SELECT fetched_at FROM board_issues WHERE id = ?1
+                     LIMIT 1",
                     [issue_id],
                     |row| row.get(0),
                 )

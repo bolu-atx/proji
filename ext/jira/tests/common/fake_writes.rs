@@ -83,6 +83,8 @@ pub struct Wire {
     /// The allowed changes, as Jira sends them.
     pub transitions: Mutex<Option<Value>>,
     next_comment: Mutex<u32>,
+    /// The next read of the allowed changes: its status (0: the normal answer) and its delay.
+    pub next_transitions: Mutex<Option<(u16, Duration)>>,
     /// Delays for the next people searches, one for each request (zero when the list is empty).
     pub people_delays: Mutex<VecDeque<Duration>>,
 }
@@ -187,15 +189,17 @@ pub fn handler(
         let path = request.path.split('?').next().unwrap_or("").to_owned();
         let body: Value = serde_json::from_str(&request.body).unwrap_or(Value::Null);
         match (request.method.as_str(), path.as_str()) {
-            ("GET", p) if p.ends_with("/transitions") => Reply::ok(
-                &wire
-                    .transitions
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap_or_else(standard_transitions)
-                    .to_string(),
-            ),
+            ("GET", p) if p.ends_with("/transitions") => {
+                let next = wire.next_transitions.lock().unwrap().take();
+                let (status, delay) = next.unwrap_or_default();
+                let list = wire.transitions.lock().unwrap().clone();
+                let normal = Reply::ok(&list.unwrap_or_else(standard_transitions).to_string());
+                let reply = match status {
+                    0 => normal,
+                    status => Reply::json(status, "{}"),
+                };
+                reply.slow(delay)
+            }
             ("GET", "/rest/api/3/user/assignable/search") => {
                 let people = wire.people.lock().unwrap().clone();
                 let delay = wire

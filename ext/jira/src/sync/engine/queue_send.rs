@@ -80,6 +80,8 @@ impl Engine {
     /// write lock, and a claimed row can still say `Saved` or `Sending`. It is recovered only if that
     /// lock is free. If it is not, whoever holds it next recovers the row.
     fn end_queue(&self, panicked: bool) {
+        // First, so that nothing more is queued, whatever happens below.
+        self.queue().ended = true;
         let outbox = self.writes().outbox.clone();
         if let (true, Some(outbox)) = (panicked, &outbox)
             && let Ok(Some(_held)) = lock::try_lock(outbox.path())
@@ -87,7 +89,6 @@ impl Engine {
             let _ = outbox.recover(self.now_secs());
         }
         let mut queue = self.queue();
-        queue.ended = true;
         for pass in queue.passes.values() {
             pass.revoked.store(true, Ordering::SeqCst);
         }
@@ -154,7 +155,19 @@ impl Engine {
         true
     }
 
-    /// The wait after a connection problem.
+    /// This one change could not go on. It is tried again later, with longer waits each time. The
+    /// other changes go on.
+    fn later_for(&self, id: &str) -> Next {
+        let now = self.moment().steady;
+        let mut queue = self.queue();
+        let (count, due) = queue.tries.entry(id.to_owned()).or_default();
+        let seconds = LATER_WAITS[(*count).min(LATER_WAITS.len() - 1)];
+        *count += 1;
+        *due = now.saturating_add(i64::try_from(seconds * 1000).unwrap_or(i64::MAX));
+        Next::Again
+    }
+
+    /// The wait after the account could not be checked: every change waits.
     fn later(&self) -> Duration {
         let mut queue = self.queue();
         let index = queue.failures.min(LATER_WAITS.len() - 1);
@@ -236,19 +249,23 @@ impl Engine {
                 if !listed.iter().any(|one| one.change.local_id() == id) {
                     queue.passes.remove(&id);
                     queue.refused.remove(&id);
+                    queue.tries.remove(&id);
                 }
             }
             self.count_waiting(&queue);
         }
         // Each change is looked at, so that one that is too old never waits behind another.
+        // The oldest one that is due is sent.
         let mut first = None;
         let mut soonest = Duration::MAX;
+        let now = self.moment().steady;
         for queued in listed {
-            let (pass, refused) = {
+            let (pass, refused, due) = {
                 let (queue, id) = (self.queue(), queued.change.local_id());
                 (
                     queue.passes.get(id).cloned(),
                     queue.refused.get(id).cloned(),
+                    queue.tries.get(id).map_or(now, |(_, due)| *due),
                 )
             };
             // Only its save is missing: no check and no request.
@@ -266,10 +283,20 @@ impl Engine {
             if let InTime::Yes { left } = in_time(pass.queued, self.moment()) {
                 soonest = soonest.min(Duration::from_millis(left.unsigned_abs()));
             }
+            if due > now {
+                let wait = Duration::from_millis((due - now).unsigned_abs());
+                soonest = soonest.min(wait);
+                continue;
+            }
             first.get_or_insert((queued, pass));
         }
         let Some((queued, pass)) = first else {
-            return Next::Idle;
+            // Nothing is queued, or nothing is due.
+            return if soonest == Duration::MAX {
+                Next::Idle
+            } else {
+                Next::Wait(soonest)
+            };
         };
         if let Some(hold) = self.hold() {
             let left = hold.mono.saturating_sub((self.mono)());
@@ -329,12 +356,17 @@ impl Engine {
             let why = Message::of(say::queue_changed());
             return self.drop_queued(outbox, queued, why).await;
         }
+        self.queue().failures = 0;
         ready.mine = pass.mine.clone();
         let generation = pass.mine.generation();
         let asked = self.queue_ask(&ready.client, change.kind(), generation);
-        match asked.await {
+        // It only reads, so a stop may end it.
+        let Ok(asked) = self.cancel.guard(asked).await else {
+            return Next::Again;
+        };
+        match asked {
             Asked::Same => {}
-            Asked::Later => return Next::Wait(self.later()),
+            Asked::Later => return self.later_for(change.local_id()),
             Asked::No(words) => {
                 return self.drop_queued(outbox, queued, Message::of(words)).await;
             }
@@ -354,10 +386,13 @@ impl Engine {
             Ok(Some(claimed)) => claimed,
             // A person cancelled it just now.
             Ok(None) => return Next::Again,
-            // Jira is asked again before the next try, so the waits grow.
-            Err(_) => return Next::Wait(self.later()),
+            // Jira is asked again before the next try, so the waits grow. The save can also have
+            // worked and only its answer failed, so the row is recovered first.
+            Err(_) => {
+                self.queue().unsettled = true;
+                return self.later_for(change.local_id());
+            }
         };
-        self.queue().failures = 0;
         self.changes_updated();
         let sent = self
             .send_saved(&ready, queued.draft_edit, claimed, Some(pass))
@@ -370,9 +405,14 @@ impl Engine {
         {
             let mut queue = self.queue();
             queue.passes.remove(change.local_id());
+            queue.tries.remove(change.local_id());
             self.count_waiting(&queue);
         }
-        self.after_change(scope, issue_id, sent.kind, true).await;
+        // The next change does not wait for the read of the details.
+        let (engine, scope, issue) = (self.clone(), scope.clone(), issue_id.to_owned());
+        tokio::spawn(async move {
+            engine.after_change(&scope, &issue, sent.kind, true).await;
+        });
         Next::Again
     }
 }

@@ -100,6 +100,8 @@ export function createAssigneeMenu(ctx: MenuContext) {
       });
       return;
     }
+    // If this fails, Rust uses what is shown at the choice, and still compares that with Jira.
+    ctx.session()?.assigneeMenuOpened(target.id).catch(() => {});
     void search(target.id, "", 0);
   }
 

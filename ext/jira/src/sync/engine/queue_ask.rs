@@ -24,7 +24,11 @@ pub(super) enum Asked {
 fn passes(error: ApiError) -> bool {
     matches!(
         error,
-        ApiError::Network | ApiError::Timeout | ApiError::RateLimited { .. } | ApiError::Held
+        ApiError::Network
+            | ApiError::Timeout
+            | ApiError::RateLimited { .. }
+            | ApiError::Held
+            | ApiError::Status(429)
     )
 }
 
@@ -173,6 +177,7 @@ mod tests {
             ApiError::Network,
             ApiError::Timeout,
             ApiError::Held,
+            ApiError::Status(429),
             ApiError::RateLimited { wait },
         ] {
             assert!(passes(error), "{error:?}");

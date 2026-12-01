@@ -19,6 +19,9 @@ use crate::store::{
     Found, READ_FLAGS, StoreError, check_meta, check_regular, files_of, inspect, me,
 };
 
+/// The first version of the file with queued changes (`outbox/schema.rs`).
+const QUEUE_VERSION: i64 = 3;
+
 /// What the file holds that is not on Jira yet.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Unsent {
@@ -27,6 +30,10 @@ pub struct Unsent {
     /// Changes that wait for their turn (story 8.10). They do not count as `open`: only the session that
     /// queued them could send them.
     pub queued: u64,
+    /// Changes that were queued once and are not queued and not `NotSent` now: they left the queue to
+    /// be sent, whatever came of it. It is not unsent work, and it only grows (old rows are removed
+    /// when the app opens the file).
+    pub went_out: u64,
     /// Changes that are still open (saved, being sent, or unclear). Unclear ones count here too.
     pub open: u64,
     /// Changes with a part where proji does not know if Jira got it.
@@ -38,7 +45,12 @@ pub struct Unsent {
 impl Unsent {
     /// True if the file holds nothing that is unsent.
     pub fn is_empty(&self) -> bool {
-        *self == Self::default()
+        let went_out = self.went_out;
+        *self
+            == Self {
+                went_out,
+                ..Self::default()
+            }
     }
 }
 
@@ -73,7 +85,8 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
     for each in files_of(path) {
         check_regular(&each, owner)?;
     }
-    match inspect(path)? {
+    // This look never migrates the file. An older one has no such column, and no queued change.
+    let has_queue = match inspect(path)? {
         Found::New => return Ok(Some(Unsent::default())),
         Found::Ours { version } if version > LATEST => {
             return Err(StoreError::Newer {
@@ -81,8 +94,8 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
                 supported: LATEST,
             });
         }
-        Found::Ours { .. } => {}
-    }
+        Found::Ours { version } => version >= QUEUE_VERSION,
+    };
     let conn = Connection::open_with_flags(path, READ_FLAGS)?;
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
     conn.pragma_update(None, "query_only", true)?;
@@ -100,8 +113,10 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
         }
     }
     {
-        let mut statement =
-            tx.prepare("SELECT local_id, site, account, kind, parts FROM changes")?;
+        let owner = if has_queue { "queue_owner" } else { "NULL" };
+        let mut statement = tx.prepare(&format!(
+            "SELECT local_id, site, account, kind, parts, {owner} IS NOT NULL FROM changes"
+        ))?;
         let mut found = statement.query([])?;
         while let Some(row) = found.next()? {
             let local_id: String = row.get(0)?;
@@ -109,6 +124,7 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
             let account: String = row.get(2)?;
             let kind: String = row.get(3)?;
             let parts: String = row.get(4)?;
+            let was_queued: bool = row.get(5)?;
             match restore(&local_id, &site, &account, &kind, &parts) {
                 None => counts.unreadable += 1,
                 Some(change) => {
@@ -116,6 +132,11 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
                         counts.queued += 1;
                     } else if change.is_open() {
                         counts.open += 1;
+                    }
+                    let waits_or_cancelled =
+                        matches!(change.state(), PendingState::Queued | PendingState::NotSent);
+                    if was_queued && !waits_or_cancelled {
+                        counts.went_out += 1;
                     }
                     if change
                         .parts()

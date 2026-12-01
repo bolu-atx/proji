@@ -84,7 +84,7 @@ use crate::sync::lock;
 
 use super::read::disconnect_blocked;
 use super::remove::{Refused, Removed, exists, remove_regular};
-use super::unsent::lasting;
+use super::unsent::{lasting, went_out};
 use super::view::{DisconnectOutcome, DisconnectPlan, PlanLine};
 use super::{Ctx, problem_of};
 
@@ -257,14 +257,21 @@ struct Ready {
 /// It has two parts: one for all the warnings, and one for those that last after this app's queue was
 /// cancelled (`unsent::lasting`). Before the engine is stopped, the whole yes must fit. After it,
 /// the queued changes are gone because of this very yes, so only the second part must still fit.
-pub fn fingerprint(warnings: &[String]) -> String {
-    let part = |list: &[String]| format!("{:016x}", name::fnv1a(list.join("\n").as_bytes()));
+///
+/// Both parts also have how many queued changes have gone out (`unsent::went_out`). The warning says
+/// that what waits is not sent. If one is sent after the yes, here or by another copy, and whatever
+/// Jira answers, the number grows and the yes does not fit any more.
+pub fn fingerprint(warnings: &[String], went_out: u64) -> String {
+    let part = |list: &[String]| {
+        let text = format!("{went_out}\n{}", list.join("\n"));
+        format!("{:016x}", name::fnv1a(text.as_bytes()))
+    };
     format!("{}-{}", part(warnings), part(&lasting(warnings)))
 }
 
 /// Whether the yes `shown` still fits these warnings. See [`fingerprint`].
-fn still_fits(shown: &str, warnings: &[String], stopped: bool) -> bool {
-    let now = fingerprint(warnings);
+fn still_fits(shown: &str, warnings: &[String], went_out: u64, stopped: bool) -> bool {
+    let now = fingerprint(warnings, went_out);
     if !stopped {
         return shown == now;
     }
@@ -327,7 +334,7 @@ fn plan_of(ready: &Ready, warnings: Vec<String>) -> DisconnectPlan {
         .collect();
     DisconnectPlan {
         blocked: None,
-        fingerprint: fingerprint(&warnings),
+        fingerprint: fingerprint(&warnings, went_out(&ready.changes_path)),
         warnings,
         removes,
         stays: stays(&ready.data_dir, &ready.db),
@@ -364,7 +371,7 @@ fn gate(
             None,
         ))));
     }
-    if !still_fits(shown, &warnings, stopped) {
+    if !still_fits(shown, &warnings, went_out(&ready.changes_path), stopped) {
         let mut answer = refused(changed_problem(stopped));
         answer.plan = Some(plan_of(&ready, warnings));
         return Err(Box::new(answer));
@@ -484,7 +491,7 @@ pub fn run(ctx: &Ctx, shown: &str, unsent: UnsentCheck<'_>, hook: Hook<'_>) -> D
     // The yes was for the warnings that the panel showed. Nobody can write the changes file now, so
     // this look is the last one.
     let warnings = unsent(&ready.changes_path);
-    if !still_fits(shown, &warnings, true) {
+    if !still_fits(shown, &warnings, went_out(&ready.changes_path), true) {
         let mut answer = refused(changed_problem(true));
         answer.plan = Some(plan_of(&ready, warnings));
         return answer;

@@ -596,11 +596,7 @@ impl Session {
         this: Instance<Self>,
         local_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(String::new());
-        Self::with_engine(this, closed, move |e| async move {
-            e.check_change(local_id, true).await
-        })
-        .await
+        Self::check_change_now(this, local_id).await
     }
 
     /// What to ask before proji quits, if a change waits or is being sent. It never waits for a save.
@@ -615,16 +611,20 @@ impl Session {
         }
     }
 
+    /// The assignee menu opened: a choice must fit the assignee that is shown now. No request.
+    pub async fn assignee_menu_opened(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<(), String> {
+        Self::assignee_menu_opened_now(this, issue_id).await
+    }
+
     /// Cancels a queued change, if its turn has not come. `title` and `whatToDo` say what happened.
     pub async fn cancel_change(
         this: Instance<Self>,
         local_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(String::new());
-        Self::with_engine(this, closed, move |e| async move {
-            e.cancel_change(local_id).await
-        })
-        .await
+        Self::cancel_change_now(this, local_id).await
     }
 
     /// Closes an unclear change without a check, after the person accepted the warning.
@@ -633,11 +633,7 @@ impl Session {
         local_id: String,
         warning_accepted: bool,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(String::new());
-        Self::with_engine(this, closed, move |e| async move {
-            e.close_unclear_change(local_id, warning_accepted).await
-        })
-        .await
+        Self::close_unclear_change_now(this, local_id, warning_accepted).await
     }
 
     /// Dismisses the message of a change that did not work. True if it was dismissed.

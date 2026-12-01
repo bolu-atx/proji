@@ -46,7 +46,7 @@ test("with changes that wait it asks, and quits only on a yes", () => {
   quit.requested();
   expect(did).toEqual(["show"]);
   expect(quit.question()).toEqual(QUESTION);
-  expect(quit.layer()).toEqual({ id: "quit", allow: ["changes.escape"] });
+  expect(quit.layer()).toEqual({ id: "quit", allow: ["changes.escape"], exclusive: true });
   quit.quitNow();
   expect(did).toEqual(["show", "quit"]);
   expect(quit.question()).toBe(null);
@@ -68,18 +68,19 @@ test("the queue is stopped before each quit, and never when the person stays", (
   }
 });
 
-test("a window that cannot be shown does not stop the question", () => {
+test("a question that cannot be shown never keeps a person from quitting", () => {
+  const did: string[] = [];
   const quit = createQuit({
-    session: () => asks(QUESTION),
-    quit: () => {},
+    session: () => asks(QUESTION, did),
+    quit: () => void did.push("quit"),
     keep: () => {},
     show: () => {
       throw new Error("no window");
     },
   });
   quit.requested();
-  quit.requested();
-  expect(quit.question()).toEqual(QUESTION);
+  expect(did).toEqual(["stop", "quit"]);
+  expect(quit.question()).toBe(null);
 });
 
 test("asking again keeps the same question and shows the window again, and after staying it asks again", () => {

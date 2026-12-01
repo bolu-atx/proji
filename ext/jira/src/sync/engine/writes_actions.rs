@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{Need, Plan, answer, on_outbox};
+use super::writes::{Need, Plan, Scope, answer, on_outbox};
 use super::writes_state::{KeptList, LIST_FOR, SeenPerson};
 use crate::pending::{AssigneeChange, ChangeKind, CommentChange, StatusChange, Words};
 use crate::permission::Action;
@@ -105,14 +105,14 @@ impl Engine {
         let changes = match ready.client.allowed_transitions(&issue_id).await {
             Ok(changes) => changes,
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return none(sentence(say::read_failed()));
             }
         };
         let current = match ready.client.issue_current(&issue_id).await {
             Ok(current) => Some(current),
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 None
             }
         };
@@ -290,7 +290,7 @@ impl Engine {
         let people = match found {
             Ok(people) => people,
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return page(Vec::new(), false, false, Some(sentence(say::read_failed())));
             }
         };
@@ -333,6 +333,30 @@ impl Engine {
         page(rows, more, false, None)
     }
 
+    /// Who the person sees as the assignee. Open changes that cannot be read make it not known.
+    async fn seen_assignee(self: &Arc<Self>, scope: &Scope, issue_id: &str) -> Seen {
+        let (store, id) = (self.store.clone(), issue_id.to_owned());
+        let (site, account) = (scope.site.clone(), scope.account.clone());
+        on_outbox(&scope.outbox, move |outbox| {
+            seen::assignee(&store, &outbox.load(&site, &account)?, &id)
+        })
+        .await
+        .unwrap_or(Seen::NotKnown)
+    }
+
+    /// The assignee menu of an issue opened. [`Engine::assign`] then needs the same assignee as
+    /// now. No request. On a real site with no permission it does not open the outbox.
+    pub async fn assignee_menu_opened(self: &Arc<Self>, issue_id: String) {
+        self.writes().assignee_menu.remove(&issue_id);
+        if !self.changes_here() {
+            return;
+        }
+        if let Ok(scope) = self.scope().await {
+            let seen = self.seen_assignee(&scope, &issue_id).await;
+            self.writes().assignee_menu.insert(issue_id, seen);
+        }
+    }
+
     /// Assigns the issue to a person, to the checked account, or to nobody.
     pub async fn assign(self: &Arc<Self>, issue_id: String, target: Target) -> WriteAnswer {
         let begun = match self.queue_begin(&issue_id, Action::Assignee).await {
@@ -358,18 +382,17 @@ impl Engine {
                 }
             }
         };
-        // What the person sees. It is compared with Jira right before the change is sent. Open
-        // changes that cannot be read make it not known.
-        let (store, id) = (self.store.clone(), issue_id.clone());
-        let (site, account) = (begun.scope.site.clone(), begun.scope.account.clone());
-        let seen = on_outbox(&begun.scope.outbox, move |outbox| {
-            seen::assignee(&store, &outbox.load(&site, &account)?, &id)
-        })
-        .await;
+        // What the person sees. It is compared with Jira right before the change is sent. It must
+        // also be what the menu opened on: a sync can change it while the menu is open.
+        let seen = self.seen_assignee(&begun.scope, &issue_id).await;
+        let opened = self.writes().assignee_menu.remove(&issue_id);
+        if opened.is_some_and(|opened| opened != seen) {
+            return no(say::value_changed());
+        }
         let from = match seen {
-            Ok(Seen::Known(from)) => from,
-            Ok(Seen::Differs) => return no(say::two_assignees()),
-            Ok(Seen::NotKnown) | Err(_) => return no(say::old_unknown()),
+            Seen::Known(from) => from,
+            Seen::Differs => return no(say::two_assignees()),
+            Seen::NotKnown => return no(say::old_unknown()),
         };
         if from == to {
             return no(say::nothing_to_change());
@@ -514,7 +537,7 @@ impl Engine {
         let known = match ready.client.all_comments(&issue_id).await {
             Ok(list) => Some(list.into_iter().map(|c| c.id).collect::<Vec<_>>()),
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 if !accept_unchecked {
                     let mut unchecked = answer(
                         AnswerKind::NeedsConfirmation,

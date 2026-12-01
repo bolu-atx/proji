@@ -338,7 +338,7 @@ impl Engine {
         if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, false) {
             return stop(words_of(&error), false);
         }
-        if self.hold().is_some() || self.cancel.is_set() {
+        if self.hold().is_some() || self.stopping() {
             return stop(say::gate_closed(), false);
         }
         // 4. Fresh reads, never the cache. Nothing is sent unless every list is complete and the
@@ -350,7 +350,7 @@ impl Engine {
         if let Err(words) = moves::check_before_send(moved, &fresh.open_sprints, &fresh.lists) {
             return stop(words, false);
         }
-        if self.hold().is_some() || self.cancel.is_set() {
+        if self.hold().is_some() || self.stopping() {
             return stop(say::gate_closed(), false);
         }
         if outbox.at(WriteStep::Checked).is_err() {
@@ -439,7 +439,7 @@ impl Engine {
             // 6. The gate of the groups, then the hold and the stop signal.
             let stop_words = match gate_groups(&group_inputs(&change)).get(index) {
                 Some(GroupGate::Send) => {
-                    (self.cancel.is_set() || self.hold().is_some()).then(say::gate_closed)
+                    (self.stopping() || self.hold().is_some()).then(say::gate_closed)
                 }
                 Some(GroupGate::Hold) => Some(crate::pending::words::group_held()),
                 // `Wait` and `Sent` cannot happen for a group that is `Saved`: never send.
@@ -484,8 +484,7 @@ impl Engine {
                     break;
                 }
             };
-            if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err()
-            {
+            if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
                 let words = say::gate_closed();
                 notes[range.start..].fill(Some(words));
                 stopped_from = Some(range.start);
@@ -500,7 +499,7 @@ impl Engine {
             sent += 1;
             self.write_result_effects(&reply.result, ready.mine.generation());
             if reply.unauthorized {
-                self.read_failed_effects(ApiError::Unauthorized);
+                self.read_failed_at(ApiError::Unauthorized, ready.mine.generation());
             }
             let reply = match ready.sender {
                 Sender::Test(_) => reply,

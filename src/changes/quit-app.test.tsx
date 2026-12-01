@@ -107,3 +107,21 @@ test("over the palette, the help and the find window, Escape answers only the qu
     expect(app.quit()).toBe(false);
   }
 });
+
+test("the keys of the find window work without the question, and do nothing under it", async () => {
+  const { app, stand } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
+  const searches = () => stand.find.calls.starts.length;
+  await app.keyboard.press("mod+f");
+  await app.waitFor("id:find");
+  await app.type("label:Find an issue", "sync");
+  await app.keyboard.press("mod+enter");
+  await app.waitUntil(() => searches() === 1); // the key works here
+  await app.quitRequest();
+  await app.waitFor("id:quit-question");
+  await app.keyboard.press("mod+enter");
+  await app.keyboard.press("mod+o");
+  await app.wait(300);
+  expect(searches()).toBe(1);
+  expect(app.openedUrls()).toEqual([]);
+  expect(app.shows("id:quit-question")).toBe(true);
+});

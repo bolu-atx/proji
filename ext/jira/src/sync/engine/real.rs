@@ -259,7 +259,7 @@ impl Engine {
             signed_in: signed_in.as_deref().ok(),
             jira_project: jira_project.as_ref().ok(),
             held: self.hold().is_some() || self.pause_why().is_some(),
-            unchanged: !self.cancel.is_set()
+            unchanged: !self.stopping()
                 && !mine.is_set()
                 && self.generation() == mine.generation()
                 && settings.as_ref() == Some(&real.settings)

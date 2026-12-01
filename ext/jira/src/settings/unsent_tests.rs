@@ -73,7 +73,7 @@ fn all(warnings: &[String]) -> String {
 }
 
 fn yes_for(d: &Dirs) -> String {
-    fingerprint(&unsent_work(&changes_path(d)))
+    fingerprint(&unsent_work(&changes_path(d)), 0)
 }
 
 // ---- what is counted ----------------------------------------------------------------------------
@@ -377,8 +377,11 @@ fn a_check_that_warns_never_blocks_the_plan() {
     let outcome = run(&ctx(&d, &[]), &shown.fingerprint, &warn, &ok_hook);
     assert!(outcome.done, "{outcome:?}");
     // With no warning at all, the yes is still a fixed text that belongs to "nothing to warn about".
-    assert_eq!(fingerprint(&[]), fingerprint(&nothing(Path::new("x"))));
-    assert_ne!(fingerprint(&[]), shown.fingerprint);
+    assert_eq!(
+        fingerprint(&[], 0),
+        fingerprint(&nothing(Path::new("x")), 0)
+    );
+    assert_ne!(fingerprint(&[], 0), shown.fingerprint);
 }
 
 // ---- the locks ----------------------------------------------------------------------------------
@@ -420,7 +423,7 @@ fn our_own_sync_is_not_another_copy_but_a_copy_that_is_not_ours_is() {
     let d = dirs();
     connect(&d, "");
     let held = lock::try_lock(&d.data.join(db())).unwrap().unwrap();
-    let yes = fingerprint(&[]);
+    let yes = fingerprint(&[], 0);
     // `own_sync`: this app's engine holds the lock, and the caller is about to stop it.
     assert!(refusal(&ctx(&d, &[]), &yes, true, real()).is_none());
     assert!(plan(&ctx(&d, &[]), true, real()).blocked.is_none());
@@ -586,4 +589,31 @@ fn before_the_stop_the_whole_yes_must_fit() {
     for bad in ["", "-", "x", "x-y"] {
         assert!(!run(&ctx(&d, &[]), bad, real(), &ok_hook).done, "{bad}");
     }
+}
+
+#[test]
+fn a_waiting_change_that_was_sent_after_the_yes_needs_a_new_yes() {
+    let d = dirs();
+    connect(&d, "");
+    make_outbox(&d, |outbox| enqueue(outbox, "q1", "10001"));
+    let yes = yes_for(&d);
+    assert!(refusal(&ctx(&d, &[]), &yes, false, real()).is_none());
+    let before = names(&d.config);
+    // Another copy of proji sends it now, and Jira makes the change. The panel said "not sent".
+    make_outbox(&d, |outbox| {
+        let queued = outbox.queued("session", &db(), "acc-1").unwrap().remove(0);
+        let claimed = outbox.claim(&queued, 150).unwrap().unwrap();
+        let sending = mark_sending(&claimed, 0..1).unwrap();
+        let step = outbox::WriteStep::Sending;
+        outbox.save(step, &sending, None, 150, None).unwrap();
+        let done = mark_done(&sending, 0..1, 160).unwrap();
+        let step = outbox::WriteStep::Result;
+        outbox.save(step, &done, None, 160, None).unwrap();
+    });
+    let refused = run(&ctx(&d, &[]), &yes, real(), &ok_hook);
+    assert!(
+        !refused.done,
+        "it was sent, and the yes said that it is not"
+    );
+    assert_eq!(names(&d.config), before, "nothing was removed");
 }

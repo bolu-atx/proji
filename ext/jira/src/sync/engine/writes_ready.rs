@@ -37,7 +37,7 @@ impl Engine {
     ) -> Result<Ready, Box<WriteAnswer>> {
         let no = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, false);
         let not_here = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, true);
-        if self.cancel.is_set() {
+        if self.stopping() {
             return Err(Box::new(no(say::gate_closed())));
         }
         let test = name::is_test_name(&self.db_name);

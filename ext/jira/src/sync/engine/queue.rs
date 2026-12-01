@@ -84,8 +84,11 @@ pub(super) struct QueueState {
     /// True after the last clean-up: there is no thread any more.
     pub(super) ended: bool,
     pub(super) worker: Option<JoinHandle<()>>,
-    /// How many times in a row the connection did not work.
+    /// How many times in a row the account could not be checked. That is a problem of every change.
     pub(super) failures: usize,
+    /// The changes that could not go on for a reason of their own: how many times, and when the next
+    /// try is due (steady milliseconds). They hold up no other change.
+    pub(super) tries: HashMap<String, (usize, i64)>,
     /// A save after the claim may have failed: a row can still say `Saved` or `Sending`, and no
     /// answer tells the person. The thread recovers it before it does anything else.
     pub(super) unsettled: bool,
@@ -102,7 +105,7 @@ pub(super) struct Signals {
     sending: AtomicUsize,
     /// How many times a pause began.
     pub(super) pauses: AtomicU64,
-    /// True once the person chose to quit: no new request of the queue.
+    /// True once the person chose to quit. See `Engine::stopping`.
     pub(super) quitting: AtomicBool,
 }
 
@@ -285,7 +288,7 @@ impl Engine {
         if queue.ended && !self.cancel.is_set() {
             return Ok(Err(say::queue_broken()));
         }
-        if self.cancel.is_set() || self.signals.quitting.load(Ordering::SeqCst) {
+        if self.stopping() {
             return Ok(Err(say::gate_closed()));
         }
         if pass.pauses != self.signals.pauses.load(Ordering::SeqCst) {
@@ -346,11 +349,18 @@ impl Engine {
         self.poke_queue();
     }
 
-    /// The person chose to quit. From now on the queue starts no request, also while the draft is
-    /// still being saved. It never waits.
+    /// The person chose to quit. From now on no change of any kind is sent, queued or not, and no
+    /// gated read starts, also while the draft is still being saved. A request that is already out
+    /// is not interrupted. It never waits.
     pub fn stop_queue(&self) {
         self.signals.quitting.store(true, Ordering::SeqCst);
         self.poke_queue();
+    }
+
+    /// True once the session stops or the person chose to quit. The last gate before EVERY change
+    /// asks this, not only the stop signal: that one is set only after the draft was saved.
+    pub(super) fn stopping(&self) -> bool {
+        self.cancel.is_set() || self.signals.quitting.load(Ordering::SeqCst)
     }
 
     /// What the person is asked before proji quits, or `None` if nothing would be lost: a change of
@@ -364,17 +374,20 @@ impl Engine {
     /// Takes the write lock for something that a PERSON asked for and that is not queued: a comment, a
     /// move or a check. While this session has queued changes, it waits for its turn: the person made
     /// both. It cannot tell who holds the lock, so it can also wait for another copy of proji then.
-    /// `Ok(None)`: this session has no queued change, or the wait was too long.
+    /// `Ok(None)`: this session has no queued change, the wait was too long, or proji is ending.
     pub(super) async fn lock_after_queue(
         self: &Arc<Self>,
         outbox: &Arc<Outbox>,
     ) -> Result<Option<SyncLock>, StoreError> {
         let mut tries = QUEUE_TRIES;
         loop {
+            if self.stopping() {
+                return Ok(None);
+            }
             let taken = take_lock(outbox).await?;
             // Only for the queue. A move or a comment that is being sent still refuses the next one.
             let waiting = self.signals.waiting.load(Ordering::SeqCst);
-            let at_work = waiting > 0 && !self.cancel.is_set();
+            let at_work = waiting > 0;
             if taken.is_some() || !at_work || tries == 0 {
                 return Ok(taken);
             }

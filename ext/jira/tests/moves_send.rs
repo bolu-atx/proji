@@ -614,3 +614,32 @@ fn a_second_press_of_a_new_order_that_is_in_place_already_sends_nothing() {
     );
     assert_eq!(wire.count(), 1);
 }
+
+// ---- quitting (story 8.10) --------------------------------------------------------------------
+
+#[test]
+fn a_move_at_its_last_gate_is_not_sent_after_quit() {
+    let quits: Arc<std::sync::OnceLock<std::sync::Weak<jira::sync::engine::Engine>>> =
+        Arc::default();
+    let engine_of = quits.clone();
+    let hooked = Options {
+        write_hook: Some(Arc::new(move |step| {
+            if step == WriteStep::Sending
+                && let Some(engine) = engine_of.get().and_then(|engine| engine.upgrade())
+            {
+                engine.stop_queue();
+            }
+            Ok(())
+        })),
+        ..options()
+    };
+    let (w, opened, wire) = move_world(hooked, 4, 2);
+    let engine = &opened.engine;
+    assert!(quits.set(Arc::downgrade(engine)).is_ok());
+    let answer =
+        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    assert_eq!(answer.requests_sent, 0, "{answer:?}");
+    assert!(wire.moves().is_empty());
+    assert_eq!(states(&w, engine), [PendingState::NotSent]);
+    assert_eq!(list_of(&w, "backlog"), ["10", "11"], "it did not move");
+}

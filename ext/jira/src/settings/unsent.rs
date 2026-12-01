@@ -15,20 +15,33 @@ use crate::store::outbox::peek::{Peek, Unsent, peek};
 ///
 /// [`UnsentCheck`]: super::disconnect::UnsentCheck
 pub fn unsent_work(changes: &Path) -> Vec<String> {
-    let (Some(parent), Some(name)) = (changes.parent(), changes.file_name()) else {
-        return cannot_tell(changes);
-    };
-    // The folder is resolved once, as the store does, so that a link in the path to the folder is
-    // not mistaken for a link in place of the file.
-    let real = match std::fs::canonicalize(parent) {
-        Ok(dir) => dir.join(name),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(_) => return cannot_tell(changes),
-    };
-    match peek(&real) {
+    match look(changes) {
         Peek::Missing => Vec::new(),
         Peek::CannotTell => cannot_tell(changes),
         Peek::Counts(counts) => sentences(counts, changes),
+    }
+}
+
+/// How many queued changes have left the queue to be sent (`Unsent::went_out`). A yes to Disconnect
+/// says that what waits is not sent, so this must not change after it. 0 if nobody can tell:
+/// the warnings say so then.
+pub fn went_out(changes: &Path) -> u64 {
+    match look(changes) {
+        Peek::Counts(counts) => counts.went_out,
+        Peek::Missing | Peek::CannotTell => 0,
+    }
+}
+
+fn look(changes: &Path) -> Peek {
+    let (Some(parent), Some(name)) = (changes.parent(), changes.file_name()) else {
+        return Peek::CannotTell;
+    };
+    // The folder is resolved once, as the store does, so that a link in the path to the folder is
+    // not mistaken for a link in place of the file.
+    match std::fs::canonicalize(parent) {
+        Ok(dir) => peek(&dir.join(name)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Peek::Missing,
+        Err(_) => Peek::CannotTell,
     }
 }
 

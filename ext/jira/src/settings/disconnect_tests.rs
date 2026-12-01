@@ -27,7 +27,7 @@ fn nothing(_: &Path) -> Vec<String> {
 
 /// The person's yes when there is nothing to warn about.
 fn yes() -> String {
-    fingerprint(&[])
+    fingerprint(&[], 0)
 }
 
 fn ok_hook(_: &str) -> io::Result<()> {

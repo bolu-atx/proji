@@ -202,13 +202,15 @@ impl Engine {
         }
     }
 
-    /// `client` with a gate that is asked before every send and every retry: closed during a
-    /// hold, and for an automatic refresh also during a pause. The kept client has no gate, so
+    /// `client` with a gate that is asked before every send and every retry: closed once proji is
+    /// ending and during a hold, and for an automatic refresh also during a pause. The kept client has no gate, so
     /// the engine does not hold itself.
     pub(super) fn gated(self: &Arc<Self>, client: &Client, mode: Mode) -> Client {
         let engine = self.clone();
         client.clone().with_gate(Arc::new(move || {
-            engine.hold().is_none() && !(mode == Mode::Auto && engine.pause_why().is_some())
+            !engine.stopping()
+                && engine.hold().is_none()
+                && !(mode == Mode::Auto && engine.pause_why().is_some())
         }))
     }
 
@@ -608,6 +610,11 @@ impl Engine {
             ApiError::BadReply | ApiError::ClientBuild => said(
                 RefreshOutcome::Failed,
                 view::bad_reply_text(saved_at, &shown),
+            ),
+            // A 429 whose wait was short: its retries are used up. It is still a rate limit.
+            ApiError::Status(status @ 429) => said(
+                RefreshOutcome::Waiting,
+                view::status_text(status, saved_at, &shown),
             ),
             ApiError::Status(status) => said(
                 RefreshOutcome::Failed,

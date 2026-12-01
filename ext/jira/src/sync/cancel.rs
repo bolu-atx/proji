@@ -67,6 +67,9 @@ impl Cancel {
                 return Poll::Ready(Ok(value));
             }
             if self.is_set() || wait.as_mut().poll(cx).is_ready() {
+                // If the poll took the one wake, tokio does not pass it on. The flag stays set, so
+                // one wake too many does no harm.
+                self.notify.notify_one();
                 return Poll::Ready(Err(Stopped));
             }
             Poll::Pending

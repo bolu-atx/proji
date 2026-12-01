@@ -105,7 +105,9 @@ impl Engine {
         };
         // A board that cannot be named is not refreshed (there is no board to ask about).
         let board: Option<u32> = moved.board.parse().ok();
-        let lists = self.read_to_check_move(&ready.client, &row.change).await;
+        let lists = self
+            .read_to_check_move(&ready.client, &row.change, ready.mine.generation())
+            .await;
         let mut verdicts = check_unclear(&row.change, &lists, started);
         // On a real site the old place proves nothing: Jira may have moved the issue, and someone may
         // have moved it back. "Not made" would ask the person to undo that. They can close the change.

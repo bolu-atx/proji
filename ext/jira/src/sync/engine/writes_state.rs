@@ -48,6 +48,8 @@ pub struct State {
     pub people_serial: u64,
     /// The people that searches showed, by issue and account ID.
     pub people: HashMap<(String, String), SeenPerson>,
+    /// Who each open assignee menu showed as the assignee when it opened, by issue.
+    pub assignee_menu: HashMap<String, crate::store::seen::Seen>,
     /// The number of the last "changes updated" event.
     pub revision: u32,
     /// The local IDs of the `Done` changes that still wait for a newer read (`overlay::needed_for_display`), as the
@@ -73,6 +75,7 @@ impl Default for State {
             list_serial: 0,
             people_serial: 0,
             people: HashMap::new(),
+            assignee_menu: HashMap::new(),
             revision: 0,
             shown: BTreeSet::new(),
             counter: 0,

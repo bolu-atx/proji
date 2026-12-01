@@ -78,6 +78,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       moveIssues: (request) => session.moveIssues(request),
       columnMoves: (issueId, statusIds) => session.columnMoves(issueId, statusIds),
       searchPeople: (issueId, query, startAt) => session.searchPeople(issueId, query, startAt),
+      assigneeMenuOpened: (issueId) => session.assigneeMenuOpened(issueId),
       assignIssue: (issueId, accountId) => session.assignIssue(issueId, accountId),
       assignToMe: (issueId) => session.assignToMe(issueId),
       unassignIssue: (issueId) => session.unassignIssue(issueId),

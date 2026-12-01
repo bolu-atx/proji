@@ -21,6 +21,8 @@ export interface ChangesSession {
   /** The status changes that lead one issue into a board column. Send the chosen one with `changeStatus` and the same list number. */
   columnMoves(issueId: string, statusIds: string[]): Promise<AllowedChanges>;
   searchPeople(issueId: string, query: string, startAt: number): Promise<PeoplePage>;
+  /** The assignee menu opened: a choice must fit the assignee that is shown now. No network. */
+  assigneeMenuOpened(issueId: string): Promise<void>;
   assignIssue(issueId: string, accountId: string): Promise<WriteAnswer>;
   assignToMe(issueId: string): Promise<WriteAnswer>;
   unassignIssue(issueId: string): Promise<WriteAnswer>;

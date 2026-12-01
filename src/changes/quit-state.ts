@@ -43,18 +43,19 @@ export function createQuit(options: QuitOptions) {
     }
     options.quit();
   };
-  /** A window that cannot be shown must not stop the question. */
+  /** Shows the window with the question. If that fails, nobody can answer it, so this quits. */
   const show = () => {
     try {
       options.show();
     } catch {
-      // The question is still open.
+      question.set(null);
+      leave();
     }
   };
   return {
     question: question as () => QuitQuestion | null,
     /** While the question is open, no action key works below it. Esc keeps proji open. */
-    layer: computed<Layer | null>(() => (question() === null ? null : { id: "quit", allow: ["changes.escape"] })),
+    layer: computed<Layer | null>(() => (question() === null ? null : { id: "quit", allow: ["changes.escape"], exclusive: true })),
     /** The person asked to quit. Asking again keeps the question that is open. */
     requested() {
       if (untracked(question) !== null) return show();

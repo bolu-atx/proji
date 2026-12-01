@@ -282,6 +282,8 @@ impl Engine {
     }
 
     /// What a failed read does to the shared state: a 401 pauses, a 429 sets the hold.
+    /// Tests only: app code must say which settings its request began with ([`Engine::read_failed_at`]).
+    #[cfg(test)]
     pub(super) fn read_failed_effects(&self, error: ApiError) {
         self.read_failed_at(error, self.generation());
     }
@@ -445,7 +447,7 @@ impl Engine {
                 Err(_) => return not_sent(say::read_failed()),
             }
         }
-        if self.hold().is_some() || self.cancel.is_set() {
+        if self.hold().is_some() || self.stopping() {
             return not_sent(say::gate_closed());
         }
         if outbox.at(WriteStep::Checked).is_err() {
@@ -505,16 +507,19 @@ impl Engine {
         let writer = match &ready.sender {
             Sender::Test(writer) => writer.clone(),
             Sender::Real(real) => {
+                // These only read, so a stop may end them. The request itself is never in a guard.
                 let permit = self
-                    .real_permit(
+                    .cancel
+                    .guard(self.real_permit(
                         &ready.client,
                         &scope.account,
                         std::slice::from_ref(&issue_id),
                         real,
                         None,
                         &ready.mine,
-                    )
-                    .await;
+                    ))
+                    .await
+                    .unwrap_or_else(|_| Err(say::gate_closed()));
                 let writer = permit.and_then(|permit| {
                     WriteClient::with_permit(&ready.client, permit)
                         .ok_or_else(say::live_unavailable)
@@ -543,7 +548,7 @@ impl Engine {
                 .settle_not_sent(outbox, &sending, &issue_id, words)
                 .await;
         }
-        if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
+        if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
             let words = say::gate_closed();
             return self
                 .settle_not_sent(outbox, &sending, &issue_id, words)

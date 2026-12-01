@@ -119,6 +119,7 @@ CHANGE_MEMBERS = (
     "moveIssues",
     "columnMoves",
     "searchPeople",
+    "assigneeMenuOpened",
     "assignIssue",
     "assignToMe",
     "unassignIssue",

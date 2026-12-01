@@ -147,7 +147,7 @@ impl Engine {
                 let list = match found {
                     Ok(list) => Some(list),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };
@@ -190,7 +190,7 @@ impl Engine {
                 let read = match ready.client.issue_labels(&issue_id).await {
                     Ok(labels) => Some(presence(labels.contains(&change.label))),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };
@@ -221,7 +221,7 @@ impl Engine {
                         _ => current.assignee.unwrap_or_default(),
                     }),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };

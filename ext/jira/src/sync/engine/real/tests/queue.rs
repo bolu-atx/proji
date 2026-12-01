@@ -135,3 +135,33 @@ fn another_account_or_project_at_the_last_question_stops_the_request() {
         assert_eq!(writes.load(Ordering::SeqCst), 0);
     }
 }
+
+#[test]
+fn a_cancellation_during_the_last_questions_stops_the_request_by_itself() {
+    let (world, writes) = queue_world();
+    // No file changes here, so the saved files still fit. Only the cancellation can stop it.
+    let engine = Arc::downgrade(&world.engine);
+    world.answers.lock().unwrap().during_signed_in = Some(Arc::new(move || {
+        if let Some(engine) = engine.upgrade() {
+            engine.permission_saved();
+        }
+    }));
+    assert_eq!(world.label("101").0, AnswerKind::Queued);
+    let changed = (NotSent, say::queue_changed().title.to_owned());
+    assert_eq!(ended(&world), changed);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_quit_during_the_last_questions_stops_the_request() {
+    let (world, writes) = queue_world();
+    let engine = Arc::downgrade(&world.engine);
+    world.answers.lock().unwrap().during_signed_in = Some(Arc::new(move || {
+        if let Some(engine) = engine.upgrade() {
+            engine.stop_queue();
+        }
+    }));
+    assert_eq!(world.label("101").0, AnswerKind::Queued);
+    assert_eq!(ended(&world).0, NotSent);
+    assert_eq!(writes.load(Ordering::SeqCst), 0);
+}

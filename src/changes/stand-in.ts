@@ -15,6 +15,7 @@ export type ChangesCall =
   | { name: "moveIssues"; issues: string[]; toPlace: string }
   | { name: "columnMoves"; issueId: string; statusIds: string[] }
   | { name: "searchPeople"; issueId: string; query: string; startAt: number }
+  | { name: "assigneeMenuOpened"; issueId: string }
   | { name: "assignIssue"; issueId: string; accountId: string }
   | { name: "assignToMe"; issueId: string }
   | { name: "unassignIssue"; issueId: string }
@@ -185,6 +186,10 @@ export function createChangesStandIn(script: ChangesScript = {}) {
       calls.push({ name: "searchPeople", issueId, query, startAt });
       if (script.people !== undefined) return Promise.resolve(script.people(issueId, query, startAt));
       return Promise.resolve({ issueId, query, startAt, people: [person("a1", "Ada Lovelace"), person("a2", "Bo Chen")], hasMore: false, nextStart: startAt + 2, stale: false, text: null });
+    },
+    assigneeMenuOpened(issueId) {
+      calls.push({ name: "assigneeMenuOpened", issueId });
+      return Promise.resolve();
     },
     assignIssue(issueId, accountId) {
       calls.push({ name: "assignIssue", issueId, accountId });

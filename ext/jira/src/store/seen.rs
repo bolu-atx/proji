@@ -5,10 +5,10 @@
 //!   and the saved row has the old one until the next sync. The caller reads the open changes and
 //!   gives them here: a failed read must never count as "no open changes".
 //! - **Then the saved row,** which the lists, boards and timeline show.
-//! - **The details pane has its own copy,** and a refresh of it does not change the row. If that copy
-//!   is newer and names someone else, two screens can show two people, and nothing says which one
-//!   the person looked at. Then nothing is queued ([`Seen::Differs`]), until the next sync of the
-//!   issue. An older copy does not count: the pane reads it again.
+//! - **The details pane has its own copy,** newer or older than the row. An old one stays on screen
+//!   when its refresh fails. If it names someone else, two screens can show two people, and nothing
+//!   says which one the person looked at. Then nothing is queued ([`Seen::Differs`]), until a sync
+//!   and a refresh of the details agree. `Cmd+R` asks for both.
 
 use rusqlite::OptionalExtension;
 use serde_json::Value;
@@ -47,37 +47,35 @@ pub fn assignee(store: &Store, open: &Loaded, issue_id: &str) -> Result<Seen, St
     if let Some(over) = table.assignee.get(issue_id) {
         return Ok(Seen::Known(over.account.clone()));
     }
-    type Row = (Option<String>, Option<String>, i64, String);
-    let (row, details): (Option<Row>, Option<(String, String)>) = store.read(|tx| {
+    type Row = (Option<String>, Option<String>, i64);
+    let (row, details): (Option<Row>, Option<String>) = store.read(|tx| {
         let row = tx
             .query_row(
-                "SELECT assignee_account_id, assignee_name, unknown_fields, fetched_at FROM issues
+                "SELECT assignee_account_id, assignee_name, unknown_fields FROM issues
                  WHERE id = ?1
                  UNION ALL
-                 SELECT assignee_account_id, assignee_name, unknown_fields, fetched_at
+                 SELECT assignee_account_id, assignee_name, unknown_fields
                  FROM board_issues WHERE id = ?1
                  LIMIT 1",
                 [issue_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         let details = tx
             .query_row(
-                "SELECT fetched_at, props FROM details WHERE issue_id = ?1",
+                "SELECT props FROM details WHERE issue_id = ?1",
                 [issue_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| row.get(0),
             )
             .optional()?;
         Ok((row, details))
     })?;
-    let (account, fetched_at) = match row {
-        Some((_, _, unknown, _)) if unknown & ASSIGNEE_UNKNOWN != 0 => return Ok(Seen::NotKnown),
-        Some((None, Some(_), _, _)) | None => return Ok(Seen::NotKnown),
-        Some((account, _, _, fetched_at)) => (account, fetched_at),
+    let account = match row {
+        Some((_, _, unknown)) if unknown & ASSIGNEE_UNKNOWN != 0 => return Ok(Seen::NotKnown),
+        Some((None, Some(_), _)) | None => return Ok(Seen::NotKnown),
+        Some((account, _, _)) => account,
     };
-    // Both stamps have the same form (`clock::stamp`), so their order as text is their order in time.
-    if let Some((read_at, props)) = details
-        && read_at >= fetched_at
+    if let Some(props) = details
         && in_details(&props).is_some_and(|shown| shown != account)
     {
         return Ok(Seen::Differs);
@@ -147,7 +145,40 @@ mod tests {
     }
 
     #[test]
-    fn newer_details_with_another_person_are_never_guessed_away() {
+    fn a_newer_board_row_wins_over_an_old_done_change_of_a_board_only_issue() {
+        use crate::pending::{AssigneeChange, ChangeKind, Owner, PendingChange};
+        use crate::pending::{mark_done, mark_sending};
+        use crate::store::outbox::{Outbox, WriteStep};
+        let (dir, store) = store();
+        save(&store, Some("acc-cy"), Some("Cy"), 0);
+        let outbox = Outbox::open(dir.path(), "jira-x.sqlite", None).unwrap();
+        let owner = Owner {
+            local_id: "c1",
+            site: "jira-x.sqlite",
+            account: "acc-1",
+        };
+        let kind = ChangeKind::Assignee(AssigneeChange {
+            issue_id: "10".to_owned(),
+            from: None,
+            to: Some("acc-bo".to_owned()),
+        });
+        let change = PendingChange::new(owner, kind).unwrap();
+        outbox
+            .insert(&change, &Default::default(), None, 1)
+            .unwrap();
+        let sending = mark_sending(&change, 0..1).unwrap();
+        let step = WriteStep::Sending;
+        outbox.save(step, &sending, None, 1, None).unwrap();
+        // Long before the board was read.
+        let done = mark_done(&sending, 0..1, 1_000).unwrap();
+        let step = WriteStep::Result;
+        outbox.save(step, &done, None, 1_000, None).unwrap();
+        let open = outbox.load("jira-x.sqlite", "acc-1").unwrap();
+        assert_eq!(assignee(&store, &open, "10").unwrap(), known("acc-cy"));
+    }
+
+    #[test]
+    fn details_with_another_person_are_never_guessed_away_also_old_ones() {
         let with = |read_at: &str, props: &str| {
             let (_dir, store) = store();
             save(&store, Some("acc-ana"), Some("Ana"), 0);
@@ -167,10 +198,10 @@ mod tests {
         let newer = "2027-01-01T10:05:00Z";
         assert_eq!(with(newer, bo), Seen::Differs);
         assert_eq!(with(newer, r#"{"assignee":null}"#), Seen::Differs);
-        // From the same second, nothing says which one is newer.
         assert_eq!(with(ROW_AT, bo), Seen::Differs);
-        // Older details are read again by the pane, and the same person is no problem.
-        assert_eq!(with("2027-01-01T09:00:00Z", bo), known("acc-ana"));
+        // Old details stay on screen when their refresh fails.
+        assert_eq!(with("2027-01-01T09:00:00Z", bo), Seen::Differs);
+        // The same person is no problem.
         let ana = r#"{"assignee":{"accountId":"acc-ana"}}"#;
         assert_eq!(with(newer, ana), known("acc-ana"));
         // Details that do not say who it is show nobody else.
