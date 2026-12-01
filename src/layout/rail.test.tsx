@@ -140,6 +140,8 @@ test("the shortcut that a rail item shows is the key that runs it", async () => 
   // Nothing here knows the keys: the test reads the shortcut from the item's tooltip and presses it.
   const app = await ready();
   await app.keyboard.press("tab"); // the sidebar button in the title bar
+  await app.keyboard.press("tab"); // the light and dark button
+  await app.waitFor("id:color-scheme-toggle:tooltip");
   for (const [id] of VIEWS) {
     const before = shortcutTexts(app);
     await app.keyboard.press("tab"); // the next rail item

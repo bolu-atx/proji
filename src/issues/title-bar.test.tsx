@@ -84,3 +84,49 @@ test("a long project name and a long account name stay apart in the smallest win
   expect(project.x + project.width).toBeLessThanOrEqual(account.x);
   expect(account.x + account.width).toBeLessThanOrEqual(bar.x + bar.width);
 });
+
+const background = (app: App) => app.viewStyle("id:root")?.backgroundColor ?? null;
+
+test("the light and dark button is beside the person, switches at once, and its choice is saved", async () => {
+  const { app } = await openList({ stand: createStandIn(), storage: { "issues.view": "all" } });
+  await app.waitFor("id:title-account");
+  const button = app.layout("id:color-scheme-toggle")!;
+  expect(button.x + button.width).toBeLessThanOrEqual(app.layout("id:title-account")!.x);
+  expect(app.layout("id:title-account")!.x - (button.x + button.width)).toBeLessThanOrEqual(8);
+  expect(app.accessibility("id:color-scheme-toggle")?.name).toBe("Switch between light and dark");
+  const light = background(app);
+  await app.press("id:color-scheme-toggle");
+  await app.waitUntil(() => background(app) !== light);
+  expect(app.storage()["colorScheme"]).toBe("dark");
+  await app.press("id:color-scheme-toggle");
+  await app.waitUntil(() => background(app) === light);
+  expect(app.storage()["colorScheme"]).toBe("light");
+});
+
+test("a saved choice wins over the Mac, and the palette's action follows the Mac again", async () => {
+  const plain = await openList({ stand: createStandIn(), storage: { "issues.view": "all" } });
+  const light = background(plain.app);
+  const { app } = await openList({ stand: createStandIn(), storage: { "issues.view": "all", colorScheme: "dark" } });
+  await app.waitUntil(() => background(app) !== light);
+  const dark = background(app);
+  await app.setColorScheme("dark");
+  await app.setColorScheme("light");
+  await app.wait(100);
+  expect(background(app)).toBe(dark); // the Mac is light now
+  await app.keyboard.press("mod+k");
+  await app.waitFor("label:Search actions");
+  await app.type("label:Search actions", "setting of this Mac");
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => background(app) === light);
+  expect(app.storage()["colorScheme"]).toBe("system");
+  await app.setColorScheme("dark");
+  await app.waitUntil(() => background(app) === dark);
+});
+
+test("a saved value that is not known follows the Mac", async () => {
+  const plain = await openList({ stand: createStandIn(), storage: { "issues.view": "all" } });
+  const { app } = await openList({ stand: createStandIn(), storage: { "issues.view": "all", colorScheme: "purple" } });
+  await app.waitFor("id:title-account");
+  await app.wait(100);
+  expect(background(app)).toBe(background(plain.app));
+});
