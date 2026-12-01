@@ -45,7 +45,11 @@ mockup and a doc differ, follow the doc. Do not copy the mockup code.
   buttons.
 - Show a view only when it works. Its keys never change, so Gantt is always
   `Cmd+4`. Until a view exists, its keys do nothing.
-- Every rail item is an action, with a tooltip that shows its shortcut. The
+- **Request light (story 6.5).** Below Settings, three lamps (green, yellow, red) and a word. At most one lamp is on: none is "No data",
+  then "OK", "Near" and "Limited". The pointer or the keyboard focus shows the requests of the last minute and hour, by kind, and what Jira said.
+  It is not an action: a press does nothing. Rust counts and decides (`ext/jira/src/usage.rs`, rules in
+  [architecture.md](architecture.md#request-use-story-65)). `src/usage/` reads it again every 2 seconds, with no request.
+- Every other rail item is an action, with a tooltip that shows its shortcut. The
   current view does not rely on color alone. Screen readers announce it.
 - The sidebar changes with the view. `Cmd+\` shows or hides it, and the app
   remembers the choice for each view. The rail stays visible.

@@ -298,6 +298,27 @@ search field only types. The menus' own actions (`list.sort.*`, `list.filter.cle
 palette (story 4.4) adds its own layer: combine the two in the one `layer: () => props.layer?.() ?? null` line of
 `src/layout/app-layout.tsx`.
 
+## Request use (story 6.5)
+
+`usage.rs` keeps one record for the app, in memory, since it started. It holds numbers and times of the last hour: no address, ID, name, query or
+token. `api.rs` records in the only two places that send (`attempt` for each try of a read, `send_once` for a change), right before
+the request goes out. So retries, failures and changes count. What a gate, a permit or the list of allowed reads stops does not. A redirect that a
+read follows is not counted. Requests to a local test server count too.
+
+**The light uses what Jira says, never the count.** Jira's burst limits are for each site and endpoint, and the site's other tools
+can use them too. No fixed limit is used. On 2026-12-01 (4 GET requests, SCRUM, API token) the 3 endpoints sent `X-RateLimit-Limit: 350`
+and `X-RateLimit-Remaining`, and no `X-RateLimit-NearLimit`. Whether two endpoints share one limit is not known: the least PART that was left decides.
+
+| Light | When |
+| --- | --- |
+| `noData` | no request yet, or Jira sent no limit information that makes sense |
+| `ok` | it sent some, and nothing below applies |
+| `near` | in the last minute, `NearLimit` was `true`, or at most 20% of a limit was left |
+| `limited` | a 429 in the last minute, or the wait of a `Retry-After` (on 429 or 503, at most an hour) is not over |
+
+A limit can fill up again in seconds, so a warning stays for a minute. The light can be green while another tool uses the limit up, until Jira's next
+answer. Nothing here decides when a request goes out: retries and holds are as before.
+
 ## Background sync (stories 3.1 to 3.4, Rust half)
 
 Files: `api/retry.rs`, `sync/{kind,schedule,delta,removal}.rs`,

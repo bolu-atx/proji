@@ -4,14 +4,15 @@ import type { RequestUse } from "jira";
 
 import { FocusEnd } from "../ui/focus-end";
 
-const LIGHT: Record<RequestUse["level"], string> = {
-  noData: "bg-muted-foreground",
-  ok: "bg-success",
-  near: "bg-warning",
-  limited: "bg-destructive",
-};
+/** The lamps from the left. Only the one of the level is on, so its place says the level too. `caution` is yellow: the `warning` color is
+ * too much like red in the light theme. */
+const LAMPS = [
+  { level: "ok", on: "bg-success" },
+  { level: "near", on: "bg-caution" },
+  { level: "limited", on: "bg-destructive" },
+] as const;
 
-/** The request light at the bottom of the rail (story 6.5): a color and a word, so color is not the only sign. The pointer or the
+/** The request light at the bottom of the rail (story 6.5): three lamps and a word, so color is not the only sign. With no data no lamp is on. The pointer or the
  * keyboard focus shows Rust's lines. It is not a button: a press does nothing, and it has no action. */
 export function RequestLight(props: { use: RequestUse }) {
   return (
@@ -30,7 +31,17 @@ export function RequestLight(props: { use: RequestUse }) {
           </Tooltip>
         }
       >
-        <View testID={`request-light:${props.use.level}`} class={`size-2 rounded-full ${LIGHT[props.use.level]}`} />
+        <View class="flex-row gap-1">
+          <Each of={LAMPS} key={(lamp) => lamp.level}>
+            {(lamp) => (
+              <View testID={`request-light:${lamp().level}`} class="size-2 rounded-full bg-input/60">
+                <If when={props.use.level === lamp().level}>
+                  <View testID={`request-light:${lamp().level}:on`} class={`size-2 rounded-full ${lamp().on}`} />
+                </If>
+              </View>
+            )}
+          </Each>
+        </View>
         <Text class="text-[11px] text-sidebar-foreground">{props.use.word}</Text>
       </View>
     </FocusEnd>

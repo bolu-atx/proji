@@ -6,10 +6,29 @@ import type { RequestUse } from "jira";
 
 import { createStandIn, openPlanning } from "../boards/bridge-driver";
 
+const LAMPS = ["ok", "near", "limited"] as const;
+
 const use = (level: RequestUse["level"], word: string, lines: string[]): RequestUse => ({ level, word, lines, name: `Jira requests: ${word}. ${lines.join(". ")}.` });
 const OK = use("ok", "OK", ["Not near Jira's rate limit", "Last minute: 3 requests", "Last hour: 240 requests", "Issues 200 · Boards 40", "Least left in the last minute: 348 of 350"]);
 const NEAR = use("near", "Near", ["Near Jira's rate limit", "Last minute: 90 requests", "Last hour: 400 requests"]);
 const LIMITED = use("limited", "Limited", ["Jira is limiting requests", "Jira asked proji to wait: 2 min left", "Last minute: 0 requests"]);
+
+/** The lamps that are on. */
+const lit = (app: { shows: (id: string) => boolean }) => LAMPS.filter((lamp) => app.shows(`id:request-light:${lamp}:on`));
+
+test("there are three lamps, green, yellow and red from the left: one is on, or none without data", async () => {
+  const none = use("noData", "No data", ["No requests to Jira yet"]);
+  for (const value of [none, OK, NEAR, LIMITED]) {
+    const { app } = await openPlanning({ stand: createStandIn({ requestUse: value }) });
+    const lamps = LAMPS.map((lamp) => app.layout(`id:request-light:${lamp}`)!);
+    expect(lamps[0]!.x + lamps[0]!.width).toBeLessThan(lamps[1]!.x);
+    expect(lamps[1]!.x + lamps[1]!.width).toBeLessThan(lamps[2]!.x);
+    expect(new Set(lamps.map((lamp) => lamp.y)).size).toBe(1);
+    expect(lit(app)).toEqual(value.level === "noData" ? [] : [value.level]);
+    expect(app.texts()).toContain(value.word);
+    app.dispose();
+  }
+});
 
 test("the light is at the bottom of the rail, below Settings, with a word and not only a color", async () => {
   for (const [value, size] of [[OK, undefined], [LIMITED, { platform: "macos", width: 1000, height: 640 }]] as const) {
@@ -22,7 +41,7 @@ test("the light is at the bottom of the rail, below Settings, with a word and no
     expect(light.x + light.width).toBeLessThanOrEqual(rail.x + rail.width);
     expect(light.y + light.height).toBeLessThanOrEqual(rail.y + rail.height);
     expect(rail.width).toBe(64);
-    expect(app.shows(`id:request-light:${value.level}`)).toBe(true);
+    expect(lit(app)).toEqual([value.level]);
     expect(app.texts()).toContain(value.word);
     expect(app.accessibility("id:request-light")?.name).toBe(value.name);
     app.dispose();
@@ -54,7 +73,7 @@ test("the light and the open tooltip follow Rust, and nothing is sent for it", a
   const calls = { ...stand.calls };
   for (const next of [NEAR, LIMITED, OK]) {
     await stand.setRequestUse(next);
-    await app.waitUntil(() => app.shows(`id:request-light:${next.level}`));
+    await app.waitUntil(() => lit(app).join() === next.level);
     expect(app.shows("id:request-light:tooltip")).toBe(true);
     for (const line of next.lines) expect(app.texts()).toContain(line);
     expect(app.accessibility("id:request-light")?.name).toBe(next.name);
