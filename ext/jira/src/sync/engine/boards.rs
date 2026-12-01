@@ -7,7 +7,7 @@
 //!   saved on the board (`boards.problem`, `boards.availability`) and read with it, so it never
 //!   looks like a sync failure.
 //! - **What runs.** After a full sync: the list of boards (one request for each configured project),
-//!   then the wanted boards that are due. After a delta: only the wanted boards that are due, so a
+//!   then the wanted boards that are due, then their older done work (`older.rs`). After a delta: only the wanted boards that are due, so a
 //!   delta with no due board sends no board request. A person's request (`refresh_board`) skips the
 //!   five minute wait, never the other rules. Only WANTED, scrum boards are ever read, at most
 //!   `MAX_WANTED` of them, in order of their last try. A try, good or bad, starts the five minutes.
@@ -332,7 +332,7 @@ impl Engine {
     /// would pause, from a step that began under an older settings `generation`, is IGNORED (it may
     /// be the old token's, and the pause or the dropped client would hit the new one). The check
     /// runs under the lock of the state, as in `fail_at`. A wait from Jira always counts.
-    fn board_halt(&self, error: &SyncError, generation: u64) {
+    pub(super) fn board_halt(&self, error: &SyncError, generation: u64) {
         let (now, mono) = ((self.clock)(), (self.mono)());
         let stale = || self.generation() != generation;
         if pauses(error) {
@@ -371,7 +371,7 @@ impl Engine {
         }
     }
 
-    fn save_hook(&self, step: BoardStep, generation: u64) -> Result<(), StoreError> {
+    pub(super) fn save_hook(&self, step: BoardStep, generation: u64) -> Result<(), StoreError> {
         if let Some(hook) = &self.board_hook {
             hook(step)?;
         }
@@ -382,7 +382,7 @@ impl Engine {
         Ok(())
     }
 
-    fn committed(&self, saved: BoardSaved) {
+    pub(super) fn committed(&self, saved: BoardSaved) {
         if saved.changed {
             // The status shows the revision of the saved data.
             lock_live(&self.live).stored.revision = saved.revision;
@@ -475,6 +475,11 @@ impl Engine {
                 }
                 Flow::Stop => return,
             }
+        }
+        // Last, so that the epics are the ones that were just read.
+        if need_list {
+            self.older_run(&client, &projects, &account, generation)
+                .await;
         }
     }
 

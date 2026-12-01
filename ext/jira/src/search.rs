@@ -210,6 +210,22 @@ impl Client {
         parse_page(&reply, start_field)
     }
 
+    /// Like [`Client::search_page`], but only with `fields`: the rest of each issue is not known, so
+    /// never save it as an issue.
+    pub async fn search_fields(
+        &self,
+        jql: &str,
+        fields: &[&str],
+        token: Option<&str>,
+    ) -> Result<Page, ApiError> {
+        let mut body = json!({"jql": jql, "fields": fields, "maxResults": PAGE_SIZE});
+        if let Some(token) = token {
+            body["nextPageToken"] = json!(token);
+        }
+        let reply = self.post("/rest/api/3/search/jql", &body).await?;
+        parse_page(&reply, None)
+    }
+
     /// Runs `jql` and reads every page. There is no cap on the rows. A page
     /// token that repeats, or more than 10,000 pages, is a bad reply.
     pub async fn search_all(

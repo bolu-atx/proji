@@ -29,6 +29,21 @@ pub struct AllBelow {
     pub missing: Vec<String>,
 }
 
+/// The epics of a read (see [`read`]), and if it holds any level.
+pub(super) fn epics_of(raw: &BoardRaw) -> (Vec<String>, bool) {
+    let levels = raw.issues.iter().any(|issue| issue.type_level.is_some());
+    let epics: Vec<String> = raw
+        .issues
+        .iter()
+        .filter(|issue| match levels {
+            true => issue.type_level == Some(1),
+            false => issue.parent_id.is_none(),
+        })
+        .map(|issue| issue.id.clone())
+        .collect();
+    (epics, levels)
+}
+
 /// The saved issues below the epics that the read holds. As in `agile/epics.rs`:
 ///
 /// - the epics are the issues at level 1, or the top-level ones if the read holds no level at all;
@@ -45,16 +60,7 @@ pub(super) fn read(
     raw: &BoardRaw,
     board: u32,
 ) -> Result<AllBelow, StoreError> {
-    let levels = raw.issues.iter().any(|issue| issue.type_level.is_some());
-    let epics: Vec<String> = raw
-        .issues
-        .iter()
-        .filter(|issue| match levels {
-            true => issue.type_level == Some(1),
-            false => issue.parent_id.is_none(),
-        })
-        .map(|issue| issue.id.clone())
-        .collect();
+    let (epics, levels) = epics_of(raw);
     let ids = super::view::json(&epics);
     let mut statement = tx.prepare(
         "WITH RECURSIVE below (epic, id, category, counts, level) AS (

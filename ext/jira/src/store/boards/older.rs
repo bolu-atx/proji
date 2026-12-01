@@ -4,6 +4,7 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::store::boards::data::int;
 use crate::store::boards::{BoardHook, BoardMark, BoardSaved, BoardStep, check_account};
+use crate::store::boards::{below, read, view};
 use crate::store::{Store, StoreError};
 
 /// An older done issue.
@@ -30,6 +31,44 @@ pub struct OlderSave {
     pub epics: Vec<String>,
     /// Every older done issue that it found.
     pub issues: Vec<OlderDone>,
+}
+
+/// Where a read starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Roots {
+    /// The epics whose progress Planning shows.
+    pub epics: Vec<String>,
+    /// The saved issues right below them, also the ones that are saved only as a parent.
+    pub children: Vec<String>,
+}
+
+/// The wanted boards that can be read, and where the read of each one starts. A board that was
+/// never read is left out: its epics are not known.
+pub fn wanted_roots(store: &Store) -> Result<Vec<(u64, Roots)>, StoreError> {
+    store.read(|tx| {
+        let mut boards = tx.prepare(
+            "SELECT id FROM boards WHERE wanted = 1 AND synced_at IS NOT NULL
+                 AND availability <> 'unsupported' AND kind IN ('scrum', 'simple')
+             ORDER BY id",
+        )?;
+        let ids = boards
+            .query_map([], |row| row.get::<_, u32>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut children = tx.prepare(
+            "SELECT id FROM issues WHERE type_level IS NOT 1
+                 AND parent_id IN (SELECT value FROM json_each(?1)) ORDER BY id",
+        )?;
+        let mut all = Vec::new();
+        for id in ids {
+            let raw = read::read_in(tx, id)?;
+            let (epics, _) = below::epics_of(&raw);
+            let children = children
+                .query_map([view::json(&epics)], |row| row.get(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            all.push((u64::from(id), Roots { epics, children }));
+        }
+        Ok(all)
+    })
 }
 
 /// Puts the read in place of everything that was saved for its board, in one transaction. The start
