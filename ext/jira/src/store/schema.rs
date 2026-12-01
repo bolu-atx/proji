@@ -429,9 +429,10 @@ UPDATE sync_state SET full_projects = NULL;
 
 // Story 7.9. The older done issues below the epics of a board, for the epic progress only: no other
 // reader uses them, and they are never in `issues`. A complete read replaces all rows of its board.
-// `board_older_epics` holds the epics that the read covers, the start of the sync that it followed
-// and the scope of that sync (as in `sync_state.full_projects`): with them, `below.rs` knows if the
-// set still meets what the issue sync saves.
+// `board_older_reads` holds the start of the sync that the read followed and the scope of that sync
+// (as in `sync_state.full_projects`). `board_older_parents` holds every parent that the read asked
+// about, and says which ones are the epics. With them, `below.rs` knows if the set still meets what
+// the issue sync saves.
 const MIGRATION_8: &str = "
 CREATE TABLE board_older_done (
     board_id INTEGER NOT NULL,
@@ -442,11 +443,15 @@ CREATE TABLE board_older_done (
     PRIMARY KEY (board_id, issue_id)
 );
 CREATE INDEX board_older_done_parent ON board_older_done (board_id, parent_id);
-CREATE TABLE board_older_epics (
-    board_id INTEGER NOT NULL,
-    epic_id TEXT NOT NULL,
+CREATE TABLE board_older_reads (
+    board_id INTEGER PRIMARY KEY,
     synced_at TEXT,
-    scope TEXT,
-    PRIMARY KEY (board_id, epic_id)
+    scope TEXT
+);
+CREATE TABLE board_older_parents (
+    board_id INTEGER NOT NULL,
+    issue_id TEXT NOT NULL,
+    epic INTEGER NOT NULL CHECK (epic IN (0, 1)),
+    PRIMARY KEY (board_id, issue_id)
 );
 ";

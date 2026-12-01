@@ -6,7 +6,9 @@
 //!   ones and the ones that the first search found. Jira's normal levels go no deeper.
 //! - **No gap.** The search takes what became done up to [`OVERLAP`] AFTER the limit of the issue
 //!   sync. So an issue that gets too old for the sync is already here, also if the next read fails
-//!   (`store/boards/below.rs` checks that the set still meets the sync). Jira counts the minutes from
+//!   (`store/boards/below.rs` checks that the set still meets the sync, and that no other issue
+//!   came below the epic). What it cannot see: an issue that moves after the read and then gets too
+//!   old for the sync, or an older done issue that moves, until the next read that works. Jira counts the minutes from
 //!   each request, so the window only grows while pages are read: nothing is missed.
 //! - **All or nothing.** Every page of every search must work. An issue below a parent that was not
 //!   asked for, or with no parent, is a bad reply.
@@ -120,6 +122,14 @@ fn numbers<'a>(ids: impl Iterator<Item = &'a String>) -> Result<BTreeSet<u64>, R
         .ok_or(ReadFail::Api(ApiError::BadReply))
 }
 
+/// A complete read.
+pub struct Older {
+    /// Every older done issue that it found.
+    pub issues: Vec<OlderDone>,
+    /// Every parent that it asked about.
+    pub parents: Vec<String>,
+}
+
 /// Reads everything for one board. See the module text.
 pub async fn read_older(
     client: &Client,
@@ -127,7 +137,7 @@ pub async fn read_older(
     clock: &Clock,
     scope: &Scope<'_>,
     roots: &Roots,
-) -> Result<Vec<OlderDone>, ReadFail> {
+) -> Result<Older, ReadFail> {
     let mut found = BTreeMap::new();
     let epics = numbers(roots.epics.iter())?;
     below(client, cancel, clock, scope, &epics, &mut found).await?;
@@ -136,7 +146,10 @@ pub async fn read_older(
     let mut parents = numbers(roots.children.iter().chain(direct.map(|one| &one.id)))?;
     parents.retain(|id| !epics.contains(id));
     below(client, cancel, clock, scope, &parents, &mut found).await?;
-    Ok(found.into_values().collect())
+    Ok(Older {
+        issues: found.into_values().collect(),
+        parents: epics.union(&parents).map(u64::to_string).collect(),
+    })
 }
 
 #[cfg(test)]

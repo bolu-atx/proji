@@ -71,6 +71,8 @@ pub struct Context {
     pub projects: Vec<String>,
     /// The saved account ID.
     pub account_id: String,
+    /// The days that the sync kept closed issues for.
+    pub closed_days: u32,
     /// The settings generation from BEFORE the sync began (`Engine::run`). The client was made with
     /// the settings of that time.
     pub generation: u64,
@@ -99,6 +101,8 @@ enum Why {
 /// What to do after one board.
 enum Flow {
     Next,
+    /// No other board, but the older done work may still be asked for, once.
+    Offline,
     Stop,
 }
 
@@ -431,6 +435,8 @@ impl Engine {
         if !need_list && due.is_empty() {
             return;
         }
+        // Only a step after a sync has a context, so only it knows the days.
+        let days = context.as_ref().map(|found| found.closed_days);
         let (client, projects, account) = match context {
             Some(found) => (found.client, found.projects, found.account_id),
             None => match self.board_client(&saved_account, manual, generation).await {
@@ -473,12 +479,15 @@ impl Engine {
                 Flow::Next => {
                     self.forget_asks(&[id]);
                 }
+                // One board that always times out must not stop the older work of every board. If
+                // Jira cannot be reached, the first request there ends the step too.
+                Flow::Offline => break,
                 Flow::Stop => return,
             }
         }
         // Last, so that the epics are the ones that were just read.
-        if need_list {
-            self.older_run(&client, &projects, &account, generation)
+        if let (true, Some(days)) = (need_list, days) {
+            self.older_run(&client, &projects, &account, days, generation)
                 .await;
         }
     }
@@ -716,7 +725,7 @@ impl Engine {
                 // tried, so its ask ends. Otherwise the schedule would start it again at once.
                 self.forget_asks(&[board]);
                 self.note(account, board, &problem("offline"), generation);
-                return Flow::Stop;
+                return Flow::Offline;
             }
             ReadFail::Api(ApiError::Status(_)) => {
                 self.note(account, board, &problem("status"), generation)

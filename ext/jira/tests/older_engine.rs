@@ -11,7 +11,7 @@ use serde_json::json;
 
 use common::board_data::n;
 use common::board_world::{board_count, open, read_now, want};
-use common::fake_boards::FakeBoard;
+use common::fake_boards::{BoardFail, FakeBoard};
 use common::fake_jira::{FakeIssue, days_ago};
 use common::world::*;
 
@@ -79,7 +79,8 @@ fn saved(engine: &Engine) -> Vec<String> {
 }
 
 fn covered(engine: &Engine) -> i64 {
-    let sql = "SELECT count(*) FROM board_older_epics WHERE board_id = 1 AND epic_id = '5001'";
+    let sql = "SELECT count(*) FROM board_older_parents
+               WHERE board_id = 1 AND issue_id = '5001' AND epic = 1";
     n(engine.store(), sql)
 }
 
@@ -113,6 +114,14 @@ fn a_full_sync_reads_both_levels_with_one_request_each_and_three_fields() {
     );
     let three = json!(["parent", "issuetype", "status"]);
     assert!(fields.iter().all(|one| *one == three), "{fields:?}");
+    // Every parent that was asked about is saved, and only the epic is one.
+    let sql = "SELECT count(*) FROM board_older_parents WHERE board_id = 1
+               AND (issue_id || epic) IN ('50011', '10', '20', '30', '40', '60')";
+    assert_eq!(n(engine.store(), sql), 6);
+    assert_eq!(
+        n(engine.store(), "SELECT count(*) FROM board_older_parents"),
+        6
+    );
     // They are in no other table, and a delta never asks.
     let sql = "SELECT count(*) FROM issues WHERE id IN ('3', '4', '7001', '7002')";
     assert_eq!(n(engine.store(), sql), 0);
@@ -263,4 +272,26 @@ fn a_save_of_the_settings_during_the_read_saves_nothing_of_it() {
     assert_eq!(covered(&engine), 0);
     assert!(saved(&engine).is_empty());
     finish(&engine);
+}
+
+#[test]
+fn a_board_that_always_times_out_does_not_stop_the_older_work() {
+    let (w, _moving, opened) = ready();
+    let engine = &opened.engine;
+    // Board 3 is tried first and hangs. "Sync now" makes both boards due, each time.
+    want(engine, 3);
+    let late = BoardFail {
+        contains: "/board/3/configuration".to_owned(),
+        skip: 0,
+        remaining: 100,
+        status: 0,
+        retry_after: None,
+    };
+    w.fake.with(|s| s.boards.fail.push(late));
+    sync(engine);
+    assert!(board_count(&w, "/board/3/configuration") >= 1);
+    assert_eq!(covered(engine), 1);
+    assert_eq!(saved(engine), ALL);
+    assert!(engine.status().last_failure.is_none());
+    finish(engine);
 }

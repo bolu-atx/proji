@@ -21,6 +21,7 @@ impl Engine {
         client: &Client,
         projects: &[String],
         account: &str,
+        days: u32,
         generation: u64,
     ) {
         let synced = lock_live(&self.live).stored.last_started_at.clone();
@@ -30,7 +31,7 @@ impl Engine {
         let scope = Scope {
             projects,
             synced,
-            days: self.configured().closed_days,
+            days,
         };
         let Ok(boards) = wanted_roots(&self.store) else {
             return;
@@ -40,8 +41,8 @@ impl Engine {
                 return;
             }
             let read = read_older(client, &self.cancel, &self.clock, &scope, &roots).await;
-            let issues = match read {
-                Ok(issues) => issues,
+            let older = match read {
+                Ok(older) => older,
                 Err(ReadFail::Api(
                     error @ (ApiError::Unauthorized | ApiError::RateLimited { .. }),
                 )) => {
@@ -59,7 +60,8 @@ impl Engine {
                 account_id: account.to_owned(),
                 board,
                 epics: roots.epics,
-                issues,
+                parents: older.parents,
+                issues: older.issues,
             };
             match save_older(&self.store, &input, &mut |step| {
                 self.save_hook(step, generation)

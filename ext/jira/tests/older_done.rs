@@ -63,6 +63,8 @@ fn older(issues: Vec<OlderDone>) -> OlderSave {
         account_id: "acc-1".to_owned(),
         board: 1,
         epics: vec!["100".to_owned()],
+        // Everything that can have older work below it in these tests.
+        parents: ["100", "1", "2", "3", "4"].map(str::to_owned).to_vec(),
         issues,
     }
 }
@@ -162,10 +164,15 @@ fn a_normal_copy_wins_and_no_issue_counts_twice() {
     // It moved to another epic: the old parent does not count it.
     set(&store, "UPDATE issues SET parent_id = '200' WHERE id = '3'");
     assert_eq!(text(&store), "0/2");
-    // Saved only as a parent, it is still older done work.
+    // Saved only as a parent, it still counts, with the status of that newer copy.
     set(
         &store,
         "UPDATE issues SET parent_id = '100', is_context = 1 WHERE id = '3'",
+    );
+    assert_eq!(text(&store), "0/3");
+    set(
+        &store,
+        "UPDATE issues SET status_category = 'done' WHERE id = '3'",
     );
     assert_eq!(text(&store), "1/3");
 }
@@ -220,7 +227,11 @@ fn a_set_belongs_to_one_board_and_goes_with_it() {
     list.delete_before = "2027-02-28T10:00:00Z".to_owned();
     jira::store::boards::list::save_list(&store, &list, &mut |_| Ok(())).unwrap();
     assert_eq!(n(&store, "SELECT count(*) FROM boards WHERE id = 2"), 0);
-    for table in ["board_older_done", "board_older_epics"] {
+    for table in [
+        "board_older_done",
+        "board_older_reads",
+        "board_older_parents",
+    ] {
         let sql = format!("SELECT count(*) FROM {table}");
         assert_eq!(n(&store, &sql), 0, "{table}");
     }
@@ -238,4 +249,115 @@ fn a_save_that_fails_or_is_for_another_account_changes_nothing() {
     other.account_id = "acc-2".to_owned();
     assert!(save_older(&store, &other, &mut |_| Ok(())).is_err());
     assert_eq!(text(&store), "1/3");
+}
+
+#[test]
+fn an_existing_issue_that_was_not_searched_makes_the_progress_say_so_and_a_new_one_does_not() {
+    let (_dir, store) = scene();
+    set(
+        &store,
+        "UPDATE sync_state SET last_started_at = '2027-01-15T10:00:00Z', full_projects = '[\"APP\"]'",
+    );
+    save(&store, &older(vec![old("3", "100", 0)]));
+    assert_eq!(text(&store), "1/3");
+    let add = |id: &str, created: &str, level: i32| {
+        set(
+            &store,
+            &format!(
+                "INSERT INTO issues (id, key, project_id, project_key, status_category, type_level,
+                     parent_id, created, fetched_at)
+                 VALUES ('{id}', 'APP-{id}', '1', 'APP', 'new', {level}, '100', {created}, '2027-01-15T10:00:00Z')"
+            ),
+        );
+    };
+    // Made after the read: it cannot have work below it that became done long ago.
+    add("20", "'2027-01-15T10:00:01Z'", 0);
+    assert_eq!(text(&store), "1/4");
+    // An epic below the epic has a progress of its own.
+    add("21", "'2026-01-01T10:00:00Z'", 1);
+    assert_eq!(text(&store), "1/4");
+    // It was somewhere else at the read, and its older subtasks were not searched.
+    add("22", "'2026-01-01T10:00:00Z'", 0);
+    assert_eq!(text(&store), format!("1/5, {MISSING}"));
+    set(&store, "DELETE FROM issues WHERE id = '22'");
+    add("23", "NULL", 0);
+    assert_eq!(
+        text(&store),
+        format!("1/5, {MISSING}"),
+        "not known when it was made"
+    );
+    // A read that asked about it is enough.
+    let mut asked = older(vec![old("3", "100", 0)]);
+    asked.parents.push("23".to_owned());
+    save(&store, &asked);
+    assert_eq!(text(&store), "1/5");
+}
+
+#[test]
+fn a_clock_that_was_set_back_makes_no_old_set_complete() {
+    let (_dir, store) = scene();
+    let at = |time: &str| {
+        let sql = "UPDATE sync_state SET full_projects = '[\"APP\"]', last_started_at";
+        set(&store, &format!("{sql} = '{time}'"));
+    };
+    at("2027-03-15T10:00:00Z"); // two months ahead
+    save(&store, &older(Vec::new()));
+    assert_eq!(text(&store), "0/2");
+    at("2027-01-15T10:00:00Z");
+    assert_eq!(text(&store), format!("0/2, {MISSING}"));
+}
+
+#[test]
+fn the_parent_of_a_newer_copy_that_is_only_a_parent_wins() {
+    let (_dir, store) = scene();
+    save(&store, &older(vec![old("3", "100", 0)]));
+    assert_eq!(text(&store), "1/3");
+    // A later full sync saw 3 below epic 50, as the parent of an open subtask.
+    set(
+        &store,
+        "INSERT INTO issues (id, key, status_category, type_level, parent_id, is_context, fetched_at)
+         VALUES ('3', 'APP-3', 'done', 0, '50', 1, '2027-01-15T10:00:00Z')",
+    );
+    assert_eq!(text(&store), "0/2");
+}
+
+#[test]
+fn an_epic_that_jira_does_not_show_is_not_asked_about() {
+    let (_dir, store) = scene();
+    set(&store, "UPDATE boards SET wanted = 1 WHERE id = 1");
+    let roots = || jira::store::boards::older::wanted_roots(&store).unwrap();
+    assert_eq!(roots()[0].1.epics, ["100"]);
+    set(
+        &store,
+        "INSERT INTO parent_unavailable (parent_id, checked_at) VALUES ('100', '2027-01-15T10:00:00Z')",
+    );
+    assert!(roots()[0].1.epics.is_empty());
+    assert!(roots()[0].1.children.is_empty());
+}
+
+#[test]
+fn the_board_that_waits_the_longest_is_read_first() {
+    let (_dir, store) = scene();
+    put(&store, &data(2, Some(FIELD), Vec::new(), Vec::new(), T2));
+    set(&store, "UPDATE boards SET wanted = 1");
+    let order = || -> Vec<u64> {
+        let roots = jira::store::boards::older::wanted_roots(&store).unwrap();
+        roots.into_iter().map(|(board, _)| board).collect()
+    };
+    assert_eq!(order(), [1, 2], "none has a set");
+    set(
+        &store,
+        "UPDATE sync_state SET last_started_at = '2027-01-15T10:00:00Z'",
+    );
+    save(&store, &older(Vec::new()));
+    assert_eq!(order(), [2, 1]);
+    // A board with no epics has nothing to wait for, but its read counts too.
+    let mut two = older(Vec::new());
+    (two.board, two.epics, two.parents) = (2, Vec::new(), Vec::new());
+    set(
+        &store,
+        "UPDATE sync_state SET last_started_at = '2027-01-15T11:00:00Z'",
+    );
+    save(&store, &two);
+    assert_eq!(order(), [1, 2]);
 }
