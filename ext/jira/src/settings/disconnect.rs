@@ -84,14 +84,14 @@ use crate::sync::lock;
 
 use super::read::disconnect_blocked;
 use super::remove::{Refused, Removed, exists, remove_regular};
-use super::unsent::{lasting, went_out};
+use super::unsent::{Work, lasting};
 use super::view::{DisconnectOutcome, DisconnectPlan, PlanLine};
 use super::{Ctx, problem_of};
 
 /// Looks for work that is not on Jira yet in the changes file at the given path. It returns one
 /// sentence for each thing that it finds, and nothing if there is none. It only warns.
 /// [`super::unsent::unsent_work`] is the real one. A test passes its own.
-pub type UnsentCheck<'a> = &'a dyn Fn(&Path) -> Vec<String>;
+pub type UnsentCheck<'a> = &'a dyn Fn(&Path) -> Work;
 
 /// Runs before the removal of each file, with its name. A test makes one fail.
 pub type Hook<'a> = &'a dyn Fn(&str) -> io::Result<()>;
@@ -254,30 +254,45 @@ struct Ready {
 /// The short fingerprint of the warnings that the panel shows. The call sends it back as the yes.
 /// With no warnings it is still a fixed text, so that "no warnings" can be confirmed too.
 ///
-/// It has two parts: one for all the warnings, and one for those that last after this app's queue was
+/// One part is for all the warnings, and one for those that last after this app's queue was
 /// cancelled (`unsent::lasting`). Before the engine is stopped, the whole yes must fit. After it,
 /// the queued changes are gone because of this very yes, so only the second part must still fit.
 ///
-/// Both parts also have how many queued changes have gone out (`unsent::went_out`). The warning says
-/// that what waits is not sent. If one is sent after the yes, here or by another copy, and whatever
-/// Jira answers, the number grows and the yes does not fit any more.
-pub fn fingerprint(warnings: &[String], went_out: u64) -> String {
-    let part = |list: &[String]| {
-        let text = format!("{went_out}\n{}", list.join("\n"));
-        format!("{:016x}", name::fnv1a(text.as_bytes()))
-    };
-    format!("{}-{}", part(warnings), part(&lasting(warnings)))
+/// A third part says which queued changes have gone out (`Work::went_out`). The warning says that what
+/// waits is not sent. If one is sent after the yes, here or by another copy, and whatever Jira
+/// answers, this part changes and the yes does not fit any more.
+pub fn fingerprint(work: &Work) -> String {
+    let part = |list: &[String]| format!("{:016x}", name::fnv1a(list.join("\n").as_bytes()));
+    let (all, stays) = (part(&work.warnings), part(&lasting(&work.warnings)));
+    format!("{all}-{stays}-{:016x}", work.went_out)
 }
 
-/// Whether the yes `shown` still fits these warnings. See [`fingerprint`].
-fn still_fits(shown: &str, warnings: &[String], went_out: u64, stopped: bool) -> bool {
-    let now = fingerprint(warnings, went_out);
-    if !stopped {
-        return shown == now;
-    }
-    match (shown.split_once('-'), now.split_once('-')) {
-        (Some((_, shown)), Some((_, now))) => shown == now,
-        _ => false,
+/// How the yes fits what is there now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Fit {
+    Yes,
+    /// The warnings are others.
+    Warnings,
+    /// A change left the queue after the yes: it can have been sent.
+    WentOut,
+}
+
+/// Whether the yes `shown` still fits. See [`fingerprint`].
+fn fit(shown: &str, work: &Work, stopped: bool) -> Fit {
+    let now = fingerprint(work);
+    let parts = |text: &str| -> Option<[String; 3]> {
+        let parts: Vec<String> = text.split('-').map(str::to_owned).collect();
+        parts.try_into().ok()
+    };
+    let (Some(shown), Some(now)) = (parts(shown), parts(&now)) else {
+        return Fit::Warnings;
+    };
+    if shown[2] != now[2] {
+        Fit::WentOut
+    } else if shown[1] != now[1] || (!stopped && shown[0] != now[0]) {
+        Fit::Warnings
+    } else {
+        Fit::Yes
     }
 }
 
@@ -324,7 +339,7 @@ fn check(ctx: &Ctx, own_sync: bool, stopped: bool) -> Result<Ready, Problem> {
     })
 }
 
-fn plan_of(ready: &Ready, warnings: Vec<String>) -> DisconnectPlan {
+fn plan_of(ready: &Ready, work: Work) -> DisconnectPlan {
     let removes = targets(&ready.config.site, &ready.config_dir)
         .iter()
         .filter(|target| {
@@ -334,21 +349,29 @@ fn plan_of(ready: &Ready, warnings: Vec<String>) -> DisconnectPlan {
         .collect();
     DisconnectPlan {
         blocked: None,
-        fingerprint: fingerprint(&warnings, went_out(&ready.changes_path)),
-        warnings,
+        fingerprint: fingerprint(&work),
+        warnings: work.warnings,
         removes,
         stays: stays(&ready.data_dir, &ready.db),
     }
 }
 
-fn changed_problem(stopped: bool) -> Problem {
+fn changed_problem(fits: Fit, stopped: bool) -> Problem {
+    let (title, what) = if fits == Fit::WentOut {
+        (
+            "A change may have been sent",
+            "After the panel opened, a waiting change left the queue, so Jira may have made it. Look at the issue in Jira. Read the new warnings, if there are any, then confirm again.",
+        )
+    } else {
+        (
+            "The warnings changed",
+            "What stays on this Mac is not what the panel showed. Read the new warnings, then confirm again.",
+        )
+    };
     problem_of(
         ProblemCode::ConfirmNeeded,
-        "The warnings changed",
-        format!(
-            "What stays on this Mac is not what the panel showed. Read the new warnings, then confirm again. {}",
-            after(stopped)
-        ),
+        title,
+        format!("{what} {}", after(stopped)),
         None,
     )
 }
@@ -362,7 +385,7 @@ fn gate(
     unsent: UnsentCheck<'_>,
 ) -> Result<Ready, Box<DisconnectOutcome>> {
     let ready = check(ctx, own_sync, stopped).map_err(|p| Box::new(refused(p)))?;
-    let warnings = unsent(&ready.changes_path);
+    let work = unsent(&ready.changes_path);
     if shown.is_empty() {
         return Err(Box::new(refused(problem_of(
             ProblemCode::ConfirmNeeded,
@@ -371,9 +394,10 @@ fn gate(
             None,
         ))));
     }
-    if !still_fits(shown, &warnings, went_out(&ready.changes_path), stopped) {
-        let mut answer = refused(changed_problem(stopped));
-        answer.plan = Some(plan_of(&ready, warnings));
+    let fits = fit(shown, &work, stopped);
+    if fits != Fit::Yes {
+        let mut answer = refused(changed_problem(fits, stopped));
+        answer.plan = Some(plan_of(&ready, work));
         return Err(Box::new(answer));
     }
     Ok(ready)
@@ -403,8 +427,8 @@ pub fn plan(ctx: &Ctx, own_sync: bool, unsent: UnsentCheck<'_>) -> DisconnectPla
             stays: Vec::new(),
         },
         Ok(ready) => {
-            let warnings = unsent(&ready.changes_path);
-            plan_of(&ready, warnings)
+            let work = unsent(&ready.changes_path);
+            plan_of(&ready, work)
         }
     }
 }
@@ -490,10 +514,11 @@ pub fn run(ctx: &Ctx, shown: &str, unsent: UnsentCheck<'_>, hook: Hook<'_>) -> D
     };
     // The yes was for the warnings that the panel showed. Nobody can write the changes file now, so
     // this look is the last one.
-    let warnings = unsent(&ready.changes_path);
-    if !still_fits(shown, &warnings, went_out(&ready.changes_path), true) {
-        let mut answer = refused(changed_problem(true));
-        answer.plan = Some(plan_of(&ready, warnings));
+    let work = unsent(&ready.changes_path);
+    let fits = fit(shown, &work, true);
+    if fits != Fit::Yes {
+        let mut answer = refused(changed_problem(fits, true));
+        answer.plan = Some(plan_of(&ready, work));
         return answer;
     }
     let mut removed: Vec<PlanLine> = Vec::new();

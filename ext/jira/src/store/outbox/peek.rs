@@ -16,7 +16,7 @@ use super::rows::restore;
 use super::schema::LATEST;
 use crate::pending::PendingState;
 use crate::store::{
-    Found, READ_FLAGS, StoreError, check_meta, check_regular, files_of, inspect, me,
+    Found, READ_FLAGS, StoreError, check_meta, check_regular, files_of, inspect, me, name,
 };
 
 /// The first version of the file with queued changes (`outbox/schema.rs`).
@@ -30,9 +30,9 @@ pub struct Unsent {
     /// Changes that wait for their turn (story 8.10). They do not count as `open`: only the session that
     /// queued them could send them.
     pub queued: u64,
-    /// Changes that were queued once and are not queued and not `NotSent` now: they left the queue to
-    /// be sent, whatever came of it. It is not unsent work, and it only grows (old rows are removed
-    /// when the app opens the file).
+    /// WHICH changes were queued once and are not queued and not `NotSent` now: they left the queue to
+    /// be sent, whatever came of it. It is a hash of their IDs, or 0 for none. So one that goes out is
+    /// another value, also if another row is removed at the same time. It is not unsent work.
     pub went_out: u64,
     /// Changes that are still open (saved, being sent, or unclear). Unclear ones count here too.
     pub open: u64,
@@ -100,6 +100,7 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
     conn.pragma_update(None, "query_only", true)?;
     let mut counts = Unsent::default();
+    let mut went_out: Vec<String> = Vec::new();
     // One read transaction: the drafts and the changes are counted from the same moment.
     let tx = conn.unchecked_transaction()?;
     {
@@ -136,7 +137,7 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
                     let waits_or_cancelled =
                         matches!(change.state(), PendingState::Queued | PendingState::NotSent);
                     if was_queued && !waits_or_cancelled {
-                        counts.went_out += 1;
+                        went_out.push(local_id.clone());
                     }
                     if change
                         .parts()
@@ -148,6 +149,11 @@ fn read(path: &Path) -> Result<Option<Unsent>, StoreError> {
                 }
             }
         }
+    }
+    if !went_out.is_empty() {
+        went_out.sort();
+        // Never 0, which is "none".
+        counts.went_out = name::fnv1a(went_out.join("\n").as_bytes()).max(1);
     }
     Ok(Some(counts))
 }

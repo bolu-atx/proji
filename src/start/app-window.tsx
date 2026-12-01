@@ -5,6 +5,8 @@
 // - Each opening has its own number. NSH keeps the old content's `If`, and it must never show again when the window
 //   opens again: it would open a second session.
 // - The Dock icon (`reopen`) opens the window again, or brings it to the front.
+// - It does not close by itself (`closeOnPress={false}`): the close button, the Close item and Cmd+W only ask (`close-guard.ts`), because
+//   closing can lose changes that still wait (story 8.10). `closeWindow` is the one way to close it.
 // - `inOrder` is made here, outside the window: the next opening's session waits for the old one to close.
 
 import { cleanup, signal, untracked } from "nsh";
@@ -12,6 +14,7 @@ import { Application, Window } from "nsh/desktop";
 import type { JSX } from "nsh/types";
 
 import { MIN_WINDOW } from "../layout/sizes";
+import { createCloseGuard } from "./close-guard";
 import { inOrder } from "./library-gate";
 import { StartApp } from "./start-app";
 
@@ -27,11 +30,13 @@ export function AppWindow(props: Parameters<typeof StartApp>[0]): JSX.Element {
       else untracked(() => Window.get("main"))?.focus();
     }),
   );
+  const closeWindow = () => opening.set(null);
+  const guard = createCloseGuard(closeWindow);
   function content() {
     const mine = untracked(opening);
     return (
       <If when={mine !== null && opening() === mine}>
-        <StartApp status={props.status} openOnboarding={props.openOnboarding} copy={props.copy} openLibrary={openLibrary} check={props.check} />
+        <StartApp status={props.status} openOnboarding={props.openOnboarding} copy={props.copy} openLibrary={openLibrary} check={props.check} guardClose={guard.guardClose} />
       </If>
     );
   }
@@ -42,8 +47,10 @@ export function AppWindow(props: Parameters<typeof StartApp>[0]): JSX.Element {
       titleBar={{ style: "hidden", height: 36 }}
       minSize={MIN_WINDOW}
       open={opening() !== null}
+      closeOnPress={false}
+      onClosePress={guard.asked}
       onOpenChange={(event) => {
-        if (!event.open) opening.set(null);
+        if (!event.open) closeWindow();
       }}
     >
       {content}

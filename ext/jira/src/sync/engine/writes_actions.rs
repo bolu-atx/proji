@@ -347,13 +347,24 @@ impl Engine {
     /// The assignee menu of an issue opened. [`Engine::assign`] then needs the same assignee as
     /// now. No request. On a real site with no permission it does not open the outbox.
     pub async fn assignee_menu_opened(self: &Arc<Self>, issue_id: String) {
-        self.writes().assignee_menu.remove(&issue_id);
+        let serial = {
+            let mut state = self.writes();
+            state.menu_serial += 1;
+            let serial = state.menu_serial;
+            state.assignee_menu.insert(issue_id.clone(), (serial, None));
+            serial
+        };
         if !self.changes_here() {
             return;
         }
         if let Ok(scope) = self.scope().await {
             let seen = self.seen_assignee(&scope, &issue_id).await;
-            self.writes().assignee_menu.insert(issue_id, seen);
+            // An older opening that ends late never replaces a newer one, or one that was used.
+            if let Some((newest, kept)) = self.writes().assignee_menu.get_mut(&issue_id)
+                && *newest == serial
+            {
+                *kept = Some(seen);
+            }
         }
     }
 
@@ -386,8 +397,10 @@ impl Engine {
         // also be what the menu opened on: a sync can change it while the menu is open.
         let seen = self.seen_assignee(&begun.scope, &issue_id).await;
         let opened = self.writes().assignee_menu.remove(&issue_id);
-        if opened.is_some_and(|opened| opened != seen) {
-            return no(say::value_changed());
+        if let Some((_, Some(opened))) = opened
+            && opened != seen
+        {
+            return no(say::assignee_changed());
         }
         let from = match seen {
             Seen::Known(from) => from,

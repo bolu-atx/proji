@@ -87,8 +87,26 @@ pub fn queue_closed() -> Words {
 pub fn two_assignees() -> Words {
     Words {
         title: "proji shows two assignees for this issue",
-        what_to_do: "The details and the lists differ, so nothing was sent. Sync, look at the assignee, then try again.",
+        what_to_do: "The details and the lists differ, so nothing was sent. Select the issue and press Cmd+R. If only a board has the issue, refresh the board too. Then try again.",
         screen_name: "proji shows two assignees for this issue",
+    }
+}
+
+/// proji is ending: the person chose to quit, to close the window or to disconnect.
+pub fn closing() -> Words {
+    Words {
+        title: "proji is closing",
+        what_to_do: "Nothing was sent. Make the change again later if you still need it.",
+        screen_name: "proji is closing",
+    }
+}
+
+/// The shown assignee is not the one that the menu opened on.
+pub fn assignee_changed() -> Words {
+    Words {
+        title: "The shown assignee changed",
+        what_to_do: "It changed while the menu was open, so nothing was sent. Look at it, then try again.",
+        screen_name: "The shown assignee changed",
     }
 }
 

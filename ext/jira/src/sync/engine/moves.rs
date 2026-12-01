@@ -285,7 +285,7 @@ impl Engine {
         let outbox = ready.scope.outbox.clone();
         let held = match self.lock_after_queue(&outbox).await {
             Ok(Some(held)) => held,
-            Ok(None) => return refuse(say::busy(), false),
+            Ok(None) => return refuse(self.busy_words(), false),
             Err(_) => return refuse(say::outbox_unavailable(), true),
         };
         let sending = self.count_sending();
@@ -339,7 +339,7 @@ impl Engine {
             return stop(words_of(&error), false);
         }
         if self.hold().is_some() || self.stopping() {
-            return stop(say::gate_closed(), false);
+            return stop(self.gate_words(), false);
         }
         // 4. Fresh reads, never the cache. Nothing is sent unless every list is complete and the
         // board is as the person saw it.
@@ -351,7 +351,7 @@ impl Engine {
             return stop(words, false);
         }
         if self.hold().is_some() || self.stopping() {
-            return stop(say::gate_closed(), false);
+            return stop(self.gate_words(), false);
         }
         if outbox.at(WriteStep::Checked).is_err() {
             return stop(say::save_failed(), false);
@@ -439,11 +439,11 @@ impl Engine {
             // 6. The gate of the groups, then the hold and the stop signal.
             let stop_words = match gate_groups(&group_inputs(&change)).get(index) {
                 Some(GroupGate::Send) => {
-                    (self.stopping() || self.hold().is_some()).then(say::gate_closed)
+                    (self.stopping() || self.hold().is_some()).then(|| self.gate_words())
                 }
                 Some(GroupGate::Hold) => Some(crate::pending::words::group_held()),
                 // `Wait` and `Sent` cannot happen for a group that is `Saved`: never send.
-                _ => Some(say::gate_closed()),
+                _ => Some(self.gate_words()),
             };
             if let Some(words) = stop_words {
                 notes[range.start..].fill(Some(words));
@@ -485,7 +485,7 @@ impl Engine {
                 }
             };
             if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
-                let words = say::gate_closed();
+                let words = self.gate_words();
                 notes[range.start..].fill(Some(words));
                 stopped_from = Some(range.start);
                 change = self.stop_rest(outbox, change, range.start, words).await;
@@ -627,7 +627,7 @@ impl Engine {
         {
             shown = rest;
             for note in &mut notes[range.end..] {
-                *note = Some(say::gate_closed());
+                *note = Some(self.gate_words());
             }
         }
         let from = (range.end < count).then_some(range.end);

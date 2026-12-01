@@ -10,25 +10,35 @@ use std::path::Path;
 
 use crate::store::outbox::peek::{Peek, Unsent, peek};
 
-/// The warnings about the file at `changes`, one sentence each. Empty if there is no file, or it
-/// holds nothing that is unsent. A test can pass its own check where a [`UnsentCheck`] is wanted.
-///
-/// [`UnsentCheck`]: super::disconnect::UnsentCheck
-pub fn unsent_work(changes: &Path) -> Vec<String> {
-    match look(changes) {
-        Peek::Missing => Vec::new(),
-        Peek::CannotTell => cannot_tell(changes),
-        Peek::Counts(counts) => sentences(counts, changes),
-    }
+/// What one look at the changes file found. Both parts come from the same moment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Work {
+    /// The warnings, one sentence each. Empty if there is no file, or it holds nothing unsent.
+    pub warnings: Vec<String>,
+    /// Which queued changes have left the queue to be sent (`Unsent::went_out`). A yes to Disconnect
+    /// says that what waits is not sent, so this must not change after it. [`NOT_KNOWN`] if
+    /// nobody can tell: that is never the same as "none".
+    pub went_out: u64,
 }
 
-/// How many queued changes have left the queue to be sent (`Unsent::went_out`). A yes to Disconnect
-/// says that what waits is not sent, so this must not change after it. 0 if nobody can tell:
-/// the warnings say so then.
-pub fn went_out(changes: &Path) -> u64 {
+/// See [`Work::went_out`].
+const NOT_KNOWN: u64 = u64::MAX;
+
+/// Looks at the file at `changes`, once. A test can pass its own check where a [`UnsentCheck`] is
+/// wanted.
+///
+/// [`UnsentCheck`]: super::disconnect::UnsentCheck
+pub fn unsent_work(changes: &Path) -> Work {
     match look(changes) {
-        Peek::Counts(counts) => counts.went_out,
-        Peek::Missing | Peek::CannotTell => 0,
+        Peek::Missing => Work::default(),
+        Peek::CannotTell => Work {
+            warnings: cannot_tell(changes),
+            went_out: NOT_KNOWN,
+        },
+        Peek::Counts(counts) => Work {
+            warnings: sentences(counts, changes),
+            went_out: counts.went_out,
+        },
     }
 }
 

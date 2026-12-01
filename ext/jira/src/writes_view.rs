@@ -332,6 +332,10 @@ pub struct QuitQuestion {
     pub title: String,
     /// What quitting would do.
     pub text: String,
+    /// The title when only the window closes.
+    pub close_title: String,
+    /// What closing the window would do.
+    pub close_text: String,
 }
 
 /// The changes were updated: read them again.
@@ -347,6 +351,8 @@ impl QuitQuestion {
         Self {
             title: "Quit before your changes are sent?".to_owned(),
             text: "Changes that still wait will not be sent. If one is being sent now, its result may not be known.".to_owned(),
+            close_title: "Close the window before your changes are sent?".to_owned(),
+            close_text: "proji stays open, but changes that still wait will not be sent. If one is being sent now, its result may not be known.".to_owned(),
         }
     }
 }

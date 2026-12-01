@@ -6,7 +6,7 @@ import { createStandInClient as createStandIn, type StandInClient } from "../iss
 import { openList } from "../issues/test-driver";
 import { change } from "./stand-in";
 
-const QUESTION = { title: "Quit before your changes are sent?", text: "Changes that still wait will not be sent." };
+const QUESTION = { title: "Quit before your changes are sent?", text: "Changes that still wait will not be sent.", closeTitle: "Close the window?", closeText: "proji stays open." };
 const STORAGE = { "issues.view": "all", "issues.layout.all": "tree" };
 const inAll = (stand: StandInClient) => openList({ stand, storage: STORAGE });
 
@@ -89,7 +89,7 @@ test("Cancel works with the mouse and from the palette, only for a queued change
 
 test("over the palette, the help and the find window, Escape answers only the question and their keys do nothing", async () => {
   for (const [keys, screen] of [["mod+k", "label:Search actions"], ["mod+f", "id:find"], ["shift+/", "id:help"]] as const) {
-    const { app, stand } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
+    const { app, stand, opened } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
     await app.press("id:row:143");
     await app.keyboard.press(keys);
     await app.waitFor(screen);
@@ -100,7 +100,7 @@ test("over the palette, the help and the find window, Escape answers only the qu
     expect(app.shows("id:quit-question")).toBe(true);
     expect(app.shows(screen)).toBe(true);
     expect(stand.find.calls.starts).toEqual([]);
-    expect(app.openedUrls()).toEqual([]);
+    expect(opened).toEqual([]);
     await app.keyboard.press("escape");
     await app.waitUntil(() => !app.shows("id:quit-question"));
     expect(app.shows(screen)).toBe(true);
@@ -109,19 +109,22 @@ test("over the palette, the help and the find window, Escape answers only the qu
 });
 
 test("the keys of the find window work without the question, and do nothing under it", async () => {
-  const { app, stand } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
+  const { app, stand, opened } = await inAll(createStandIn({ changes: { quit: QUESTION } }));
   const searches = () => stand.find.calls.starts.length;
   await app.keyboard.press("mod+f");
   await app.waitFor("id:find");
   await app.type("label:Find an issue", "sync");
   await app.keyboard.press("mod+enter");
   await app.waitUntil(() => searches() === 1); // the key works here
+  await app.keyboard.press("mod+o");
+  await app.waitUntil(() => opened.length === 1); // and so does this one
+  expect(app.shows("id:find")).toBe(true);
   await app.quitRequest();
   await app.waitFor("id:quit-question");
   await app.keyboard.press("mod+enter");
   await app.keyboard.press("mod+o");
   await app.wait(300);
   expect(searches()).toBe(1);
-  expect(app.openedUrls()).toEqual([]);
+  expect(opened).toHaveLength(1);
   expect(app.shows("id:quit-question")).toBe(true);
 });

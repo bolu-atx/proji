@@ -27,7 +27,7 @@ fn reads(w: &World) -> usize {
 #[test]
 fn a_comment_that_waits_behind_the_queue_is_not_sent_after_quit() {
     let moving = Moving::default();
-    let (_w, opened, wire) = write_world(moving_options(&moving));
+    let (w, opened, wire) = write_world(moving_options(&moving));
     let engine = &opened.engine;
     let draft = block_on(engine.save_draft("11".to_owned(), "made up".to_owned(), 1));
     assert!(draft.saved);
@@ -37,12 +37,20 @@ fn a_comment_that_waits_behind_the_queue_is_not_sent_after_quit() {
     let posting = engine.clone();
     let post =
         std::thread::spawn(move || block_on(posting.post_comment("11".to_owned(), false, false)));
-    // It waits for the write lock now. The person chooses Quit, and the draft is still being saved,
-    // so the engine is not stopped yet.
-    std::thread::sleep(Duration::from_millis(500));
+    // Its last read is done, so it waits for the write lock. The person chooses Quit, and the draft is
+    // still being saved, so the engine is not stopped yet.
+    wait_for("the comments to be read", || {
+        let read = |r: &common::Recorded| r.path.contains("/issue/11/comment");
+        w.server.requests().iter().any(read)
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!post.is_finished(), "it waits");
     engine.stop_queue();
     let posted = post.join().unwrap();
-    assert_eq!(posted.kind, AnswerKind::NotSent, "{posted:?}");
+    assert_eq!(
+        (posted.kind, posted.title.as_str()),
+        (AnswerKind::NotSent, "proji is closing")
+    );
     assert_eq!(settled(engine, first).kind, AnswerKind::Done);
     assert_eq!(
         wire.write_count(),
@@ -184,7 +192,7 @@ fn an_assignee_that_changed_while_the_menu_was_open_is_never_replaced_unseen() {
     advance(&moving, &w.fake, 5);
     sync(engine);
     let refused = block_on(engine.assign("10".to_owned(), me()));
-    assert_eq!(refused.title, "The issue changed in Jira");
+    assert_eq!(refused.title, "The shown assignee changed");
     // Opened again, the menu shows Ana, and the change is based on that.
     block_on(engine.assignee_menu_opened("10".to_owned()));
     let answer = block_on(engine.assign("10".to_owned(), me()));
@@ -216,9 +224,85 @@ fn a_comment_at_its_last_gate_is_not_sent_after_quit() {
     let draft = block_on(engine.save_draft("11".to_owned(), "made up".to_owned(), 1));
     assert!(draft.saved);
     let posted = block_on(engine.post_comment("11".to_owned(), false, false));
-    assert_eq!(posted.kind, AnswerKind::NotSent, "{posted:?}");
+    assert_eq!(
+        (posted.kind, posted.title.as_str()),
+        (AnswerKind::NotSent, "proji is closing")
+    );
     assert_eq!(states(engine), [jira::pending::PendingState::NotSent]);
     assert_eq!(wire.write_count(), 0);
     let kept = block_on(engine.read_draft("11".to_owned()));
     assert_eq!(kept.text, "made up", "the draft stays");
+}
+
+#[test]
+fn no_change_goes_out_before_a_short_rate_limit_ends() {
+    let moving = Moving::default();
+    let base = moving_options(&moving);
+    let mut retry = jira::api::Retry::standard(base.clock.clone().unwrap());
+    // The waits between the tries of one read take no time here.
+    retry.sleep = Arc::new(|_| Box::pin(std::future::ready(())));
+    let (w, opened, wire) = write_world(Options {
+        retry: Some(retry),
+        ..base
+    });
+    let engine = &opened.engine;
+    let held = block(engine);
+    let (first, second) = (assign(engine, "10"), assign(engine, "11"));
+    w.fake.with(|s| {
+        s.fail_next.push(common::fake_jira::FailRule {
+            kind: "detail".to_owned(),
+            status: 429,
+            remaining: 3,
+            retry_after: Some("20".to_owned()),
+        })
+    });
+    drop(held);
+    wait_for("the third 429", || {
+        w.fake
+            .with(|s| s.fail_next.iter().all(|rule| rule.remaining == 0))
+    });
+    let asked = w.server.requests().len();
+    for seconds in [0, 10, 9] {
+        moving.offset.fetch_add(seconds, Ordering::SeqCst);
+        poke(engine);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(wire.write_count(), 0, "Jira asked to wait 20 seconds");
+        assert_eq!(w.server.requests().len(), asked, "no read either");
+    }
+    moving.offset.fetch_add(2, Ordering::SeqCst);
+    poke(engine);
+    for answer in [first, second] {
+        assert_eq!(settled(engine, answer).kind, AnswerKind::Done);
+    }
+    assert_eq!(wire.write_count(), 2);
+    end(engine);
+}
+
+#[test]
+fn two_changes_that_cannot_go_on_do_not_starve_a_third() {
+    let moving = Moving::default();
+    let clock = moving.offset.clone();
+    let claims = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (_w, opened, wire) = write_world(Options {
+        write_hook: Some(Arc::new(move |step| {
+            // Two tries fail, and each takes longer than the first retry wait. So after the second,
+            // the first change is due again.
+            if step == WriteStep::Claimed && claims.fetch_add(1, Ordering::SeqCst) < 2 {
+                clock.fetch_add(40, Ordering::SeqCst);
+                return Err(jira::store::StoreError::Injected("x".to_owned()));
+            }
+            Ok(())
+        })),
+        ..moving_options(&moving)
+    });
+    let engine = &opened.engine;
+    let held = block(engine);
+    let answers = ["10", "11", "12"].map(|issue| assign(engine, issue));
+    drop(held);
+    let [_, _, third] = answers;
+    assert_eq!(settled(engine, third).kind, AnswerKind::Done);
+    let first = wire.writes().first().cloned();
+    let path = "PUT /rest/api/3/issue/12/assignee";
+    assert_eq!(first.as_deref(), Some(path), "its turn came first");
+    end(engine);
 }

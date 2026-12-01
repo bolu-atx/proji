@@ -10,7 +10,8 @@
 //! - `Retry-After` (seconds or an HTTP date) counts on 429 and 503 only. A value that cannot be read
 //!   counts as absent. A wait of at most [`Retry::longest_wait`] is waited for. A longer wait is not:
 //!   the request fails with `ApiError::RateLimited`, which carries the wait (at most
-//!   [`HOLD_LIMIT`]), and the engine sends no request before that time.
+//!   [`HOLD_LIMIT`]), and the engine sends no request before that time. A shorter wait of the LAST
+//!   try's 429 fails in the same way: no try is left to wait for it.
 //! - The wait is part of the request's future. The sync races each request against its stop
 //!   signal, so a stop ends a wait at once.
 

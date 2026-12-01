@@ -38,7 +38,7 @@ impl Engine {
         let no = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, false);
         let not_here = |words: Words| answer(AnswerKind::NotSent, None, issue_id, words, true);
         if self.stopping() {
-            return Err(Box::new(no(say::gate_closed())));
+            return Err(Box::new(no(self.gate_words())));
         }
         let test = name::is_test_name(&self.db_name);
         // A real site, before anything: only with a permission. `move_issues` has already refused each
@@ -75,7 +75,7 @@ impl Engine {
         }
         if self.hold().is_some() {
             *later = true;
-            return Err(Box::new(no(say::gate_closed())));
+            return Err(Box::new(no(self.gate_words())));
         }
         let scope = self.scope().await.map_err(|words| {
             // An outbox that cannot be used makes changes unavailable, not just refused.
@@ -111,7 +111,7 @@ impl Engine {
         let mine = self.new_cancel();
         let client = match self.details_client(&scope.account, None, mode, &mine).await {
             Ok((client, _)) => self.gated(&client, mode),
-            Err(Flow::Halt(_)) => return Err(Box::new(no(say::gate_closed()))),
+            Err(Flow::Halt(_)) => return Err(Box::new(no(self.gate_words()))),
             Err(Flow::Done(parts)) => {
                 *later = matches!(
                     parts.outcome,

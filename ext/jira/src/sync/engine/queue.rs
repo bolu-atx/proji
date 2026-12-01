@@ -172,7 +172,7 @@ impl Engine {
         action: Action,
     ) -> Result<Begun, Box<WriteAnswer>> {
         if self.cancel.is_set() {
-            return Err(no(issue_id, say::gate_closed(), false));
+            return Err(no(issue_id, self.gate_words(), false));
         }
         // The generation, the pauses and the stamp first: a save during the next steps makes them old.
         let mine = self.new_cancel();
@@ -289,7 +289,7 @@ impl Engine {
             return Ok(Err(say::queue_broken()));
         }
         if self.stopping() {
-            return Ok(Err(say::gate_closed()));
+            return Ok(Err(self.gate_words()));
         }
         if pass.pauses != self.signals.pauses.load(Ordering::SeqCst) {
             return Ok(Err(say::queue_paused()));
@@ -361,6 +361,24 @@ impl Engine {
     /// asks this, not only the stop signal: that one is set only after the draft was saved.
     pub(super) fn stopping(&self) -> bool {
         self.cancel.is_set() || self.signals.quitting.load(Ordering::SeqCst)
+    }
+
+    /// Why a closed gate stops a change: proji is ending, or requests are on hold.
+    pub(super) fn gate_words(&self) -> Words {
+        if self.stopping() {
+            say::closing()
+        } else {
+            say::gate_closed()
+        }
+    }
+
+    /// Why the write lock could not be had ([`Engine::lock_after_queue`]).
+    pub(super) fn busy_words(&self) -> Words {
+        if self.stopping() {
+            say::closing()
+        } else {
+            say::busy()
+        }
     }
 
     /// What the person is asked before proji quits, or `None` if nothing would be lost: a change of

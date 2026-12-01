@@ -340,7 +340,13 @@ impl Engine {
         let held = match self.lock_after_queue(&outbox).await {
             Ok(Some(held)) => held,
             Ok(None) => {
-                return answer(AnswerKind::NotSent, None, &issue_id, say::busy(), false);
+                return answer(
+                    AnswerKind::NotSent,
+                    None,
+                    &issue_id,
+                    self.busy_words(),
+                    false,
+                );
             }
             Err(_) => {
                 return answer(
@@ -448,7 +454,7 @@ impl Engine {
             }
         }
         if self.hold().is_some() || self.stopping() {
-            return not_sent(say::gate_closed());
+            return not_sent(self.gate_words());
         }
         if outbox.at(WriteStep::Checked).is_err() {
             return not_sent(say::save_failed());
@@ -485,7 +491,7 @@ impl Engine {
         let _sending = self.count_sending();
         // 5. Sending, saved durably BEFORE the request.
         let Ok(sending) = mark_sending(&candidate, candidate.all_parts()) else {
-            let words = say::gate_closed();
+            let words = self.gate_words();
             return self
                 .settle_not_sent(outbox, &candidate, &issue_id, words)
                 .await;
@@ -497,7 +503,7 @@ impl Engine {
         .await;
         if saved.is_err() {
             // The row stays `Saved` (a crash makes it `NotSent`). Try to say so at once.
-            let words = say::gate_closed();
+            let words = self.gate_words();
             return self
                 .settle_not_sent(outbox, &candidate, &issue_id, words)
                 .await;
@@ -519,7 +525,7 @@ impl Engine {
                         &ready.mine,
                     ))
                     .await
-                    .unwrap_or_else(|_| Err(say::gate_closed()));
+                    .unwrap_or_else(|_| Err(self.gate_words()));
                 let writer = permit.and_then(|permit| {
                     WriteClient::with_permit(&ready.client, permit)
                         .ok_or_else(say::live_unavailable)
@@ -527,6 +533,12 @@ impl Engine {
                 match writer {
                     Ok(writer) => writer,
                     Err(words) => {
+                        // The permit says "the settings changed" also when proji is ending.
+                        let words = if self.stopping() {
+                            say::closing()
+                        } else {
+                            words
+                        };
                         return self
                             .settle_not_sent(outbox, &sending, &issue_id, words)
                             .await;
@@ -549,7 +561,7 @@ impl Engine {
                 .await;
         }
         if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
-            let words = say::gate_closed();
+            let words = self.gate_words();
             return self
                 .settle_not_sent(outbox, &sending, &issue_id, words)
                 .await;

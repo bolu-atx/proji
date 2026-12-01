@@ -1123,7 +1123,7 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
   An assignee change is based on what the person SEES (`store/seen.rs`): the saved value with the open changes on top. "Not known" is
   never "unassigned", and open changes that cannot be read make it not known. If the saved details name someone else, also older ones
   (they stay on screen when their refresh fails), nothing says which one the person looked at: nothing is queued until both agree
-  (`Cmd+R` reads both). The menu tells Rust when it opens (`assigneeMenuOpened`). If another assignee shows at the choice, nothing is queued.
+  (select the issue and press `Cmd+R`; if only a board has the issue, refresh the board too). The menu tells Rust when it opens (`assigneeMenuOpened`). If another assignee shows at the choice, nothing is queued.
 - **Sending:** one thread for each session sends that session's changes, one at a time, in the order of the rows. It takes the write lock
   (and waits for it), recovers, makes the client with every check, reads what Jira shows now (`queue_ask.rs`), and checks the pass.
   Then it claims the change: `Queued` becomes `Saved`, only if the row is still exactly the one that was checked. So a cancel and a claim
@@ -1131,9 +1131,11 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
   more, after the permit and right before the gate.
 - **A refusal is final.** It is kept in memory first, with its first reason, and only then saved. If the save fails, only the save is
   tried again (every 5 seconds), with no request. A value, a clock or a pause that becomes right again never brings a change back.
-- **Waiting:** before the claim, no connection, a timeout, a rate limit (also a short 429 whose retries are used up) or a hold lets
-  the change wait (2, 5, 15, then every 30 seconds), and so does a claim that cannot be saved. Each change has its own next try, and
-  the oldest one that is due is sent: one that cannot go on holds up no other. Only a hold and a failed check of the account make all of
+- **Waiting:** before the claim, no connection, a timeout, a rate limit or a hold lets
+  the change wait (2, 5, 15, then every 30 seconds), and so does a claim that cannot be saved. Each change has its own next try. Of those that are
+  due, the one whose turn came first is sent, and one that was never tried has had its turn since it was queued. So changes that cannot
+  go on do not starve the others. If the LAST try of any read gets a 429 with a `Retry-After`, also a short one, it sets the shared
+  hold (`api.rs`): nothing goes out before it ends. This is so for every request that retries, such as a sync. Only a hold and a failed check of the account make all of
   them wait. One read with its retries can still take up to about 90 seconds, and the thread does one thing at a time. Any other problem makes it `NotSent`. After the claim, nothing is ever tried
   again. Any 401 pauses, also when the result is unclear (an assignment) or Jira also asked to wait. It counts only for the settings that
   its request began with. Each new pause is COUNTED (`Engine::count_pause`), and a change has the number from when it began. So a pause
@@ -1160,25 +1162,31 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
 - **Comments, moves and a person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
   tell who holds it, so they can also wait for another copy then. With nothing queued here they are refused at once, as before. An
   automatic check never waits. After a queued change, the details are read again only if no other refresh runs, so it never replaces
-  the refresh of the issue on screen. The next change does not wait for that read.
+  the refresh of the issue on screen. The next change does not wait for that read. After several quick changes, some of these reads can be skipped. Then
+  old details can stay until the issue is selected, and an assignee change can be refused until then.
 - **Quitting:** `Session.quitQuestion` says if something would be lost. It, `stopQueue` and `Engine::stop` use only `queue::Signals`, which
   nothing holds during a save. The queue's own mutex IS held while a change is added, so the UI's thread never takes it.
   `src/changes/quit-state.ts` listens to `quitRequest`. While anything listens, NSH does not quit by itself, so no session or a failed
   check always quits. Before each quit it calls `stopQueue`, because the draft is saved before the session closes. From then on
   `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not, also a comment or a move that waits for the queue), and so
   does the gate of the shared client, before each read and each retry. A request that is already out is never interrupted. A stop also
-  ends the reads of the queue, so closing does not wait for them. The question is above every other screen (`topLayer`). Its layer is
+  ends the reads of the queue, so closing does not wait for them. While proji is ending, what is not sent says so (`gate_words`). The question is above every other screen (`topLayer`). Its layer is
   `exclusive`: the `dialog` keys of a screen below it do nothing. Each request shows the window, also a minimized one. If that throws, proji quits.
-- **Disconnect** says how many changes wait and that it cancels them. A yes has two parts (`disconnect::fingerprint`). After the engine has
-  stopped, only the part about what stays must still fit. Both parts have how many queued changes ever left the queue other than as
-  `NotSent` (`Unsent::went_out`). So if one is sent after the yes, here or by another copy, and whatever Jira answers, a new yes is needed. A new
+- **Closing the window** closes the session too, so it asks the same question, with its own words (`quitQuestion` has both). The window
+  does not close by itself (`closeOnPress={false}`): the close button, the Close item and Cmd+W only ask `src/start/close-guard.ts`.
+  With no guard (onboarding, the start), with nothing to lose, or if the check or the guard fails, it closes at once. There is one question
+  at a time: a quit takes the place of the question about the window, and never the other way around. A new window has a new session and its own guard.
+- **Disconnect** says how many changes wait and that it cancels them. A yes has three parts (`disconnect::fingerprint`). After the engine has
+  stopped, only the part about what stays must still fit. A third part says WHICH queued changes left the queue other than as
+  `NotSent` (a hash of their IDs, `Unsent::went_out`), from the same read as the warnings. So if one is sent after the yes, here or by another
+  copy, and whatever Jira answers, a new yes is needed, and the words say that a change may have been sent. A new
   draft or unclear change needs one too.
 - **The thread** has its own runtime with a thread of its own, for as long as the session. The client is shared, and its connections must not end
   while another request uses them. It waits on its own channel. Its client and its details reads can wait on the shared `Cancel`, like
   other requests. One signal wakes every waiter there: each one passes the wake on, also one that has used it up (`cancel.rs`).
 
 **Left open:** Jira can change between the last read and the request. A change that is too old is settled when the thread next wakes.
-Closing the window (not quitting) also closes the session: what waits becomes `NotSent`, with the reason and no question. If the app
+If the app
 crashes before it ever queued a change again, an old lock file can stay: it is empty and harmless.
 
 ### The order of one change (`sync/engine/writes.rs`)

@@ -21,6 +21,7 @@ import type { Report } from "jira";
 import { changeActions } from "../changes/changes-actions";
 import { ChangesHost } from "../changes/changes-host";
 import { createQuit } from "../changes/quit-state";
+import type { GuardClose } from "../start/close-guard";
 import { createChanges } from "../changes/changes-state";
 import { findHost } from "../find/find-host";
 import { createFind } from "../find/find-state";
@@ -80,6 +81,8 @@ export function IssuesApp(props: {
   takeOver?: () => boolean;
   /** Settings removed the connection: the app shows onboarding. */
   onDisconnected?: () => void;
+  /** The window asks before it closes (`src/start/app-window.tsx`). A test app without it has a window that closes by itself. */
+  guardClose?: GuardClose;
 }) {
   const view = signal<ViewId>("issues");
   const gantt = () => view() === "gantt";
@@ -269,8 +272,15 @@ export function IssuesApp(props: {
     main?.show(); // it also restores a minimized window
     main?.focus();
   };
-  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), keep: () => Application.cancelQuitRequest(), show: () => showWindow() });
+  // The window gives its own way to close with each request.
+  let closeWindow: () => void = () => {};
+  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), closeWindow: () => closeWindow(), keep: () => Application.cancelQuitRequest(), show: () => showWindow() });
   cleanup(Application.on("quitRequest", () => quit.requested()));
+  const unguard = props.guardClose?.((close) => {
+    closeWindow = close;
+    quit.closeRequested();
+  });
+  if (unguard !== undefined) cleanup(unguard);
   /** The shown fields of the view on screen. The timeline has no choice. */
   const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
   const controls: IssueControls = {

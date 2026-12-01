@@ -255,8 +255,9 @@ impl Engine {
             self.count_waiting(&queue);
         }
         // Each change is looked at, so that one that is too old never waits behind another.
-        // The oldest one that is due is sent.
-        let mut first = None;
+        // Of those that are due, the one whose turn came first is sent: a change that was never tried
+        // has had its turn since it was queued. So changes that are slow to fail cannot starve others.
+        let mut first: Option<(i64, Queued, Pass)> = None;
         let mut soonest = Duration::MAX;
         let now = self.moment().steady;
         for queued in listed {
@@ -265,7 +266,7 @@ impl Engine {
                 (
                     queue.passes.get(id).cloned(),
                     queue.refused.get(id).cloned(),
-                    queue.tries.get(id).map_or(now, |(_, due)| *due),
+                    queue.tries.get(id).map(|(_, due)| *due),
                 )
             };
             // Only its save is missing: no check and no request.
@@ -283,14 +284,18 @@ impl Engine {
             if let InTime::Yes { left } = in_time(pass.queued, self.moment()) {
                 soonest = soonest.min(Duration::from_millis(left.unsigned_abs()));
             }
+            let due = due.unwrap_or(pass.queued.steady);
             if due > now {
                 let wait = Duration::from_millis((due - now).unsigned_abs());
                 soonest = soonest.min(wait);
                 continue;
             }
-            first.get_or_insert((queued, pass));
+            // Equal turns keep the order of the rows.
+            if first.as_ref().is_none_or(|(turn, _, _)| due < *turn) {
+                first = Some((due, queued, pass));
+            }
         }
-        let Some((queued, pass)) = first else {
+        let Some((_, queued, pass)) = first else {
             // Nothing is queued, or nothing is due.
             return if soonest == Duration::MAX {
                 Next::Idle

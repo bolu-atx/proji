@@ -424,7 +424,13 @@ impl Client {
                 None => policy.pause(tried),
             };
             if tried >= policy.tries {
-                return Err(failed.error);
+                // No try is left to wait for it here, so the engine holds all requests until it ends.
+                return Err(match (failed.error, failed.after) {
+                    (ApiError::Status(429), Some(after)) if !after.is_zero() => {
+                        ApiError::RateLimited { wait: after }
+                    }
+                    (error, _) => error,
+                });
             }
             (policy.sleep)(wait).await;
         }
