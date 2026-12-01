@@ -15,6 +15,7 @@ use std::sync::Arc;
 use crate::api::{ApiError, Client};
 use crate::pending::Place;
 use crate::pending::Words;
+use crate::pending::moves::PlaceList;
 use crate::permission::{self, Action, Here, Permission, Project, Refusal, file};
 use crate::sync::boards::ReadFail;
 use crate::sync::cancel::Cancel;
@@ -49,7 +50,7 @@ pub(super) struct Found {
 pub type Reading<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 
 /// The same for the reads of a board, which can also stop.
-pub type BoardReading<'a> = Pin<Box<dyn Future<Output = Result<MoveFacts, ReadFail>> + Send + 'a>>;
+pub type BoardReading<'a, T> = Pin<Box<dyn Future<Output = Result<T, ReadFail>> + Send + 'a>>;
 
 /// What is asked of Jira right before a change on a real site, with the client
 /// that sends it. Only unit tests can answer them in its place ([`reads`]).
@@ -59,7 +60,20 @@ pub trait RealReads: Send + Sync {
     /// The project of one issue.
     fn project<'a>(&'a self, client: &'a Client, issue_id: &'a str) -> Reading<'a, Project>;
     /// Everything that a move needs to know about the board. Only a move asks it.
-    fn board<'a>(&'a self, client: &'a Client, cancel: &'a Cancel, board: u64) -> BoardReading<'a>;
+    fn board<'a>(
+        &'a self,
+        client: &'a Client,
+        cancel: &'a Cancel,
+        board: u64,
+    ) -> BoardReading<'a, MoveFacts>;
+    /// One complete list, after a move. Only a move asks it.
+    fn list<'a>(
+        &'a self,
+        client: &'a Client,
+        cancel: &'a Cancel,
+        board: u64,
+        place: Place,
+    ) -> BoardReading<'a, PlaceList>;
 }
 
 /// Asks Jira.
@@ -74,8 +88,23 @@ impl RealReads for FromJira {
         Box::pin(client.issue_project(issue_id))
     }
 
-    fn board<'a>(&'a self, client: &'a Client, cancel: &'a Cancel, board: u64) -> BoardReading<'a> {
+    fn board<'a>(
+        &'a self,
+        client: &'a Client,
+        cancel: &'a Cancel,
+        board: u64,
+    ) -> BoardReading<'a, MoveFacts> {
         Box::pin(place::read_facts(client, cancel, board))
+    }
+
+    fn list<'a>(
+        &'a self,
+        client: &'a Client,
+        cancel: &'a Cancel,
+        board: u64,
+        place: Place,
+    ) -> BoardReading<'a, PlaceList> {
+        Box::pin(place::read_list(client, cancel, board, place))
     }
 }
 
@@ -101,11 +130,12 @@ pub struct Real {
     pub permission: Permission,
 }
 
-/// Where the one issue of a move is, and where it goes, as the person saw it.
-#[derive(Debug, Clone, Copy)]
+/// Where the issues of a move are, and where they go, as the person saw them.
+#[derive(Debug, Clone)]
 pub(super) struct Route {
     pub(super) board: u64,
-    pub(super) from: Place,
+    /// One place for each issue, in their order.
+    pub(super) from: Vec<Place>,
     pub(super) to: Place,
 }
 
@@ -179,16 +209,17 @@ impl Engine {
     }
 
     /// Everything again, with what is true now, and the permit for the one request. Any question
-    /// that gets no answer means no. `route` is for a move only.
+    /// that gets no answer means no. `route` is for a move only: only a move can have more than one issue.
     pub(super) async fn real_permit(
         self: &Arc<Self>,
         client: &Client,
         account: &str,
-        issue_id: &str,
+        issues: &[String],
         real: &Real,
-        route: Option<Route>,
+        route: Option<&Route>,
         mine: &Cancel,
     ) -> Result<Permit, Words> {
+        let issue_id = issues.first().map_or("", String::as_str);
         // The questions to Jira first, so that the file and the engine are looked at last. The board
         // needs the most requests, so it is the very first.
         let mut facts = None;
@@ -232,12 +263,12 @@ impl Engine {
                 && allowed.as_ref() == Some(&real.permission),
             moved: route.map(|route| MoveNow {
                 board: route.board,
-                from: route.from,
+                from: &route.from,
                 to: route.to,
                 facts: facts.as_ref(),
             }),
         };
-        grant(allowed.as_ref(), &here, &now, issue_id).map_err(say::real_refused)
+        grant(allowed.as_ref(), &here, &now, issues).map_err(say::real_refused)
     }
 }
 

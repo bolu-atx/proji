@@ -36,7 +36,6 @@ use serde_json::Value;
 
 use crate::api::{ApiError, Client};
 use crate::issue::utc;
-use crate::permission::Project;
 
 /// Boards per agile page. The spec default is 50.
 const AGILE_PAGE_SIZE: u64 = 50;
@@ -171,15 +170,6 @@ pub struct BoardList {
     pub boards: Vec<Board>,
     /// True if an ID repeated across pages: Jira moved boards while pages
     /// were read. Read the list again for a settled order.
-    pub moved: bool,
-}
-
-/// The projects of one board, in Jira's order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BoardProjects {
-    /// The projects.
-    pub projects: Vec<Project>,
-    /// True if an ID repeated across pages (as in [`BoardList`]).
     pub moved: bool,
 }
 
@@ -529,8 +519,7 @@ async fn read_agile(client: &Client, base: &str) -> Result<(Vec<Value>, bool), A
     let mut moved = false;
     let mut start = 0u64;
     for _ in 0..MAX_PAGES {
-        let joint = if base.contains('?') { '&' } else { '?' };
-        let path = format!("{base}{joint}startAt={start}&maxResults={AGILE_PAGE_SIZE}");
+        let path = format!("{base}&startAt={start}&maxResults={AGILE_PAGE_SIZE}");
         let AgilePage {
             values,
             last,
@@ -579,37 +568,6 @@ impl Client {
         let (values, moved) = read_agile(self, base).await?;
         let boards: Vec<Board> = values.iter().map(parse_board).collect::<Result<_, _>>()?;
         Ok(BoardList { boards, moved })
-    }
-
-    /// The project that one board itself names (`GET /rest/agile/1.0/board/{board}`). `None` if it
-    /// does not name one with both an ID and a key. A reply about another board is a bad reply.
-    pub async fn board_location(&self, board: u64) -> Availability<Option<Project>> {
-        let read = self.get(&format!("/rest/agile/1.0/board/{board}")).await;
-        to_availability(read.and_then(|reply| {
-            let found = parse_board(&reply)?;
-            if found.id != board {
-                return Err(ApiError::BadReply);
-            }
-            let named = found.project.and_then(|one| one.id.zip(one.key));
-            Ok(named.map(|(id, key)| Project { id, key }))
-        }))
-    }
-
-    /// Every project that Jira lists for one board, every page
-    /// (`GET /rest/agile/1.0/board/{board}/project`). A project with no ID or key is a bad reply.
-    pub async fn board_projects(&self, board: u64) -> Availability<BoardProjects> {
-        let base = format!("/rest/agile/1.0/board/{board}/project");
-        to_availability(read_agile(self, &base).await.and_then(|(values, moved)| {
-            let one = |value: &Value| {
-                let id = id_number(value.get("id")).ok_or(ApiError::BadReply)?;
-                Ok(Project {
-                    id: id.to_string(),
-                    key: required_text(value, "key")?,
-                })
-            };
-            let projects = values.iter().map(one).collect::<Result<_, ApiError>>()?;
-            Ok(BoardProjects { projects, moved })
-        }))
     }
 
     /// Reads one board's configuration: columns in order with their status

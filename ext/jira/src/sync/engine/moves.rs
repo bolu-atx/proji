@@ -1,8 +1,15 @@
-//! Moving and ranking issues (story 8.4), for the LOCAL TEST SERVER ONLY. A live write is NOT
-//! approved. This flow has the same five layers as `run_change` (`writes.rs`) and the same order:
-//! `Engine::ready` (the file belongs to a test server, the client's endpoint is local), then
-//! `WriteClient::for_test_server` (inside `ready`), then each `WriteClient` method checks the
-//! endpoint again, and `Client::send_once` refuses a non-local endpoint. Nothing here can send.
+//! Moving and ranking issues (story 8.4), with a local test server. This flow has the same layers
+//! as `run_change` (`writes.rs`) and the same order.
+//!
+//! **On a real site** (story 8.9) only a permitted move of at most 50 issues (one request) to another place
+//! can go out, with no order and no rank field. [`route_of`] refuses the rest before any client is made.
+//! Step 8 is `Engine::real_permit`: every check again, also of the lists (`real/place.rs`), and a permit
+//! for exactly one address and body. `WriteClient` and `Client::send_once` refuse anything else.
+//!
+//! There, an answer that can mean success is never enough (Jira gave 204 for a sprint, and 200 for
+//! the backlog, on 2026-12-01). Step 10 saves those issues as `Unclear` ([`to_confirm`]). Then
+//! `Engine::confirm_move` only reads: an issue is `Done` when complete lists show it in its new place
+//! and not in its old one. Jira's reads can be late, so it looks a few times. A crash leaves `Unclear`.
 //!
 //! One move is up to 1,000 issues, sent in groups of at most 50, one request at a time. The write
 //! lock is held from before the first save until the last result is saved.
@@ -16,7 +23,7 @@
 //! | 5 | save every issue as `Saved` | all `Saved`: at the next start `NotSent` |
 //! | 6 | for each group, in order: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: at the next start `NotSent` |
 //! | 7 | save the group's parts (and only those) as `Sending` | `Sending`: at the next start `Unclear`. Later groups `Saved`: `NotSent` |
-//! | 8 | gate again | same as 7 |
+//! | 8 | on a real site: every check again, and the permit. Then gate again | same as 7 |
 //! | 9 | send ONE request for the group | same as 7 |
 //! | 10 | save each issue's result, before the next group is marked `Sending` | done and final issues stay; later groups `Saved`: `NotSent` |
 //!
@@ -39,23 +46,29 @@
 //! them: Jira answers, and a rejection shows as that issue's result.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::Engine;
 use super::details::{Mode, on_blocking};
+use super::real::Route;
 use super::writes::{Need, Ready, Sender, on_outbox, plain, take_lock};
 use crate::api::ApiError;
 use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::pending::groups::group_inputs;
 use crate::pending::moves::{
-    self, RequestKind, group_ranges, issue_results, plan_steps, request_kind,
+    self, RequestKind, check_unclear, group_ranges, issue_results, places_to_check, plan_steps,
+    request_kind,
 };
 use crate::pending::{
-    ChangeKind, GroupGate, IssueResult, MoveAnchor, MoveChange, Owner, PendingChange, PendingError,
-    PendingState, Words, gate_groups, mark_not_sent, mark_sending, move_words, refuse_if_open,
-    settle_group,
+    ChangeKind, FieldCheck, GroupGate, IssueResult, MoveAnchor, MoveChange, Owner, PendingChange,
+    PendingError, PendingState, Place, Words, apply_field_check, gate_groups, mark_not_sent,
+    mark_sending, move_words, refuse_if_open, settle_group,
 };
+use crate::store::name;
 use crate::store::outbox::{Extra, Message, Outbox, WriteStep};
-use crate::writes::batches::RankStep;
+use crate::sync::boards::ReadFail;
+use crate::writes::batches::{MAX_BATCH, RankStep};
+use crate::writes::ids::check_issue_list;
 use crate::writes::{RankTo, WriteClient, WriteOutcome, WriteResult};
 use crate::writes_view::say;
 
@@ -85,6 +98,61 @@ struct GroupReply {
     per_issue: bool,
     /// True if a 207 entry said 401: the sign-in is not accepted.
     unauthorized: bool,
+}
+
+fn change_of(request: IssueMoveRequest) -> MoveChange {
+    MoveChange {
+        board: request.board.to_string(),
+        issues: request.issues,
+        from_place: request.from_places,
+        to_place: request.to_place,
+        anchor: MoveAnchor {
+            before: request.before,
+            after: request.after,
+        },
+    }
+}
+
+/// The route of a move that a real site can get: at most one request, every issue to another
+/// place, next to no issue.
+fn route_of(moved: &MoveChange) -> Option<Route> {
+    let to = Place::parse(&moved.to_place)?;
+    let from: Vec<Place> = moved
+        .from_place
+        .iter()
+        .map(|place| Place::parse(place))
+        .collect::<Option<_>>()?;
+    let anchored = moved.anchor.before.is_some() || moved.anchor.after.is_some();
+    if anchored || from.contains(&to) || check_issue_list(&moved.issues, MAX_BATCH).is_err() {
+        return None;
+    }
+    Some(Route {
+        board: moved.board.parse().ok()?,
+        from,
+        to,
+    })
+}
+
+/// How often a real site is asked where the issues are after a move, and the wait before each time.
+/// A read counts only if it started in a later second than the request ended.
+const CONFIRM_READS: u32 = 5;
+const CONFIRM_WAIT: Duration = Duration::from_millis(if cfg!(test) { 1 } else { 2000 });
+
+/// A reply of a real site, before its issues are confirmed: each one that can have moved is unclear.
+fn to_confirm(mut reply: GroupReply) -> GroupReply {
+    for result in &mut reply.results {
+        if *result == IssueResult::Done {
+            *result = IssueResult::Unclear;
+        }
+    }
+    if reply.result.outcome == WriteOutcome::Done {
+        reply.result = WriteResult::unclear(
+            "Jira accepted the move, but it is not confirmed",
+            "proji could not yet see the issues in their new place. Check the change before trying again.",
+            None,
+        );
+    }
+    reply
 }
 
 fn words_of(error: &PendingError) -> Words {
@@ -158,16 +226,7 @@ impl Engine {
     /// sends any request twice. See the module text for the order.
     pub async fn move_issues(self: &Arc<Self>, request: IssueMoveRequest) -> MoveAnswer {
         let board = request.board;
-        let moved = MoveChange {
-            board: board.to_string(),
-            issues: request.issues,
-            from_place: request.from_places,
-            to_place: request.to_place,
-            anchor: MoveAnchor {
-                before: request.before,
-                after: request.after,
-            },
-        };
+        let moved = change_of(request);
         let issues = moved.issues.clone();
         let refuse =
             |words: Words, unavailable: bool| MoveAnswer::refused(words, &issues, unavailable);
@@ -179,6 +238,10 @@ impl Engine {
         };
         if PendingChange::new(probe, ChangeKind::Move(moved.clone())).is_err() {
             return refuse(move_words::bad_move(), false);
+        }
+        // On a real site, before any file or client: only one issue, to another place, with no order.
+        if !name::is_test_name(&self.db_name) && route_of(&moved).is_none() {
+            return refuse(say::moves_real(), false);
         }
         let first = moved.issues.first().cloned().unwrap_or_default();
         let ready = match self.ready(&first, Mode::Explicit, Need::Move).await {
@@ -192,10 +255,6 @@ impl Engine {
                     no.unavailable,
                 );
             }
-        };
-        // `ready` refuses a move on a real site. A move is only ever sent by a test server's client.
-        let Sender::Test(writer) = &ready.sender else {
-            return refuse(say::moves_local(), true);
         };
         let local = self.new_local_id();
         let owner = Owner {
@@ -213,7 +272,7 @@ impl Engine {
             Ok(None) => return refuse(say::busy(), false),
             Err(_) => return refuse(say::outbox_unavailable(), true),
         };
-        let run = self.locked_move(&ready, writer, candidate, &moved).await;
+        let run = self.locked_move(&ready, candidate, &moved).await;
         drop(held);
         self.changes_updated();
         if run.any_done {
@@ -233,7 +292,6 @@ impl Engine {
     async fn locked_move(
         self: &Arc<Self>,
         ready: &Ready,
-        writer: &WriteClient,
         candidate: PendingChange,
         moved: &MoveChange,
     ) -> Run {
@@ -280,6 +338,22 @@ impl Engine {
         if outbox.at(WriteStep::Checked).is_err() {
             return stop(say::save_failed(), false);
         }
+        // A real site gets no rank field.
+        let local = matches!(ready.sender, Sender::Test(_));
+        let rank_field = fresh.rank_field.filter(|_| local);
+        self.save_and_send(ready, candidate, moved, rank_field)
+            .await
+    }
+
+    /// Steps 5 to 10.
+    async fn save_and_send(
+        self: &Arc<Self>,
+        ready: &Ready,
+        candidate: PendingChange,
+        moved: &MoveChange,
+        rank_field: Option<String>,
+    ) -> Run {
+        let (outbox, now) = (&ready.scope.outbox, self.now_secs());
         // 5. Every issue saved as `Saved`.
         let (change, extra) = (candidate.clone(), Extra::default());
         let saved = on_outbox(outbox, move |outbox| {
@@ -287,18 +361,94 @@ impl Engine {
         })
         .await;
         if saved.is_err() {
-            return stop(say::save_failed(), false);
+            let words = say::save_failed();
+            return Run::stopped(MoveAnswer::refused(words, &moved.issues, false));
         }
         self.changes_updated();
-        self.send_groups(ready, writer, candidate, moved, fresh.rank_field)
+        self.send_groups(ready, candidate, moved, rank_field).await
+    }
+
+    /// The client that may send one group: the test server's, or on a real site one for exactly
+    /// this one move, after every check again.
+    async fn move_writer(
+        self: &Arc<Self>,
+        ready: &Ready,
+        moved: &MoveChange,
+    ) -> Result<WriteClient, Words> {
+        match &ready.sender {
+            Sender::Test(writer) => Ok(writer.clone()),
+            Sender::Real(real) => {
+                let route = route_of(moved).ok_or_else(say::moves_real)?;
+                let (account, issues) = (&ready.scope.account, &moved.issues);
+                let permit = self
+                    .real_permit(
+                        &ready.client,
+                        account,
+                        issues,
+                        real,
+                        Some(&route),
+                        &ready.mine,
+                    )
+                    .await?;
+                WriteClient::with_permit(&ready.client, permit).ok_or_else(say::live_unavailable)
+            }
+            Sender::ReadOnly => Err(say::live_unavailable()),
+        }
+    }
+
+    /// A saved move whose request ended a while ago with no clear result, for the same tests.
+    #[cfg(test)]
+    pub(super) async fn unclear_move(
+        self: &Arc<Self>,
+        ready: &Ready,
+        request: IssueMoveRequest,
+    ) -> PendingChange {
+        let owner = Owner {
+            local_id: "unclear",
+            site: &ready.scope.site,
+            account: &ready.scope.account,
+        };
+        let kind = ChangeKind::Move(change_of(request));
+        let saved = PendingChange::new(owner, kind).unwrap();
+        let (outbox, ended) = (&ready.scope.outbox, self.now_secs() - 5);
+        outbox
+            .insert(&saved, &Extra::default(), None, ended)
+            .unwrap();
+        let sending = mark_sending(&saved, saved.all_parts()).unwrap();
+        outbox
+            .save(WriteStep::Sending, &sending, None, ended, None)
+            .unwrap();
+        let unclear = crate::pending::mark_unclear(&sending, saved.all_parts(), ended).unwrap();
+        outbox
+            .save(WriteStep::Result, &unclear, None, ended, None)
+            .unwrap();
+        unclear
+    }
+
+    /// Steps 5 to 10 of a move, for the tests of a real site: the reads of step 4 need a network.
+    #[cfg(test)]
+    pub(super) async fn send_saved_move(
+        self: &Arc<Self>,
+        ready: &Ready,
+        request: IssueMoveRequest,
+    ) -> MoveAnswer {
+        let moved = change_of(request);
+        let local = self.new_local_id();
+        let owner = Owner {
+            local_id: &local,
+            site: &ready.scope.site,
+            account: &ready.scope.account,
+        };
+        let candidate = PendingChange::new(owner, ChangeKind::Move(moved.clone())).unwrap();
+        self.save_and_send(ready, candidate, &moved, None)
             .await
+            .answer
     }
 
     /// Steps 6 to 10 for each group, in order.
     async fn send_groups(
         self: &Arc<Self>,
         ready: &Ready,
-        writer: &WriteClient,
         candidate: PendingChange,
         moved: &MoveChange,
         rank_field: Option<String>,
@@ -354,7 +504,17 @@ impl Engine {
                 break;
             }
             change = sending;
-            // 8. The gate once more, just before the request.
+            // 8. On a real site every check again, and the permit for this one request. Then the
+            // gate once more, just before the request.
+            let writer = match self.move_writer(ready, moved).await {
+                Ok(writer) => writer,
+                Err(words) => {
+                    notes[range.start..].fill(Some(words));
+                    stopped_from = Some(range.start);
+                    change = self.stop_rest(outbox, change, range.start, words).await;
+                    break;
+                }
+            };
             if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err()
             {
                 let words = say::gate_closed();
@@ -365,7 +525,7 @@ impl Engine {
             }
             // 9. Send ONCE. From here on, never "not sent" for a request that may be out.
             let step = &steps[index];
-            let reply = send_group(writer, kind, &moved.board, rank_field.as_deref(), step).await;
+            let reply = send_group(&writer, kind, &moved.board, rank_field.as_deref(), step).await;
             let at = self.now_secs();
             let _ = outbox.at(WriteStep::Sent);
             sent += 1;
@@ -373,6 +533,10 @@ impl Engine {
             if reply.unauthorized {
                 self.read_failed_effects(ApiError::Unauthorized);
             }
+            let reply = match ready.sender {
+                Sender::Test(_) => reply,
+                _ => to_confirm(reply),
+            };
             // 10. Save each issue's result, before the next group is even marked `Sending`.
             let Ok(next) = settle_group(&change, range.clone(), &reply.results, at) else {
                 return self.result_not_saved(change, notes, range.clone(), at, sent);
@@ -400,7 +564,79 @@ impl Engine {
             }
             self.changes_updated();
         }
+        if sent > 0 && !matches!(ready.sender, Sender::Test(_)) {
+            change = self.confirm_move(ready, change).await;
+        }
         Self::finish(change, notes, stopped_from, sent)
+    }
+
+    /// Reads where the unclear issues of a move on a real site are, a few times. An issue becomes
+    /// `Done` only if complete lists prove it, and nothing else changes: "not made" is for a later
+    /// check, when a late request cannot still arrive. It never sends a change. Any doubt, a failed
+    /// read or a failed save leaves the issue unclear.
+    pub(super) async fn confirm_move(
+        self: &Arc<Self>,
+        ready: &Ready,
+        mut change: PendingChange,
+    ) -> PendingChange {
+        let ChangeKind::Move(moved) = change.kind().clone() else {
+            return change;
+        };
+        let Ok(board) = moved.board.parse::<u64>() else {
+            return change;
+        };
+        for _ in 0..CONFIRM_READS {
+            let unclear = |part: &crate::pending::Part| part.state == PendingState::Unclear;
+            if !change.parts().iter().any(unclear) {
+                break;
+            }
+            let waited = self.cancel.guard(tokio::time::sleep(CONFIRM_WAIT)).await;
+            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() {
+                break;
+            }
+            let started = self.now_secs();
+            let mut lists = Vec::new();
+            for place in places_to_check(&change) {
+                let read = self
+                    .real_reads
+                    .list(&ready.client, &self.cancel, board, place)
+                    .await;
+                match read {
+                    Ok(list) => lists.push(list),
+                    Err(ReadFail::Api(error)) => {
+                        self.read_failed_effects(error);
+                        return change;
+                    }
+                    Err(_) => return change,
+                }
+            }
+            let proved: Vec<_> = check_unclear(&change, &lists, started)
+                .into_iter()
+                .filter(|verdict| verdict.check == FieldCheck::Done)
+                .collect();
+            let next = proved.iter().fold(change.clone(), |next, verdict| {
+                apply_field_check(&next, verdict.index, &verdict.check, started).unwrap_or(next)
+            });
+            if next == change {
+                continue;
+            }
+            let all = next
+                .parts()
+                .iter()
+                .all(|part| part.state == PendingState::Done);
+            let message = (!all).then(|| Message::of(say::moves_partly_confirmed()));
+            let (snapshot, now) = (next.clone(), self.now_secs());
+            let saved = on_outbox(&ready.scope.outbox, move |outbox| {
+                outbox.save(WriteStep::Result, &snapshot, message.as_ref(), now, None)
+            })
+            .await;
+            if saved.is_err() {
+                break;
+            }
+            change = next;
+            self.changes_updated();
+        }
+        change
     }
 
     /// The answer when a result could not be saved. The file still says `Sending` for the group
@@ -468,5 +704,34 @@ impl Engine {
             answer: MoveAnswer::of_change(&change, &notes, stopped_from, sent),
             any_done,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn on_a_real_site_no_answer_says_that_an_issue_moved() {
+        let reply = |result: WriteResult, results: &[IssueResult]| {
+            to_confirm(GroupReply {
+                result,
+                results: results.to_vec(),
+                per_issue: false,
+                unauthorized: false,
+            })
+        };
+        use IssueResult::{Done, NotSent, Rejected, Unclear};
+        let yes = reply(WriteResult::done("Issues moved", "Moved."), &[Done, Done]);
+        assert_eq!(yes.results, [Unclear, Unclear]);
+        assert_eq!(yes.result.outcome, WriteOutcome::Unclear);
+        assert_ne!(yes.result.title, "Issues moved");
+        // What Jira clearly refused, and what never went out, stay as they are.
+        let mixed = reply(
+            WriteResult::not_sent("Not sent", "Nothing was sent."),
+            &[Done, Rejected, NotSent, Unclear],
+        );
+        assert_eq!(mixed.results, [Unclear, Rejected, NotSent, Unclear]);
+        assert_eq!(mixed.result.outcome, WriteOutcome::NotSent);
     }
 }

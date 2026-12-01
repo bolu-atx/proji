@@ -8,7 +8,8 @@ use reqwest::Method;
 
 use super::place::MoveNow;
 use crate::permission::{Action, Here, Permission, Project, Refusal, allowed_here};
-use crate::writes::is_issue_id;
+use crate::writes::batches::MAX_BATCH;
+use crate::writes::ids::check_issue_list;
 
 /// What is known right before a request.
 #[derive(Debug, Clone, Copy)]
@@ -51,7 +52,7 @@ fn decide<'a>(
 }
 
 /// The leave to send ONE request to a real site: its method, its whole address and, if the address
-/// does not name the issue, the exact text of its body (story 8.9). Only [`grant`] makes one, it
+/// does not name its issues, the exact text of its body (story 8.9). Only [`grant`] makes one, it
 /// cannot be copied, and sending it uses it up.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Permit {
@@ -82,19 +83,19 @@ pub(super) fn grant(
     permission: Option<&Permission>,
     here: &Here<'_>,
     now: &Now<'_>,
-    issue_id: &str,
+    issues: &[String],
 ) -> Result<Permit, Refusal> {
     let permission = decide(permission, here, now)?;
-    if !is_issue_id(issue_id) {
+    if check_issue_list(issues, MAX_BATCH).is_err() {
         return Err(Refusal::BadIssue);
     }
     let to = match (here.action, &now.moved) {
-        (Action::Move, Some(moved)) => Some(moved.check(&permission.project, issue_id)?),
+        (Action::Move, Some(moved)) => Some(moved.check(&permission.project, issues)?),
         (Action::Move, None) => return Err(Refusal::BoardUnknown),
         (_, None) => None,
         (_, Some(_)) => return Err(Refusal::BadIssue),
     };
-    let request = here.action.request(issue_id, to).ok_or(Refusal::BadIssue)?;
+    let request = here.action.request(issues, to).ok_or(Refusal::BadIssue)?;
     Ok(Permit {
         method: request.method,
         address: here.endpoint.url(&request.path),

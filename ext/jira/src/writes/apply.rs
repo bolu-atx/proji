@@ -70,15 +70,15 @@ fn gate(client: &WriteClient) -> Option<WriteResult> {
 }
 
 /// The same for a move to a sprint or to the backlog of a board: on a real site only with a permit for a
-/// move, for ONE issue and with no rank (story 8.9). `Client::send_once` then compares the whole body.
-fn move_gate(client: &WriteClient, issue_ids: &[String], rank: &RankTo) -> Option<WriteResult> {
+/// move, and with no rank (story 8.9). `Client::send_once` then compares the whole body.
+fn move_gate(client: &WriteClient, rank: &RankTo) -> Option<WriteResult> {
     if client.is_local() || !client.holds_move_permit() {
         return local_gate(client);
     }
-    (issue_ids.len() != 1 || *rank != RankTo::default()).then(|| {
+    (*rank != RankTo::default()).then(|| {
         WriteResult::not_sent(
             "Not allowed",
-            "On a real Jira site, only one issue can move at a time, with no new order. Nothing was sent.",
+            "On a real Jira site, issues can move only with no new order. Nothing was sent.",
         )
     })
 }
@@ -446,7 +446,7 @@ impl WriteClient {
         sprint_id: &str,
         rank: &RankTo,
     ) -> WriteResult {
-        if let Some(no) = move_gate(self, issue_ids, rank) {
+        if let Some(no) = move_gate(self, rank) {
             return no;
         }
         if !is_numeric_id(sprint_id) {
@@ -529,7 +529,7 @@ impl WriteClient {
         board_id: &str,
         rank: &RankTo,
     ) -> BatchMoveResult {
-        if let Some(no) = move_gate(self, issue_ids, rank) {
+        if let Some(no) = move_gate(self, rank) {
             return batch_whole(no, &[]);
         }
         self.move_board_like(

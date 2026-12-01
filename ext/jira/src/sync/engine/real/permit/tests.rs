@@ -50,7 +50,7 @@ struct World {
     held: bool,
     unchanged: bool,
     /// From, to and what Jira said, for a move on board 7.
-    moved: Option<(Place, Place, Option<MoveFacts>)>,
+    moved: Option<(Vec<Place>, Place, Option<MoveFacts>)>,
 }
 
 fn sprint(id: u64) -> Sprint {
@@ -76,8 +76,10 @@ fn list(place: Place, ids: &[&str]) -> PlaceList {
 /// Board 7 of the project, with sprints 5 and 6. Issue 101 is in the backlog.
 fn facts() -> MoveFacts {
     MoveFacts {
-        location: Some(project("10", "APP")),
-        projects: vec![project("10", "APP")],
+        projects: ["100", "101", "102"]
+            .into_iter()
+            .map(|id| (id.to_owned(), project("10", "APP")))
+            .collect(),
         sprints: vec![sprint(5), sprint(6)],
         lists: vec![
             list(Place::Backlog, &["100", "101"]),
@@ -92,7 +94,7 @@ impl World {
     fn moving() -> Self {
         World {
             action: Action::Move,
-            moved: Some((Place::Backlog, Place::Sprint(5), Some(facts()))),
+            moved: Some((vec![Place::Backlog], Place::Sprint(5), Some(facts()))),
             ..World::right()
         }
     }
@@ -118,6 +120,11 @@ impl World {
     }
 
     fn grant(&self, issue: &str) -> Result<Permit, Refusal> {
+        self.grant_all(&[issue])
+    }
+
+    fn grant_all(&self, issues: &[&str]) -> Result<Permit, Refusal> {
+        let issues: Vec<String> = issues.iter().map(|id| (*id).to_owned()).collect();
         let here = Here {
             endpoint: &self.endpoint,
             db_name: &self.db_name,
@@ -132,12 +139,12 @@ impl World {
             unchanged: self.unchanged,
             moved: self.moved.as_ref().map(|(from, to, facts)| MoveNow {
                 board: 7,
-                from: *from,
+                from,
                 to: *to,
                 facts: facts.as_ref(),
             }),
         };
-        grant(self.permission.as_ref(), &here, &now, issue)
+        grant(self.permission.as_ref(), &here, &now, &issues)
     }
 }
 
@@ -182,240 +189,6 @@ fn everything_right_gives_a_permit_for_exactly_one_request_of_each_action() {
             assert!(!permit.allows(&method, &wrong, None), "{action:?} {wrong}");
         }
     }
-}
-
-#[test]
-fn a_move_gets_a_permit_for_one_issue_one_address_and_one_body() {
-    let body = "{\"issues\":[\"101\"]}";
-    let mut back = World::moving();
-    back.moved = Some((Place::Sprint(5), Place::Backlog, Some(facts())));
-    back.facts().lists[0].issues = vec!["100".to_owned()];
-    back.facts().lists[1].issues = vec!["101".to_owned()];
-    for (world, path) in [
-        (World::moving(), "/rest/agile/1.0/sprint/5/issue"),
-        (back, "/rest/agile/1.0/backlog/7/issue"),
-    ] {
-        let permit = world.grant("101").unwrap();
-        assert!(permit.is_move());
-        let address = format!("{SITE}{path}");
-        assert!(permit.allows(&Method::POST, &address, Some(body)), "{path}");
-        for other in other_bodies() {
-            let other = other.map(|value| value.to_string());
-            assert!(!permit.allows(&Method::POST, &address, other.as_deref()));
-        }
-        for wrong in [
-            "/rest/agile/1.0/sprint/6/issue",
-            "/rest/agile/1.0/backlog/8/issue",
-            "/rest/agile/1.0/backlog/issue",
-            "/rest/agile/1.0/board/7/issue",
-            "/rest/agile/1.0/issue/rank",
-        ] {
-            let wrong = format!("{SITE}{wrong}");
-            assert!(!permit.allows(&Method::POST, &wrong, Some(body)), "{wrong}");
-            assert!(!permit.allows(&Method::PUT, &wrong, Some(body)), "{wrong}");
-        }
-    }
-}
-
-#[test]
-fn each_part_of_a_move_refuses_by_itself() {
-    type Change = fn(&mut World);
-    let cases: [(&str, Change, Refusal); 23] = [
-        ("no move", |w| w.moved = None, Refusal::BoardUnknown),
-        (
-            "a read failed",
-            |w| w.moved.as_mut().unwrap().2 = None,
-            Refusal::BoardUnknown,
-        ),
-        (
-            "another action",
-            |w| w.action = Action::Status,
-            Refusal::BadIssue,
-        ),
-        (
-            "moves are not listed",
-            |w| {
-                w.permission
-                    .as_mut()
-                    .unwrap()
-                    .actions
-                    .retain(|one| *one != Action::Move)
-            },
-            Refusal::NotAllowed,
-        ),
-        (
-            "the issue is in another project",
-            |w| w.jira = Some(project("11", "OPS")),
-            Refusal::OtherProject,
-        ),
-        ("a hold", |w| w.held = true, Refusal::Held),
-        (
-            "a change of the settings",
-            |w| w.unchanged = false,
-            Refusal::Changed,
-        ),
-        (
-            "the board names no project",
-            |w| w.facts().location = None,
-            Refusal::OtherBoard,
-        ),
-        (
-            "the board names another project",
-            |w| w.facts().location = Some(project("11", "OPS")),
-            Refusal::OtherBoard,
-        ),
-        (
-            "the board lists no project",
-            |w| w.facts().projects.clear(),
-            Refusal::OtherBoard,
-        ),
-        (
-            "the board lists two projects",
-            |w| w.facts().projects.push(project("11", "OPS")),
-            Refusal::OtherBoard,
-        ),
-        (
-            "the board lists another project",
-            |w| w.facts().projects = vec![project("10", "OPS")],
-            Refusal::OtherBoard,
-        ),
-        (
-            "the same place",
-            |w| w.moved.as_mut().unwrap().1 = Place::Backlog,
-            Refusal::BadIssue,
-        ),
-        (
-            "a target that is not listed",
-            |w| w.moved.as_mut().unwrap().1 = Place::Sprint(9),
-            Refusal::BadTarget,
-        ),
-        (
-            "a closed target",
-            |w| w.facts().sprints[0].state = SprintState::Closed,
-            Refusal::BadTarget,
-        ),
-        (
-            "a target in a state that is not known",
-            |w| w.facts().sprints[0].state = SprintState::Unknown("odd".to_owned()),
-            Refusal::BadTarget,
-        ),
-        (
-            "a target of another board",
-            |w| w.facts().sprints[0].origin_board_id = Some(8),
-            Refusal::BadTarget,
-        ),
-        (
-            "a target of no known board",
-            |w| w.facts().sprints[0].origin_board_id = None,
-            Refusal::BadTarget,
-        ),
-        (
-            "the issue left its place",
-            |w| w.facts().lists[0].issues.clear(),
-            Refusal::NotThere,
-        ),
-        (
-            "the issue is also in another sprint",
-            |w| w.facts().lists[2].issues.push("101".to_owned()),
-            Refusal::NotThere,
-        ),
-        (
-            "the issue is in the target already",
-            |w| w.facts().lists[1].issues.push("101".to_owned()),
-            Refusal::NotThere,
-        ),
-        (
-            "a list is missing",
-            |w| drop(w.facts().lists.pop()),
-            Refusal::BoardUnknown,
-        ),
-        (
-            "a place has two lists",
-            |w| w.facts().lists.push(list(Place::Sprint(6), &[])),
-            Refusal::BoardUnknown,
-        ),
-    ];
-    assert!(World::moving().grant("101").is_ok());
-    for (what, change, refusal) in cases {
-        let mut world = World::moving();
-        change(&mut world);
-        assert_eq!(world.grant("101"), Err(refusal), "{what}");
-    }
-    // From a sprint that is closed now, with lists that still name the issue there.
-    let mut closed = World::moving();
-    closed.moved = Some((Place::Sprint(6), Place::Sprint(5), Some(facts())));
-    closed.facts().lists[0].issues.clear();
-    closed.facts().lists[2].issues = vec!["101".to_owned()];
-    assert!(closed.grant("101").is_ok());
-    closed.facts().sprints[1].state = SprintState::Closed;
-    assert_eq!(closed.grant("101"), Err(Refusal::NotThere));
-    for bad in ["", "APP-1", "101\"", "101,102"] {
-        assert_eq!(World::moving().grant(bad), Err(Refusal::BadIssue), "{bad}");
-    }
-}
-
-#[test]
-fn a_write_client_with_a_move_permit_sends_only_that_move_once() {
-    use crate::writes::RankTo;
-    let writer =
-        || WriteClient::with_permit(&client(SITE), World::moving().grant("101").unwrap()).unwrap();
-    let one = ["101".to_owned()];
-    let two = ["101".to_owned(), "102".to_owned()];
-    let none = RankTo::default();
-    let refused = |result: &crate::writes::WriteResult| {
-        result.outcome == WriteOutcome::NotSent
-            && ["Not allowed", "Not a test server"].contains(&result.title)
-    };
-    block_on(async {
-        let kept = writer();
-        // None of these uses the permit up.
-        assert!(refused(&kept.move_to_sprint(&two, "5", &none).await));
-        for rank in [
-            RankTo {
-                before: Some("100".to_owned()),
-                ..RankTo::default()
-            },
-            RankTo {
-                after: Some("100".to_owned()),
-                ..RankTo::default()
-            },
-            RankTo {
-                field: Some("10019".to_owned()),
-                ..RankTo::default()
-            },
-        ] {
-            assert!(
-                refused(&kept.move_to_sprint(&one, "5", &rank).await),
-                "{rank:?}"
-            );
-            assert!(refused(
-                &kept.move_to_backlog_board(&one, "7", &rank).await.result
-            ));
-            assert!(refused(&kept.rank_issues(&one, &rank).await.result));
-        }
-        assert!(refused(&kept.move_to_backlog(&one).await));
-        assert!(refused(&kept.move_to_board(&one, "7", &none).await.result));
-        // The right one gets as far as the network, which no unit test has. Then the permit is used up.
-        let sent = kept.move_to_sprint(&one, "5", &none).await;
-        assert!(
-            sent.outcome == WriteOutcome::NotSent && !refused(&sent),
-            "{sent:?}"
-        );
-        assert!(refused(&kept.move_to_sprint(&one, "5", &none).await));
-    });
-    // Another issue, sprint, place or change is refused by the sender itself: no connection is tried.
-    let held = crate::writes::outcome::not_sent_transport(true).title;
-    let other = ["102".to_owned()];
-    block_on(async {
-        assert_eq!(
-            writer().move_to_sprint(&other, "5", &none).await.title,
-            held
-        );
-        assert_eq!(writer().move_to_sprint(&one, "6", &none).await.title, held);
-        let backlog = writer().move_to_backlog_board(&one, "7", &none).await;
-        assert_eq!(backlog.result.title, held);
-        assert_eq!(writer().add_comment("101", "Hello").await.title, held);
-    });
 }
 
 /// A permit for a request whose address does not name the issue (story 8.9).
@@ -736,3 +509,5 @@ fn a_permitted_write_client_sends_its_one_change_once_and_never_a_move() {
     assert_eq!(assigned.outcome, WriteOutcome::NotSent);
     assert_eq!(held.outcome, WriteOutcome::NotSent);
 }
+
+mod moves;

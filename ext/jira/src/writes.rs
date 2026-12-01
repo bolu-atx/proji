@@ -7,8 +7,8 @@
 //!   loopback address).
 //! - **A real site, for one permitted request** (story 8.6). [`WriteClient::with_permit`] takes the
 //!   [`Permit`] that `Engine::real_permit` got for one method and address, after every check. Sending
-//!   uses it up. A move's permit also covers the body (story 8.9). There is no permit for a rank, for
-//!   several issues or for a kanban board: those ask for a test server themselves.
+//!   uses it up. A move's permit also covers the body (story 8.9). There is no permit for a rank or
+//!   for a kanban board: those ask for a test server themselves.
 //!
 //! Its fields are private, there is no `Default`, and the endpoint never changes. Every write method
 //! checks again just before it sends, and writes go through `Client::send_once`, which refuses any
