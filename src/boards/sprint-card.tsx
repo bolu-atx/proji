@@ -7,6 +7,7 @@ import { spokenName } from "../fields/fields";
 import { Markers } from "../issues/markers";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
+import { DRAG_START } from "./card-drag";
 import { CARD_GAP, cardHeight } from "./sizes";
 import type { Sprint } from "./sprint-state";
 
@@ -14,6 +15,8 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
   const card = () => props.sprint.cardOf(props.id());
   const selected = () => props.sprint.selectedId() === props.id();
   const shown = () => props.sprint.display.shown();
+  const drag = props.sprint.drag;
+  const lifted = () => drag.dragging()?.id === props.id();
   return (
     <If when={card()}>
       {(now) => (
@@ -23,9 +26,19 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
           accessibilityLabel={spokenName(now().name, shown(), { due: now().fields.dueSpoken, labels: now().fields.labelsSpoken })}
           accessibilityState={{ selected: selected() }}
           class="mb-2 gap-1 rounded-md border border-border bg-card px-3 py-2"
-          classList={{ "bg-accent border-primary": selected(), "hover:bg-accent/50": !selected(), "opacity-60": now().unavailable }}
-          style={{ height: cardHeight(shown()) - CARD_GAP }}
+          classList={{ "bg-accent border-primary": selected(), "hover:bg-accent/50": !selected(), "opacity-60": now().unavailable, "opacity-40": lifted() }}
+          style={{ height: cardHeight(shown()) - CARD_GAP, cursor: now().unavailable ? undefined : "grab" }}
           onPress={() => props.sprint.select(props.id())}
+          // A drag to another lane opens "Move to column…" for this card (#34). `m` does the same from the keyboard.
+          onMoveShouldSetResponder={(_, gesture) => !now().unavailable && Math.hypot(gesture.dx, gesture.dy) > DRAG_START}
+          onResponderGrant={(e) => {
+            void drag.start(props.id(), e.pageX, e.pageY);
+            return true;
+          }}
+          onResponderMove={(e) => drag.move(e.pageX, e.pageY)}
+          onResponderRelease={(e) => drag.release(e.pageX, e.pageY)}
+          onResponderTerminate={() => drag.cancel()}
+          onResponderTerminationRequest={() => false}
         >
           <View class="flex-row items-center gap-2">
             <If when={now().unavailable} else={<StatusIcon kind={now().statusKind} />}>

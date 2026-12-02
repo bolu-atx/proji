@@ -22,7 +22,10 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
   let list: ListRef | undefined;
   let viewport = 0;
   const number = props.lane().lane;
-  cleanup(() => props.register(number, undefined, undefined, 0));
+  cleanup(() => {
+    props.register(number, undefined, undefined, 0);
+    props.sprint.drag.register(number, undefined);
+  });
   const broken = () => props.lane().verdict === "broken" || props.lane().verdict === "unknown";
   return (
     <View
@@ -30,10 +33,12 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
       ref={(node) => {
         view = node;
         props.register(number, view, list, viewport);
+        props.sprint.drag.register(number, node);
       }}
       role="group"
       accessibilityLabel={props.lane().name}
       class="rounded-lg border border-border bg-muted/40"
+      classList={{ "border-primary bg-accent/40": props.sprint.drag.over() === number }}
       style={{ width: LANE_W }}
     >
       <View class="gap-0.5 px-3 py-2" style={{ height: LANE_HEAD_H }}>
@@ -84,6 +89,30 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
   );
 }
 
+/** The card that follows the pointer while it is dragged (#34): its key and title, 1:1 with the pointer. */
+function DragGhost(props: { sprint: Sprint }) {
+  const drag = props.sprint.drag;
+  return (
+    <If when={drag.dragging()}>
+      {(now) => (
+        <If when={props.sprint.cardOf(now().id)}>
+          {(card) => (
+            <View
+              testID="drag-ghost"
+              accessibilityElementsHidden
+              class="gap-1 rounded-md border border-primary bg-card px-3 py-2 shadow-lg"
+              style={{ position: "fixed", left: now().x - 24, top: now().y - 16, width: LANE_W - 16 }}
+            >
+              <Text class="truncate text-xs tabular-nums text-muted-foreground">{card().key}</Text>
+              <Text class="truncate text-[13px] text-foreground">{card().title}</Text>
+            </View>
+          )}
+        </If>
+      )}
+    </If>
+  );
+}
+
 export function SprintLanes(props: { sprint: Sprint }) {
   const sprint = props.sprint;
   const places = new Map<number, { view: ViewRef | undefined; list: ListRef | undefined; viewport: number }>();
@@ -126,10 +155,13 @@ export function SprintLanes(props: { sprint: Sprint }) {
     sprint.scroll.reveal = () => {};
   });
   return (
-    <Scroll testID="lanes" horizontal class="flex-1" contentClass="flex-row p-3" contentStyle={{ gap: LANE_GAP }}>
-      <Each of={sprint.read()?.lanes ?? []} key={(lane) => String(lane.lane)}>
-        {(lane) => <Lane lane={lane} sprint={sprint} register={register} />}
-      </Each>
-    </Scroll>
+    <>
+      <Scroll testID="lanes" horizontal class="flex-1" contentClass="flex-row p-3" contentStyle={{ gap: LANE_GAP }}>
+        <Each of={sprint.read()?.lanes ?? []} key={(lane) => String(lane.lane)}>
+          {(lane) => <Lane lane={lane} sprint={sprint} register={register} />}
+        </Each>
+      </Scroll>
+      <DragGhost sprint={sprint} />
+    </>
   );
 }

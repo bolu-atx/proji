@@ -430,6 +430,9 @@ export function IssuesApp(props: {
       // While the details open over the dates have their relationships focused, the main area's context is `relations`.
       mainContext={() => (settings.open() ? "settings" : gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : onPlanning() ? "planning" : onSprint() ? "sprint" : "list")}
       detailsContext={() => (shownOf().focused() ? "relations" : "details")}
+      onLayer={(layer) => {
+        sprint.focus.layer = layer;
+      }}
       onContext={(context) => {
         issues.focus.context = context;
         timeline.focus.context = context;

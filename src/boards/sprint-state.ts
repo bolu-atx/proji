@@ -24,6 +24,7 @@ import { afterFrame, createScrollTrack, type ScrollTrack } from "../issues/scrol
 import type { Context, Layer } from "../shortcuts/action";
 import { NUMBER_ACTIONS } from "../ui/menu-numbers";
 import { boardMode } from "./board-mode";
+import { createCardDrag } from "./card-drag";
 import { createColumnMenu, type ColumnTarget } from "./column-state";
 import type { BoardChoice } from "./board-state";
 
@@ -61,7 +62,14 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     /** The board registers how it shows a card (lane number and place). */
     reveal: (_lane: number, _place: number): void => {},
   };
-  const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "sprint" };
+  const focus = {
+    main: () => {},
+    details: () => {},
+    /** The window sets this: the action context that has the keyboard focus. */
+    context: (): Context => "sprint",
+    /** The window sets this: the layer that has the keys (a menu, the palette, a question), or `null`. */
+    layer: (): unknown => null,
+  };
   const session = () => issues.session();
   const board = () => choice.board();
   let dirty = false;
@@ -194,8 +202,10 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
           selectedIndex.set(null);
           loading.set(true);
         });
-        // The card, the columns and any running choice belong to the old board: drop the menu.
+        // The card, the columns and any running choice belong to the old board: drop the menu, and
+        // a drag (its lane frames are the old board's).
         column.closed();
+        drag.cancel();
       }
       if (!on || !ready) return;
       if (read() === null || dirty) {
@@ -301,6 +311,27 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       .map((one) => ({ lane: one.lane, title: one.title, statusIds: [...one.statusIds] }));
   }
   const canColumn = (): boolean => selectedIssue() !== null && columnTargets().length > 0;
+  /** Dragging a card to another lane opens "Move to column…" for it, with that column chosen (#34). */
+  const drag = createCardDrag({
+    laneOf: (id) => untracked(session)?.sprintCard(id)?.lane ?? null,
+    drop(id, lane) {
+      // The same gate as `m` (`sprint.column`): the Sprint view is on screen, and no menu, dialog or
+      // palette has the focus. A drop then does nothing.
+      if (!untracked(options.active) || focus.layer() !== null || !["sprint", "details", "relations"].includes(focus.context())) return;
+      select(id);
+      if (!untracked(canColumn)) return;
+      const issue = untracked(selectedIssue);
+      const lanes = untracked(columnTargets);
+      const target = lanes.find((one) => one.lane === lane);
+      if (issue === null) return;
+      if (target === undefined) {
+        issues.say("That column has no status a card can move to.");
+        return;
+      }
+      column.open({ id: issue, key: keyOf(issue) ?? issue }, lanes);
+      column.chooseColumn(target);
+    },
+  });
 
   const filterControls = {
     toggle(kind: FilterKind, id: string) {
@@ -438,6 +469,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     /** The "Move to column…" menu: one card, then Rust's list, then the person's choice. */
     column,
     canColumn,
+    drag,
     cardOf,
     select,
     focus,
