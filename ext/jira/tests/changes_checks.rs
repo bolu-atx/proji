@@ -232,7 +232,13 @@ fn a_posted_comment_is_proved_by_one_new_comment_and_that_comment_proves_one_dra
     let engine = &opened.engine;
     draft(engine, "10", "hello world", 1);
     wire.script(Rule::applied_but(503)); // posted, answer lost
-    let answer = block_on(engine.post_comment("10".to_owned(), false, false));
+    let answer = settled(
+        engine,
+        settled(
+            engine,
+            block_on(engine.post_comment("10".to_owned(), false, false)),
+        ),
+    );
     assert_eq!(answer.kind, AnswerKind::Unclear);
     assert!(
         block_on(engine.read_draft("10".to_owned())).text == "hello world",
@@ -263,8 +269,17 @@ fn a_posted_comment_is_proved_by_one_new_comment_and_that_comment_proves_one_dra
         })
     });
     draft(engine, "10", "hello world", 2);
+    // Story 8.10: the queue cannot read the list, so it asks first; the yes then posts edit 2.
+    let needs = settled(
+        engine,
+        block_on(engine.post_comment("10".to_owned(), false, false)),
+    );
+    assert_eq!(needs.kind, AnswerKind::NotSent);
     wire.script(Rule::refuse(503));
-    let unchecked = block_on(engine.post_comment("10".to_owned(), true, false));
+    let unchecked = settled(
+        engine,
+        block_on(engine.post_comment("10".to_owned(), true, false)),
+    );
     assert_eq!(unchecked.kind, AnswerKind::Unclear);
     w.fake.with(|s| s.fail_next.clear());
     advance(&moving, &w.fake, 120);

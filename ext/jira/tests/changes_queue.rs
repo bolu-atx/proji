@@ -67,23 +67,23 @@ fn a_second_change_of_the_field_waits_but_another_field_does_not() {
 }
 
 #[test]
-fn a_comment_waits_for_this_sessions_queue_but_not_for_another_process() {
+fn a_comment_is_queued_behind_other_changes_and_waits_for_another_process() {
+    // Story 8.10, step 3: a comment is queued like every change. While another process holds the
+    // write lock nothing goes out; then the changes go in their order, one request each.
     let moving = Moving::default();
     let (_w, opened, wire) = write_world(moving_options(&moving));
     let engine = &opened.engine;
     let draft = block_on(engine.save_draft("11".to_owned(), "made up".to_owned(), 1));
     assert!(draft.saved);
     let held = block(engine);
-    let refused = block_on(engine.post_comment("11".to_owned(), false, false));
-    assert_eq!(refused.title, "Another change is being sent");
-    drop(held);
-    wire.script(Rule::ok().slow(Duration::from_millis(900)));
     let first = assign(engine, "10");
-    wait_for("the queue to send", || wire.write_count() == 1);
-    assert!(engine.quit_question().is_some());
     let posted = block_on(engine.post_comment("11".to_owned(), false, false));
-    assert_eq!(posted.kind, AnswerKind::Done, "{posted:?}");
+    assert_eq!(posted.kind, AnswerKind::Queued, "{posted:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(wire.write_count(), 0, "nothing while another process sends");
+    drop(held);
     assert_eq!(settled(engine, first).kind, AnswerKind::Done);
+    assert_eq!(settled(engine, posted).kind, AnswerKind::Done);
     assert_eq!(wire.write_count(), 2);
     end(engine);
 }

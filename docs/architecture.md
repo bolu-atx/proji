@@ -1079,7 +1079,9 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
   post. A post waits for the newest text to be saved (also edits made meanwhile); a failed, `stale` or `tooLong` save posts nothing and shows Rust's words.
 - **Post.** A second press is ignored. A `needsConfirmation` answer carries Rust's typed `question` (`QuestionKind`: `unchecked`, `repost`, `close`), and TSX asks only that
   question: a yes sets that one flag of that editor object and that post (`attempt`), never kept; the words are never compared. Every other answer has `question: null` and is a
-  plain refusal. Only a `done` answer clears the editor, and only if the text was not edited since it was sent.
+  plain refusal. Only a `done` answer clears the editor, and only if the text was not edited since it was sent. A `queued` answer (story 8.10)
+  closes the editor and does NOT clear or save its text: an empty save would be a newer draft, and the queued post would then refuse to send. The
+  editor reads the draft from Rust each time it opens, and Rust deletes it after `Done`.
 - **Quit and close.** The quit listeners all start at the same moment (nsh-core 0.7.2 `Core::start_quit`), and the engine allows 200 ms for all of them (`quit.rs`
   `QUIT_TIMEOUT`); a window's `cleanup` promise is not awaited and may not run on quit. So ONE quit listener in `issues-app.tsx` saves the draft and then closes the session, each
   step with its own limit (150 ms to save the draft, 40 ms to close), and `issues-state.ts` does the same order in its cleanup (flush, then close). A second listener that closed would race the flush.
@@ -1116,7 +1118,8 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
 ### The queue (story 8.10, `sync/engine/queue.rs`, `queue_send.rs`)
 
 **Today:** status changes (also column moves), assignee changes, label changes, and moves between sprints and the backlog
-(`queue_move.rs`). An open move shows its issue in its new place at once ("Display"). Comments still use the old way (step 3).
+(`queue_move.rs`), and comments (`queue_comment.rs`). An open move shows its issue in its new place at once ("Display"). Every change
+is queued: the old direct way (`run_change`) is gone.
 
 - **Adding** uses saved data and the choices that were already loaded. It makes no request and no client. The change is saved as
   `Queued`, and the menu closes. The rules for a second open change are checked in the same transaction (`store/outbox/queue.rs`).
@@ -1160,7 +1163,7 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
   (it has a time limit), but quitting has only 40 ms for the close, so its row can become `Unclear` at the next start.
 - **A save that fails after the claim:** nobody waits for the answer, so the thread recovers the row itself and keeps trying. A queued change
   that becomes `NotSent` always has a reason. A person's own cancel has no message to dismiss.
-- **Comments and a person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
+- **A person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
   tell who holds it, so they can also wait for another copy then. With nothing queued here they are refused at once, as before. An
   automatic check never waits. After a queued change, the details are read again only if no other refresh runs, so it never replaces
   the refresh of the issue on screen. The next change does not wait for that read. After several quick changes, some of these reads can be skipped. Then
@@ -1169,7 +1172,7 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
   nothing holds during a save. The queue's own mutex IS held while a change is added, so the UI's thread never takes it.
   `src/changes/quit-state.ts` listens to `quitRequest`. While anything listens, NSH does not quit by itself, so no session or a failed
   check always quits. Before each quit it calls `stopQueue`, because the draft is saved before the session closes. From then on
-  `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not, also a comment that waits for the queue), and so
+  `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not), and so
   does the gate of the shared client, before each read and each retry. A request that is already out is never interrupted. A stop also
   ends the reads of the queue, so closing does not wait for them. While proji is ending, what is not sent says so (`gate_words`). The question is above every other screen (`topLayer`). Its layer is
   `exclusive`: the `dialog` keys of a screen below it do nothing. Each request shows the window, also a minimized one. If that throws, proji quits.
@@ -1226,9 +1229,16 @@ nothing. A check or a close takes the same lock for its save.
   is `stale`). Two people with the same name get a mark from the end of their account IDs. Inactive people
   cannot be chosen. "Assign to me" uses the checked account. The old assignee is read by ID.
 - Comments: drafts are saved after each edit with an edit number (an older save never replaces a newer one),
-  survive errors, restarts and cache rebuilds. Posting reads the draft at that moment, then a COMPLETE list of
-  comment IDs. If that read fails, nothing is sent unless the person confirms (`needsConfirmation`), and the
-  change can then never be proved. The draft is deleted in the same commit that saves `Done`, only if its edit
+  survive errors, restarts and cache rebuilds. Posting (story 8.10) reads the draft at that moment and QUEUES its
+  exact text and edit number, with no request; later edits never change the queued comment. The queue's thread
+  then checks that the saved draft is still that one (same edit number and text; if not, nothing is sent and the
+  newer draft stays), and reads a COMPLETE list of comment IDs (`queue_comment.rs`). No connection or a rate limit
+  lets it wait for the rest of its 10 minutes. Any other failure sends nothing: the change ends as not sent, with
+  "Needs your answer". Posting the same draft (same edit number) again then asks the question
+  (`needsConfirmation`, `unchecked`); the app never answers it. A yes skips only that read, only for that post
+  (`Pass::unchecked`, in memory: a restart never uses it), every other check runs again, and the change can then
+  never be proved. The claim saves the comment IDs that were read in the same transaction (`Outbox::claim` with
+  a new body: only the IDs may differ). The draft is deleted in the same commit that saves `Done`, only if its edit
   number is the posted one. One comment ID proves one change (`used_comments`). A same-draft repost after an
   unclear one needs the warning accepted. The limit is 30,000 characters.
 - After `Done`, the engine refreshes that issue by ID with the safe details code. If that fails the change is

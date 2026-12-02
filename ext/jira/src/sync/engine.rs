@@ -56,6 +56,7 @@ mod older;
 mod options;
 pub mod queue;
 mod queue_ask;
+mod queue_comment;
 mod queue_move;
 mod queue_send;
 pub mod real;

@@ -244,9 +244,8 @@ export function createChangesStandIn(script: ChangesScript = {}) {
           return got;
         });
       }
-      // Rust deletes a draft that was posted: its edit numbers then start again at 0.
-      drafts.delete(issueId);
-      return Promise.resolve(answer(issueId, "done", "The comment was posted", "Nothing more to do."));
+      // Story 8.10: Rust queues the post and keeps the draft until the post is done.
+      return Promise.resolve(answer(issueId, "queued", "Saved. It will be sent soon", "You can keep working. Until it is sent, you can cancel it."));
     },
     checkChange(localId) {
       calls.push({ name: "checkChange", localId });

@@ -11,11 +11,12 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 
-use super::codec::{field_name, parts_to_json};
+use super::codec::{field_name, kind_to_json, parts_to_json};
 use super::rows::{insert_in, load_in, restore};
 use super::{Extra, Message, Outbox, WriteStep};
 use crate::pending::{
-    PendingChange, PendingError, PendingState, mark_claimed, mark_not_sent, refuse_if_open, words,
+    ChangeKind, PendingChange, PendingError, PendingState, mark_claimed, mark_not_sent,
+    refuse_if_open, words,
 };
 use crate::store::StoreError;
 
@@ -169,7 +170,16 @@ impl Outbox {
     /// Takes a queued change out of the queue: it becomes `Saved`. The CALLER must hold the write
     /// lock, as for every `Saved` row. `None`: it is not queued by this owner any more (for example,
     /// a person cancelled it), and nothing was changed.
-    pub fn claim(&self, queued: &Queued, now: i64) -> Result<Option<PendingChange>, StoreError> {
+    ///
+    /// `new_kind` is a new body for the same change, saved in the same transaction: a comment records
+    /// the comment IDs that its checks read (story 8.10, step 3). It must be the same kind of change
+    /// for the same issue, or nothing is claimed.
+    pub fn claim(
+        &self,
+        queued: &Queued,
+        new_kind: Option<&ChangeKind>,
+        now: i64,
+    ) -> Result<Option<PendingChange>, StoreError> {
         let wanted = &queued.change;
         self.store().write(|tx| {
             let row: Option<(String, String)> = tx
@@ -202,12 +212,57 @@ impl Outbox {
             let Some(saved) = saved.filter(|saved| saved == wanted) else {
                 return Ok(None);
             };
-            let Ok(claimed) = mark_claimed(&saved, saved.all_parts()) else {
+            // A comment: the saved draft must still be the queued one, checked again here, in the
+            // same transaction as the claim (story 8.10, step 3). An edit during the checks' reads
+            // then stops it, and the queue says why at its next look.
+            if let ChangeKind::Comment(comment) = saved.kind() {
+                let draft: Option<(String, i64)> = tx
+                    .query_row(
+                        "SELECT body, edit_no FROM drafts
+                         WHERE site = ?1 AND account = ?2 AND issue_id = ?3",
+                        params![wanted.site(), wanted.account(), comment.issue_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let same = draft.is_some_and(|(text, edit_no)| {
+                    Some(edit_no) == queued.draft_edit
+                        && crate::pending::CommentChange::from_text(
+                            &comment.issue_id,
+                            &comment.draft_id,
+                            &text,
+                            None,
+                        )
+                        .is_ok_and(|now| now.body == comment.body)
+                });
+                if !same {
+                    return Ok(None);
+                }
+            }
+            let Ok(mut claimed) = mark_claimed(&saved, saved.all_parts()) else {
                 return Ok(None);
             };
+            if let Some(kind) = new_kind {
+                // Only the comment IDs that the checks read may differ: the same issue, draft and body.
+                let same = matches!(
+                    (kind, saved.kind()),
+                    (ChangeKind::Comment(new), ChangeKind::Comment(old))
+                        if new.issue_id == old.issue_id
+                            && new.draft_id == old.draft_id
+                            && new.body == old.body
+                );
+                let Some(next) = same.then(|| claimed.with_kind(kind.clone())).flatten() else {
+                    return Ok(None);
+                };
+                claimed = next;
+            }
             tx.execute(
-                "UPDATE changes SET parts = ?2, updated_at = ?3 WHERE local_id = ?1",
-                params![claimed.local_id(), parts_to_json(claimed.parts()), now],
+                "UPDATE changes SET parts = ?2, kind = ?4, updated_at = ?3 WHERE local_id = ?1",
+                params![
+                    claimed.local_id(),
+                    parts_to_json(claimed.parts()),
+                    now,
+                    kind_to_json(claimed.kind())
+                ],
             )?;
             self.at(WriteStep::Claimed)?;
             Ok(Some(claimed))

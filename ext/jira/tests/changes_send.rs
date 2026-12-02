@@ -221,15 +221,13 @@ fn a_real_endpoint_behind_a_test_file_name_stops_at_the_endpoint_check() {
         prepared.clone(),
         probe.clone(),
     );
-    // A comment makes its client first. The other changes have no saved account here, so they stop
-    // before they are queued. The next test has changes that ARE queued.
-    let comment = block_on(engine.post_comment("10".to_owned(), true, true));
-    assert!(comment.unavailable);
-    assert_eq!(comment.title, NOT_AVAILABLE);
+    // Every change, also a comment (story 8.10, step 3), is queued first, and none has a saved
+    // account here: each stops before it is queued, with no client. The next test has changes that
+    // ARE queued and reach the endpoint check.
     for answer in every_write_action(&engine) {
         assert_eq!(answer.kind, AnswerKind::NotSent);
     }
-    assert!(prepared.load(Ordering::SeqCst) >= 1);
+    assert_eq!(prepared.load(Ordering::SeqCst), 0);
     assert_eq!(
         probe.load(Ordering::SeqCst),
         0,

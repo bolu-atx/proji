@@ -34,23 +34,16 @@ fn a_comment_that_waits_behind_the_queue_is_not_sent_after_quit() {
     wire.script(Rule::ok().slow(Duration::from_millis(1500)));
     let first = assign(engine, "10");
     wait_for("the queue to send", || wire.write_count() == 1);
-    let posting = engine.clone();
-    let post =
-        std::thread::spawn(move || block_on(posting.post_comment("11".to_owned(), false, false)));
-    // Its last read is done, so it waits for the write lock. The person chooses Quit, and the draft is
-    // still being saved, so the engine is not stopped yet.
-    wait_for("the comments to be read", || {
-        let read = |r: &common::Recorded| r.path.contains("/issue/11/comment");
-        w.server.requests().iter().any(read)
-    });
-    std::thread::sleep(Duration::from_millis(300));
-    assert!(!post.is_finished(), "it waits");
+    // Story 8.10: the comment is queued behind the change that is out. The person chooses Quit,
+    // and the draft is still being saved, so the engine is not stopped yet.
+    let queued = block_on(engine.post_comment("11".to_owned(), false, false));
+    assert_eq!(queued.kind, AnswerKind::Queued, "{queued:?}");
     engine.stop_queue();
-    let posted = post.join().unwrap();
-    assert_eq!(
-        (posted.kind, posted.title.as_str()),
-        (AnswerKind::NotSent, "proji is closing")
-    );
+    let posted = settled(engine, queued);
+    assert_eq!(posted.kind, AnswerKind::NotSent, "{posted:?}");
+    let kept = block_on(engine.read_draft("11".to_owned()));
+    assert_eq!(kept.text, "made up", "the draft stays");
+    let _ = &w;
     assert_eq!(settled(engine, first).kind, AnswerKind::Done);
     assert_eq!(
         wire.write_count(),
@@ -223,10 +216,15 @@ fn a_comment_at_its_last_gate_is_not_sent_after_quit() {
     assert!(quits.set(Arc::downgrade(engine)).is_ok());
     let draft = block_on(engine.save_draft("11".to_owned(), "made up".to_owned(), 1));
     assert!(draft.saved);
-    let posted = block_on(engine.post_comment("11".to_owned(), false, false));
-    assert_eq!(
-        (posted.kind, posted.title.as_str()),
-        (AnswerKind::NotSent, "proji is closing")
+    let posted = settled(
+        engine,
+        block_on(engine.post_comment("11".to_owned(), false, false)),
+    );
+    // The last gate, or the queue's own clean-up at the stop, settles it: both say why.
+    assert_eq!(posted.kind, AnswerKind::NotSent, "{posted:?}");
+    assert!(
+        ["proji is closing", "proji closed before this was sent"].contains(&posted.title.as_str()),
+        "{posted:?}"
     );
     assert_eq!(states(engine), [jira::pending::PendingState::NotSent]);
     assert_eq!(wire.write_count(), 0);

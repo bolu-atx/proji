@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::super::details::Mode;
-use super::super::writes::{Need, Plan, Ready, Sender};
+use super::super::writes::{Need, Ready, Sender};
 use super::super::writes_actions::Target;
 use super::*;
 use crate::api::ApiError;
@@ -633,7 +633,7 @@ async fn ready_for(world: &World, action: crate::permission::Action) -> Ready {
     }
 }
 
-/// Runs one comment from "ready" to its end, as `post_comment` does after its own reads. `between`
+/// Runs one comment from "ready" to its end, as the queue does after its checks and its claim. `between`
 /// changes the world after the checks of "ready" would have passed.
 fn comment(world: &World, between: impl FnOnce(&World, &Ready)) -> (AnswerKind, String) {
     block_on(async {
@@ -642,16 +642,22 @@ fn comment(world: &World, between: impl FnOnce(&World, &Ready)) -> (AnswerKind, 
         between(world, &ready);
         let kind =
             ChangeKind::Comment(CommentChange::from_text("101", "101", "Hello", None).unwrap());
-        let plan = Plan {
-            kind,
-            extra: Extra {
-                to_name: None,
-                to_category: None,
-            },
-            draft_edit: None,
-            warning: false,
+        // Saved, then the one way to send (`send_saved`), as the queue does after its claim.
+        let local = engine.new_local_id();
+        let owner = crate::pending::Owner {
+            local_id: &local,
+            site: &ready.scope.site,
+            account: &ready.scope.account,
         };
-        let answer = engine.run_change(ready, plan).await;
+        let candidate = crate::pending::PendingChange::new(owner, kind).unwrap();
+        let extra = Extra::default();
+        let now = engine.now_secs();
+        ready
+            .scope
+            .outbox
+            .insert(&candidate, &extra, None, now)
+            .unwrap();
+        let answer = engine.send_saved(&ready, None, candidate, None).await;
         (answer.kind, answer.title)
     })
 }

@@ -154,3 +154,13 @@ pub fn settings_unknown() -> Words {
         screen_name: "The settings cannot be checked",
     }
 }
+
+/// A queued comment could not check the comments of its issue (story 8.10, step 3). Nothing was
+/// sent, and the draft stays. Posting the same draft again asks the question.
+pub fn comment_needs_answer() -> Words {
+    Words {
+        title: "Needs your answer",
+        what_to_do: "The comments of this issue could not be read, so proji could not post this comment. Nothing was sent, and the draft stays. Post it again to answer.",
+        screen_name: "Comment needs your answer, not posted",
+    }
+}

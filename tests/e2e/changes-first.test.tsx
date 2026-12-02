@@ -23,7 +23,7 @@ test("s changes the status, a assigns, c posts a comment, l changes two labels: 
   await app.waitFor("label:Sam Reporter", { timeout: 20000 });
   await app.press("label:Sam Reporter");
   await app.waitUntil(() => !app.shows("id:assignee-menu"), { timeout: 30000 });
-  // Comment: type, then Cmd+Enter. A done post clears the editor and closes it.
+  // Comment: type, then Cmd+Enter. A queued post closes the editor (story 8.10); `allSent` waits for it to go out.
   await app.keyboard.press("c");
   await app.waitFor("id:comment-text", { timeout: 20000 });
   await app.type("id:comment-text", "Checked on the mock server.");

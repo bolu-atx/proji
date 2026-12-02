@@ -514,58 +514,79 @@ impl Engine {
         }
     }
 
-    /// Posts the saved draft as a comment. It reads the draft at this moment, and reads the complete
-    /// list of comment IDs first. If that read fails, nothing is sent unless `accept_unchecked`:
-    /// the answer is `needsConfirmation`. `accept_repost` accepts the warning about an earlier
-    /// unclear post of the same draft. The draft goes only after the change is done, and only if it
-    /// was not edited meanwhile.
+    /// Posts the saved draft as a comment: it is queued (story 8.10, step 3), with no request. The
+    /// queued comment has the exact text and edit number of the draft at this moment; later edits
+    /// never change it. The queue's thread checks that the draft is still the same and reads the
+    /// comment IDs first (`queue_comment.rs`). If that read failed, the change ended with "Needs
+    /// your answer": posting the same draft again asks the question (`needsConfirmation`), and
+    /// `accept_unchecked` answers it for this post only. `accept_repost` accepts the warning about
+    /// an earlier unclear post of the same draft. The draft goes only after the change is done, and
+    /// only if it was not edited meanwhile.
     pub async fn post_comment(
         self: &Arc<Self>,
         issue_id: String,
         accept_unchecked: bool,
         accept_repost: bool,
     ) -> WriteAnswer {
-        let ready = match self
-            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Comment))
-            .await
-        {
-            Ok(ready) => ready,
+        let mut begun = match self.queue_begin(&issue_id, Action::Comment).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
         let (site, account, issue) = (
-            ready.scope.site.clone(),
-            ready.scope.account.clone(),
+            begun.scope.site.clone(),
+            begun.scope.account.clone(),
             issue_id.clone(),
         );
-        let draft = on_outbox(&ready.scope.outbox, move |outbox| {
-            outbox.read_draft(&site, &account, &issue)
+        let read = on_outbox(&begun.scope.outbox, move |outbox| {
+            let draft = outbox.read_draft(&site, &account, &issue)?;
+            let loaded = outbox.load(&site, &account)?;
+            Ok((draft, loaded))
         })
         .await;
-        let draft = match draft {
-            Ok(Some(draft)) if !draft.text.trim().is_empty() => draft,
+        let (draft, loaded) = match read {
+            Ok((Some(draft), loaded)) if !draft.text.trim().is_empty() => (draft, loaded),
             Ok(_) => return no(say::draft_unusable()),
             Err(_) => return no(say::read_failed()),
         };
-        let known = match ready.client.all_comments(&issue_id).await {
-            Ok(list) => Some(list.into_iter().map(|c| c.id).collect::<Vec<_>>()),
-            Err(error) => {
-                self.read_failed_at(error, ready.mine.generation());
-                if !accept_unchecked {
-                    let mut unchecked = answer(
-                        AnswerKind::NeedsConfirmation,
-                        None,
-                        &issue_id,
-                        say::comments_unchecked(),
-                        false,
-                    );
-                    unchecked.question = Some(QuestionKind::Unchecked);
-                    return unchecked;
-                }
-                None
-            }
-        };
-        let Ok(comment) = CommentChange::from_text(&issue_id, &issue_id, &draft.text, known) else {
+        // The question of a queued post of this same draft that could not read the comment IDs.
+        let needs_answer = say::comment_needs_answer();
+        let asked = loaded
+            .rows
+            .iter()
+            .filter(
+                |row| matches!(row.change.kind(), ChangeKind::Comment(c) if c.issue_id == issue_id),
+            )
+            .max_by_key(|row| row.created_at)
+            .is_some_and(|row| {
+                // The same edit AND the same text: edit numbers start again after a post is done.
+                let same_text = matches!(row.change.kind(), ChangeKind::Comment(c)
+                    if CommentChange::from_text(&issue_id, &issue_id, &draft.text, None)
+                        .is_ok_and(|now| now.body == c.body));
+                row.draft_edit == Some(draft.edit_no)
+                    && same_text
+                    && row
+                        .message
+                        .as_ref()
+                        .is_some_and(|m| m.title == needs_answer.title)
+            });
+        if asked && !accept_unchecked {
+            let mut unchecked = answer(
+                AnswerKind::NeedsConfirmation,
+                None,
+                &issue_id,
+                say::comments_unchecked(),
+                false,
+            );
+            unchecked.question = Some(QuestionKind::Unchecked);
+            return unchecked;
+        }
+        // A yes counts only for the question of THIS draft edit: an old answer is ignored, and the
+        // read of the comment IDs runs as usual.
+        if accept_unchecked && asked {
+            begun.accept_unchecked();
+        }
+        let Ok(comment) = CommentChange::from_text(&issue_id, &issue_id, &draft.text, None) else {
             return no(say::draft_unusable());
         };
         let plan = Plan {
@@ -574,7 +595,7 @@ impl Engine {
             draft_edit: Some(draft.edit_no),
             warning: accept_repost,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 }
 

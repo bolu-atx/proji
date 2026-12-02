@@ -30,10 +30,10 @@
 //!
 //! | # | Step | A crash right after leaves |
 //! | --- | --- | --- |
-//! | 1 | check: local, account, site, no hold, input, no other open change for it | nothing |
-//! | 2 | take the write lock (a lock file; one write at a time for all windows and processes) | nothing |
-//! | 3 | recover orphans, check again under the lock (also that a comment's draft is still the same) | rows made final, see below |
-//! | 4 | save `Saved` | `Saved`: at the next start `NotSent` |
+//! | 1 | queued (`queue.rs`): local, account, site, no hold, input, no other open change for it | `Queued`: at the next start `NotSent` |
+//! | 2 | the queue's thread takes the write lock (a lock file; one write at a time for all windows and processes) | same |
+//! | 3 | recover orphans, read what Jira shows now (`queue_ask.rs`; for a comment `queue_comment.rs`), the pass | same |
+//! | 4 | the claim: `Saved` (a comment's draft is checked again in the same transaction) | `Saved`: at the next start `NotSent` |
 //! | 5 | `mark_sending`, save `Sending` | `Sending`: at the next start `Unclear` |
 //! | 6 | gate again (hold, stop). Closed: save `NotSent`, send nothing | `Sending`: `Unclear` |
 //! | 7 | send ONCE | `Sending`: `Unclear` (the request may have arrived) |
@@ -56,11 +56,10 @@ use std::sync::Arc;
 
 use crate::api::{ApiError, Client};
 use crate::pending::{
-    ChangeKind, CommentChange, Owner, PendingChange, PendingError, RefuseReason, Words, mark_done,
-    mark_not_sent, mark_rejected, mark_sending, mark_unclear, refuse_if_open,
+    ChangeKind, PendingChange, PendingError, RefuseReason, Words, mark_done, mark_not_sent,
+    mark_rejected, mark_sending, mark_unclear,
 };
 use crate::permission::Action;
-use crate::store::outbox::codec::field_name;
 use crate::store::outbox::{CommentDone, Extra, Message, Outbox, WriteStep};
 use crate::store::{StoreError, read};
 use crate::sync::{SyncError, Where, lock};
@@ -166,7 +165,7 @@ pub fn text_answer(kind: AnswerKind, issue_id: &str, title: &str, what_to_do: &s
     }
 }
 
-fn refused(issue_id: &str, error: &PendingError) -> WriteAnswer {
+pub(super) fn refused(issue_id: &str, error: &PendingError) -> WriteAnswer {
     // Only the one exact confirmation becomes a question. Everything else is a plain refusal.
     let (kind, question) = match error.reason {
         RefuseReason::Repost { .. } => (AnswerKind::NeedsConfirmation, Some(QuestionKind::Repost)),
@@ -310,61 +309,6 @@ impl Engine {
         }
     }
 
-    /// Runs one change with the protocol of the module text. Never panics. Sends at most once.
-    pub(super) async fn run_change(self: &Arc<Self>, ready: Ready, plan: Plan) -> WriteAnswer {
-        // A move has its own flow (`moves.rs`): several groups, a result for each issue. It never
-        // goes down this path, which settles ONE part.
-        if matches!(plan.kind, ChangeKind::Move(_)) {
-            return answer(
-                AnswerKind::NotSent,
-                None,
-                "",
-                crate::pending::words::bad_input(),
-                false,
-            );
-        }
-        let scope = &ready.scope;
-        let local = self.new_local_id();
-        let owner = Owner {
-            local_id: &local,
-            site: &scope.site,
-            account: &scope.account,
-        };
-        let candidate = match PendingChange::new(owner, plan.kind.clone()) {
-            Ok(candidate) => candidate,
-            Err(error) => return refused("", &error),
-        };
-        let issue_id = candidate.issue_id().to_owned();
-        let outbox = scope.outbox.clone();
-        // 2. The write lock: one write at a time, for all windows and processes.
-        let held = match self.lock_after_queue(&outbox).await {
-            Ok(Some(held)) => held,
-            Ok(None) => {
-                return answer(
-                    AnswerKind::NotSent,
-                    None,
-                    &issue_id,
-                    self.busy_words(),
-                    false,
-                );
-            }
-            Err(_) => {
-                return answer(
-                    AnswerKind::NotSent,
-                    None,
-                    &issue_id,
-                    say::outbox_unavailable(),
-                    true,
-                );
-            }
-        };
-        let answer = self.locked_change(&ready, &plan, candidate).await;
-        drop(held);
-        self.after_change(scope, &issue_id, answer.kind, false)
-            .await;
-        answer
-    }
-
     /// What follows a change, with the write lock free again. `quiet`: nobody waits for it, so it must
     /// not replace a refresh that runs (the person can look at another issue by now). Then the next
     /// sync shows the new value.
@@ -394,83 +338,6 @@ impl Engine {
             }
             self.changes_updated();
         }
-    }
-
-    /// Steps 3 and 4, then [`Engine::send_saved`], with the write lock held.
-    async fn locked_change(
-        self: &Arc<Self>,
-        ready: &Ready,
-        plan: &Plan,
-        candidate: PendingChange,
-    ) -> WriteAnswer {
-        let scope = &ready.scope;
-        let outbox = &scope.outbox;
-        let issue_id = candidate.issue_id().to_owned();
-        let not_sent = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
-        // 3. Rows of dead processes become final. Then the checks, with nothing else changing them.
-        let (site, account, now) = (scope.site.clone(), scope.account.clone(), self.now_secs());
-        let loaded = on_outbox(outbox, move |outbox| {
-            outbox.recover(now)?;
-            outbox.load(&site, &account)
-        })
-        .await;
-        let Ok(loaded) = loaded else {
-            return answer(
-                AnswerKind::NotSent,
-                None,
-                &issue_id,
-                say::outbox_unavailable(),
-                true,
-            );
-        };
-        let field = field_name(candidate.kind());
-        if loaded
-            .unreadable
-            .iter()
-            .any(|row| row.issue_id == issue_id && row.field == field)
-        {
-            return not_sent(crate::pending::words::bad_input());
-        }
-        if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, plan.warning) {
-            return refused(&issue_id, &error);
-        }
-        // A comment is posted only if its draft is still the one that was read: an earlier press may
-        // have posted and deleted it while this one read the comments. Nothing is posted twice.
-        if let (ChangeKind::Comment(comment), Some(edit)) = (candidate.kind(), plan.draft_edit) {
-            let (site, account, issue) =
-                (scope.site.clone(), scope.account.clone(), issue_id.clone());
-            let draft = on_outbox(outbox, move |outbox| {
-                outbox.read_draft(&site, &account, &issue)
-            })
-            .await;
-            match draft {
-                // The text too: edit numbers start again after a draft is deleted.
-                Ok(Some(draft))
-                    if draft.edit_no == edit
-                        && CommentChange::from_text(&issue_id, &issue_id, &draft.text, None)
-                            .is_ok_and(|now| now.body == comment.body) => {}
-                Ok(_) => return not_sent(say::draft_changed()),
-                Err(_) => return not_sent(say::read_failed()),
-            }
-        }
-        if self.hold().is_some() || self.stopping() {
-            return not_sent(self.gate_words());
-        }
-        if outbox.at(WriteStep::Checked).is_err() {
-            return not_sent(say::save_failed());
-        }
-        // 4. Saved.
-        let (change, extra, edit) = (candidate.clone(), plan.extra.clone(), plan.draft_edit);
-        let saved = on_outbox(outbox, move |outbox| {
-            outbox.insert(&change, &extra, edit, now)
-        })
-        .await;
-        if saved.is_err() {
-            return not_sent(say::save_failed());
-        }
-        self.changes_updated();
-        self.send_saved(ready, plan.draft_edit, candidate, None)
-            .await
     }
 
     /// Steps 5 to 8 for a change that is `Saved`, with the write lock held: the ONE way to send a
