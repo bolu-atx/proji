@@ -18,6 +18,8 @@
 //!
 //! | From | Step | To |
 //! | --- | --- | --- |
+//! | Queued | `mark_claimed` (with the write lock held) | Saved |
+//! | Queued | `mark_not_sent` (cancelled, too old, or its owner is gone) | NotSent |
 //! | Saved | `mark_sending` | Sending |
 //! | Saved | `mark_not_sent` (a held group, or it could not be saved as Sending) | NotSent |
 //! | Sending | `mark_done`, or `settle_group` with Done | Done |
@@ -30,6 +32,9 @@
 //! | Unclear | `close_unclear` with the warning accepted | ClosedUnknown |
 //! | Saved | `after_restart` | NotSent |
 //! | Sending | `after_restart` | Unclear (ended at the restart time) |
+//!
+//! `after_restart` never changes `Queued`: such a change waits with no write lock, so the lock says
+//! nothing about its owner (`store/outbox/owner.rs`).
 //!
 //! `Done`, `Rejected`, `NotSent`, `NotMade` and `ClosedUnknown` are final. `Partial` is
 //! only the answer for a whole move whose parts ended in different final
@@ -47,6 +52,7 @@ pub mod move_words;
 pub mod moves;
 pub mod parts;
 pub mod place;
+pub mod queue_time;
 pub mod refuse;
 pub mod settle;
 pub mod show;
@@ -71,15 +77,18 @@ pub use show::{
     shown_move_place, shown_status,
 };
 pub use transitions::{
-    after_restart, close_all_unclear, close_unclear, mark_done, mark_not_sent, mark_rejected,
-    mark_sending, mark_unclear, settle_group,
+    after_restart, close_all_unclear, close_unclear, mark_claimed, mark_done, mark_not_sent,
+    mark_rejected, mark_sending, mark_unclear, settle_group,
 };
 pub use words::Words;
 
 /// What a pending change, or one part of it, has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PendingState {
-    /// Written down, not sent. After a restart it becomes `NotSent`.
+    /// Waits for its turn, not sent (story 8.10). It belongs to one open session, and only that
+    /// session may claim it. A person can still cancel it.
+    Queued,
+    /// Written down with the write lock held, not sent. After a restart it becomes `NotSent`.
     Saved,
     /// Sent, still waiting for the answer. After a restart it is `Unclear`.
     Sending,
@@ -104,11 +113,11 @@ pub enum PendingState {
 }
 
 /// True while the state still hides the synced value or blocks a new change:
-/// saved, sending, or unclear.
+/// queued, saved, sending, or unclear.
 pub fn is_open(state: PendingState) -> bool {
     matches!(
         state,
-        PendingState::Saved | PendingState::Sending | PendingState::Unclear
+        PendingState::Queued | PendingState::Saved | PendingState::Sending | PendingState::Unclear
     )
 }
 
@@ -165,6 +174,7 @@ mod tests {
 
     #[test]
     fn open_states_hide_the_synced_value() {
+        assert!(is_open(PendingState::Queued));
         assert!(is_open(PendingState::Saved));
         assert!(is_open(PendingState::Sending));
         assert!(is_open(PendingState::Unclear));

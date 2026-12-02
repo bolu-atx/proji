@@ -53,4 +53,6 @@ export interface Layer {
   readonly id: string;
   /** IDs of actions that still run while the layer is open. */
   readonly allow?: readonly string[];
+  /** Only the allowed actions run, not the `dialog` ones either: they can belong to a screen below this layer. */
+  readonly exclusive?: boolean;
 }

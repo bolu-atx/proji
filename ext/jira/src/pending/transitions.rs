@@ -86,6 +86,17 @@ fn from_sending(part: &Part, next: Part) -> Option<Part> {
     (part.state == PendingState::Sending).then_some(next)
 }
 
+/// Marks `Queued` parts as `Saved`: their turn has come. The caller holds the write lock, and saves
+/// this only if the row is still queued (`store/outbox/queue.rs`). Any other state is refused.
+pub fn mark_claimed(
+    change: &PendingChange,
+    parts: Range<usize>,
+) -> Result<PendingChange, PendingError> {
+    edit(change, parts, |_, part| {
+        (part.state == PendingState::Queued).then(Part::saved)
+    })
+}
+
 /// Marks `Saved` parts as `Sending`. Save the returned change, and only then
 /// send. Any other state is refused with words.
 pub fn mark_sending(
@@ -117,14 +128,18 @@ pub fn mark_rejected(
 }
 
 /// Marks parts as `NotSent`: nothing went out. `Saved` parts take this step too: a group that is
-/// held because an earlier group is not all done must not stay open (and block its issues).
+/// held because an earlier group is not all done must not stay open (and block its issues). So do
+/// `Queued` parts: they were cancelled, waited too long, or lost their owner.
 pub fn mark_not_sent(
     change: &PendingChange,
     parts: Range<usize>,
 ) -> Result<PendingChange, PendingError> {
     edit(change, parts, |_, part| {
-        matches!(part.state, PendingState::Saved | PendingState::Sending)
-            .then(|| bare(PendingState::NotSent))
+        matches!(
+            part.state,
+            PendingState::Queued | PendingState::Saved | PendingState::Sending
+        )
+        .then(|| bare(PendingState::NotSent))
     })
 }
 
@@ -224,7 +239,8 @@ pub fn close_all_unclear(
 /// parts become `Unclear` (the request may have gone out) and the restart time
 /// is their earliest end: a read that started after it is after the request.
 /// `Saved` parts become `NotSent` (they never went out). Every other part
-/// stays. Nothing is re-sent.
+/// stays, also a `Queued` one: the write lock proves nothing about its owner,
+/// which can still be running. Nothing is re-sent.
 pub fn after_restart(change: &PendingChange, restart_at: i64) -> PendingChange {
     let parts = change
         .parts()

@@ -10,6 +10,7 @@
 mod boards;
 mod changes;
 mod deliver;
+mod end;
 mod moves;
 mod reads;
 mod start;
@@ -46,7 +47,7 @@ use crate::store::boards::read::{BoardRaw, BoardsRead};
 use crate::sync::engine::Engine;
 use crate::sync::engine::writes_actions::Target;
 use crate::sync::problem as sync_problem;
-use crate::sync::status::{self, SyncStatus};
+use crate::sync::status::SyncStatus;
 use crate::timeline_view::{
     self, DetailsRequest, FrameRequest, MoveRequest, Moved, StepRequest, StepResult,
     TimelineDetails, TimelineFrame, TimelineQuery, TimelineRead,
@@ -55,7 +56,7 @@ use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{ViewQuery, ViewRead};
 use crate::writes_view::{
     AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved,
-    LabelChoices, PeoplePage, WriteAnswer,
+    LabelChoices, PeoplePage, QuitQuestion, WriteAnswer,
 };
 
 /// The saved issues of one site, and the sync that fills them.
@@ -595,11 +596,35 @@ impl Session {
         this: Instance<Self>,
         local_id: String,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(String::new());
-        Self::with_engine(this, closed, move |e| async move {
-            e.check_change(local_id, true).await
-        })
-        .await
+        Self::check_change_now(this, local_id).await
+    }
+
+    /// What to ask before proji quits, if a change waits or is being sent. It never waits for a save.
+    pub fn quit_question(&self) -> Option<QuitQuestion> {
+        self.engine.as_ref().and_then(|e| e.quit_question())
+    }
+
+    /// The person chose to quit: no queued change is sent from now on. It never waits.
+    pub fn stop_queue(&self) {
+        if let Some(engine) = &self.engine {
+            engine.stop_queue();
+        }
+    }
+
+    /// The assignee menu opened: a choice must fit the assignee that is shown now. No request.
+    pub async fn assignee_menu_opened(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<(), String> {
+        Self::assignee_menu_opened_now(this, issue_id).await
+    }
+
+    /// Cancels a queued change, if its turn has not come. `title` and `whatToDo` say what happened.
+    pub async fn cancel_change(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<WriteAnswer, String> {
+        Self::cancel_change_now(this, local_id).await
     }
 
     /// Closes an unclear change without a check, after the person accepted the warning.
@@ -608,11 +633,7 @@ impl Session {
         local_id: String,
         warning_accepted: bool,
     ) -> Result<WriteAnswer, String> {
-        let closed = Self::closed_answer(String::new());
-        Self::with_engine(this, closed, move |e| async move {
-            e.close_unclear_change(local_id, warning_accepted).await
-        })
-        .await
+        Self::close_unclear_change_now(this, local_id, warning_accepted).await
     }
 
     /// Dismisses the message of a change that did not work. True if it was dismissed.
@@ -723,28 +744,6 @@ impl Session {
             blocking(move || engine.join_all()).await.map_err(stopped)?;
         }
         Ok(())
-    }
-}
-
-impl Session {
-    fn current_status(&self) -> SyncStatus {
-        match (&self.engine, &self.problem) {
-            (Some(engine), _) => engine.status(),
-            (None, Some(problem)) => status::closed(problem.clone()),
-            (None, None) => status::closed(sync_problem::store(&crate::store::StoreError::Io {
-                what: "closed".to_owned(),
-            })),
-        }
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        if let Some(engine) = self.engine.take() {
-            engine.stop();
-            // Never join on the engine thread.
-            std::thread::spawn(move || engine.join_all());
-        }
     }
 }
 

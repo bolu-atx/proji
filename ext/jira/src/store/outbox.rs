@@ -25,7 +25,9 @@
 
 pub mod codec;
 pub mod drafts;
+pub mod owner;
 pub mod peek;
+pub mod queue;
 pub mod rows;
 pub mod schema;
 
@@ -46,6 +48,10 @@ pub use rows::{Loaded, Row, Unreadable};
 pub enum WriteStep {
     /// Everything was checked and the write lock is held.
     Checked,
+    /// The change is saved as `Queued`.
+    Queued,
+    /// The change was taken out of the queue: it is `Saved` now.
+    Claimed,
     /// The change is saved as `Saved`.
     Saved,
     /// The change is saved as `Sending`.

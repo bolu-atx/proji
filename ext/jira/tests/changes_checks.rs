@@ -9,8 +9,8 @@ use std::sync::atomic::Ordering;
 
 use jira::pending::PendingState;
 use jira::store::outbox::Outbox;
-use jira::sync::engine::Engine;
 use jira::sync::engine::writes_actions::Target;
+use jira::sync::engine::{Engine, Options};
 use jira::writes_view::{AnswerKind, WriteAnswer};
 
 use common::block_on;
@@ -48,7 +48,10 @@ fn state_of(w: &World, engine: &Engine, issue: &str) -> PendingState {
 
 fn change(engine: &Arc<Engine>, issue: &str, transition: &str) -> WriteAnswer {
     let list = block_on(engine.allowed_status_changes(issue.to_owned()));
-    block_on(engine.change_status(issue.to_owned(), list.list, transition.to_owned()))
+    settled(
+        engine,
+        block_on(engine.change_status(issue.to_owned(), list.list, transition.to_owned())),
+    )
 }
 
 fn local_id(w: &World, engine: &Engine, issue: &str) -> String {
@@ -281,7 +284,10 @@ fn an_assignment_check_reads_the_assignee_by_id() {
     let engine = &opened.engine;
     block_on(engine.search_people("10".to_owned(), String::new(), 0));
     wire.script(Rule::applied_but(503));
-    let answer = block_on(engine.assign("10".to_owned(), Target::Person("acc-ana1".to_owned())));
+    let answer = settled(
+        engine,
+        block_on(engine.assign("10".to_owned(), Target::Person("acc-ana1".to_owned()))),
+    );
     assert_eq!(answer.kind, AnswerKind::Unclear);
     advance(&moving, &w.fake, 1);
     let id = local_id(&w, engine, "10");
@@ -323,24 +329,50 @@ fn a_check_where_nothing_a_screen_shows_changed_sends_no_event() {
 #[test]
 fn a_done_change_confirmed_with_the_same_values_sends_exactly_one_event() {
     let moving = Moving::default();
-    let (w, mut opened, wire) = write_world(moving_options(&moving));
-    let engine = &opened.engine;
     // The change is made, but the read that would confirm it at once fails: the `Done` change then waits for the
-    // next sync of the issue to carry the new value.
-    let list = block_on(engine.allowed_status_changes("10".to_owned()));
-    w.fake.with(|s| {
-        s.fail_next.push(common::fake_jira::FailRule {
-            kind: "detail".to_owned(),
-            status: 500,
-            remaining: 1,
-            retry_after: None,
-        })
+    // next sync of the issue to carry the new value. The queue also reads the issue BEFORE the request, so the
+    // failure is set only after the request.
+    let fake: Arc<std::sync::OnceLock<Arc<std::sync::Mutex<common::fake_jira::State>>>> =
+        Arc::default();
+    let state = fake.clone();
+    let (w, mut opened, wire) = write_world(Options {
+        write_hook: Some(Arc::new(move |step| {
+            if step == jira::store::outbox::WriteStep::Sent
+                && let Some(state) = state.get()
+            {
+                state
+                    .lock()
+                    .unwrap()
+                    .fail_next
+                    .push(common::fake_jira::FailRule {
+                        kind: "detail".to_owned(),
+                        status: 500,
+                        remaining: 1,
+                        retry_after: None,
+                    });
+            }
+            Ok(())
+        })),
+        ..moving_options(&moving)
     });
+    assert!(fake.set(w.fake.state.clone()).is_ok());
+    let engine = &opened.engine;
+    let list = block_on(engine.allowed_status_changes("10".to_owned()));
+    drain(&mut opened.wakes);
     wire.script(Rule::ok());
-    let answer = block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned()));
+    let answer = settled(
+        engine,
+        block_on(engine.change_status("10".to_owned(), list.list, "21".to_owned())),
+    );
     assert_eq!(answer.kind, AnswerKind::Done);
     assert_eq!(state_of(&w, engine, "10"), PendingState::Done);
-    drain(&mut opened.wakes);
+    // Queued, claimed, ended, and (last of all) the end of the read after it.
+    let mut events = 0;
+    wait_for("the events of the change", || {
+        events += change_events(&drain(&mut opened.wakes));
+        events >= 4
+    });
+    assert_eq!(events, 4);
     // The next sync reads the issue with the change's own values: the same values as before, no new revision, and
     // the change stops waiting for a read. Exactly one event says so. The sync must start after the
     // request ended: a read from the same second is not newer than the change, so the clock moves on.

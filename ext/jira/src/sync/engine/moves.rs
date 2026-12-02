@@ -52,7 +52,7 @@ use std::time::Duration;
 use super::Engine;
 use super::details::{Mode, on_blocking};
 use super::real::Route;
-use super::writes::{Need, Ready, Sender, on_outbox, plain, take_lock};
+use super::writes::{Need, Ready, Sender, on_outbox, plain};
 use crate::api::ApiError;
 use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::pending::groups::group_inputs;
@@ -283,12 +283,14 @@ impl Engine {
         };
         // 2. The write lock: one write at a time, for all windows and processes.
         let outbox = ready.scope.outbox.clone();
-        let held = match take_lock(&outbox).await {
+        let held = match self.lock_after_queue(&outbox).await {
             Ok(Some(held)) => held,
-            Ok(None) => return refuse(say::busy(), false),
+            Ok(None) => return refuse(self.busy_words(), false),
             Err(_) => return refuse(say::outbox_unavailable(), true),
         };
+        let sending = self.count_sending();
         let run = self.locked_move(&ready, candidate, &moved).await;
+        drop(sending);
         drop(held);
         self.changes_updated();
         if run.any_done {
@@ -336,8 +338,8 @@ impl Engine {
         if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, false) {
             return stop(words_of(&error), false);
         }
-        if self.hold().is_some() || self.cancel.is_set() {
-            return stop(say::gate_closed(), false);
+        if self.hold().is_some() || self.stopping() {
+            return stop(self.gate_words(), false);
         }
         // 4. Fresh reads, never the cache. Nothing is sent unless every list is complete and the
         // board is as the person saw it.
@@ -348,8 +350,8 @@ impl Engine {
         if let Err(words) = moves::check_before_send(moved, &fresh.open_sprints, &fresh.lists) {
             return stop(words, false);
         }
-        if self.hold().is_some() || self.cancel.is_set() {
-            return stop(say::gate_closed(), false);
+        if self.hold().is_some() || self.stopping() {
+            return stop(self.gate_words(), false);
         }
         if outbox.at(WriteStep::Checked).is_err() {
             return stop(say::save_failed(), false);
@@ -437,11 +439,11 @@ impl Engine {
             // 6. The gate of the groups, then the hold and the stop signal.
             let stop_words = match gate_groups(&group_inputs(&change)).get(index) {
                 Some(GroupGate::Send) => {
-                    (self.cancel.is_set() || self.hold().is_some()).then(say::gate_closed)
+                    (self.stopping() || self.hold().is_some()).then(|| self.gate_words())
                 }
                 Some(GroupGate::Hold) => Some(crate::pending::words::group_held()),
                 // `Wait` and `Sent` cannot happen for a group that is `Saved`: never send.
-                _ => Some(say::gate_closed()),
+                _ => Some(self.gate_words()),
             };
             if let Some(words) = stop_words {
                 notes[range.start..].fill(Some(words));
@@ -482,9 +484,8 @@ impl Engine {
                     break;
                 }
             };
-            if self.cancel.is_set() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err()
-            {
-                let words = say::gate_closed();
+            if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
+                let words = self.gate_words();
                 notes[range.start..].fill(Some(words));
                 stopped_from = Some(range.start);
                 change = self.stop_rest(outbox, change, range.start, words).await;
@@ -496,9 +497,9 @@ impl Engine {
             let at = self.now_secs();
             let _ = outbox.at(WriteStep::Sent);
             sent += 1;
-            self.write_result_effects(&reply.result);
+            self.write_result_effects(&reply.result, ready.mine.generation());
             if reply.unauthorized {
-                self.read_failed_effects(ApiError::Unauthorized);
+                self.read_failed_at(ApiError::Unauthorized, ready.mine.generation());
             }
             let reply = match ready.sender {
                 Sender::Test(_) => reply,
@@ -626,7 +627,7 @@ impl Engine {
         {
             shown = rest;
             for note in &mut notes[range.end..] {
-                *note = Some(say::gate_closed());
+                *note = Some(self.gate_words());
             }
         }
         let from = (range.end < count).then_some(range.end);

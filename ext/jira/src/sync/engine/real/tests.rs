@@ -38,6 +38,8 @@ struct Answers {
     listed: usize,
     /// Runs while a list is read, and answers in its place.
     during_list: Option<DuringList>,
+    /// Runs when it is asked who is signed in.
+    during_signed_in: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 type DuringList = Arc<dyn Fn() -> Result<PlaceList, ReadFail> + Send + Sync>;
@@ -46,8 +48,11 @@ struct Fake(Arc<Mutex<Answers>>);
 
 impl RealReads for Fake {
     fn signed_in<'a>(&'a self, _: &'a Client) -> Reading<'a, String> {
-        let answer = self.0.lock().unwrap().signed_in.clone();
-        Box::pin(async move { answer })
+        let answers = self.0.lock().unwrap().clone();
+        if let Some(during) = &answers.during_signed_in {
+            during();
+        }
+        Box::pin(async move { answers.signed_in })
     }
 
     fn project<'a>(&'a self, _: &'a Client, _: &'a str) -> Reading<'a, Project> {
@@ -98,7 +103,9 @@ fn all() -> Permission {
 }
 
 struct World {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
+    /// Answers each request in place of a network, once it is set.
+    script: Arc<Mutex<Option<crate::api::Script>>>,
     engine: Arc<Engine>,
     permission: Arc<Mutex<Saved>>,
     answers: Arc<Mutex<Answers>>,
@@ -127,9 +134,15 @@ fn world(permission: Saved) -> World {
     let prepares = Arc::new(AtomicUsize::new(0));
     let inner = prepare_with(env.clone(), None);
     let counted = prepares.clone();
+    let script: Arc<Mutex<Option<crate::api::Script>>> = Arc::default();
+    let answers_of = script.clone();
     let prepare: super::super::Prepare = Arc::new(move || {
         counted.fetch_add(1, Ordering::SeqCst);
-        inner()
+        let mut prepared = inner()?;
+        if let Some(script) = answers_of.lock().unwrap().clone() {
+            prepared.client = prepared.client.with_script(script);
+        }
+        Ok(prepared)
     });
     let permission = Arc::new(Mutex::new(permission));
     let answers = Arc::new(Mutex::new(Answers {
@@ -139,6 +152,7 @@ fn world(permission: Saved) -> World {
         after: Vec::new(),
         listed: 0,
         during_list: None,
+        during_signed_in: None,
     }));
     let source = permission.clone();
     // Each look at the clock is one second later: a read counts only in a later second.
@@ -176,7 +190,8 @@ fn world(permission: Saved) -> World {
         })
         .unwrap();
     World {
-        _root: root,
+        root,
+        script,
         engine,
         permission,
         answers,
@@ -536,14 +551,26 @@ fn what_is_not_allowed_is_refused_before_anything_is_saved_or_asked() {
 }
 
 #[test]
-fn what_is_allowed_gets_as_far_as_asking_jira_who_is_signed_in() {
+fn what_is_allowed_is_queued_and_gets_as_far_as_asking_jira_who_is_signed_in() {
     let world = world(Ok(Some(all())));
-    let (kind, title) = world.label("101");
-    assert_eq!(
-        (kind, title.as_str()),
-        (AnswerKind::NotSent, "Jira could not be checked")
-    );
-    assert_eq!(world.changes("101"), 0);
+    assert_eq!(world.label("101").0, AnswerKind::Queued);
+    // The queue makes a client to ask Jira. No name resolves here, so the change waits.
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while world.prepares.load(Ordering::SeqCst) == 0 {
+        assert!(std::time::Instant::now() < end, "it never asked");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let states = || -> Vec<_> {
+        let read = block_on(world.engine.read_changes(Some("101".to_owned())));
+        let of = |one: &crate::writes_view::ChangeInfo| (one.state, one.can_cancel);
+        read.changes.iter().map(of).collect()
+    };
+    use crate::writes_view::StateView;
+    assert_eq!(states(), [(StateView::Queued, true)]);
+    // The end of the session settles it: it is never sent later.
+    world.engine.stop();
+    world.engine.join_all();
+    assert_eq!(states(), [(StateView::NotSent, false)]);
 }
 
 #[test]
@@ -702,8 +729,10 @@ fn a_permission_that_the_screens_did_not_show_is_refused_once_and_then_shown() {
         "the screens are told"
     );
     assert_eq!(world.changes("201"), 0);
-    // Now the screens name it: the same change gets as far as asking Jira.
-    assert_eq!(world.label("201").1, "Jira could not be checked");
+    // Now the screens name it: the same change is queued.
+    assert_eq!(world.label("201").0, AnswerKind::Queued);
+    world.engine.stop();
+    world.engine.join_all();
 }
 
 #[test]
@@ -730,3 +759,4 @@ fn an_unreadable_permission_right_before_the_request_sends_nothing() {
 }
 
 mod moves;
+mod queue;

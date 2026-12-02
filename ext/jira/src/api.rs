@@ -148,6 +148,8 @@ pub struct Client {
     email: String,
     token: Secret,
     retry: Option<Retry>,
+    /// Told the wait of a 429 that no try was left to wait for (`Client::with_wait_report`).
+    report_wait: Option<WaitReport>,
     gate: Option<Gate>,
     /// Counts every try that is sent (story 6.5).
     usage: Arc<Usage>,
@@ -155,6 +157,9 @@ pub struct Client {
     #[cfg(test)]
     script: Option<Script>,
 }
+
+/// Told how long Jira asked to wait, when no try is left to wait for it.
+pub type WaitReport = Arc<dyn Fn(Duration) + Send + Sync>;
 
 /// What a unit test answers to a request that passed every check: its method, path and body.
 #[cfg(test)]
@@ -241,6 +246,7 @@ impl Client {
             email,
             token,
             retry: None,
+            report_wait: None,
             gate: None,
             usage: usage::shared(),
             #[cfg(test)]
@@ -259,6 +265,14 @@ impl Client {
     #[must_use]
     pub fn with_retry(mut self, retry: Retry) -> Self {
         self.retry = Some(retry);
+        self
+    }
+
+    /// The same client, which tells `report` the wait that the LAST try's 429 asked for, if any. No try
+    /// is left to wait for it, so the engine holds every request until it ends.
+    #[must_use]
+    pub fn with_wait_report(mut self, report: WaitReport) -> Self {
+        self.report_wait = Some(report);
         self
     }
 
@@ -424,6 +438,14 @@ impl Client {
                 None => policy.pause(tried),
             };
             if tried >= policy.tries {
+                // No try is left to wait for it here. Each caller handles the error as always (a sync
+                // backs off), and the wait is told apart, so that NO request goes out before it ends.
+                if let (ApiError::Status(429), Some(after), Some(report)) =
+                    (failed.error, failed.after, &self.report_wait)
+                    && !after.is_zero()
+                {
+                    report(after);
+                }
                 return Err(failed.error);
             }
             (policy.sleep)(wait).await;

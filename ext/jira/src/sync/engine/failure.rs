@@ -12,6 +12,34 @@ use crate::sync::status::Wait;
 use crate::sync::{problem, schedule};
 
 impl Engine {
+    /// Jira asked to wait this long, and no try was left to wait for it. No request of any kind goes
+    /// out before it ends: the later end of two holds wins. The failure itself is handled as usual.
+    pub(super) fn hold_for(&self, wait: Duration) {
+        let (now, mono) = ((self.clock)(), (self.mono)());
+        {
+            let mut live = lock_live(&self.live);
+            let new = Wait {
+                mono: mono + wait,
+                wall: now + wait,
+            };
+            let hold = live.hold.filter(|old| old.mono > new.mono).unwrap_or(new);
+            live.hold = Some(hold);
+        }
+        self.wake_status();
+        self.poke_queue();
+    }
+
+    /// What a retrying client is given, so that a short wait holds this engine. It holds the engine
+    /// weakly: a kept client never keeps a closed session alive.
+    pub(super) fn wait_report(self: &std::sync::Arc<Self>) -> crate::api::WaitReport {
+        let engine = std::sync::Arc::downgrade(self);
+        std::sync::Arc::new(move |wait| {
+            if let Some(engine) = engine.upgrade() {
+                engine.hold_for(wait);
+            }
+        })
+    }
+
     /// Records a failed sync: the failure, and what the schedule does next.
     pub(super) fn fail(&self, error: &SyncError) {
         self.fail_at(error, self.saved_generation.load(Ordering::SeqCst));
@@ -54,7 +82,10 @@ impl Engine {
             }
             // Details were told to wait while this sync ran. The hold that they set stays.
             SyncError::Api(ApiError::Held, _) => again = live.hold.map(|hold| hold.wall),
-            _ if pauses(error) => live.paused = Some(found.clone()),
+            _ if pauses(error) => {
+                self.count_pause();
+                live.paused = Some(found.clone());
+            }
             _ => {
                 live.failures += 1;
                 let wait = until(schedule::backoff(live.failures));

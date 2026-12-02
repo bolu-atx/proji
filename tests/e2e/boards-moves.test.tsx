@@ -3,6 +3,7 @@
 // mock Jira. The scenario's client then asks the mock's /__e2e/writes record that each request arrived exactly once. NONE OF THIS
 // HAS BEEN RUN.
 import { expect, test } from "nsh/test";
+import { allSent } from "./changes-common";
 import { expectNoToken, openReal, showsText } from "./common";
 
 test("a Planning rank move and a Sprint column move each go out once, and the notes show", async () => {
@@ -38,5 +39,6 @@ test("a Planning rank move and a Sprint column move each go out once, and the no
   await app.wait(700); // nothing can be chosen in the first half second (UNREAD_MS)
   await app.press("label:Start progress"); // the one change that needs no fields
   await app.waitUntil(() => !app.shows("id:column-menu"), { timeout: 30000 });
+  await allSent(app); // the menu closes when the change is queued
   expectNoToken(app);
 });

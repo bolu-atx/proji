@@ -5,8 +5,9 @@ use rusqlite::{Transaction, params};
 
 use super::codec::{field_name, kind_from_json, kind_to_json, parts_from_json, parts_to_json};
 use super::{CommentDone, Extra, Message, Outbox, WriteStep};
-use crate::pending::{ChangeKind, Owner, PendingChange, after_restart};
+use crate::pending::{ChangeKind, Owner, PendingChange, PendingState, after_restart};
 use crate::store::StoreError;
+use crate::writes_view::say;
 
 /// One change that was read back, with what the screen needs.
 #[derive(Debug, Clone)]
@@ -83,25 +84,37 @@ pub(super) fn insert(
     now: i64,
 ) -> Result<(), StoreError> {
     outbox.store.write(|tx| {
-        tx.execute(
-            "INSERT INTO changes (local_id, site, account, issue_id, field, kind, parts, shown,
-                 created_at, updated_at, draft_edit)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
-            params![
-                change.local_id(),
-                change.site(),
-                change.account(),
-                change.issue_id(),
-                field_name(change.kind()),
-                kind_to_json(change.kind()),
-                parts_to_json(change.parts()),
-                shown_json(extra),
-                now,
-                draft_edit,
-            ],
-        )?;
+        insert_in(tx, change, extra, draft_edit, now)?;
         outbox.at(WriteStep::Saved)
     })
+}
+
+/// Adds the row of a new change, in the caller's transaction.
+pub(super) fn insert_in(
+    tx: &Transaction<'_>,
+    change: &PendingChange,
+    extra: &Extra,
+    draft_edit: Option<i64>,
+    now: i64,
+) -> Result<(), StoreError> {
+    tx.execute(
+        "INSERT INTO changes (local_id, site, account, issue_id, field, kind, parts, shown,
+             created_at, updated_at, draft_edit)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
+        params![
+            change.local_id(),
+            change.site(),
+            change.account(),
+            change.issue_id(),
+            field_name(change.kind()),
+            kind_to_json(change.kind()),
+            parts_to_json(change.parts()),
+            shown_json(extra),
+            now,
+            draft_edit,
+        ],
+    )?;
+    Ok(())
 }
 
 impl Outbox {
@@ -274,6 +287,18 @@ impl Outbox {
                          finished_at = COALESCE(finished_at, ?4) WHERE local_id = ?1",
                     params![local_id, parts_to_json(next.parts()), now, finished],
                 )?;
+                // Nobody waits for the answer of a change that was queued. Without a reason, one that
+                // was not sent would just disappear from the screens.
+                if next.state() == PendingState::NotSent {
+                    let why = say::queue_stopped();
+                    tx.execute(
+                        "UPDATE changes SET message_title = ?2, message_todo = ?3,
+                             message_screen = ?4
+                         WHERE local_id = ?1 AND queue_owner IS NOT NULL
+                             AND message_title IS NULL",
+                        params![local_id, why.title, why.what_to_do, why.screen_name],
+                    )?;
+                }
                 changed += 1;
             }
             Ok(changed)
@@ -332,7 +357,11 @@ pub(super) fn restore(
     .ok()
 }
 
-fn load_in(tx: &Transaction<'_>, site: &str, account: &str) -> Result<Loaded, StoreError> {
+pub(super) fn load_in(
+    tx: &Transaction<'_>,
+    site: &str,
+    account: &str,
+) -> Result<Loaded, StoreError> {
     let mut statement = tx.prepare(
         "SELECT local_id, issue_id, field, kind, parts, shown, message_title, message_todo,
                 message_screen, message_dismissed, created_at, finished_at, auto_boot,

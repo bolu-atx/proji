@@ -33,6 +33,8 @@ export interface ChangeControls {
   check(): void;
   askClose(): void;
   dismiss(): void;
+  cancel(): void;
+  canCancel(): boolean;
   canCheck(): boolean;
   canClose(): boolean;
   canDismiss(): boolean;
@@ -65,6 +67,7 @@ export function changeActions(changes: ChangeControls): Action[] {
     // Esc closes the top change screen, one step at a time. A dialog never hears Esc while its text field has the focus, so the layer has the key.
     // A focused list (`Command`) keeps its own Esc, which clears its search text first: so no `overFocused`.
     { id: "changes.escape", label: "Close the open screen", group: "Changes", keys: ["escape"], contexts: ["global"], when: "always", layerOnly: true, enabled: () => changes.screenOpen(), run: () => changes.escape() },
+    { id: "changes.cancel", label: "Cancel the change before it is sent", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canCancel(), run: () => changes.cancel() },
     { id: "changes.check", label: "Check the change again", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canCheck(), run: () => changes.check() },
     { id: "changes.close", label: "Close the change without checking", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canClose(), run: () => changes.askClose() },
     { id: "changes.dismiss", label: "Dismiss the message of a change", group: "Changes", keys: [], contexts: [...ISSUE_CONTEXTS], enabled: () => changes.canDismiss(), run: () => changes.dismiss() },

@@ -6,6 +6,7 @@ import type { WriteAnswer } from "jira";
 import { Icon, type IconName } from "../ui/icon";
 
 const ICON: Record<WriteAnswer["kind"], { name: IconName; tone: "success" | "warning" | "destructive" | "muted" }> = {
+  queued: { name: "clock", tone: "muted" },
   done: { name: "circle-check", tone: "success" },
   rejected: { name: "circle-x", tone: "destructive" },
   notSent: { name: "circle-minus", tone: "muted" },

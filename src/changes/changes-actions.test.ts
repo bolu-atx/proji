@@ -17,7 +17,7 @@ import { changeActions, type ChangeControls } from "./changes-actions";
 /** Controls that are always on. The checks never call them. */
 const any = <T,>() => new Proxy({}, { get: () => () => true }) as T;
 const calls: string[] = [];
-const on = { post: true, target: true, check: true, close: true, dismiss: true, comment: true };
+const on = { post: true, target: true, cancel: true, check: true, close: true, dismiss: true, comment: true };
 const controls: ChangeControls = {
   openStatus: () => calls.push("status"),
   openAssignee: () => calls.push("assignee"),
@@ -30,6 +30,8 @@ const controls: ChangeControls = {
   post: () => calls.push("post"),
   screenOpen: () => true,
   escape: () => calls.push("escape"),
+  cancel: () => calls.push("cancel"),
+  canCancel: () => on.cancel,
   check: () => calls.push("check"),
   askClose: () => calls.push("close"),
   dismiss: () => calls.push("dismiss"),
@@ -83,7 +85,7 @@ test("Cmd+Enter posts: a global action that the change layer allows, enabled onl
 test("an action key does not run below an open change screen", () => {
   const layer: Layer = { id: "changes", allow: ["changes.post"] };
   const list = changeActions(controls);
-  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment", "changes.list", "changes.check", "changes.close", "changes.dismiss"]) {
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment", "changes.list", "changes.cancel", "changes.check", "changes.close", "changes.dismiss"]) {
     expect(canRunNow(list.find((a) => a.id === id)!, "list", layer)).toBe(false);
   }
 });
@@ -97,9 +99,9 @@ test("the status, assignee, label and comment actions need a target issue, and t
   for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment"]) expect(canRunNow(list.get(id)!, "details", null)).toBe(true);
 });
 
-test("check again, close without checking and dismiss have no key, work in every issue context, and follow Rust's flags", () => {
+test("cancel, check again, close without checking and dismiss have no key, work in every issue context, and follow Rust's flags", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
-  for (const [id, flag] of [["changes.check", "check"], ["changes.close", "close"], ["changes.dismiss", "dismiss"]] as const) {
+  for (const [id, flag] of [["changes.cancel", "cancel"], ["changes.check", "check"], ["changes.close", "close"], ["changes.dismiss", "dismiss"]] as const) {
     const action = list.get(id)!;
     expect(action.keys).toEqual([]);
     expect(canRunNow(action, "relations", null)).toBe(true);
@@ -115,5 +117,5 @@ test("every action runs its control, and no label says Retry", () => {
     action.run();
     expect(action.label).not.toMatch(/retry/i);
   }
-  expect(calls).toEqual(["status", "assignee", "labels", "comment", "list", "post", "escape", "check", "close", "dismiss"]);
+  expect(calls).toEqual(["status", "assignee", "labels", "comment", "list", "post", "escape", "cancel", "check", "close", "dismiss"]);
 });

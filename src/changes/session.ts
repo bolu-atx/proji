@@ -3,7 +3,7 @@
 // real file or a Jira site. Every rule, check and sentence is Rust's (`ext/jira/src/writes_view.rs`,
 // `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls.
 
-import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, MoveAnswer, PeoplePage, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, MoveAnswer, PeoplePage, QuitQuestion, WriteAnswer } from "jira";
 
 /** The members of `Session` that the change screens call. */
 export interface ChangesSession {
@@ -21,6 +21,8 @@ export interface ChangesSession {
   /** The status changes that lead one issue into a board column. Send the chosen one with `changeStatus` and the same list number. */
   columnMoves(issueId: string, statusIds: string[]): Promise<AllowedChanges>;
   searchPeople(issueId: string, query: string, startAt: number): Promise<PeoplePage>;
+  /** The assignee menu opened: a choice must fit the assignee that is shown now. No network. */
+  assigneeMenuOpened(issueId: string): Promise<void>;
   assignIssue(issueId: string, accountId: string): Promise<WriteAnswer>;
   assignToMe(issueId: string): Promise<WriteAnswer>;
   unassignIssue(issueId: string): Promise<WriteAnswer>;
@@ -32,6 +34,12 @@ export interface ChangesSession {
   readDraft(issueId: string): Promise<DraftRead>;
   postComment(issueId: string, acceptUnchecked: boolean, acceptRepost: boolean): Promise<WriteAnswer>;
   checkChange(localId: string): Promise<WriteAnswer>;
+  /** Cancels a queued change, if its turn has not come. The answer says which. */
+  cancelChange(localId: string): Promise<WriteAnswer>;
+  /** The person chose to quit: no queued change is sent from now on. It never waits. */
+  stopQueue(): void;
+  /** What to ask before proji quits, or nothing. It never waits for a save. */
+  quitQuestion(): QuitQuestion | null | undefined;
   closeUnclearChange(localId: string, warningAccepted: boolean): Promise<WriteAnswer>;
   dismissChangeMessage(localId: string): Promise<boolean>;
 }

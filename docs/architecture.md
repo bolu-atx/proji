@@ -1011,8 +1011,8 @@ Drafts of comments, and reading the changes, work for a real site with no reques
 ### Changes on a real site (story 8.6)
 
 Off by default. The only actions are: change the status (also by moving a Sprint card to another column), change the
-assignee, add a comment, and add or remove one label. **Moves between sprints or the backlog, and reordering, are never
-sent to a real site.**
+assignee, add a comment, add or remove one label, and move issues between sprints and the backlog (see "Moves on a real
+site"). **Reordering is never sent to a real site.**
 
 **The permission** (`permission.rs`, `permission/file.rs`) is `real-changes.toml` in the config folder: one site, one
 account ID, one project (ID and key) and a list of actions. It is read as strictly as the token file (owner, mode, no
@@ -1102,7 +1102,8 @@ Then changes are unavailable, with words, and the issues still read (`Engine::in
 error at opening; each action says it). Every row has its site (the cache file name) and its account. Reads
 take both, so rows of another account are never shown, checked or sent. A row that
 `PendingChange::restore` refuses is kept, never sent, and listed as `unreadable` with words.
-Tables: `changes`, `drafts`, `used_comments`. Version 2 (story 8.5) lets `changes.field` hold `labels`: the migration
+Tables: `changes`, `drafts`, `used_comments`. Version 3 (story 8.10) adds `queue_owner`, `queued_at` and `queue_guard` to `changes`, and changes no
+row: an old row is never queued. A build that knows only version 2 refuses the file and leaves it as it is. Version 2 (story 8.5) lets `changes.field` hold `labels`: the migration
 makes the table again and copies every row (`tests/changes_labels.rs` opens a version 1 file with open and unclear rows). The file holds draft and comment text (it is private to the
 user), never a token or an email, and the text never goes to a log, an error, an event or `Debug` output.
 
@@ -1112,7 +1113,87 @@ only after the data is on disk (`fullfsync` makes macOS flush the drive's cache)
 after the commit of "Sending" returned. A commit that did not return may be lost, and then nothing went out.
 The one file the app shares with the cache code is `Store::open_with`; nothing opens the cache as an outbox.
 
+### The queue (story 8.10, `sync/engine/queue.rs`, `queue_send.rs`)
+
+**Today:** status changes (also column moves), assignee changes and label changes. Comments and moves still use the old way, and the
+cards and rows still stay in their synced place. Those are steps 2 and 3 of the story.
+
+- **Adding** uses saved data and the choices that were already loaded. It makes no request and no client. The change is saved as
+  `Queued`, and the menu closes. The rules for a second open change are checked in the same transaction (`store/outbox/queue.rs`).
+  An assignee change is based on what the person SEES (`store/seen.rs`): the saved value with the open changes on top. "Not known" is
+  never "unassigned", and open changes that cannot be read make it not known. If the saved details name someone else, also older ones
+  (they stay on screen when their refresh fails), nothing says which one the person looked at: nothing is queued until both agree
+  (select the issue and press `Cmd+R`; if only a board has the issue, refresh the board too). The menu tells Rust when it opens (`assigneeMenuOpened`). If another assignee shows at the choice, nothing is queued.
+- **Sending:** one thread for each session sends that session's changes, one at a time, in the order of the rows. It takes the write lock
+  (and waits for it), recovers, makes the client with every check, reads what Jira shows now (`queue_ask.rs`), and checks the pass.
+  Then it claims the change: `Queued` becomes `Saved`, only if the row is still exactly the one that was checked. So a cancel and a claim
+  never both win. From there it is `send_saved`, the one way to send of every change that is not a move. It checks the pass once
+  more, after the permit and right before the gate.
+- **A refusal is final.** It is kept in memory first, with its first reason, and only then saved. If the save fails, only the save is
+  tried again (every 5 seconds), with no request. A value, a clock or a pause that becomes right again never brings a change back.
+- **Waiting:** before the claim, no connection, a timeout, a rate limit or a hold lets
+  the change wait (2, 5, 15, then every 30 seconds), and so does a claim that cannot be saved. Each change has its own next try. Of those that are
+  due, the one whose turn came first is sent, and one that was never tried has had its turn since it was queued. So changes that cannot
+  go on do not starve the others. If the LAST try of any read gets a 429 with a `Retry-After`, also a short one, the client tells the engine
+  (`Client::with_wait_report`), which sets the shared hold: nothing goes out before it ends. The read still fails as before, so a sync
+  still backs off and a board still counts the try. This is so for the sync, the boards and the kept client of details and the queue. Only a hold and a failed check of the account make all of
+  them wait. One read with its retries can still take up to about 90 seconds, and the thread does one thing at a time. Any other problem makes it `NotSent`. After the claim, nothing is ever tried
+  again. Any 401 pauses, also when the result is unclear (an assignment) or Jira also asked to wait. It counts only for the settings that
+  its request began with. Each new pause is COUNTED (`Engine::count_pause`), and a change has the number from when it began. So a pause
+  also stops what was queued before it if it has ended when the thread looks.
+- **The pass** is only in memory, so only the session that queued a change can send it. It has:
+  - **the time** (`pending/queue_time.rs`): at most 10 minutes on the steady clock (`clock::steady`, `CLOCK_MONOTONIC`). It runs while the
+    Mac sleeps, and nobody can set it. Rust's `Instant` stops during sleep, so it cannot do this: a wall clock that is set back by the time
+    asleep would then look right. The wall clock can only end the wait earlier. If it falls more than 2 seconds behind the steady one, it was
+    set back, and nothing is sent.
+  - **the saved files** (`permission/stamp.rs`): the device, file number and `ctime` of `config.toml`, `credentials.json` and
+    `real-changes.toml`. Only these facts are read, never what is in the files. Each save makes a new file. So a permission that is turned
+    off and on again with the same choices is another one, also when another process did it or the old changes could not be cancelled.
+    Other changes of a file's `ctime` (such as its mode) also stop what was queued.
+  - the settings generation, and on a real site the permission and the settings of that moment. `real_permit` checks against these.
+- **Owners** (`store/outbox/owner.rs`): each session that queues has a random ID and a lock file, `changes-<site>.sqlite.owner-<id>.lock`.
+  It holds the lock before any row names it. Another session settles these rows only after it got that lock. It never makes the file: a
+  missing file proves nothing, and the row is left alone (a person can cancel it). `Outbox::recover` never changes `Queued` rows.
+- **The end:** adding and the last clean-up use one mutex, and adding checks the stop signal while it holds it. So a change is refused or
+  settled. If that cannot be saved, the lock file stays as the proof. If the thread panics, the same clean-up runs, rows that say `Saved` or
+  `Sending` are recovered if the write lock is free, and nothing more is queued until proji starts again. A request that is out when the session closes is waited for
+  (it has a time limit), but quitting has only 40 ms for the close, so its row can become `Unclear` at the next start.
+- **A save that fails after the claim:** nobody waits for the answer, so the thread recovers the row itself and keeps trying. A queued change
+  that becomes `NotSent` always has a reason. A person's own cancel has no message to dismiss.
+- **Comments, moves and a person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
+  tell who holds it, so they can also wait for another copy then. With nothing queued here they are refused at once, as before. An
+  automatic check never waits. After a queued change, the details are read again only if no other refresh runs, so it never replaces
+  the refresh of the issue on screen. The next change does not wait for that read. After several quick changes, some of these reads can be skipped. Then
+  old details can stay until the issue is selected, and an assignee change can be refused until then.
+- **Quitting:** `Session.quitQuestion` says if something would be lost. It, `stopQueue` and `Engine::stop` use only `queue::Signals`, which
+  nothing holds during a save. The queue's own mutex IS held while a change is added, so the UI's thread never takes it.
+  `src/changes/quit-state.ts` listens to `quitRequest`. While anything listens, NSH does not quit by itself, so no session or a failed
+  check always quits. Before each quit it calls `stopQueue`, because the draft is saved before the session closes. From then on
+  `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not, also a comment or a move that waits for the queue), and so
+  does the gate of the shared client, before each read and each retry. A request that is already out is never interrupted. A stop also
+  ends the reads of the queue, so closing does not wait for them. While proji is ending, what is not sent says so (`gate_words`). The question is above every other screen (`topLayer`). Its layer is
+  `exclusive`: the `dialog` keys of a screen below it do nothing. Each request shows the window, also a minimized one. If that throws, proji quits.
+- **Closing the window** closes the session too, so it asks the same question, with its own words (`quitQuestion` has both). The window
+  does not close by itself (`closeOnPress={false}`): the close button, the Close item and Cmd+W only ask `src/start/close-guard.ts`.
+  With no guard (onboarding, the start), with nothing to lose, or if the check or the guard fails, it closes at once. There is one question
+  at a time: a quit takes the place of the question about the window, and never the other way around. A new window has a new session and its own guard.
+- **Disconnect** says how many changes wait and that it cancels them. A yes has three parts (`disconnect::fingerprint`). After the engine has
+  stopped, only the part about what stays must still fit. A third part says WHICH queued changes left the queue other than as
+  `NotSent` (a hash of their IDs, `Unsent::went_out`), from the same read as the warnings. So if one is sent after the yes, here or by another
+  copy, and whatever Jira answers, a new yes is needed, and the words say that a change may have been sent. A new
+  draft or unclear change needs one too.
+- **The thread** has its own runtime with a thread of its own, for as long as the session. The client is shared, and its connections must not end
+  while another request uses them. It waits on its own channel. Its client and its details reads can wait on the shared `Cancel`, like
+  other requests. One signal wakes every waiter there: each one passes the wake on, also one that has used it up (`cancel.rs`).
+
+**Left open:** Jira can change between the last read and the request. A change that is too old is settled when the thread next wakes.
+If the app
+crashes before it ever queued a change again, an old lock file can stay: it is empty and harmless.
+
 ### The order of one change (`sync/engine/writes.rs`)
+
+A queued change comes in at `mark_sending`, after its claim.
+
 
 check (local, account, site, no hold, valid input, no other open change for it) > write lock > recover
 orphans and check again > save `Saved` > `mark_sending`, save `Sending` > gate again > send ONCE > save the
@@ -1126,7 +1207,7 @@ started request into "not sent".
 
 **Locks.** One write at a time for all windows and processes: the file lock `changes-<site>.sqlite.lock`
 (`sync::lock::try_lock`, `flock`: the system frees it when its process dies, and two sessions of one process
-also exclude each other). It is held from "write lock" to "save the result". A `Saved` or `Sending` row exists
+also exclude each other). It is held from "write lock" to "save the result" (a queued change: from before its checks). A `Saved` or `Sending` row exists
 only while its writer holds the lock, so whoever gets the lock knows that every such row belongs to a process
 that is gone, and `Outbox::recover` (`after_restart`) runs for exactly those rows: when the outbox opens and
 before each send. A second process that cannot get the lock answers "Another change is being sent" and sends

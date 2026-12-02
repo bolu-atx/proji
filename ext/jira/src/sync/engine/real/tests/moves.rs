@@ -7,7 +7,7 @@ use crate::pending::PendingState::{Done, Rejected, Unclear};
 use crate::permission::Action;
 use crate::store::outbox::Row;
 
-fn raw(status: u16, body: &serde_json::Value) -> RawReply {
+pub(super) fn raw(status: u16, body: &serde_json::Value) -> RawReply {
     RawReply {
         status,
         body: body.to_string().into_bytes(),

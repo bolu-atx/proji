@@ -153,6 +153,54 @@ impl Session {
         .await
     }
 
+    /// The body of `check_change` in `library.rs`.
+    pub(crate) async fn check_change_now(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.check_change(local_id, true).await
+        })
+        .await
+    }
+
+    /// The body of `assignee_menu_opened` in `library.rs`.
+    pub(crate) async fn assignee_menu_opened_now(
+        this: Instance<Self>,
+        issue_id: String,
+    ) -> Result<(), String> {
+        Self::with_engine(this, (), move |e| async move {
+            e.assignee_menu_opened(issue_id).await
+        })
+        .await
+    }
+
+    /// The body of `cancel_change` in `library.rs`.
+    pub(crate) async fn cancel_change_now(
+        this: Instance<Self>,
+        local_id: String,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.cancel_change(local_id).await
+        })
+        .await
+    }
+
+    /// The body of `close_unclear_change` in `library.rs`.
+    pub(crate) async fn close_unclear_change_now(
+        this: Instance<Self>,
+        local_id: String,
+        warning_accepted: bool,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(String::new());
+        Self::with_engine(this, closed, move |e| async move {
+            e.close_unclear_change(local_id, warning_accepted).await
+        })
+        .await
+    }
+
     pub(crate) fn closed_answer(issue_id: String) -> WriteAnswer {
         let words = say::outbox_unavailable();
         WriteAnswer {

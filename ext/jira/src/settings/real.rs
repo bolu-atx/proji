@@ -254,6 +254,7 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
             Ok(()) => {
                 if let Some(engine) = engine {
                     engine.remember_permission(None);
+                    engine.permission_saved();
                 }
             }
             Err(text) => problem = Some(text),
@@ -283,6 +284,7 @@ pub fn apply(ctx: &Ctx, engine: Option<&Engine>, request: &RealRequest) -> RealV
                         Ok(()) => {
                             if let Some(engine) = engine {
                                 engine.remember_permission(Some(permission));
+                                engine.permission_saved();
                             }
                         }
                         Err(text) => problem = Some(text),

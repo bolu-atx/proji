@@ -53,11 +53,12 @@ fn ids_of(list: IssueList) -> Vec<String> {
 impl Engine {
     /// What a failed read does to the shared state (a 401 pauses, a 429 sets the hold), and the
     /// words for a person. Nothing is sent in any of these cases.
-    fn read_fail_words(&self, fail: ReadFail, missing: Words) -> Words {
+    /// It counts only for `generation`, the settings that the read began with.
+    fn read_fail_words(&self, fail: ReadFail, missing: Words, generation: u64) -> Words {
         match fail {
             ReadFail::Api(error) => {
                 if matches!(error, ApiError::Unauthorized | ApiError::RateLimited { .. }) {
-                    self.read_failed_effects(error);
+                    self.read_failed_at(error, generation);
                 }
                 move_words::not_read()
             }
@@ -74,6 +75,7 @@ impl Engine {
         board: u64,
         place: Place,
         missing: Words,
+        generation: u64,
     ) -> Result<PlaceList, Words> {
         let list = match place {
             Place::Sprint(sprint) => {
@@ -98,7 +100,7 @@ impl Engine {
                 place,
                 issues: ids_of(list),
             }),
-            Err(fail) => Err(self.read_fail_words(fail, missing)),
+            Err(fail) => Err(self.read_fail_words(fail, missing, generation)),
         }
     }
 
@@ -118,7 +120,7 @@ impl Engine {
                 return Err(move_words::account_changed());
             }
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return Err(move_words::not_read());
             }
         }
@@ -129,7 +131,7 @@ impl Engine {
                 return Err(move_words::board_missing());
             }
             Availability::Failed(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return Err(move_words::not_read());
             }
         };
@@ -140,7 +142,9 @@ impl Engine {
             |list| list.moved,
         )
         .await
-        .map_err(|fail| self.read_fail_words(fail, move_words::board_missing()))?;
+        .map_err(|fail| {
+            self.read_fail_words(fail, move_words::board_missing(), ready.mine.generation())
+        })?;
         let open_sprints: Vec<u64> = open
             .sprints
             .iter()
@@ -156,8 +160,14 @@ impl Engine {
         for place in places_before_send(moved) {
             // A list of a sprint that is gone: the board is not as it was seen.
             lists.push(
-                self.read_place(client, board, place, move_words::board_changed())
-                    .await?,
+                self.read_place(
+                    client,
+                    board,
+                    place,
+                    move_words::board_changed(),
+                    ready.mine.generation(),
+                )
+                .await?,
             );
         }
         Ok(Fresh {
@@ -173,6 +183,7 @@ impl Engine {
         self: &Arc<Self>,
         client: &Client,
         change: &PendingChange,
+        generation: u64,
     ) -> Vec<PlaceList> {
         let ChangeKind::Move(moved) = change.kind() else {
             return Vec::new();
@@ -183,7 +194,7 @@ impl Engine {
         let mut lists = Vec::new();
         for place in places_to_check(change) {
             match self
-                .read_place(client, board, place, move_words::not_read())
+                .read_place(client, board, place, move_words::not_read(), generation)
                 .await
             {
                 Ok(list) => lists.push(list),

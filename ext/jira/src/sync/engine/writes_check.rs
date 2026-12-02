@@ -71,7 +71,13 @@ impl Engine {
         // the recovery second). It only changes rows: it never sends a request. A process that is
         // sending keeps the lock, so this refuses with "busy" instead.
         let at = self.now_secs();
-        let held = match take_lock(&scope.outbox).await {
+        // An automatic check runs in the sync's thread. It never waits: the next sync tries again.
+        let held = if explicit {
+            self.lock_after_queue(&scope.outbox).await
+        } else {
+            take_lock(&scope.outbox).await
+        };
+        let held = match held {
             Ok(Some(held)) => held,
             Ok(None) => return answer(AnswerKind::NotSent, None, "", say::busy(), false),
             Err(_) => {
@@ -141,7 +147,7 @@ impl Engine {
                 let list = match found {
                     Ok(list) => Some(list),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };
@@ -184,7 +190,7 @@ impl Engine {
                 let read = match ready.client.issue_labels(&issue_id).await {
                     Ok(labels) => Some(presence(labels.contains(&change.label))),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };
@@ -215,7 +221,7 @@ impl Engine {
                         _ => current.assignee.unwrap_or_default(),
                     }),
                     Err(error) => {
-                        self.read_failed_effects(error);
+                        self.read_failed_at(error, ready.mine.generation());
                         None
                     }
                 };

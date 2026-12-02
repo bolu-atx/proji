@@ -115,7 +115,8 @@ fn waiting(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> Wait
             continue;
         }
         let open = match entry.state {
-            PendingState::Saved
+            PendingState::Queued
+            | PendingState::Saved
             | PendingState::Sending
             | PendingState::Unclear
             | PendingState::Partial => true,
@@ -170,7 +171,7 @@ fn dest_name(to_place: &str, names: &HashMap<u64, String>) -> String {
 fn words_of(entry: &MoveOver, dest: &str) -> String {
     let rank_only = entry.from_place == entry.to_place;
     match entry.state {
-        PendingState::Saved | PendingState::Sending => {
+        PendingState::Queued | PendingState::Saved | PendingState::Sending => {
             if rank_only {
                 "New order (pending)".to_owned()
             } else {
@@ -232,7 +233,9 @@ fn pick(
         }
         match entry.state {
             PendingState::Unclear => unclear = Some(entry),
-            PendingState::Saved | PendingState::Sending => open = Some(entry),
+            PendingState::Queued | PendingState::Saved | PendingState::Sending => {
+                open = Some(entry);
+            }
             PendingState::Done => {
                 if move_still_showing(board_started, entry.fresh_from) {
                     open = Some(entry);

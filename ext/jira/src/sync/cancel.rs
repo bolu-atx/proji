@@ -67,6 +67,9 @@ impl Cancel {
                 return Poll::Ready(Ok(value));
             }
             if self.is_set() || wait.as_mut().poll(cx).is_ready() {
+                // If the poll took the one wake, tokio does not pass it on. The flag stays set, so
+                // one wake too many does no harm.
+                self.notify.notify_one();
                 return Poll::Ready(Err(Stopped));
             }
             Poll::Pending
@@ -100,6 +103,49 @@ mod tests {
         cancel.cancel();
         let value = runtime().block_on(cancel.guard(async { 7 }));
         assert_eq!(value, Err(Stopped));
+    }
+
+    #[test]
+    fn one_signal_wakes_every_guard_that_waits() {
+        // The sync, a details refresh and the queue can all wait at the same time.
+        let cancel = std::sync::Arc::new(Cancel::new());
+        let (done, ended) = std::sync::mpsc::channel();
+        for _ in 0..3 {
+            let (cancel, done) = (cancel.clone(), done.clone());
+            std::thread::spawn(move || {
+                let value = runtime().block_on(cancel.guard(std::future::pending::<()>()));
+                let _ = done.send(value);
+            });
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        cancel.cancel();
+        for n in 0..3 {
+            let value = ended.recv_timeout(Duration::from_secs(5));
+            assert_eq!(value, Ok(Err(Stopped)), "guard {n} must wake");
+        }
+    }
+
+    #[test]
+    fn a_signal_at_any_moment_of_the_start_of_a_guard_is_never_lost() {
+        for _ in 0..500 {
+            let cancel = std::sync::Arc::new(Cancel::new());
+            let (other, gate) = (
+                cancel.clone(),
+                std::sync::Arc::new(std::sync::Barrier::new(2)),
+            );
+            let begin = gate.clone();
+            let (done, ended) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let runtime = runtime();
+                begin.wait();
+                let value = runtime.block_on(other.guard(std::future::pending::<()>()));
+                let _ = done.send(value);
+            });
+            gate.wait();
+            cancel.cancel();
+            let value = ended.recv_timeout(Duration::from_secs(5));
+            assert_eq!(value, Ok(Err(Stopped)));
+        }
     }
 
     #[test]

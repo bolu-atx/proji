@@ -4,7 +4,7 @@
 // /__e2e/writes record that each write arrived exactly once. The test-only app is not needed: the real one does it all, and its keys work in the
 // real window. It checks screens: that the status shows, the menus close, the editor clears.
 import { expect, test } from "nsh/test";
-import { openChangesApp, selectIssue, showsText } from "./changes-common";
+import { allSent, openChangesApp, selectIssue, showsText } from "./changes-common";
 
 test("s changes the status, a assigns, c posts a comment, l changes two labels: each one goes out once", async () => {
   const app = await openChangesApp();
@@ -39,8 +39,10 @@ test("s changes the status, a assigns, c posts a comment, l changes two labels: 
   await app.press("label:Add the new label e2e-label");
   await app.waitUntil(() => !app.shows("id:labels-menu"), { timeout: 30000 });
   await app.waitUntil(() => showsText(app, "e2e-label"), { timeout: 30000 });
+  await allSent(app); // one open label change for each issue
   await app.keyboard.press("l");
   await app.waitFor("label:Remove the label frontend", { timeout: 20000 });
   await app.press("label:Remove the label frontend");
   await app.waitUntil(() => !app.shows("id:labels-menu"), { timeout: 30000 });
+  await allSent(app);
 });

@@ -12,6 +12,7 @@ use crate::pending::{
 /// The name of a state in the file. `Partial` is never a state of a part.
 pub fn state_name(state: PendingState) -> &'static str {
     match state {
+        PendingState::Queued => "queued",
         PendingState::Saved => "saved",
         PendingState::Sending => "sending",
         PendingState::Unclear => "unclear",
@@ -26,6 +27,7 @@ pub fn state_name(state: PendingState) -> &'static str {
 
 fn state_of(name: &str) -> Option<PendingState> {
     Some(match name {
+        "queued" => PendingState::Queued,
         "saved" => PendingState::Saved,
         "sending" => PendingState::Sending,
         "unclear" => PendingState::Unclear,

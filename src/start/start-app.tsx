@@ -25,6 +25,7 @@ import { OnboardingScreen } from "../onboarding/screen";
 import { createOnboarding } from "../onboarding/state";
 import { bindShortcuts } from "../shortcuts/bind";
 import { AppTitleBar } from "../ui/title-bar";
+import type { GuardClose } from "./close-guard";
 
 type Phase = "checking" | "onboarding" | "issues";
 
@@ -98,6 +99,8 @@ export function StartApp(props: {
   copy: () => OnboardingCopy;
   openLibrary: () => Promise<SessionLike>;
   check: () => Promise<Report>;
+  /** Lets the issues ask before the window closes. The window itself gives it (`app-window.tsx`). */
+  guardClose?: GuardClose;
 }) {
   const phase = signal<Phase>("checking");
   // Plain values, read when a phase mounts. A phase never reads them again.
@@ -178,7 +181,7 @@ export function StartApp(props: {
         />
       </If>
       <If when={phase() === "issues"}>
-        <IssuesApp open={props.openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} onDisconnected={disconnected} />
+        <IssuesApp open={props.openLibrary} check={props.check} onSetupAgain={() => void setUpAgain()} takeOver={takeOver} onDisconnected={disconnected} guardClose={props.guardClose} />
       </If>
       <If when={phase() === "checking"}>
         <View testID="root" class="flex-1 bg-background" />

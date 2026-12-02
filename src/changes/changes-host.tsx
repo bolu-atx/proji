@@ -11,6 +11,8 @@ import type { Changes } from "./changes-state";
 import { CommentEditor } from "./comment-editor";
 import { LabelsMenu } from "./labels-menu";
 import { ChangeDialog } from "./dialog";
+import { QuitWarning } from "./quit-question";
+import type { Quit } from "./quit-state";
 import { StatusMenu } from "./status-menu";
 
 /** The warning before an unclear change is closed without a check. The words are Rust's. Cancel has the focus. */
@@ -31,7 +33,7 @@ function CloseWarning(props: { changes: Changes }) {
 }
 
 /** The screens, for `AppLayout`'s `overlay` prop. */
-export function ChangesHost(props: { changes: Changes; shortcuts: Shortcuts }) {
+export function ChangesHost(props: { changes: Changes; quit: Quit; shortcuts: Shortcuts }) {
   return (
     <>
       <StatusMenu changes={props.changes} shortcuts={props.shortcuts} />
@@ -40,6 +42,8 @@ export function ChangesHost(props: { changes: Changes; shortcuts: Shortcuts }) {
       <CommentEditor changes={props.changes} shortcuts={props.shortcuts} />
       <ChangesList changes={props.changes} />
       <CloseWarning changes={props.changes} />
+      {/* The last one, so it is above every other screen. */}
+      <QuitWarning quit={props.quit} />
     </>
   );
 }

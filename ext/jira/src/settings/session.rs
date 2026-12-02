@@ -61,7 +61,9 @@ pub async fn disconnect(
     engine: Option<Arc<Engine>>,
     take_engine: impl FnOnce() -> Option<Arc<Engine>>,
 ) -> Result<DisconnectOutcome, String> {
-    let own_sync = engine.is_some_and(|engine| engine.holds_sync_lock());
+    let own_sync = engine
+        .as_ref()
+        .is_some_and(|engine| engine.holds_sync_lock());
     let said = shown.clone();
     let refusal =
         blocking(move || disconnect::refusal(&Ctx::system(), &said, own_sync, &unsent_work))
@@ -69,6 +71,10 @@ pub async fn disconnect(
             .map_err(stopped)?;
     if let Some(answer) = refusal {
         return Ok(answer);
+    }
+    // The yes says that what waits is not sent: no new request from here on.
+    if let Some(engine) = &engine {
+        engine.stop_queue();
     }
     if let Some(engine) = take_engine() {
         engine.stop();

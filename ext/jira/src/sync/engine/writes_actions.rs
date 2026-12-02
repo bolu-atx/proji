@@ -1,17 +1,18 @@
 //! The actions of the change flows (stories 8.1 to 8.3): the allowed status changes, the choice of
-//! one, the search of people, the assignment, the drafts of comments and the posting. Each ends in
-//! [`Engine::run_change`] (see `writes.rs` for the order and the layers that keep every write to a
-//! local test server). All of them are `async`, return ready words, and never panic.
+//! one, the search of people, the assignment, the drafts of comments and the posting. A status and
+//! an assignee change go in the queue (`queue.rs`). A comment still ends in [`Engine::run_change`]
+//! (see `writes.rs` for the order and the layers). All of them are `async`, return ready words, and never panic.
 
 use std::sync::Arc;
 
 use super::Engine;
 use super::details::Mode;
-use super::writes::{Need, Plan, answer, on_outbox};
+use super::writes::{Need, Plan, Scope, answer, on_outbox};
 use super::writes_state::{KeptList, LIST_FOR, SeenPerson};
 use crate::pending::{AssigneeChange, ChangeKind, CommentChange, StatusChange, Words};
 use crate::permission::Action;
 use crate::store::outbox::{DraftSave, Extra};
+use crate::store::seen::{self, Seen};
 use crate::writes::reads::ASSIGNABLE_PAGE;
 use crate::writes_view::{
     AllowedChangeRow, AllowedChanges, AnswerKind, DraftRead, DraftSaved, PeoplePage, PersonRow,
@@ -104,14 +105,14 @@ impl Engine {
         let changes = match ready.client.allowed_transitions(&issue_id).await {
             Ok(changes) => changes,
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return none(sentence(say::read_failed()));
             }
         };
         let current = match ready.client.issue_current(&issue_id).await {
             Ok(current) => Some(current),
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 None
             }
         };
@@ -201,11 +202,8 @@ impl Engine {
         list: u32,
         change_id: String,
     ) -> WriteAnswer {
-        let ready = match self
-            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Status))
-            .await
-        {
-            Ok(ready) => ready,
+        let begun = match self.queue_begin(&issue_id, Action::Status).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
@@ -246,7 +244,7 @@ impl Engine {
             draft_edit: None,
             warning: false,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 
     /// Searches the people who can be assigned to the issue, one page. A search that began later
@@ -292,7 +290,7 @@ impl Engine {
         let people = match found {
             Ok(people) => people,
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 return page(Vec::new(), false, false, Some(sentence(say::read_failed())));
             }
         };
@@ -335,21 +333,53 @@ impl Engine {
         page(rows, more, false, None)
     }
 
+    /// Who the person sees as the assignee. Open changes that cannot be read make it not known.
+    async fn seen_assignee(self: &Arc<Self>, scope: &Scope, issue_id: &str) -> Seen {
+        let (store, id) = (self.store.clone(), issue_id.to_owned());
+        let (site, account) = (scope.site.clone(), scope.account.clone());
+        on_outbox(&scope.outbox, move |outbox| {
+            seen::assignee(&store, &outbox.load(&site, &account)?, &id)
+        })
+        .await
+        .unwrap_or(Seen::NotKnown)
+    }
+
+    /// The assignee menu of an issue opened. [`Engine::assign`] then needs the same assignee as
+    /// now. No request. On a real site with no permission it does not open the outbox.
+    pub async fn assignee_menu_opened(self: &Arc<Self>, issue_id: String) {
+        let serial = {
+            let mut state = self.writes();
+            state.menu_serial += 1;
+            let serial = state.menu_serial;
+            state.assignee_menu.insert(issue_id.clone(), (serial, None));
+            serial
+        };
+        if !self.changes_here() {
+            return;
+        }
+        if let Ok(scope) = self.scope().await {
+            let seen = self.seen_assignee(&scope, &issue_id).await;
+            // An older opening that ends late never replaces a newer one, or one that was used.
+            if let Some((newest, kept)) = self.writes().assignee_menu.get_mut(&issue_id)
+                && *newest == serial
+            {
+                *kept = Some(seen);
+            }
+        }
+    }
+
     /// Assigns the issue to a person, to the checked account, or to nobody.
     pub async fn assign(self: &Arc<Self>, issue_id: String, target: Target) -> WriteAnswer {
-        let ready = match self
-            .ready(&issue_id, Mode::Explicit, Need::Write(Action::Assignee))
-            .await
-        {
-            Ok(ready) => ready,
+        let begun = match self.queue_begin(&issue_id, Action::Assignee).await {
+            Ok(begun) => begun,
             Err(no) => return *no,
         };
         let no = |words: Words| answer(AnswerKind::NotSent, None, &issue_id, words, false);
         let (to, to_name) = match target {
             Target::Nobody => (None, None),
             Target::Me => (
-                Some(ready.scope.account.clone()),
-                ready.scope.account_name.clone(),
+                Some(begun.scope.account.clone()),
+                begun.scope.account_name.clone(),
             ),
             Target::Person(account) => {
                 let seen = self
@@ -363,20 +393,27 @@ impl Engine {
                 }
             }
         };
-        let current = match ready.client.issue_current(&issue_id).await {
-            Ok(current) => current,
-            Err(error) => {
-                self.read_failed_effects(error);
-                return no(say::old_unknown());
-            }
+        // What the person sees. It is compared with Jira right before the change is sent. It must
+        // also be what the menu opened on: a sync can change it while the menu is open.
+        let seen = self.seen_assignee(&begun.scope, &issue_id).await;
+        let opened = self.writes().assignee_menu.remove(&issue_id);
+        if let Some((_, Some(opened))) = opened
+            && opened != seen
+        {
+            return no(say::assignee_changed());
+        }
+        let from = match seen {
+            Seen::Known(from) => from,
+            Seen::Differs => return no(say::two_assignees()),
+            Seen::NotKnown => return no(say::old_unknown()),
         };
-        if current.assignee == to {
+        if from == to {
             return no(say::nothing_to_change());
         }
         let plan = Plan {
             kind: ChangeKind::Assignee(AssigneeChange {
                 issue_id: issue_id.clone(),
-                from: current.assignee,
+                from,
                 to,
             }),
             extra: Extra {
@@ -386,7 +423,7 @@ impl Engine {
             draft_edit: None,
             warning: false,
         };
-        self.run_change(ready, plan).await
+        self.queue_add(begun, plan).await
     }
 
     /// Saves the draft of an issue's comment, after an edit. An older edit never replaces a newer
@@ -513,7 +550,7 @@ impl Engine {
         let known = match ready.client.all_comments(&issue_id).await {
             Ok(list) => Some(list.into_iter().map(|c| c.id).collect::<Vec<_>>()),
             Err(error) => {
-                self.read_failed_effects(error);
+                self.read_failed_at(error, ready.mine.generation());
                 if !accept_unchecked {
                     let mut unchecked = answer(
                         AnswerKind::NeedsConfirmation,

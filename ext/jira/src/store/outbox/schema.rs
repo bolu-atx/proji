@@ -4,7 +4,7 @@
 //! migrations and never touches this file.
 
 /// The outbox migrations. Migration `n` (counting from 1) takes the file from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3];
 
 /// The newest outbox version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -103,4 +103,19 @@ FROM changes ORDER BY rowid;
 DROP TABLE changes;
 ALTER TABLE changes_new RENAME TO changes;
 CREATE INDEX changes_scope ON changes (site, account, issue_id);
+";
+
+// Version 3 (story 8.10) adds what a queued change needs. No row is changed: an older row has none
+// of these, so it is never queued and never claimed. An older build does not know the state
+// `queued`, so it must not open this file: the new version number stops it.
+// - `queue_owner` is the random ID of the open session that queued the change (`outbox/owner.rs`).
+// - `queued_at` is when it was queued: whole milliseconds since 1970 from the wall clock, so that
+//   the time that the Mac sleeps counts too.
+// - `queue_guard` says which saved settings, token file and permission file it was queued under
+//   (file identities only, never what is in them). It must still be the same when it is sent.
+const MIGRATION_3: &str = "
+ALTER TABLE changes ADD COLUMN queue_owner TEXT;
+ALTER TABLE changes ADD COLUMN queued_at INTEGER;
+ALTER TABLE changes ADD COLUMN queue_guard TEXT;
+CREATE INDEX changes_queue ON changes (queue_owner) WHERE queue_owner IS NOT NULL;
 ";

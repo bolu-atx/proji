@@ -7,9 +7,13 @@ use nsh_core::prelude::*;
 use crate::pending::{PendingState, Words};
 use crate::store::outbox::Message;
 
+mod queue_words;
+
 /// How a change request ended, for the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum AnswerKind {
+    /// It is saved and waits for its turn (story 8.10). Nothing was sent yet.
+    Queued,
     /// The change was made.
     Done,
     /// Jira clearly said no. Nothing changed.
@@ -77,6 +81,8 @@ pub enum FieldView {
 /// What a change has come to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum StateView {
+    /// Waits for its turn. It can still be cancelled.
+    Queued,
     /// Written down, not sent yet.
     Saved,
     /// Sent, waiting for the answer.
@@ -143,6 +149,8 @@ pub struct ChangeInfo {
     pub can_check: bool,
     /// True if a person may close the change after a warning (the change is unclear).
     pub can_close: bool,
+    /// True if a person may cancel the change (it is queued).
+    pub can_cancel: bool,
 }
 
 /// The changes of one issue, or all open ones.
@@ -317,6 +325,19 @@ pub struct ChangesAvailable {
     pub badge: Option<String>,
 }
 
+/// What a person is asked before proji quits while changes wait or are being sent (story 8.10).
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct QuitQuestion {
+    /// A short title.
+    pub title: String,
+    /// What quitting would do.
+    pub text: String,
+    /// The title when only the window closes.
+    pub close_title: String,
+    /// What closing the window would do.
+    pub close_text: String,
+}
+
 /// The changes were updated: read them again.
 #[derive(Debug, Clone, PartialEq, Eq, JsObject)]
 pub struct ChangesEvent {
@@ -324,9 +345,22 @@ pub struct ChangesEvent {
     pub revision: u32,
 }
 
+impl QuitQuestion {
+    /// The one question. It is true for changes that wait and for one that is being sent.
+    pub fn words() -> Self {
+        Self {
+            title: "Quit before your changes are sent?".to_owned(),
+            text: "Changes that still wait will not be sent. If one is being sent now, its result may not be known.".to_owned(),
+            close_title: "Close the window before your changes are sent?".to_owned(),
+            close_text: "proji stays open, but changes that still wait will not be sent. If one is being sent now, its result may not be known.".to_owned(),
+        }
+    }
+}
+
 /// The sentence for a state, in words.
 pub fn state_text(state: StateView) -> &'static str {
     match state {
+        StateView::Queued => "Pending: waiting for its turn",
         StateView::Saved => "Pending: waiting to be sent to Jira",
         StateView::Sending => "Pending: sent, waiting for Jira",
         StateView::Unclear => "Unclear: not known whether Jira made this change",
@@ -343,6 +377,7 @@ pub fn state_text(state: StateView) -> &'static str {
 /// The view state of a core state.
 pub fn state_view(state: PendingState) -> StateView {
     match state {
+        PendingState::Queued => StateView::Queued,
         PendingState::Saved => StateView::Saved,
         PendingState::Sending => StateView::Sending,
         PendingState::Unclear => StateView::Unclear,
@@ -357,6 +392,8 @@ pub fn state_view(state: PendingState) -> StateView {
 
 /// The ready words for things that only this module says.
 pub mod say {
+    pub use super::queue_words::*;
+
     use super::Words;
     use crate::permission::Refusal;
     use crate::writes::labels::LabelProblem;

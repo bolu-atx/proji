@@ -53,6 +53,10 @@ pub mod moves;
 pub mod moves_check;
 pub mod moves_read;
 mod older;
+mod options;
+pub mod queue;
+mod queue_ask;
+mod queue_send;
 pub mod real;
 pub mod reset;
 pub mod search;
@@ -61,7 +65,10 @@ pub mod writes_actions;
 pub mod writes_check;
 pub mod writes_labels;
 pub mod writes_read;
+mod writes_ready;
 pub mod writes_state;
+
+pub use options::Options;
 
 /// Builds a client and the settings. Called at the start of each sync, so a new token or a
 /// changed setting counts. Blocking.
@@ -86,34 +93,6 @@ pub enum Wake {
     /// The changes to Jira were updated (stories 8.1 to 8.3), or another permission for a real
     /// site was read (story 8.6). The number grows with each update.
     Changes(u32),
-}
-
-/// Settings of an engine that tests change.
-#[derive(Default, Clone)]
-pub struct Options {
-    /// A fixed clock. The real clock if `None`.
-    pub clock: Option<Clock>,
-    /// A hook that runs after each step of the save.
-    pub save_hook: Option<SaveHook>,
-    /// A monotonic clock for timing the reads of a project and the schedule. The real one if `None`.
-    pub monotonic: Option<Mono>,
-    /// The zone for the words about time. The zone of this Mac if `None`.
-    pub zone: Option<Zone>,
-    /// The retry policy of the sync's requests. The standard one if `None`. Details use its sleeper
-    /// for their 300 ms wait.
-    pub retry: Option<Retry>,
-    /// A hook that runs after each step of a details save.
-    pub details_hook: Option<details::DetailsHook>,
-    /// A hook that runs after each step of a board save (the list, or one board's data).
-    pub board_hook: Option<boards::BoardHook>,
-    /// A hook that runs at each step of a change to Jira. For tests: it can only fail or wait.
-    pub write_hook: Option<crate::store::outbox::WriteHook>,
-    /// Reads the permission for changes on a real site (story 8.6). `None`: there is none, except
-    /// that `open_with` reads the file in the config folder.
-    pub permission: Option<real::PermissionSource>,
-    /// Answers what is asked of Jira right before a change on a real site. Unit tests only.
-    #[cfg(test)]
-    pub(crate) real_reads: Option<Arc<dyn real::RealReads>>,
 }
 
 /// What [`Engine::start_full_sync`] did.
@@ -184,6 +163,13 @@ pub struct Engine {
     /// The saved permission for changes on a real site (`real.rs`).
     permission_source: real::PermissionSource,
     real_reads: Arc<dyn real::RealReads>,
+    /// The changes that this session sends in the background (story 8.10).
+    queue: Mutex<queue::QueueState>,
+    stamp_source: queue::StampSource,
+    /// What the UI's thread may touch of the queue. Nothing there waits for a save.
+    signals: queue::Signals,
+    /// Runs during sleep, and cannot be set (`clock::steady`).
+    steady: Mono,
 }
 
 fn lock_live(live: &Mutex<Live>) -> MutexGuard<'_, Live> {
@@ -240,6 +226,8 @@ impl Engine {
         let (wake, receiver) = unbounded_channel();
         let (poke, poke_receiver) = channel();
         let real_reads = real::reads(&options);
+        let steady = options.steady.clone().or_else(|| options.monotonic.clone());
+        let steady = steady.unwrap_or_else(clock::steady);
         let clock = options.clock.unwrap_or_else(clock::system);
         let retry = options
             .retry
@@ -277,6 +265,10 @@ impl Engine {
                 .permission
                 .unwrap_or_else(|| real::PermissionSource(Arc::new(|| Ok(None)))),
             real_reads,
+            queue: queue::new_queue(),
+            signals: queue::Signals::default(),
+            steady,
+            stamp_source: options.stamp.unwrap_or_else(|| Arc::new(|| None)),
         });
         Ok((engine, receiver))
     }
@@ -363,6 +355,7 @@ impl Engine {
     pub fn stop(&self) {
         self.cancel.cancel();
         let _ = self.poke.send(());
+        self.poke_queue();
     }
 
     /// Waits for the worker of the last started sync to end. Never call it on the engine thread.
@@ -389,6 +382,7 @@ impl Engine {
             let _ = handle.join();
         }
         self.join();
+        self.join_queue();
     }
 
     fn wake_status(&self) {
@@ -715,6 +709,7 @@ impl Engine {
             .client
             .clone()
             .with_retry(self.retry.clone())
+            .with_wait_report(self.wait_report())
             .with_gate(Arc::new(move || engine.hold().is_none()));
         let known = save::known(&self.store)?;
         // A delta needs the settings of the last full sync and a recent last sync. If the settings

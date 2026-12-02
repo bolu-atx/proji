@@ -3,7 +3,7 @@
 // value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
 // as text: a call keeps only its length, so a test failure never prints it.
 
-import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, LabelRow, MoveAnswer, PeoplePage, PersonRow, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, LabelRow, MoveAnswer, PeoplePage, PersonRow, QuitQuestion, WriteAnswer } from "jira";
 
 import type { ChangesSession } from "./session";
 
@@ -15,6 +15,7 @@ export type ChangesCall =
   | { name: "moveIssues"; issues: string[]; toPlace: string }
   | { name: "columnMoves"; issueId: string; statusIds: string[] }
   | { name: "searchPeople"; issueId: string; query: string; startAt: number }
+  | { name: "assigneeMenuOpened"; issueId: string }
   | { name: "assignIssue"; issueId: string; accountId: string }
   | { name: "assignToMe"; issueId: string }
   | { name: "unassignIssue"; issueId: string }
@@ -24,6 +25,8 @@ export type ChangesCall =
   | { name: "readDraft"; issueId: string }
   | { name: "postComment"; issueId: string; acceptUnchecked: boolean; acceptRepost: boolean }
   | { name: "checkChange"; localId: string }
+  | { name: "cancelChange"; localId: string }
+  | { name: "stopQueue" }
   | { name: "closeUnclearChange"; localId: string; warningAccepted: boolean }
   | { name: "dismissChangeMessage"; localId: string };
 
@@ -43,6 +46,9 @@ export interface ChangesScript {
   postComment?: (issueId: string, acceptUnchecked: boolean, acceptRepost: boolean) => WriteAnswer | Promise<WriteAnswer>;
   readChanges?: (issueId: string) => ChangesRead | Promise<ChangesRead>;
   check?: (localId: string) => WriteAnswer | Promise<WriteAnswer>;
+  cancel?: (localId: string) => WriteAnswer | Promise<WriteAnswer>;
+  /** What quitting asks. Plain data, so that a test of the real app can give it too. */
+  quit?: QuitQuestion;
   close?: (localId: string, warningAccepted: boolean) => WriteAnswer | Promise<WriteAnswer>;
 }
 
@@ -78,6 +84,7 @@ function sampleLabels(issueId: string, query: string): LabelChoices {
 
 const stateText = (state: ChangeInfo["state"]): string => {
   if (state === "unclear") return "Unclear: not known whether Jira made this change";
+  if (state === "queued") return "Pending: waiting for its turn";
   if (state === "saved" || state === "sending") return "Pending: waiting for Jira";
   return "Done";
 };
@@ -93,6 +100,7 @@ export const change = (localId: string, issueId: string, field: ChangeInfo["fiel
   message: null,
   canCheck: state === "unclear",
   canClose: state === "unclear",
+  canCancel: state === "queued",
   ...more,
 });
 
@@ -179,6 +187,10 @@ export function createChangesStandIn(script: ChangesScript = {}) {
       if (script.people !== undefined) return Promise.resolve(script.people(issueId, query, startAt));
       return Promise.resolve({ issueId, query, startAt, people: [person("a1", "Ada Lovelace"), person("a2", "Bo Chen")], hasMore: false, nextStart: startAt + 2, stale: false, text: null });
     },
+    assigneeMenuOpened(issueId) {
+      calls.push({ name: "assigneeMenuOpened", issueId });
+      return Promise.resolve();
+    },
     assignIssue(issueId, accountId) {
       calls.push({ name: "assignIssue", issueId, accountId });
       return Promise.resolve(script.assign === undefined ? answer(issueId, "done") : script.assign(issueId, accountId));
@@ -239,6 +251,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     checkChange(localId) {
       calls.push({ name: "checkChange", localId });
       return Promise.resolve(script.check === undefined ? answer("", "unclear", "Still not known", "The check could not tell.") : script.check(localId));
+    },
+    cancelChange(localId) {
+      calls.push({ name: "cancelChange", localId });
+      return Promise.resolve(script.cancel === undefined ? answer("", "notSent", "Cancelled", "Nothing was sent.") : script.cancel(localId));
+    },
+    quitQuestion: () => script.quit ?? null,
+    stopQueue() {
+      calls.push({ name: "stopQueue" });
     },
     closeUnclearChange(localId, warningAccepted) {
       calls.push({ name: "closeUnclearChange", localId, warningAccepted });

@@ -49,6 +49,8 @@ export function AppLayout(props: {
   /** The layer that a view's open menu makes, if any. Read again when it changes. The layer of
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
+  /** A layer above every other one, also the palette, the help and the find window: the question before quitting (story 8.10). */
+  topLayer?: () => Layer | null;
   setup?: SetupControls;
   /** The project that the view on screen shows, at the left of the title bar. */
   projectName?: () => string | null;
@@ -88,8 +90,8 @@ export function AppLayout(props: {
   const shortcuts = bindShortcuts({
     actions,
     context: layout.context,
-    // The palette or the help first, then the menus of the view.
-    layer: () => layers.layer() ?? props.layer?.() ?? null,
+    // The question before quitting first, then the palette, the help or the find window, then the menus of the view.
+    layer: () => props.topLayer?.() ?? layers.layer() ?? props.layer?.() ?? null,
   });
   loadHintBar();
   void loadColorScheme();

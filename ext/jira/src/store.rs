@@ -18,6 +18,7 @@ pub mod read;
 pub mod remove;
 pub mod save;
 pub mod schema;
+pub mod seen;
 
 use std::fs::{self, OpenOptions};
 use std::io::Read;

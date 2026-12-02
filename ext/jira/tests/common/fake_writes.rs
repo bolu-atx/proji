@@ -83,6 +83,8 @@ pub struct Wire {
     /// The allowed changes, as Jira sends them.
     pub transitions: Mutex<Option<Value>>,
     next_comment: Mutex<u32>,
+    /// The next read of the allowed changes: its status (0: the normal answer) and its delay.
+    pub next_transitions: Mutex<Option<(u16, Duration)>>,
     /// Delays for the next people searches, one for each request (zero when the list is empty).
     pub people_delays: Mutex<VecDeque<Duration>>,
 }
@@ -187,15 +189,17 @@ pub fn handler(
         let path = request.path.split('?').next().unwrap_or("").to_owned();
         let body: Value = serde_json::from_str(&request.body).unwrap_or(Value::Null);
         match (request.method.as_str(), path.as_str()) {
-            ("GET", p) if p.ends_with("/transitions") => Reply::ok(
-                &wire
-                    .transitions
-                    .lock()
-                    .unwrap()
-                    .clone()
-                    .unwrap_or_else(standard_transitions)
-                    .to_string(),
-            ),
+            ("GET", p) if p.ends_with("/transitions") => {
+                let next = wire.next_transitions.lock().unwrap().take();
+                let (status, delay) = next.unwrap_or_default();
+                let list = wire.transitions.lock().unwrap().clone();
+                let normal = Reply::ok(&list.unwrap_or_else(standard_transitions).to_string());
+                let reply = match status {
+                    0 => normal,
+                    status => Reply::json(status, "{}"),
+                };
+                reply.slow(delay)
+            }
             ("GET", "/rest/api/3/user/assignable/search") => {
                 let people = wire.people.lock().unwrap().clone();
                 let delay = wire
@@ -331,4 +335,48 @@ pub fn write_world(
 /// Fails if any file in the data folder holds the fake token or the account email.
 pub fn assert_no_secrets(world: &World) {
     assert_files_clean(&world.data_dir());
+}
+
+/// Waits until a queued change has ended, and gives its end as the answer. Any other answer comes
+/// back as it is. The sending is the real one, on the queue's own thread.
+pub fn settled(
+    engine: &jira::sync::engine::Engine,
+    answer: jira::writes_view::WriteAnswer,
+) -> jira::writes_view::WriteAnswer {
+    use jira::pending::PendingState;
+    use jira::writes_view::{AnswerKind, WriteAnswer};
+    if answer.kind != AnswerKind::Queued {
+        return answer;
+    }
+    let local = answer.local_id.clone().expect("a queued change has an ID");
+    let path = engine.store().path();
+    let name = path.file_name().unwrap().to_str().unwrap();
+    let outbox = jira::store::outbox::Outbox::open(path.parent().unwrap(), name, None).unwrap();
+    let mut ended = None;
+    wait_for("the queued change to end", || {
+        let loaded = outbox.load(name, "acc-1").unwrap();
+        let row = loaded
+            .rows
+            .into_iter()
+            .find(|row| row.change.local_id() == local)
+            .expect("the change is saved");
+        let waits = matches!(
+            row.change.state(),
+            PendingState::Queued | PendingState::Saved | PendingState::Sending
+        );
+        ended = (!waits).then_some(row);
+        ended.is_some()
+    });
+    let row = ended.unwrap();
+    let (title, what_to_do) = row
+        .message
+        .map(|m| (m.title, m.what_to_do))
+        .unwrap_or_default();
+    WriteAnswer {
+        kind: jira::moves_view::kind_of(row.change.state()),
+        screen_name: title.clone(),
+        title,
+        what_to_do,
+        ..answer
+    }
 }

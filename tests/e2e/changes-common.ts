@@ -22,3 +22,10 @@ export async function selectIssue(app: E2eApp, id: string) {
   const everything = `${app.texts().join("\n")}\n${JSON.stringify(app.storage())}`;
   expect(everything).not.toContain(WRITES_TOKEN);
 }
+
+/** Waits until no change waits or is being sent (story 8.10). A closed menu only means that the change is queued, and closing the app
+ * would cancel it. The short wait lets the screen read the new change first. */
+export async function allSent(app: Awaited<ReturnType<typeof openChangesApp>>) {
+  await app.wait(700);
+  await app.waitUntil(() => !app.texts().some((text) => text.startsWith("Pending:") || text.includes("(pending)")), { timeout: 60000 });
+}

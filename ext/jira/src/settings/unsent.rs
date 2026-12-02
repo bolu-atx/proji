@@ -10,25 +10,48 @@ use std::path::Path;
 
 use crate::store::outbox::peek::{Peek, Unsent, peek};
 
-/// The warnings about the file at `changes`, one sentence each. Empty if there is no file, or it
-/// holds nothing that is unsent. A test can pass its own check where a [`UnsentCheck`] is wanted.
+/// What one look at the changes file found. Both parts come from the same moment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Work {
+    /// The warnings, one sentence each. Empty if there is no file, or it holds nothing unsent.
+    pub warnings: Vec<String>,
+    /// Which queued changes have left the queue to be sent (`Unsent::went_out`). A yes to Disconnect
+    /// says that what waits is not sent, so this must not change after it. [`NOT_KNOWN`] if
+    /// nobody can tell: that is never the same as "none".
+    pub went_out: u64,
+}
+
+/// See [`Work::went_out`].
+const NOT_KNOWN: u64 = u64::MAX;
+
+/// Looks at the file at `changes`, once. A test can pass its own check where a [`UnsentCheck`] is
+/// wanted.
 ///
 /// [`UnsentCheck`]: super::disconnect::UnsentCheck
-pub fn unsent_work(changes: &Path) -> Vec<String> {
+pub fn unsent_work(changes: &Path) -> Work {
+    match look(changes) {
+        Peek::Missing => Work::default(),
+        Peek::CannotTell => Work {
+            warnings: cannot_tell(changes),
+            went_out: NOT_KNOWN,
+        },
+        Peek::Counts(counts) => Work {
+            warnings: sentences(counts, changes),
+            went_out: counts.went_out,
+        },
+    }
+}
+
+fn look(changes: &Path) -> Peek {
     let (Some(parent), Some(name)) = (changes.parent(), changes.file_name()) else {
-        return cannot_tell(changes);
+        return Peek::CannotTell;
     };
     // The folder is resolved once, as the store does, so that a link in the path to the folder is
     // not mistaken for a link in place of the file.
-    let real = match std::fs::canonicalize(parent) {
-        Ok(dir) => dir.join(name),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(_) => return cannot_tell(changes),
-    };
-    match peek(&real) {
-        Peek::Missing => Vec::new(),
-        Peek::CannotTell => cannot_tell(changes),
-        Peek::Counts(counts) => sentences(counts, changes),
+    match std::fs::canonicalize(parent) {
+        Ok(dir) => peek(&dir.join(name)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Peek::Missing,
+        Err(_) => Peek::CannotTell,
     }
 }
 
@@ -43,11 +66,32 @@ fn many(count: u64, one: &str, other: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { other })
 }
 
+/// The end of the one warning that Disconnect itself ends: after this app's session has stopped, its
+/// queued changes are `NotSent`. See [`lasting`].
+const CANCELLED: &str = "Disconnect cancels what waits, so it is not sent.";
+
+/// The warnings that are still true after the queue was cancelled. A yes must fit them also then.
+pub fn lasting(warnings: &[String]) -> Vec<String> {
+    let lasts = |warning: &&String| !warning.ends_with(CANCELLED);
+    warnings.iter().filter(lasts).cloned().collect()
+}
+
 fn sentences(counts: Unsent, changes: &Path) -> Vec<String> {
-    if counts.is_empty() {
-        return Vec::new();
-    }
     let mut out = Vec::new();
+    if counts.queued > 0 {
+        out.push(format!(
+            "{} to be sent to Jira. {CANCELLED}",
+            many(counts.queued, "change waits", "changes wait")
+        ));
+    }
+    // What follows must not depend on the queued changes: it is compared after they are gone.
+    let stays = Unsent {
+        queued: 0,
+        ..counts
+    };
+    if stays.is_empty() {
+        return out;
+    }
     if counts.drafts > 0 {
         out.push(format!(
             "This Mac holds {} that you have not sent.",

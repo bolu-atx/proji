@@ -42,6 +42,17 @@ test("after a refused answer a second choice sends nothing, and says why", async
   expect(sends(stand)).toBe(1);
 });
 
+test("a queued answer closes the menu, says so, and does not lock it", async () => {
+  const { app, stand } = await openSprint({ stand: start() });
+  await openAndSend(app);
+  await app.waitUntil(() => sends(stand) === 1);
+  await stand.release("changeStatus", { ...refused, kind: "queued", title: "Saved. It will be sent soon", whatToDo: "You can keep working.", screenName: "Saved" });
+  await app.waitUntil(() => !app.shows("id:column-menu"));
+  await app.waitUntil(() => app.texts().some((text) => text.includes("It will be sent soon")));
+  await openAndSend(app);
+  await app.waitUntil(() => sends(stand) === 2);
+});
+
 test("a refused answer that comes after going back also locks the menu", async () => {
   const { app, stand } = await openSprint({ stand: start() });
   await openAndSend(app);

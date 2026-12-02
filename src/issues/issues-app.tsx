@@ -15,11 +15,13 @@
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
 import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
-import { Application } from "nsh/desktop";
+import { Application, Window } from "nsh/desktop";
 import type { Report } from "jira";
 
 import { changeActions } from "../changes/changes-actions";
 import { ChangesHost } from "../changes/changes-host";
+import { createQuit } from "../changes/quit-state";
+import type { GuardClose } from "../start/close-guard";
 import { createChanges } from "../changes/changes-state";
 import { findHost } from "../find/find-host";
 import { createFind } from "../find/find-state";
@@ -79,6 +81,8 @@ export function IssuesApp(props: {
   takeOver?: () => boolean;
   /** Settings removed the connection: the app shows onboarding. */
   onDisconnected?: () => void;
+  /** The window asks before it closes (`src/start/app-window.tsx`). A test app without it has a window that closes by itself. */
+  guardClose?: GuardClose;
 }) {
   const view = signal<ViewId>("issues");
   const gantt = () => view() === "gantt";
@@ -261,6 +265,22 @@ export function IssuesApp(props: {
       await within(issues.session()?.close() ?? Promise.resolve(), QUIT_CLOSE_MS);
     }),
   );
+  // The Quit item and Cmd+Q only ask now: `quit-state.ts` always quits or shows its question. The listener goes with this window's
+  // content, so with no window (or in onboarding) they quit as before.
+  const showWindow = () => {
+    const main = Window.get("main");
+    main?.show(); // it also restores a minimized window
+    main?.focus();
+  };
+  // The window gives its own way to close with each request.
+  let closeWindow: () => void = () => {};
+  const quit = createQuit({ session: issues.session, quit: () => Application.quit(), closeWindow: () => closeWindow(), keep: () => Application.cancelQuitRequest(), show: () => showWindow() });
+  cleanup(Application.on("quitRequest", () => quit.requested()));
+  const unguard = props.guardClose?.((close) => {
+    closeWindow = close;
+    quit.closeRequested();
+  });
+  if (unguard !== undefined) cleanup(unguard);
   /** The shown fields of the view on screen. The timeline has no choice. */
   const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
   const controls: IssueControls = {
@@ -390,11 +410,13 @@ export function IssuesApp(props: {
       commentOpen: () => changes.menu() === "comment",
       canPost: changes.comment.canPost,
       post: changes.comment.post,
-      screenOpen: () => changes.menu() !== null || changes.closing() !== null,
-      escape: () => changes.controls.escape(),
+      screenOpen: () => quit.question() !== null || changes.menu() !== null || changes.closing() !== null,
+      escape: () => (quit.question() !== null ? quit.keepOpen() : changes.controls.escape()),
       check: () => changes.controls.check(),
       askClose: () => changes.controls.askClose(),
       dismiss: () => changes.controls.dismiss(),
+      cancel: () => changes.controls.cancel(),
+      canCancel: changes.canCancel,
       canCheck: changes.canCheck,
       canClose: changes.canClose,
       canDismiss: changes.canDismiss,
@@ -419,8 +441,9 @@ export function IssuesApp(props: {
       realBadge={() => changes.real()?.badge ?? null}
       requestUse={requestUse}
       actions={actions}
+      topLayer={quit.layer}
       layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
-      overlay={(shortcuts) => <ChangesHost changes={changes} shortcuts={shortcuts} />}
+      overlay={(shortcuts) => <ChangesHost changes={changes} quit={quit} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
       detailsShown={() => !settings.open() && (!gantt() || timeline.detailsPane())}

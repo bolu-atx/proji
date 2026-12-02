@@ -70,6 +70,7 @@ pub fn info_of(row: &Row) -> ChangeInfo {
         message,
         can_check: unclear,
         can_close: unclear,
+        can_cancel: row.change.state() == PendingState::Queued,
     }
 }
 
@@ -134,6 +135,7 @@ impl Engine {
                     message: None,
                     can_check: false,
                     can_close: false,
+                    can_cancel: false,
                 });
             }
         }

@@ -17,6 +17,7 @@
 //!   stay as they are, and [`allowed_here`] refuses.
 
 pub mod file;
+pub mod stamp;
 
 use reqwest::Method;
 

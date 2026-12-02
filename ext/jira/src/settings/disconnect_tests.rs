@@ -11,6 +11,7 @@ use crate::sync::lock;
 
 use super::disconnect::{fingerprint, plan, refusal, run};
 use super::tests::{Dirs, SITE, TOKEN, connect, ctx, dirs, names, write};
+use super::unsent::Work;
 
 fn db() -> String {
     name::file_name(SITE, None)
@@ -21,13 +22,13 @@ fn all_files() -> Vec<String> {
     vec![format!("{db}-wal"), format!("{db}-shm"), db.clone()]
 }
 
-fn nothing(_: &Path) -> Vec<String> {
-    Vec::new()
+fn nothing(_: &Path) -> Work {
+    Work::default()
 }
 
 /// The person's yes when there is nothing to warn about.
 fn yes() -> String {
-    fingerprint(&[])
+    fingerprint(&Work::default())
 }
 
 fn ok_hook(_: &str) -> io::Result<()> {

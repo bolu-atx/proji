@@ -155,7 +155,7 @@ pub fn issue_words(state: PendingState) -> Words {
         },
         PendingState::NotMade => words::not_made(),
         PendingState::ClosedUnknown => words::closed_unknown(),
-        PendingState::Saved | PendingState::Sending => Words {
+        PendingState::Queued | PendingState::Saved | PendingState::Sending => Words {
             title: "Waiting for Jira",
             what_to_do: "The move is saved and not finished.",
             screen_name: "Issue move waiting",

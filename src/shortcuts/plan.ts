@@ -22,10 +22,10 @@ export interface Binding {
 
 /** The actions that can run now, in two groups. With no layer, `low` is the global actions and `high`
  * the focused pane's. With a layer, `low` is the actions that it allows by ID and `high` every
- * `dialog` action, also those of dialogs that are not open. `ranked` decides which one wins. */
+ * `dialog` action, also those of dialogs that are not open (none for an `exclusive` layer). `ranked` decides which one wins. */
 export function candidates(actions: readonly Action[], context: Context, layer: Layer | null): { low: Action[]; high: Action[] } {
   const low = (a: Action) => (layer === null ? a.contexts.includes("global") && a.layerOnly !== true : !a.contexts.includes("dialog") && layer.allow?.includes(a.id) === true);
-  const high = (a: Action) => (layer === null ? !a.contexts.includes("global") && a.contexts.includes(context) : a.contexts.includes("dialog"));
+  const high = (a: Action) => (layer === null ? !a.contexts.includes("global") && a.contexts.includes(context) : layer.exclusive !== true && a.contexts.includes("dialog"));
   return { low: actions.filter(low), high: actions.filter((a) => !low(a) && high(a)) };
 }
 

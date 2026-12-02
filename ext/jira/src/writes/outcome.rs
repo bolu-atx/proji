@@ -42,8 +42,8 @@ pub struct WriteResult {
     /// The `Retry-After` wait Jira asked for, if one could be read. The
     /// caller decides what to do with it; the write is never retried here.
     pub wait: Option<Duration>,
-    /// The HTTP status of a clear rejection, so that the engine can pause on a 401. `None` for
-    /// every other result.
+    /// The HTTP status of a clear rejection, and 401 also for an unclear result, so that the engine
+    /// can pause on it. It never decides what the change came to. `None` for every other result.
     pub status: Option<u16>,
     /// A short title for the screen. Holds no data from Jira or the request.
     pub title: &'static str,

@@ -119,6 +119,7 @@ CHANGE_MEMBERS = (
     "moveIssues",
     "columnMoves",
     "searchPeople",
+    "assigneeMenuOpened",
     "assignIssue",
     "assignToMe",
     "unassignIssue",
@@ -128,6 +129,9 @@ CHANGE_MEMBERS = (
     "readDraft",
     "postComment",
     "checkChange",
+    "cancelChange",
+    "quitQuestion",
+    "stopQueue",
     "closeUnclearChange",
     "dismissChangeMessage",
 )

@@ -160,6 +160,10 @@ impl Engine {
         if let Some((_, old)) = gate.current.take() {
             old.cancel();
         }
+        self.details_next(&mut gate)
+    }
+
+    fn details_next(&self, gate: &mut Gate) -> (u64, Arc<Cancel>) {
         gate.serial += 1;
         let mine = self.new_cancel();
         gate.current = Some((gate.serial, mine.clone()));
@@ -198,13 +202,15 @@ impl Engine {
         }
     }
 
-    /// `client` with a gate that is asked before every send and every retry: closed during a
-    /// hold, and for an automatic refresh also during a pause. The kept client has no gate, so
+    /// `client` with a gate that is asked before every send and every retry: closed once proji is
+    /// ending and during a hold, and for an automatic refresh also during a pause. The kept client has no gate, so
     /// the engine does not hold itself.
     pub(super) fn gated(self: &Arc<Self>, client: &Client, mode: Mode) -> Client {
         let engine = self.clone();
         client.clone().with_gate(Arc::new(move || {
-            engine.hold().is_none() && !(mode == Mode::Auto && engine.pause_why().is_some())
+            !engine.stopping()
+                && engine.hold().is_none()
+                && !(mode == Mode::Auto && engine.pause_why().is_some())
         }))
     }
 
@@ -286,6 +292,20 @@ impl Engine {
             outcome: parts.outcome,
             text: parts.text,
             details: parts.details,
+        }
+    }
+
+    /// An explicit refresh that nobody waits for. It does nothing while another refresh runs. One
+    /// that starts later replaces it as usual.
+    pub(super) async fn refresh_details_if_free(self: &Arc<Self>, issue_id: String) {
+        let begun = {
+            let mut gate = self.gate();
+            let free = gate.current.is_none();
+            free.then(|| self.details_next(&mut gate))
+        };
+        if let Some((serial, mine)) = begun {
+            let _ = self.details_run(&issue_id, Mode::Explicit, &mine).await;
+            self.details_end(serial);
         }
     }
 
@@ -485,7 +505,11 @@ impl Engine {
             return Err(self.account_flow(SyncError::SettingsChanged, mine));
         }
         let settings = Settings::of(&prepared.config);
-        let client = prepared.client.clone().with_retry(self.retry.clone());
+        let client = prepared
+            .client
+            .clone()
+            .with_retry(self.retry.clone())
+            .with_wait_report(self.wait_report());
         let asking = self.gated(&client, mode);
         let who = self.guarded(mine, asking.myself()).await?;
         match who {
@@ -590,6 +614,11 @@ impl Engine {
             ApiError::BadReply | ApiError::ClientBuild => said(
                 RefreshOutcome::Failed,
                 view::bad_reply_text(saved_at, &shown),
+            ),
+            // A 429 whose wait was short: its retries are used up. It is still a rate limit.
+            ApiError::Status(status @ 429) => said(
+                RefreshOutcome::Waiting,
+                view::status_text(status, saved_at, &shown),
             ),
             ApiError::Status(status) => said(
                 RefreshOutcome::Failed,

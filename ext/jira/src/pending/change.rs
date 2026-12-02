@@ -317,6 +317,12 @@ impl PendingChange {
         Self::restore(owner, kind, parts)
     }
 
+    /// The same in state `Queued`: it waits for its turn.
+    pub fn queued(owner: Owner<'_>, kind: ChangeKind) -> Result<Self, PendingError> {
+        let parts = vec![Part::queued(); part_count(&kind)];
+        Self::restore(owner, kind, parts)
+    }
+
     /// Rebuilds a saved change for the saved-data code. It runs every check
     /// that [`PendingChange::new`] runs, and it refuses a number of parts that
     /// does not match the issues, and states and times that do not fit

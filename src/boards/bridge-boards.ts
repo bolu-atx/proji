@@ -3,7 +3,7 @@
 // support only: `App.tsx` never imports it. No function and no code crosses the bridge: a test names
 // a builder, and the app side runs it.
 
-import type { ChangeInfo, ChangesAvailable, IssueMoveRequest, WriteAnswer } from "jira";
+import type { ChangeInfo, ChangesAvailable, IssueMoveRequest, QuitQuestion, WriteAnswer } from "jira";
 
 import type { BoardsStandInOptions, BoardWorld } from "./stand-in";
 
@@ -16,6 +16,8 @@ export interface BoardsData {
 /** The plain data of the change stand-in that must exist before the first render. */
 export interface ChangesData {
   available?: ChangesAvailable;
+  /** What `quitQuestion` answers. */
+  quit?: QuitQuestion;
 }
 
 /** The commands of the board stand-in. */

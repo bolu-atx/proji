@@ -8,12 +8,12 @@
 //   nothing (`changesAvailable()` says it before any call).
 // - A choice is sent once: a second press while it runs is ignored. Rust answers `notSent` for an old list: the menu says so in
 //   Rust's words and loads the list again. It NEVER sends another choice by itself.
-// - Only a `done` answer closes the menu. Any other answer stays on screen in Rust's words.
+// - Only an accepted answer (`done`, or `queued`) closes the menu. Any other answer stays on screen in Rust's words.
 
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
+import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
 
 export type StatusPhase = "loading" | "ready" | "failed" | "unavailable";
 
@@ -126,14 +126,14 @@ export function createStatusMenu(ctx: MenuContext) {
     if (mine !== seq) {
       if (own === choice) {
         choosing.set(false);
-        spent.set(answer.kind !== "done");
+        spent.set(!accepted(answer));
       }
       answeredLate(ctx, answer);
       return;
     }
     batch(() => {
       choosing.set(false);
-      spent.set(answer.kind !== "done");
+      spent.set(!accepted(answer));
       if (answer.unavailable) {
         phase.set("unavailable");
         text.set(`${answer.title}. ${answer.whatToDo}`);
@@ -142,7 +142,7 @@ export function createStatusMenu(ctx: MenuContext) {
       result.set(answer);
     });
     if (answer.unavailable) return;
-    if (answer.kind === "done") {
+    if (accepted(answer)) {
       ctx.answered(answer);
       ctx.close();
     } else if (answer.kind === "notSent") {
