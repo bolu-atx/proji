@@ -24,6 +24,7 @@ import { afterFrame, createScrollTrack, type ScrollTrack } from "../issues/scrol
 import type { Context, Layer } from "../shortcuts/action";
 import { NUMBER_ACTIONS } from "../ui/menu-numbers";
 import { boardMode } from "./board-mode";
+import { createCardDrag } from "./card-drag";
 import { createColumnMenu, type ColumnTarget } from "./column-state";
 import type { BoardChoice } from "./board-state";
 
@@ -301,6 +302,23 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
       .map((one) => ({ lane: one.lane, title: one.title, statusIds: [...one.statusIds] }));
   }
   const canColumn = (): boolean => selectedIssue() !== null && columnTargets().length > 0;
+  /** Dragging a card to another lane opens "Move to column…" for it, with that column chosen (#34). */
+  const drag = createCardDrag({
+    laneOf: (id) => untracked(session)?.sprintCard(id)?.lane ?? null,
+    drop(id, lane) {
+      select(id);
+      const issue = untracked(selectedIssue);
+      const lanes = untracked(columnTargets);
+      const target = lanes.find((one) => one.lane === lane);
+      if (issue === null) return;
+      if (target === undefined) {
+        issues.say("That column has no status a card can move to.");
+        return;
+      }
+      column.open({ id: issue, key: keyOf(issue) ?? issue }, lanes);
+      column.chooseColumn(target);
+    },
+  });
 
   const filterControls = {
     toggle(kind: FilterKind, id: string) {
@@ -438,6 +456,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     /** The "Move to column…" menu: one card, then Rust's list, then the person's choice. */
     column,
     canColumn,
+    drag,
     cardOf,
     select,
     focus,

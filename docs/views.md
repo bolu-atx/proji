@@ -69,7 +69,9 @@ with at most 50 issues at a time. The move menu then says the site and the proje
 half second, or in the half second after that text changes. A move is done only when Jira's lists show the issues in their new place: until then it is
 unclear. Story 8.4 adds moving Planning rows: `x` chooses the highlighted row, `Esc` clears the choice,
 `Shift+↑`/`Shift+↓` move, `Shift+Home`/`Shift+End` go first or last, `m` opens the other groups. On a Sprint
-card `m` moves it to another column: the column, then Rust's list, then the person's choice. A move's result
+card `m` moves it to another column: the column, then Rust's list, then the person's choice. Dragging a card onto another lane
+(`src/boards/card-drag.ts`) opens the same menu with that column chosen: the drop sends nothing. The drag starts after the pointer
+moves 6 points, so a press still selects; the lane under the pointer is highlighted and a copy of the card follows the pointer. A move's result
 belongs to the board it was sent from: another board never shows it, and it stays until dismissed. While a
 move is being sent, and until a board read that started after its answer arrives, the move actions are
 disabled; a failed read says why, and "Refresh this board" tries again.

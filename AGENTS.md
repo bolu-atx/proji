@@ -7,8 +7,8 @@ app ever uses the keychain again) can depend on it.
 
 **Status:** all the planned screens are built: onboarding, Issues, Planning, Sprint, the project timeline (Gantt), issue
 details and relationships, sort and filter, the find window, the command palette, Settings, and the change screens. Rust
-syncs issues and boards in the background. Moving and ranking issues works in Planning and Sprint, but dragging is not
-built (story 8.4, #34). Their Rust and headless UI
+syncs issues and boards in the background. Moving and ranking issues works in Planning and Sprint. A Sprint card can be dragged to
+another lane, which opens the same column menu as `m`; dragging Planning rows is not built (story 8.4, #34). Their Rust and headless UI
 tests run in the gate, and so do the end-to-end scenarios, which do not cover every screen. The tests use made-up data and
 a mock Jira.
 **Changes to Jira can be sent to a local test server, and to a real site only with a permission that a person turns
