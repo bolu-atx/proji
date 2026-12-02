@@ -24,8 +24,9 @@ test("a Planning rank move and a Sprint column move each go out once, and the no
   // The mouse has the same way: the button is on when there is a row and another group.
   await app.waitUntil(() => app.enabled("id:move-button"), { timeout: 10000 });
   await app.keyboard.press("shift+down");
-  await app.waitUntil(() => showsText(app, "1 issue: 1 done"), { timeout: 30000 });
+  // The move is queued (story 8.10) and sent in the background: the new order is the proof.
   await app.waitUntil(() => top("9002") >= 0 && top("9002") < top("9001"), { timeout: 30000 });
+  await allSent(app);
   // Column: the same card goes to the next column.
   await app.keyboard.press("mod+3");
   await app.waitFor("id:lanes", { timeout: 60000 });

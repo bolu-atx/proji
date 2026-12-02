@@ -437,7 +437,8 @@ impl Engine {
             }
             let waited = self.cancel.guard(tokio::time::sleep(CONFIRM_WAIT)).await;
             let newer = self.generation() != ready.mine.generation();
-            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() || newer {
+            let paused = self.stopping() || self.pause_why().is_some();
+            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() || newer || paused {
                 break;
             }
             let started = self.now_secs();
