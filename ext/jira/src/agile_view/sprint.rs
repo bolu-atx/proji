@@ -6,7 +6,7 @@
 //! known, not saved). The header, the column limits and the totals use every card of the sprint: a
 //! filter only hides cards.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::agile::assemble::Assembled;
@@ -121,6 +121,8 @@ fn blank(
             people: HashMap::new(),
             // A board that shows no board has no open move to guard either.
             move_waiting: crate::agile::MoveWaiting::default(),
+            synced_members: Vec::new(),
+            synced_backlog: Vec::new(),
         }),
         members: Vec::new(),
         year: times.this_year(),
@@ -236,7 +238,7 @@ pub fn build(
         &assembled.issues,
         &assembled.assignee_ids,
     );
-    let board = SprintBoard::build(SprintInput {
+    let input = SprintInput {
         board: assembled.settings.clone(),
         sprint: sprint.clone(),
         members: members.clone(),
@@ -257,7 +259,23 @@ pub fn build(
         matching,
         people: query.by_person.then(|| assembled.people.clone()),
         times: times.clone(),
-    });
+    };
+    // The cards follow open moves (story 8.10). The header and the column numbers are what Jira
+    // last said: they come from a board of the synced members, and say so when they differ.
+    let synced: Vec<String> = at.map_or_else(Vec::new, |at| assembled.synced_members[at].clone());
+    let differs = {
+        let shown: HashSet<&str> = members.iter().map(String::as_str).collect();
+        let before: HashSet<&str> = synced.iter().map(String::as_str).collect();
+        shown != before
+    };
+    let mut board = SprintBoard::build(input.clone());
+    if differs {
+        let numbers = SprintBoard::build(SprintInput {
+            members: synced,
+            ..input
+        });
+        board.take_totals(numbers);
+    }
     let status_of: HashMap<&str, Option<&str>> = assembled
         .issues
         .iter()

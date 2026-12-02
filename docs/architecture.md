@@ -1086,8 +1086,8 @@ the kept target, the single `onChanges` listener, the changes of the shown issue
 - **Real sites.** `changesAvailable()` (read only, `library/changes.rs`, the same name check as layer 1; it decides nothing about sending) says before a call whether changes can be
   made. The menus and the editor show Rust's words and offer nothing; drafts can still be written, and the editor says so before the person types.
 - **Boards and quick find (Rust).** `store/boards/view.rs` reads the overlay AFTER the board read (`ViewData::overlay`), and `agile/pending.rs` puts it on the issues: the row or card
-  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. An open move or rank is only words too
-  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`): the row or card stays in its synced group and lane.
+  shows the pending status and assignee in words (`In Progress (pending)`), and the assignee filter and its choices use the pending person. An open move or rank has words too
+  (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`). Since story 8.10 an open move to another place also shows the row or card in its new sprint or the backlog (see "Display").
   Cards draw no labels, but the board's label filter and its choices use the pending ones. The status ID and the status category
   stay the synced ones, so a card never changes lane or group for a pending, unclear or waiting change, and the lanes, limits, totals, points, counts, epic progress and blocked states use synced values.
   Quick find (`finder.rs`) keeps its index per revision with synced values and puts the overlay on the result rows only (`answer_with`), so the order and the matching never depend on a status or assignee. Moves never reach quick find, the Issues view or the timeline.
@@ -1116,7 +1116,7 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
 ### The queue (story 8.10, `sync/engine/queue.rs`, `queue_send.rs`)
 
 **Today:** status changes (also column moves), assignee changes, label changes, and moves between sprints and the backlog
-(`queue_move.rs`). Comments still use the old way (step 3), and cards and rows still stay in their synced place (the rest of step 2).
+(`queue_move.rs`). An open move shows its issue in its new place at once ("Display"). Comments still use the old way (step 3).
 
 - **Adding** uses saved data and the choices that were already loaded. It makes no request and no client. The change is saved as
   `Queued`, and the menu closes. The rules for a second open change are checked in the same transaction (`store/outbox/queue.rs`).
@@ -1286,6 +1286,19 @@ board's sprint names and this board's `synced_at` from the same snapshot) turns 
 shows until a read of THIS board that started after the part's request ended is saved; a failed or partial read
 never moves `synced_at`, and another board's read writes another row, so neither can end the words.
 
+**Moves in their new place (story 8.10, `agile::pending::relocate`).** After the words, each issue whose move
+shows (an unclear one first, then the newest open one, then a `Done` one that still shows; never a new order only)
+leaves every list of this board and goes to the END of its new sprint or the backlog, in `Assembled`. So Planning
+and the Sprint board, which both read `Assembled`, show it there. A target that the board does not show as a sprint
+moves nothing. After `Rejected`, `NotSent`, `NotMade` or a close the issue is back in its synced place, and after
+`Done` it stays until a newer read of this board. `Assembled::synced_members` and `synced_backlog` keep what Jira
+last said: Planning's counts, totals and points and the Sprint board's header and column numbers (a second build
+of the synced members, `SprintBoard::take_totals`) use them, and say "Totals are from the last sync" when the
+issues differ. `planning_move` builds every order on the synced lists too. Epic progress counts every group once,
+so a move changes nothing there. A done issue with an open move stays visible when completed work is hidden
+(`hide.rs`). When the selected row's ID is gone because its group changed, the selection goes to the same issue in
+its new group (`agile_view::planning::pick`).
+
 | Reader | Uses the pending value? | How |
 | --- | --- | --- |
 | List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee and labels yes; category only if not `done` | `Overlay::apply_loaded` |
@@ -1295,7 +1308,7 @@ never moves `synced_at`, and another board's read writes another row, so neither
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
 | Details pane (`Engine::read_details`) | status, assignee and labels properties, with words, and the status and assignee marks | `apply_detail_labels` before the view is built, then `apply_details` |
 | Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
-| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, and move words (`move_note`); never a lane, group, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, move words (`move_note`), and an open move's issue in its new group (story 8.10); never a lane, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read

@@ -17,14 +17,18 @@ fn plan_input(
     backlog: &[&str],
     issues: Vec<AgileIssue>,
 ) -> PlanningInput {
+    let members: Vec<Vec<String>> = members
+        .into_iter()
+        .map(|ids| ids.into_iter().map(str::to_owned).collect())
+        .collect();
+    let backlog: Vec<String> = backlog.iter().map(|id| (*id).to_owned()).collect();
     PlanningInput {
         board: settings,
         sprints,
-        members: members
-            .into_iter()
-            .map(|ids| ids.into_iter().map(str::to_owned).collect())
-            .collect(),
-        backlog: backlog.iter().map(|id| (*id).to_owned()).collect(),
+        synced_members: members.clone(),
+        synced_backlog: backlog.clone(),
+        members,
+        backlog,
         issues,
         below: Vec::new(),
         older_missing: Vec::new(),

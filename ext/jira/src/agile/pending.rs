@@ -1,14 +1,19 @@
 //! Open changes on a board (story 8, point 8): the Planning rows and the Sprint cards SHOW a status or an
 //! assignee that a person changed and Jira has not confirmed, with words (`In Progress (pending)`), and the
-//! assignee filter agrees with the rows. Story 8.4 adds open moves and ranks: only words on the row
+//! assignee filter agrees with the rows. Story 8.4 adds open moves and ranks, with words
 //! (`Moving to Sprint 15 (pending)`, `May have moved to Backlog (unclear)`, `New order (pending)`).
 //!
-//! What it does NOT do, on purpose: a card never moves to another lane or group for a pending,
-//! unclear or waiting change. The status ID, the status category, the group and the order stay the
-//! synced ones, so the lanes, the groups, the column limits, the totals, the points, the epic
-//! progress and the blocked states use what Jira last said. The change is only words on the row, and it
-//! keeps a done issue that was just reopened visible when completed work is hidden (`hide.rs`).
-//! Reads the table that the engine builds from the outbox. Never writes. Written, not run.
+//! **Moves (story 8.10):** an issue with an open move to another place is IN that place: it leaves
+//! its synced sprint or the backlog and goes to the end of the new one ([`relocate`]), in every board
+//! view. It stays there while the result is unclear, and after `Done` until a newer read of this
+//! board. After `Rejected`, `NotSent`, `NotMade` or a close it is back in its synced place. The synced
+//! lists are kept (`Assembled::synced_members`, `synced_backlog`): the totals, the points, the
+//! limits and the epic progress use them, and the screens say when they may not match the cards.
+//!
+//! What it does NOT do: a status or assignee change never moves a card to another lane or person.
+//! The status ID and category stay the synced ones, so the lanes and the blocked states use what Jira
+//! last said. A reopened done issue, and a done issue with an open move, stay visible when completed
+//! work is hidden (`hide.rs`). Reads the table that the engine builds from the outbox. Never writes.
 
 use std::collections::HashMap;
 
@@ -90,6 +95,72 @@ pub(crate) fn apply(
         }
     }
     assembled.move_waiting = moves;
+    relocate(assembled, overlay, board, board_started);
+}
+
+/// The place an issue's open move shows it in, if that is another place than where it came from:
+/// the entry that the words use (an unclear one first, then the newest open one, then a `Done` one
+/// that still shows). A move of order only moves nothing.
+fn shown_place(entries: &[MoveOver], board: u32, board_started: Option<i64>) -> Option<Place> {
+    let wanted = board.to_string();
+    let mut unclear = None;
+    let mut open = None;
+    let mut done = None;
+    for entry in entries.iter().filter(|entry| entry.board == wanted) {
+        match entry.state {
+            PendingState::Unclear | PendingState::Partial => unclear = Some(entry),
+            PendingState::Queued | PendingState::Saved | PendingState::Sending => {
+                open = Some(entry)
+            }
+            PendingState::Done if move_still_showing(board_started, entry.fresh_from) => {
+                done = Some(entry);
+            }
+            _ => {}
+        }
+    }
+    let entry = unclear.or(open).or(done)?;
+    if entry.from_place == entry.to_place {
+        return None;
+    }
+    Place::parse(&entry.to_place)
+}
+
+/// Puts each issue with an open move in its new place: out of every list of this board, and at
+/// the end of the new one. A target that this board does not show as a sprint (a closed or unknown
+/// one) moves nothing. The synced lists are kept first, for the totals.
+fn relocate(assembled: &mut Assembled, overlay: &Overlay, board: u32, board_started: Option<i64>) {
+    assembled.synced_members = assembled.members.clone();
+    assembled.synced_backlog = assembled.backlog.clone();
+    let mut ids: Vec<&String> = overlay.moves.keys().collect();
+    // The same order every time, whatever the map's order.
+    ids.sort();
+    for id in ids {
+        let Some(to) = shown_place(&overlay.moves[id], board, board_started) else {
+            continue;
+        };
+        let target = match to {
+            Place::Backlog => None,
+            Place::Sprint(sprint) => {
+                match assembled.sprints.iter().position(|one| one.id == sprint) {
+                    Some(at) => Some(at),
+                    None => continue,
+                }
+            }
+        };
+        let on_board = assembled.backlog.contains(id)
+            || assembled.members.iter().any(|list| list.contains(id));
+        if !on_board {
+            continue;
+        }
+        assembled.backlog.retain(|one| one != id);
+        for list in &mut assembled.members {
+            list.retain(|one| one != id);
+        }
+        match target {
+            None => assembled.backlog.push(id.clone()),
+            Some(at) => assembled.members[at].push(id.clone()),
+        }
+    }
 }
 
 /// What one issue's open moves on this board say about the order: `open` for any move that is
@@ -293,6 +364,8 @@ mod tests {
             assignee_ids: HashMap::new(),
             people: HashMap::new(),
             move_waiting: crate::agile::MoveWaiting::default(),
+            synced_members: Vec::new(),
+            synced_backlog: Vec::new(),
         }
     }
 

@@ -26,8 +26,11 @@ pub struct Hide {
     pub chosen: Vec<String>,
 }
 
+/// Done for hiding: a reopened issue, and one with an open move (story 8.10), stay visible.
 fn done(issue: &AgileIssue) -> bool {
-    status_kind(issue.status_category.as_deref()) == StatusKind::Done && !issue.reopened
+    status_kind(issue.status_category.as_deref()) == StatusKind::Done
+        && !issue.reopened
+        && !issue.move_waiting
 }
 
 /// The rule for rows.

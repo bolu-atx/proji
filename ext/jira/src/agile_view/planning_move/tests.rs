@@ -541,11 +541,12 @@ fn a_place_move_is_refused_while_a_selected_issue_waits() {
             move_entry("7", "sprint-1", "backlog", PendingState::Sending, None),
         )],
     );
+    // The open move shows issue 1 in the backlog already (story 8.10): that is its row now.
     let got = ask(
         &prepared,
-        &["sprint:1/1"],
+        &["backlog/1"],
         PlanningMoveKind::Place,
-        Some("backlog"),
+        Some("sprint-1"),
     );
     assert!(got.request.is_none(), "nothing is sent");
     assert_eq!(got.title, "Wait for the next sync");

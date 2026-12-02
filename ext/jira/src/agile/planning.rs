@@ -73,6 +73,11 @@ pub struct PlanningInput {
     pub members: Vec<Vec<String>>,
     /// The backlog's issue IDs, in Jira's order.
     pub backlog: Vec<String>,
+    /// `members` and `backlog` as Jira last said, before open moves put issues in their new place
+    /// (story 8.10). The totals and the points use these.
+    pub synced_members: Vec<Vec<String>>,
+    /// See `synced_members`.
+    pub synced_backlog: Vec<String>,
     /// Every issue the rules may read: the members and every parent that an epic
     /// chain reaches.
     pub issues: Vec<AgileIssue>,
@@ -120,7 +125,8 @@ pub struct PlanRow {
     pub points: Option<String>,
     /// True when the issue is not saved.
     pub unavailable: bool,
-    /// The move words, if an open move shows on this row. The row stays in its synced group.
+    /// The move words, if an open move shows on this row. An open move to another place shows the row
+    /// in its new group (story 8.10).
     pub move_note: Option<String>,
     /// The name a screen reader says. It holds the same move words as `move_note`.
     pub name: String,
@@ -200,6 +206,8 @@ impl Planning {
             sprints,
             members,
             backlog,
+            synced_members,
+            synced_backlog,
             issues,
             below,
             older_missing,
@@ -226,6 +234,7 @@ impl Planning {
                     continue;
                 }
                 let ids = members.get(at).map_or(&[][..], Vec::as_slice);
+                let synced = synced_members.get(at).map_or(&[][..], Vec::as_slice);
                 groups.push(group(
                     &index,
                     GroupSpec {
@@ -236,7 +245,7 @@ impl Planning {
                             .times()
                             .dates(sprint.start.as_deref(), sprint.end.as_deref()),
                     },
-                    ids,
+                    Ids { shown: ids, synced },
                     matches.as_ref(),
                     &collapsed,
                     &hidden,
@@ -251,7 +260,10 @@ impl Planning {
                 title: "Backlog".to_owned(),
                 dates: Dates::empty(),
             },
-            &backlog,
+            Ids {
+                shown: &backlog,
+                synced: &synced_backlog,
+            },
             matches.as_ref(),
             &collapsed,
             &hidden,
@@ -275,10 +287,27 @@ struct GroupSpec {
 }
 
 /// One group, from its member IDs in Jira's order.
+/// The issue IDs of one group: as shown (open moves in their new place) and as Jira last said.
+struct Ids<'a> {
+    shown: &'a [String],
+    synced: &'a [String],
+}
+
+/// The words when a group's totals are from the last sync and its rows are not (story 8.10).
+pub const TOTALS_FROM_SYNC: &str = "Totals are from the last sync";
+
+fn unique_of(ids: &[String]) -> Vec<&str> {
+    let mut seen: HashSet<&str> = HashSet::new();
+    ids.iter()
+        .map(String::as_str)
+        .filter(|id| seen.insert(id))
+        .collect()
+}
+
 fn group(
     index: &Index,
     spec: GroupSpec,
-    ids: &[String],
+    ids: Ids<'_>,
     matches: Option<&HashSet<&str>>,
     collapsed: &HashSet<&str>,
     hidden: &hide::Rows,
@@ -290,26 +319,24 @@ fn group(
         dates,
     } = spec;
     let title = title.as_str();
-    let mut unique: Vec<&str> = Vec::new();
-    let mut seen: HashSet<&str> = HashSet::new();
-    for id in ids {
-        if seen.insert(id.as_str()) {
-            unique.push(id.as_str());
-        }
-    }
+    let shown = unique_of(ids.shown);
+    // The totals and the points: what Jira last said.
+    let unique = unique_of(ids.synced);
+    let differs = {
+        let synced: HashSet<&str> = unique.iter().copied().collect();
+        shown.len() != synced.len() || shown.iter().any(|id| !synced.contains(id))
+    };
     let shows = |id: &str| matches.is_none_or(|set| set.contains(id));
     let mut rows = Vec::new();
-    let mut count = 0;
-    for id in &unique {
-        if shows(id) {
-            count += 1;
-            if !index.find(id).is_some_and(|(_, one)| hidden.hides(one)) {
-                rows.push(row(index, &group_id, id));
-            }
+    for id in &shown {
+        if shows(id) && !index.find(id).is_some_and(|(_, one)| hidden.hides(one)) {
+            rows.push(row(index, &group_id, id));
         }
     }
+    // The rows follow open moves; `count`, `total` and the points are what Jira last said.
+    let hidden = shown.iter().filter(|id| shows(id)).count() - rows.len();
+    let count = unique.iter().filter(|id| shows(id)).count();
     let total = unique.len();
-    let hidden = count - rows.len();
     let hidden_text = hide::rows_text(hidden);
     let all_estimates: Vec<Estimate> = unique
         .iter()
@@ -338,6 +365,9 @@ fn group(
         meta.push(dates.text.clone());
     }
     meta.push(count_text.clone());
+    if differs {
+        meta.push(TOTALS_FROM_SYNC.to_owned());
+    }
     let is_collapsed = collapsed.contains(group_id.as_str());
     // An open section says it on a line of its own: a narrow header has no room for it.
     if is_collapsed && !hidden_text.is_empty() {
@@ -353,6 +383,9 @@ fn group(
     }
     parts.push(count_text.clone());
     parts.push(points.text.clone());
+    if differs {
+        parts.push(TOTALS_FROM_SYNC.to_owned());
+    }
     if !hidden_text.is_empty() {
         parts.push(hidden_text);
     }

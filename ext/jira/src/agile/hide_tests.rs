@@ -26,6 +26,8 @@ fn input(hide: Hide) -> PlanningInput {
         sprints: vec![sprint(1, "Sprint 1", SprintState::Active, None, None)],
         members: vec![ids(&["1", "2", "10", "99"])],
         backlog: ids(&["3", "4", "5", "20"]),
+        synced_members: vec![ids(&["1", "2", "10", "99"])],
+        synced_backlog: ids(&["3", "4", "5", "20"]),
         issues: vec![
             with("10", done, Some(1), None),
             with("20", Some("new"), Some(1), None),

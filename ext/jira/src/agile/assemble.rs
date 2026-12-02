@@ -44,6 +44,11 @@ pub struct Assembled {
     /// The open moves of this board, for the safety rule of `planning_move`. It covers the members
     /// that are not saved too, which `issues` leaves out.
     pub move_waiting: MoveWaiting,
+    /// `members` and `backlog` as Jira last said, before open moves put issues in their new place
+    /// (story 8.10). The totals, the points, the limits and the epic progress use these.
+    pub synced_members: Vec<Vec<String>>,
+    /// See `synced_members`.
+    pub synced_backlog: Vec<String>,
 }
 
 fn sprint_state(text: &str) -> SprintState {
@@ -250,6 +255,8 @@ impl Assembled {
         let mut assembled = Assembled {
             settings,
             sprints,
+            synced_members: members.clone(),
+            synced_backlog: backlog.clone(),
             members,
             backlog,
             issues,
@@ -257,8 +264,8 @@ impl Assembled {
             people,
             move_waiting: crate::agile::MoveWaiting::default(),
         };
-        // Open changes: words and the assignee filter only. Lanes, limits, groups, totals and
-        // the order keep synced values. `board_started` is from the same snapshot as the rows, so a
+        // Open changes: words, the assignee filter, and open moves in their new place (story
+        // 8.10). Lanes, limits, totals and the order of the synced issues keep synced values. `board_started` is from the same snapshot as the rows, so a
         // failed or partial read (which never moves `synced_at`) or another board's read can never
         // end a `Done` move's words.
         if let Some(overlay) = &data.overlay {

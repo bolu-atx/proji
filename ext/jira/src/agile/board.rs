@@ -90,7 +90,8 @@ pub struct Card {
     /// The assignee, `Unassigned` or `Assignee not known`. Empty for an issue
     /// that is not available.
     pub assignee: String,
-    /// The move words, if an open move shows on this card. The card stays in its synced lane.
+    /// The move words, if an open move shows on this card. Its lane is from its synced status; an
+    /// open move out of the sprint takes the card off this board, and one into it adds it (story 8.10).
     pub move_note: Option<String>,
     /// The lane: a column's index, then the groups after the columns.
     pub lane: usize,
@@ -205,6 +206,24 @@ pub struct SprintBoard {
 }
 
 impl SprintBoard {
+    /// Takes the header numbers and the column numbers of `synced`, the same board built from the
+    /// members that Jira last said, and says that they are from the last sync (story 8.10). The
+    /// cards stay this board's: open moves put them in or out of the sprint.
+    pub fn take_totals(&mut self, synced: SprintBoard) {
+        let note = crate::agile::planning::TOTALS_FROM_SYNC;
+        self.header.points = synced.header.points;
+        self.header.points_text = format!("{} · {note}", synced.header.points_text);
+        self.header.blocked_text = synced.header.blocked_text;
+        for (column, numbers) in self.columns.iter_mut().zip(synced.columns) {
+            column.count = numbers.count;
+            column.total = numbers.total;
+            column.count_text = numbers.count_text;
+            column.limit_text = numbers.limit_text;
+            column.limit_verdict = numbers.limit_verdict;
+            column.limit_warning = numbers.limit_warning;
+        }
+    }
+
     /// Builds the board. Every step is linear in the sprint's issues.
     pub fn build(input: SprintInput) -> SprintBoard {
         let SprintInput {

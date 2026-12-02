@@ -191,6 +191,8 @@ fn blank(
             people: HashMap::new(),
             // A board that shows no board has no open move to guard either.
             move_waiting: crate::agile::MoveWaiting::default(),
+            synced_members: Vec::new(),
+            synced_backlog: Vec::new(),
         }),
         members: Vec::new(),
         year: times.this_year(),
@@ -260,6 +262,8 @@ pub fn build(
         sprints: assembled.sprints.clone(),
         members: assembled.members.clone(),
         backlog: assembled.backlog.clone(),
+        synced_members: assembled.synced_members.clone(),
+        synced_backlog: assembled.synced_backlog.clone(),
         issues: assembled.issues.clone(),
         below: data.below.clone(),
         older_missing: data.older_missing.clone(),
@@ -497,6 +501,16 @@ pub(crate) fn pick(
     }
     if ids.is_empty() {
         return None;
+    }
+    // The same issue in another group: an open move put it there (story 8.10). The selection and
+    // the focus stay on it.
+    if let Some((_, issue)) = selected.and_then(|id| id.rsplit_once('/'))
+        && let Some(at) = ids
+            .iter()
+            .zip(selectable)
+            .position(|(one, &yes)| yes && one.rsplit_once('/').is_some_and(|(_, i)| i == issue))
+    {
+        return Some(at);
     }
     if let (Some(_), Some(hint)) = (selected, hint) {
         let at = (hint as usize).min(ids.len() - 1);

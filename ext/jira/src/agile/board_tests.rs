@@ -397,3 +397,27 @@ fn a_large_sprint_numbers_its_cards_and_their_targets() {
     assert_eq!(cards[499].next, None);
     assert_eq!(cards[499].place, 499);
 }
+
+#[test]
+fn a_card_that_an_open_move_takes_out_leaves_the_synced_numbers_with_a_note() {
+    // Story 8.10: issue 2 moves to the backlog. Its card is gone, but the column numbers and the
+    // points are what Jira last said, and the header says so.
+    let issues = vec![issue("1"), issue("2")];
+    let mut shown = SprintBoard::build(input(settings(), &["1"], issues.clone(), None));
+    let synced = SprintBoard::build(input(settings(), &["1", "2"], issues, None));
+    let synced_todo = synced.columns[0].count_text.clone();
+    assert_ne!(
+        shown.columns[0].count_text, synced_todo,
+        "the numbers differ before"
+    );
+    shown.take_totals(synced);
+    let cards: usize = shown.columns.iter().map(|column| column.cards.len()).sum();
+    assert_eq!(cards, 1);
+    assert_eq!(shown.columns[0].count_text, synced_todo);
+    assert!(
+        shown
+            .header
+            .points_text
+            .ends_with(crate::agile::planning::TOTALS_FROM_SYNC)
+    );
+}

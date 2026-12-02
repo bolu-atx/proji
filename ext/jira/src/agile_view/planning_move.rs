@@ -184,12 +184,13 @@ fn open_moves(prepared: &PreparedPlanning) -> &crate::agile::MoveWaiting {
     &prepared.assembled.move_waiting
 }
 
-/// The full synced order of a group, INCLUDING hidden rows. `None` for an unknown group.
+/// The full synced order of a group, INCLUDING hidden rows: what Jira last said, not where open
+/// moves show issues (story 8.10). `None` for an unknown group.
 /// `members[i]` holds the issues of `sprints[i]`: `assemble.rs` fills the two in the same order,
 /// so the index of a sprint is the index of its members.
 fn full_order(prepared: &PreparedPlanning, group: &str) -> Option<Vec<String>> {
     if group == "backlog" {
-        return Some(prepared.assembled.backlog.clone());
+        return Some(prepared.assembled.synced_backlog.clone());
     }
     let id: u64 = group.strip_prefix("sprint:")?.parse().ok()?;
     let at = prepared
@@ -197,7 +198,7 @@ fn full_order(prepared: &PreparedPlanning, group: &str) -> Option<Vec<String>> {
         .sprints
         .iter()
         .position(|sprint| sprint.id == id)?;
-    prepared.assembled.members.get(at).cloned()
+    prepared.assembled.synced_members.get(at).cloned()
 }
 
 /// The visible rows of a group, in order. `None` for an unknown group or a closed one (a closed

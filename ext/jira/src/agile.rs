@@ -215,3 +215,7 @@ impl BoardSettings {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "agile/relocate_tests.rs"]
+mod relocate_tests;
