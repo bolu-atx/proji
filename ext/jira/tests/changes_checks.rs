@@ -269,6 +269,12 @@ fn a_posted_comment_is_proved_by_one_new_comment_and_that_comment_proves_one_dra
         })
     });
     draft(engine, "10", "hello world", 2);
+    // Story 8.10: the queue cannot read the list, so it asks first; the yes then posts edit 2.
+    let needs = settled(
+        engine,
+        block_on(engine.post_comment("10".to_owned(), false, false)),
+    );
+    assert_eq!(needs.kind, AnswerKind::NotSent);
     wire.script(Rule::refuse(503));
     let unchecked = settled(
         engine,
