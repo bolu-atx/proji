@@ -84,6 +84,12 @@ impl Outbox {
             let lost = loaded.unreadable.iter().any(|row| {
                 row.field == field && (field == "move" || row.issue_id == change.issue_id())
             });
+            if lost && field == "move" {
+                // Its issues are not known: it stops every new move.
+                return Ok(Err(PendingError::new(
+                    crate::pending::move_words::unreadable_move(),
+                )));
+            }
             if lost {
                 return Ok(Err(PendingError::new(words::bad_input())));
             }

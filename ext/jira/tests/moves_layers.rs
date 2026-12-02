@@ -3,6 +3,8 @@
 
 mod common;
 
+use common::fake_moves::moved;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -87,7 +89,11 @@ fn real_engine(
         file.to_owned(),
         Arc::new(|| Ok(Settings::default())),
         Settings::default(),
-        Options::default(),
+        Options {
+            // A move is queued first (story 8.10): the saved files must be known.
+            stamp: Some(Arc::new(|| Some("the same".to_owned()))),
+            ..Options::default()
+        },
     )
     .unwrap();
     engine
@@ -109,7 +115,7 @@ fn a_real_site_name_stops_a_move_before_prepare_the_outbox_or_any_request() {
     assert!(!name::is_test_name(&file));
     let (prepared, probe) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let engine = real_engine(dir.path(), &file, prepared.clone(), probe.clone());
-    let answer = block_on(engine.move_issues(request()));
+    let answer = moved(&engine, request());
     assert_eq!(answer.outcome, MoveOutcome::NotSent);
     assert!(answer.unavailable);
     assert_eq!(answer.title, NOT_ALLOWED);
@@ -136,9 +142,17 @@ fn a_real_endpoint_behind_a_test_file_name_stops_a_move_at_the_endpoint_check() 
         prepared.clone(),
         probe.clone(),
     );
-    let answer = block_on(engine.move_issues(request()));
+    // It is queued first (story 8.10), so the answer cannot say "unavailable": the saved reason does.
+    // Queuing needs the account that saved the issues.
+    engine
+        .store()
+        .write(|tx| {
+            tx.execute("UPDATE sync_state SET account_id = 'acc-1'", [])?;
+            Ok(())
+        })
+        .unwrap();
+    let answer = moved(&engine, request());
     assert_eq!(answer.outcome, MoveOutcome::NotSent);
-    assert!(answer.unavailable);
     assert_eq!(answer.title, NOT_AVAILABLE);
     assert!(prepared.load(Ordering::SeqCst) >= 1);
     assert_eq!(
@@ -146,7 +160,7 @@ fn a_real_endpoint_behind_a_test_file_name_stops_a_move_at_the_endpoint_check() 
         0,
         "no request of any kind, not even /myself"
     );
-    assert!(no_outbox_file(dir.path()), "no change was saved");
+    // The queued row stays, as not sent (the outcome above), with the reason.
 }
 
 #[test]
@@ -156,9 +170,9 @@ fn a_bad_request_is_refused_before_any_file_or_request() {
     let (prepared, probe) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
     let engine = real_engine(dir.path(), &file, prepared.clone(), probe.clone());
     let bad = |edit: &dyn Fn(&mut IssueMoveRequest)| {
-        let mut moved = request();
-        edit(&mut moved);
-        block_on(engine.move_issues(moved))
+        let mut asked = request();
+        edit(&mut asked);
+        moved(&engine, asked)
     };
     for answer in [
         bad(&|m| m.issues.clear()),

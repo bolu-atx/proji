@@ -4,10 +4,8 @@
 
 mod common;
 
-use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::Poll;
 use std::time::Duration;
 
 use jira::moves_view::MoveOutcome;
@@ -72,7 +70,9 @@ fn the_move(moving: &[String]) -> jira::moves_view::IssueMoveRequest {
 }
 
 /// One crash case: the step, which time it fails, the requests that went out, and the state of the
-/// first part of each group in the file after the crash and after a restart.
+/// first part of each group in the file after the crash and after a restart. Since story 8.10 the
+/// queue settles a failed save at once, under the same lock, as a restart would: so the running app
+/// already shows the states after a restart. The crash column says what a real crash leaves.
 type CrashCase = (
     WriteStep,
     usize,
@@ -98,15 +98,16 @@ fn a_crash_at_each_step_of_each_group_leaves_exactly_the_right_states() {
     for (step, nth, sent, crashed, restarted) in table {
         let (w, opened, wire) =
             move_world_lists(crash_at(step, nth), 132, &[], &ids(10, 2), &moving);
-        let answer = block_on(opened.engine.move_issues(the_move(&moving)));
+        let answer = moved(&opened.engine, the_move(&moving));
         let case = format!("{step:?} #{nth}");
         assert_eq!(wire.count(), sent, "{case}: requests that went out");
         // The answer says that nothing more happened after what it knows.
         assert_ne!(answer.outcome, MoveOutcome::Done, "{case}: {answer:?}");
+        let _ = crashed;
         assert_eq!(
             heads(&states(&w, &opened.engine)),
-            crashed,
-            "{case}: the file as the crash left it"
+            restarted,
+            "{case}: the queue settled the file as a restart would"
         );
         let again = w.open(options());
         assert_eq!(
@@ -129,9 +130,14 @@ fn a_crash_at_each_step_of_each_group_leaves_exactly_the_right_states() {
 #[test]
 fn a_crash_while_saving_the_first_rows_leaves_nothing_and_sends_nothing() {
     let moving = ids(12, 3);
-    let (w, opened, wire) =
-        move_world_lists(crash_at(WriteStep::Saved, 1), 15, &[], &ids(10, 2), &moving);
-    let answer = block_on(opened.engine.move_issues(the_move(&moving)));
+    let (w, opened, wire) = move_world_lists(
+        crash_at(WriteStep::Queued, 1),
+        15,
+        &[],
+        &ids(10, 2),
+        &moving,
+    );
+    let answer = moved(&opened.engine, the_move(&moving));
     assert_eq!(answer.outcome, MoveOutcome::NotSent, "{answer:?}");
     assert_eq!(wire.count(), 0);
     assert!(rows(&w, &opened.engine).rows.is_empty());
@@ -147,60 +153,31 @@ fn a_restart_never_sends_an_unclear_group_again_and_it_blocks_the_same_issues() 
         &ids(10, 2),
         &moving,
     );
-    let _ = block_on(opened.engine.move_issues(the_move(&moving)));
+    let _ = moved(&opened.engine, the_move(&moving));
     assert_eq!(wire.count(), 2);
     let again = w.open(options());
     // The same move now: group 2 is unclear, so those issues cannot move again.
-    let retry = block_on(again.engine.move_issues(the_move(&moving)));
+    let retry = moved(&again.engine, the_move(&moving));
     assert_eq!(retry.outcome, MoveOutcome::NotSent, "{retry:?}");
     assert_eq!(wire.count(), 2, "nothing is sent again");
 }
 
 #[test]
-fn a_future_that_is_dropped_in_the_middle_leaves_sending_and_nothing_is_sent_again() {
+fn the_answer_comes_before_any_request_and_the_queue_sends_the_move_without_the_caller() {
+    // Story 8.10: the caller's future ends when the move is queued. Dropping the caller (the
+    // window) cannot leave a group half sent: the queue's thread sends every group by itself.
     let moving = ids(12, 120);
     let (w, opened, wire) = move_world_lists(options(), 132, &[], &ids(10, 2), &moving);
     let engine = opened.engine.clone();
-    wire.script(Rule::ok());
-    wire.script(Rule::ok().slow(Duration::from_millis(1500)));
-    let arrived = Arc::new(AtomicBool::new(false));
-    let requests = Arc::new(AtomicUsize::new(0));
-    let (flag, counter) = (arrived.clone(), requests.clone());
-    *wire.spy.lock().unwrap() = Some(Arc::new(move |_| {
-        if counter.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
-            flag.store(true, Ordering::SeqCst);
-        }
-    }));
-    let request = the_move(&moving);
-    block_on(async {
-        let mut future = Box::pin(engine.move_issues(request));
-        loop {
-            let polled = std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx))).await;
-            assert!(
-                polled.is_pending(),
-                "the move ended before the request was in flight"
-            );
-            if arrived.load(Ordering::SeqCst) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        // The second request is out and its reply is slow: drop the future now.
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        drop(future);
-    });
-    assert_eq!(wire.count(), 2);
-    assert_eq!(
-        heads(&states(&w, &engine)),
-        [D, G, S],
-        "the file says what the last save said"
-    );
-    // The lock was freed with the future. The next move recovers the orphan and is refused.
-    let next = block_on(engine.move_issues(the_move(&moving)));
-    assert_eq!(next.outcome, MoveOutcome::NotSent, "{next:?}");
-    assert_eq!(next.title, words::unclear_blocks().title);
-    assert_eq!(heads(&states(&w, &engine)), [D, U, N]);
-    assert_eq!(wire.count(), 2, "never sent again");
+    wire.script(Rule::ok().slow(Duration::from_millis(300)));
+    let answer = block_on(engine.move_issues(the_move(&moving)));
+    assert_eq!(answer.outcome, MoveOutcome::Queued, "{answer:?}");
+    assert!(answer.issues.iter().all(|r| r.kind == AnswerKind::Queued));
+    assert_eq!(answer.requests_sent, 0);
+    let ended = settled_move(&engine, answer);
+    assert_eq!(ended.outcome, MoveOutcome::Done, "{ended:?}");
+    assert_eq!(wire.count(), 3, "one request for each group");
+    assert_eq!(heads(&states(&w, &engine)), [D, D, D]);
 }
 
 #[test]
@@ -213,7 +190,7 @@ fn the_lock_is_held_across_the_groups_and_a_second_process_neither_sends_nor_rec
     let request = the_move(&moving);
     let seen_open: Arc<Mutex<Vec<PendingState>>> = Arc::default();
     let results = std::thread::scope(|scope| {
-        let one = scope.spawn(|| block_on(first.move_issues(request.clone())));
+        let one = scope.spawn(|| moved(&first, request.clone()));
         // Group two is in flight (slow). Another session tries to move and to open.
         let mut waited = 0;
         while wire.count() < 2 && waited < 100 {
@@ -221,7 +198,7 @@ fn the_lock_is_held_across_the_groups_and_a_second_process_neither_sends_nor_rec
             waited += 1;
         }
         std::thread::sleep(Duration::from_millis(100));
-        let busy = block_on(second.move_issues(request.clone()));
+        let busy = moved(&second, request.clone());
         // A second process opens the files: it cannot get the lock, so it recovers nothing.
         let other = w.open(options());
         *seen_open.lock().unwrap() = states(&w, &other.engine);
@@ -229,7 +206,8 @@ fn the_lock_is_held_across_the_groups_and_a_second_process_neither_sends_nor_rec
     });
     assert_eq!(results.0.outcome, MoveOutcome::Done, "{:?}", results.0);
     assert_eq!(results.1.outcome, MoveOutcome::NotSent, "{:?}", results.1);
-    assert_eq!(results.1.title, jira::writes_view::say::busy().title);
+    // The same issues have an open move: the second press is refused when it is added.
+    assert_eq!(results.1.title, words::duplicate_change().title);
     assert_eq!(wire.count(), 3, "one request for each group, no more");
     let seen = seen_open.lock().unwrap();
     assert_eq!(
@@ -240,7 +218,7 @@ fn the_lock_is_held_across_the_groups_and_a_second_process_neither_sends_nor_rec
 }
 
 #[test]
-fn a_lock_held_by_another_process_stops_a_move_before_anything_is_saved() {
+fn a_lock_held_by_another_process_makes_a_queued_move_wait_and_it_goes_out_after() {
     let (w, opened, wire) = move_world(options(), 3, 3);
     let engine = &opened.engine;
     let held = jira::sync::lock::try_lock(outbox(&w, engine).path())
@@ -248,13 +226,18 @@ fn a_lock_held_by_another_process_stops_a_move_before_anything_is_saved() {
         .expect("free");
     let answer =
         block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
-    assert_eq!(answer.outcome, MoveOutcome::NotSent, "{answer:?}");
-    assert_eq!(wire.count(), 0);
-    assert!(rows(&w, engine).rows.is_empty());
+    assert_eq!(answer.outcome, MoveOutcome::Queued, "{answer:?}");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        wire.count(),
+        0,
+        "nothing goes out while another process sends"
+    );
+    assert_eq!(states(&w, engine), [PendingState::Queued]);
     drop(held);
-    let answer =
-        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
-    assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
+    let ended = settled_move(engine, answer);
+    assert_eq!(ended.outcome, MoveOutcome::Done, "{ended:?}");
+    assert_eq!(wire.count(), 1);
 }
 
 #[test]
@@ -280,56 +263,43 @@ fn a_failed_result_save_stops_the_later_groups_and_is_not_known() {
         &ids(10, 2),
         &moving,
     );
-    let answer = block_on(opened.engine.move_issues(the_move(&moving)));
+    let answer = moved(&opened.engine, the_move(&moving));
     assert_eq!(wire.count(), 1, "no later group goes out");
     assert_eq!(answer.outcome, MoveOutcome::Unclear, "{answer:?}");
     assert!(answer.later_not_sent);
     assert!(
         answer.issues[..50]
             .iter()
-            .all(|r| r.title == "Not known whether the change was made")
+            .all(|r| r.kind == AnswerKind::Unclear)
     );
-    assert_eq!(
-        heads(&states(&w, &opened.engine)),
-        [G, S, S],
-        "the file still says Sending"
-    );
-    let next = block_on(opened.engine.move_issues(the_move(&moving)));
+    // The queue settled the file under the same lock, as a restart would.
+    assert_eq!(heads(&states(&w, &opened.engine)), [U, N, N]);
+    let next = moved(&opened.engine, the_move(&moving));
     assert_eq!(next.outcome, MoveOutcome::NotSent);
+    assert_eq!(next.title, words::unclear_blocks().title);
     assert_eq!(heads(&states(&w, &opened.engine)), [U, N, N]);
     assert_eq!(wire.count(), 1);
 }
 
-/// A world where the FIRST result save of a move fails (and later ones work), with one issue moved
-/// to sprint 12: the file is left saying `Sending`, exactly as a failed result save leaves it.
+/// A world with one issue moved to sprint 12 whose row says `Sending`, as a process that crashed
+/// during the request leaves it. The queue settles its own failed saves at once (story 8.10), so the
+/// row is written here directly.
 fn sending_move() -> (World, jira::sync::open::Opened, Arc<Wire>, String) {
     let moving = ids(10, 1);
-    let seen = Arc::new(AtomicUsize::new(0));
-    let hook: jira::store::outbox::WriteHook = Arc::new(move |step| {
-        if step == WriteStep::Result && seen.fetch_add(1, Ordering::SeqCst) == 0 {
-            Err(StoreError::Injected("result".to_owned()))
-        } else {
-            Ok(())
-        }
-    });
-    let (w, opened, wire) = move_world_lists(
-        Options {
-            write_hook: Some(hook),
-            ..options()
-        },
-        1,
-        &[],
-        &[],
-        &moving,
+    let (w, opened, wire) = move_world_lists(options(), 1, &[], &[], &moving);
+    let answer = moved(
+        &opened.engine,
+        ask(1, &moving, "backlog", "sprint-12", None, None),
     );
-    let answer =
-        block_on(
-            opened
-                .engine
-                .move_issues(ask(1, &moving, "backlog", "sprint-12", None, None)),
-        );
-    assert_eq!(answer.outcome, MoveOutcome::Unclear, "{answer:?}");
+    assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
     let local = answer.local_id.clone().expect("the change was saved");
+    let path = outbox(&w, &opened.engine).path().to_path_buf();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute(
+        "UPDATE changes SET parts = ?2, finished_at = NULL WHERE local_id = ?1",
+        rusqlite::params![local, r#"[{"s":"sending","end":null,"fresh":null}]"#],
+    )
+    .unwrap();
     assert_eq!(states(&w, &opened.engine), [G], "the file says Sending");
     (w, opened, wire, local)
 }

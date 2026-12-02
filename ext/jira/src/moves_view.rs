@@ -32,6 +32,9 @@ pub struct IssueMoveRequest {
 /// How a whole move ended, for the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum MoveOutcome {
+    /// Saved, and waiting to be sent in the background (story 8.10). Its result shows on the issues
+    /// and in the list of open changes.
+    Queued,
     /// Every issue moved.
     Done,
     /// Some issues moved and others did not, or are not known.
@@ -114,6 +117,7 @@ fn result_of(issue: &str, state: PendingState, words: Words) -> MoveIssueResult 
 
 fn outcome_words(outcome: MoveOutcome) -> Words {
     match outcome {
+        MoveOutcome::Queued => crate::writes_view::say::queued(),
         MoveOutcome::Done => Words {
             title: "Issues moved",
             what_to_do: "Every issue is where you sent it.",
@@ -143,6 +147,30 @@ fn outcome_words(outcome: MoveOutcome) -> Words {
 }
 
 impl MoveAnswer {
+    /// The answer for a move that was saved as queued. Nothing was sent yet.
+    pub fn queued(local_id: &str, issues: &[String]) -> Self {
+        let words = crate::writes_view::say::queued();
+        Self {
+            outcome: MoveOutcome::Queued,
+            local_id: Some(local_id.to_owned()),
+            summary: format!(
+                "{}. {}",
+                words.title.trim_end_matches('.'),
+                words.what_to_do
+            ),
+            title: words.title.to_owned(),
+            what_to_do: words.what_to_do.to_owned(),
+            screen_name: words.screen_name.to_owned(),
+            issues: issues
+                .iter()
+                .map(|issue| result_of(issue, PendingState::Queued, words))
+                .collect(),
+            later_not_sent: false,
+            requests_sent: 0,
+            unavailable: false,
+        }
+    }
+
     /// An answer for a move that was refused or stopped before anything was saved: every issue is
     /// not sent, with the same words.
     pub fn refused(words: Words, issues: &[String], unavailable: bool) -> Self {

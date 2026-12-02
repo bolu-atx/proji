@@ -21,7 +21,7 @@ pub(super) enum Asked {
 }
 
 /// True for a problem that can pass without a person: no connection, or Jira asks to wait.
-fn passes(error: ApiError) -> bool {
+pub(super) fn passes(error: ApiError) -> bool {
     matches!(
         error,
         ApiError::Network

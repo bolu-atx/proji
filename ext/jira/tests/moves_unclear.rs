@@ -22,7 +22,7 @@ fn to_sprint(
     engine: &std::sync::Arc<jira::sync::engine::Engine>,
     issues: &[String],
 ) -> jira::moves_view::MoveAnswer {
-    block_on(engine.move_issues(ask(1, issues, "backlog", "sprint-12", None, None)))
+    moved(engine, ask(1, issues, "backlog", "sprint-12", None, None))
 }
 
 #[test]
@@ -86,8 +86,10 @@ fn an_order_only_move_is_never_not_made_however_late_the_check() {
     let engine = &opened.engine;
     let issues = ids(12, 2);
     wire.script(Rule::partial(1, &reply_207(&[("12", 200), ("13", 503)])));
-    let answer =
-        block_on(engine.move_issues(ask(1, &issues, "sprint-11", "sprint-11", Some("10"), None)));
+    let answer = moved(
+        engine,
+        ask(1, &issues, "sprint-11", "sprint-11", Some("10"), None),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Partial, "{answer:?}");
     assert_eq!(
         states(&w, engine),

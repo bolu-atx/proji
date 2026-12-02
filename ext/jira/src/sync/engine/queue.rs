@@ -130,8 +130,9 @@ pub(super) fn action_of(kind: &ChangeKind) -> Option<Action> {
         ChangeKind::Status(_) => Some(Action::Status),
         ChangeKind::Assignee(_) => Some(Action::Assignee),
         ChangeKind::Label(_) => Some(Action::Labels),
-        // Not queued yet (story 8.10, steps 2 and 3).
-        ChangeKind::Comment(_) | ChangeKind::Move(_) => None,
+        ChangeKind::Move(_) => Some(Action::Move),
+        // Not queued yet (story 8.10, step 3).
+        ChangeKind::Comment(_) => None,
     }
 }
 

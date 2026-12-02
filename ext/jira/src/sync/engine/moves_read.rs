@@ -23,6 +23,7 @@
 use std::sync::Arc;
 
 use super::Engine;
+use super::queue_ask::passes;
 use super::writes::Ready;
 use crate::api::{ApiError, Client};
 use crate::boards::Availability;
@@ -43,6 +44,23 @@ pub(super) struct Fresh {
     pub lists: Vec<PlaceList>,
 }
 
+/// Why the reads before a move found nothing to send with.
+pub(super) struct NotRead {
+    pub words: Words,
+    /// True for a problem that can pass without a person (no connection, Jira asks to wait): a
+    /// queued move may wait for the rest of its time.
+    pub later: bool,
+}
+
+impl From<Words> for NotRead {
+    fn from(words: Words) -> Self {
+        Self {
+            words,
+            later: false,
+        }
+    }
+}
+
 fn ids_of(list: IssueList) -> Vec<String> {
     list.issues
         .into_iter()
@@ -54,17 +72,20 @@ impl Engine {
     /// What a failed read does to the shared state (a 401 pauses, a 429 sets the hold), and the
     /// words for a person. Nothing is sent in any of these cases.
     /// It counts only for `generation`, the settings that the read began with.
-    fn read_fail_words(&self, fail: ReadFail, missing: Words, generation: u64) -> Words {
+    fn read_fail_words(&self, fail: ReadFail, missing: Words, generation: u64) -> NotRead {
         match fail {
             ReadFail::Api(error) => {
                 if matches!(error, ApiError::Unauthorized | ApiError::RateLimited { .. }) {
                     self.read_failed_at(error, generation);
                 }
-                move_words::not_read()
+                NotRead {
+                    words: move_words::not_read(),
+                    later: passes(error),
+                }
             }
-            ReadFail::NotAvailable | ReadFail::NotPermitted => missing,
-            ReadFail::Stopped => say::gate_closed(),
-            _ => move_words::not_read(),
+            ReadFail::NotAvailable | ReadFail::NotPermitted => missing.into(),
+            ReadFail::Stopped => say::gate_closed().into(),
+            _ => move_words::not_read().into(),
         }
     }
 
@@ -76,7 +97,7 @@ impl Engine {
         place: Place,
         missing: Words,
         generation: u64,
-    ) -> Result<PlaceList, Words> {
+    ) -> Result<PlaceList, NotRead> {
         let list = match place {
             Place::Sprint(sprint) => {
                 reread(
@@ -109,7 +130,7 @@ impl Engine {
         self: &Arc<Self>,
         ready: &Ready,
         moved: &MoveChange,
-    ) -> Result<Fresh, Words> {
+    ) -> Result<Fresh, NotRead> {
         let board: u64 = moved.board.parse().map_err(|_| move_words::bad_move())?;
         let client = &ready.client;
         // The account: read now, not the kept check.
@@ -117,22 +138,26 @@ impl Engine {
             Ok(who) if who.account_id == ready.scope.account => {}
             Ok(_) => {
                 let _ = self.account_flow(SyncError::AccountChanged, &ready.mine);
-                return Err(move_words::account_changed());
+                return Err(move_words::account_changed().into());
             }
             Err(error) => {
                 self.read_failed_at(error, ready.mine.generation());
-                return Err(move_words::not_read());
+                let later = passes(error);
+                let words = move_words::not_read();
+                return Err(NotRead { words, later });
             }
         }
         // The board, and its ranking field.
         let rank_field = match client.board_configuration(board).await {
             Availability::Available(config) => config.ranking_field_id.map(|id| id.to_string()),
             Availability::NotAvailable | Availability::NotPermitted => {
-                return Err(move_words::board_missing());
+                return Err(move_words::board_missing().into());
             }
             Availability::Failed(error) => {
                 self.read_failed_at(error, ready.mine.generation());
-                return Err(move_words::not_read());
+                let later = passes(error);
+                let words = move_words::not_read();
+                return Err(NotRead { words, later });
             }
         };
         // The sprints that the board shows and that can take issues: active and future.

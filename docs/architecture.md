@@ -1115,8 +1115,8 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
 
 ### The queue (story 8.10, `sync/engine/queue.rs`, `queue_send.rs`)
 
-**Today:** status changes (also column moves), assignee changes and label changes. Comments and moves still use the old way, and the
-cards and rows still stay in their synced place. Those are steps 2 and 3 of the story.
+**Today:** status changes (also column moves), assignee changes, label changes, and moves between sprints and the backlog
+(`queue_move.rs`). Comments still use the old way (step 3), and cards and rows still stay in their synced place (the rest of step 2).
 
 - **Adding** uses saved data and the choices that were already loaded. It makes no request and no client. The change is saved as
   `Queued`, and the menu closes. The rules for a second open change are checked in the same transaction (`store/outbox/queue.rs`).
@@ -1160,7 +1160,7 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
   (it has a time limit), but quitting has only 40 ms for the close, so its row can become `Unclear` at the next start.
 - **A save that fails after the claim:** nobody waits for the answer, so the thread recovers the row itself and keeps trying. A queued change
   that becomes `NotSent` always has a reason. A person's own cancel has no message to dismiss.
-- **Comments, moves and a person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
+- **Comments and a person's checks** try the write lock for up to 30 seconds while this session has queued changes. They cannot
   tell who holds it, so they can also wait for another copy then. With nothing queued here they are refused at once, as before. An
   automatic check never waits. After a queued change, the details are read again only if no other refresh runs, so it never replaces
   the refresh of the issue on screen. The next change does not wait for that read. After several quick changes, some of these reads can be skipped. Then
@@ -1169,7 +1169,7 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
   nothing holds during a save. The queue's own mutex IS held while a change is added, so the UI's thread never takes it.
   `src/changes/quit-state.ts` listens to `quitRequest`. While anything listens, NSH does not quit by itself, so no session or a failed
   check always quits. Before each quit it calls `stopQueue`, because the draft is saved before the session closes. From then on
-  `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not, also a comment or a move that waits for the queue), and so
+  `Engine::stopping` is true: the last gate of EVERY change asks it (queued or not, also a comment that waits for the queue), and so
   does the gate of the shared client, before each read and each retry. A request that is already out is never interrupted. A stop also
   ends the reads of the queue, so closing does not wait for them. While proji is ending, what is not sent says so (`gate_words`). The question is above every other screen (`topLayer`). Its layer is
   `exclusive`: the `dialog` keys of a screen below it do nothing. Each request shows the window, also a minimized one. If that throws, proji quits.
@@ -1338,8 +1338,15 @@ place is `pending/place.rs` (`backlog` or `sprint-<digits>`), the words are `pen
 `sync/engine/moves.rs`, its reads `moves_read.rs`, its check `moves_check.rs`, and TSX gets
 `moves_view.rs`. One move is at most 1,000 issues (`MAX_MOVE_ISSUES`), in groups of at most 50.
 
-**One request per group, one lock for the whole move.** The order, and what a crash right after each step
-leaves in the outbox (`S` = `Saved`, `G` = `Sending`, `D` = `Done`, `N` = `NotSent`, `U` = `Unclear`; after a
+**Queued, then one request per group, one lock for the whole send** (story 8.10). `move_issues` checks the input
+and queues the move (`queue_begin`, `queue_add`): it makes no request, and the answer is `queued`. The rules for a
+second open move are checked when it is saved: a move is refused if one of its issues has an open move, and a move
+next to an issue (an anchor) is refused while ANY move of the same board is open, because its order is not settled.
+The queue's thread then sends it (`queue_move.rs`): the write lock, `Outbox::recover`, `ready`, the fresh reads and
+`check_before_send` (no connection or a rate limit lets it wait; anything else makes it `NotSent` with the reason),
+the pass, the claim (`Queued` becomes `Saved`), then steps 6 to 10 below with the pass checked again before each
+request. A save that failed is settled at once under the same lock, as a restart would. Then the lock is released.
+The order of the send, and what a crash right after each step leaves in the outbox (`S` = `Saved`, `G` = `Sending`, `D` = `Done`, `N` = `NotSent`, `U` = `Unclear`; after a
 restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
 
 | # | Step | A crash right after leaves |
@@ -1348,7 +1355,7 @@ restart `Saved` becomes `NotSent` and `Sending` becomes `Unclear`):
 | 2 | take the write lock (`change-<site>.sqlite.lock`, held to the last save) | nothing |
 | 3 | `Outbox::recover`, no other open change for these issues, no hold | rows made final |
 | 4 | fresh reads (account, board, open sprints, one COMPLETE list per place), then `check_before_send` | nothing |
-| 5 | save every issue as `Saved` | `S S S` > `N N N` |
+| 5 | the claim: every issue `Queued` becomes `Saved` | `S S S` > `N N N` |
 | 6 | for each group: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: `S S S` > `N N N` for the first group, `D S S` > `D N N` for the second |
 | 7 | save the group's parts, and only those, as `Sending` | `G S S` > `U N N` for the first group; `D G S` > `D U N` for the second |
 | 8 | on a real site, every check again and the permit; then gate again | same as 7 |
@@ -1369,7 +1376,11 @@ older build reads a file with that word as no permission.
 - **After the request:** no answer is enough for `Done`. Issues that can have moved are saved as `Unclear`
   (`to_confirm`). Then `confirm_move` reads the lists of the new and old places, at most 5 times, 2 seconds apart.
   An issue is `Done` only if it is in the new list and not in the old one, in reads that started in a later second
-  than the request ended. The rest stays unclear, for the normal check. The write lock is held during these reads.
+  than the request ended. The rest stays unclear, for the normal check. The write lock is NOT held during these reads
+  (story 8.10): they run on a task of their own, and other changes go on. Each proof is saved on the freshest row,
+  under the write lock, only for parts that are still unclear (`Engine::settle_fresh`, shared with a person's check),
+  so a check or a close in the meantime is never undone. Each new `Done` asks the board to read again. These reads are
+  not counted by the question before quitting: if they stop, the issues stay unclear, which is true.
   No new look starts after the settings change, and a 401 of the old token then pauses nothing.
 - **Never "not made":** neither these reads nor a later check says that a move on a real site was not made. Jira may have
   moved the issue, and someone may have moved it back. A person can close the change.

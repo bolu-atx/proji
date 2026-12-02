@@ -400,3 +400,78 @@ pub fn list_of(world: &World, place: &str) -> Vec<String> {
         }
     })
 }
+
+/// Queues a move and waits until the queue has finished with it (story 8.10). Returns the answer
+/// as the saved row has it: each issue that is not done has the reason that the row keeps, and
+/// `requests_sent` counts the groups that may have gone out. A move that was not queued returns its
+/// own answer.
+pub fn moved(
+    engine: &std::sync::Arc<Engine>,
+    request: jira::moves_view::IssueMoveRequest,
+) -> jira::moves_view::MoveAnswer {
+    let answer = super::block_on(engine.move_issues(request));
+    settled_move(engine, answer)
+}
+
+/// The end of a queued move, as [`moved`] says.
+pub fn settled_move(
+    engine: &Engine,
+    answer: jira::moves_view::MoveAnswer,
+) -> jira::moves_view::MoveAnswer {
+    use jira::moves_view::{MoveAnswer, MoveOutcome};
+    if answer.outcome != MoveOutcome::Queued {
+        return answer;
+    }
+    let local = answer.local_id.clone().expect("a queued move has an ID");
+    let name = db_name(engine);
+    let path = engine.store().path();
+    let outbox = Outbox::open(path.parent().unwrap(), &name, None).unwrap();
+    let mut ended = None;
+    super::world::wait_for("the queued move to end", || {
+        let loaded = outbox.load(&name, "acc-1").unwrap();
+        let row = loaded
+            .rows
+            .into_iter()
+            .find(|row| row.change.local_id() == local)
+            .expect("the move is saved");
+        let waits = row.change.parts().iter().any(|part| {
+            matches!(
+                part.state,
+                PendingState::Queued | PendingState::Saved | PendingState::Sending
+            )
+        });
+        let idle = engine.quit_question().is_none();
+        ended = (!waits && idle).then_some(row);
+        ended.is_some()
+    });
+    let row = ended.unwrap();
+    let sent = row
+        .change
+        .parts()
+        .chunks(50)
+        .filter(|group| {
+            group
+                .iter()
+                .any(|part| !matches!(part.state, PendingState::NotSent | PendingState::Queued))
+        })
+        .count();
+    let parts = row.change.parts();
+    let stopped_from = parts
+        .iter()
+        .position(|part| part.state == PendingState::NotSent);
+    let mut settled = MoveAnswer::of_change(&row.change, &[], stopped_from, sent as u32);
+    if let Some(message) = &row.message {
+        for issue in &mut settled.issues {
+            if issue.kind != jira::writes_view::AnswerKind::Done {
+                issue.title.clone_from(&message.title);
+            }
+        }
+        // Nothing went out: the reason is the answer, as it was before the queue.
+        if sent == 0 {
+            settled.title.clone_from(&message.title);
+            settled.what_to_do.clone_from(&message.what_to_do);
+            settled.screen_name.clone_from(&message.screen_name);
+        }
+    }
+    settled
+}
