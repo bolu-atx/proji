@@ -1,5 +1,6 @@
-// Whether the sidebar shows, for each view. The choices go into NSH `Storage`, one key for each
-// view (`sidebar.issues`). Until a view exists, the one view is "none".
+// Whether a side pane shows, for each view: the sidebar, and the details pane with its own prefix.
+// The choices go into NSH `Storage`, one key for each view (`sidebar.issues`, `details.issues`).
+// Until a view exists, the one view is "none".
 //
 // The saved choices of every known view are read once at startup. Until the read is over the sidebar
 // does not show, so it never shows and then hides. The read is over when it finishes, when a read
@@ -21,6 +22,8 @@ const PREFIX = "sidebar.";
 export function createSidebarChoice(viewKey: () => string, known: readonly string[], hiddenByDefault: (view: string) => boolean = () => false,
   /** Reads one saved value. A test gives a slow one, because a stand-in for `Storage.getItem` is awaited by `open`. */
   readItem: (key: string) => Promise<string | null> = (key) => Storage.getItem(key),
+  /** The start of each saved key: `sidebar.` or `details.`. */
+  prefix = PREFIX,
 ) {
   /** The views whose sidebar is hidden. Others show it. */
   const hiddenViews = signal<Record<string, boolean>>({});
@@ -46,7 +49,7 @@ export function createSidebarChoice(viewKey: () => string, known: readonly strin
   // the sidebar hidden in a small window). A saved "shown" or "hidden" wins over the default.
   const reads = known.map((key) =>
     Promise.resolve()
-      .then(() => readItem(PREFIX + key))
+      .then(() => readItem(prefix + key))
       .then((value): [string, boolean | null] => [key, value === "hidden" ? true : value === "shown" ? false : null])
       .catch((): [string, boolean | null] => [key, null]),
   );
@@ -66,8 +69,8 @@ export function createSidebarChoice(viewKey: () => string, known: readonly strin
       touched.update((now) => ({ ...now, [key]: true }));
       hiddenViews.update((now) => ({ ...now, [key]: hidden }));
       // The choice applies until the app closes even if saving fails.
-      Storage.setItem(PREFIX + key, hidden ? "hidden" : "shown").catch((error: unknown) => {
-        console.error(`proji: could not save the sidebar choice, so it will not survive a restart: ${error}`);
+      Storage.setItem(prefix + key, hidden ? "hidden" : "shown").catch((error: unknown) => {
+        console.error(`proji: could not save the ${prefix.slice(0, -1)} choice, so it will not survive a restart: ${error}`);
       });
     },
   };

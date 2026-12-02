@@ -37,7 +37,7 @@ const issues: IssueControls = {
   openInJira: nothing, copyKey: nothing, hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true, openDetails: nothing,
   closeDetails: nothing, canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const list = [...appActions(layout, setup), ...issueActions(issues), ...relationsActions(relations)];
 const byId = (id: string) => list.find((a) => a.id === id)!;

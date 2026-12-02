@@ -6,6 +6,7 @@ import type { Action } from "../shortcuts/action";
 /** What the layout's actions do. `layout-state.ts` makes the real ones. */
 export interface LayoutControls {
   toggleSidebar(): void;
+  toggleDetails(): void;
   /** Moves the focus to the next (1) or previous (-1) visible pane. */
   movePane(step: 1 | -1): void;
   /** Whether the focused pane can change width. */
@@ -25,6 +26,16 @@ export function layoutActions(layout: LayoutControls): Action[] {
       keys: ["mod+\\"],
       contexts: ["global"],
       run: () => layout.toggleSidebar(),
+    },
+    {
+      id: "details.toggle",
+      label: "Show or hide the details pane",
+      group: "View",
+      keys: ["mod+shift+\\"],
+      contexts: ["global"],
+      // The bar keeps its five places for the pane's own actions; the key shows in the palette and the help.
+      noHint: true,
+      run: () => layout.toggleDetails(),
     },
     {
       id: "pane.next",

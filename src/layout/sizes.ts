@@ -14,8 +14,10 @@ export interface PaneRange {
   readonly initial: number;
 }
 
-export const SIDEBAR: PaneRange = { min: 180, max: 360, initial: 224 };
-export const DETAILS: PaneRange = { min: 280, max: 480, initial: 320 };
+// No fixed maximum: a side pane may grow as far as the window allows, and the main area always keeps
+// `MAIN_MIN` (`limitWidth`, `fitWidths`).
+export const SIDEBAR: PaneRange = { min: 180, max: Number.POSITIVE_INFINITY, initial: 224 };
+export const DETAILS: PaneRange = { min: 280, max: Number.POSITIVE_INFINITY, initial: 320 };
 
 /** The smallest width of the main area. The sidebar and the details pane cannot take it. */
 export const MAIN_MIN = 320;

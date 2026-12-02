@@ -23,9 +23,16 @@ import { Comment, CommentsTitle, Dates, Description, Facts, Head, type HeadData,
 import type { DetailsHost } from "./details-host";
 import { IssueChanges, hasChanges } from "../changes/issue-changes";
 import { RelationsRow } from "./relations-parts";
+import { afterFrame } from "./scroll-track";
 
 /** The details pane. */
-export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts }) {
+export function IssueDetails(props: {
+  issues: DetailsHost;
+  shortcuts: Shortcuts;
+  /** Shows the details pane if the person hid it: opening an issue's details shows it again. True if
+   * it was hidden. */
+  showPane?: () => boolean;
+}) {
   let list: ListRef | undefined;
   const details = props.issues.details;
   const shown = props.issues.shown;
@@ -41,7 +48,11 @@ export function IssueDetails(props: { issues: DetailsHost; shortcuts: Shortcuts 
   cleanup(() => {
     props.issues.focus.details = () => {};
   });
-  props.issues.focus.details = () => list?.focus();
+  props.issues.focus.details = () => {
+    // A pane that was hidden is laid out in the next frame: the list can take the focus then.
+    if (props.showPane?.() === true) void afterFrame().then(() => list?.focus());
+    else list?.focus();
+  };
 
   /** The header: the list's row if it shows the issue, else what Rust says about it (or what the entry that opened it said). */
   const head = computed<HeadData>(() => {

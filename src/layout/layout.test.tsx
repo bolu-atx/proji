@@ -61,13 +61,38 @@ test("Cmd+\\ hides and shows the sidebar, and saves the choice for the view", as
   near(frame(app, "pane:main").width, before);
 });
 
+test("Cmd+Shift+\\ hides and shows the details pane, and saves the choice for the view", async () => {
+  const app = await ready();
+  expect(paneShows(app, "details")).toBe(true);
+  const before = frame(app, "pane:main").width;
+  await app.keyboard.press("mod+shift+\\");
+  await app.waitUntil(() => !paneShows(app, "details"));
+  expect(app.storage()).toEqual({ "details.none": "hidden" });
+  expect(frame(app, "pane:main").width).toBeGreaterThan(before + 200);
+  await app.keyboard.press("mod+shift+\\");
+  await app.waitUntil(() => paneShows(app, "details"));
+  expect(app.storage()).toEqual({ "details.none": "shown" });
+  near(frame(app, "pane:main").width, before);
+});
+
+test("a side pane can grow past the old limits, and the main area keeps its minimum", async () => {
+  const app = await ready({ size: LARGE });
+  // Old limits: the sidebar at most 360, the details pane at most 480.
+  await app.keyboard.press("f6"); // the sidebar has the focus (F6 goes from the main area to the details pane: twice back)
+  for (let i = 0; i < 40; i++) await app.keyboard.press("mod+alt+right");
+  const widths = () => ({ sidebar: frame(app, "pane:sidebar").width, details: frame(app, "pane:details").width, main: frame(app, "pane:main").width });
+  const now = widths();
+  expect(Math.max(now.sidebar, now.details)).toBeGreaterThan(480);
+  expect(now.main).toBeGreaterThanOrEqual(320 - 1);
+});
+
 test("the sidebar button in the title bar and the hint run the same action", async () => {
   const app = await ready();
   await app.press("id:sidebar-toggle");
   await app.waitUntil(() => !paneShows(app, "sidebar"));
   await app.press("id:hint:sidebar.toggle");
   await app.waitUntil(() => paneShows(app, "sidebar"));
-  const listed = layoutActions({ toggleSidebar() {}, movePane() {}, canResize: () => false, resize() {} }).find((a) => a.id === "sidebar.toggle");
+  const listed = layoutActions({ toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => false, resize() {} }).find((a) => a.id === "sidebar.toggle");
   expect(app.accessibility("id:sidebar-toggle")?.name).toBe(listed?.label);
 });
 

@@ -83,8 +83,9 @@ test("a search that matches nothing says so", async () => {
 test("the help scrolls with the keyboard: a row past the visible ones comes into view", async () => {
   const app = await ready();
   await openHelp(app);
-  // The list is shorter than its rows. It makes some rows past the visible ones, so `clipped` says what is in view.
-  expect(app.layout("text:Pin the note")?.clipped).toBe(true);
+  // The list is shorter than its rows. The row is not in view yet: clipped, or not made at all (a list
+  // makes only some rows past the visible ones, and that number changes with the rows above it).
+  expect(app.layout("text:Pin the note")?.clipped !== false).toBe(true);
   for (let i = 0; i < 2; i++) await app.keyboard.press("pagedown");
   await app.waitUntil(() => app.layout("text:Pin the note")?.clipped === false);
   await app.keyboard.press("escape");

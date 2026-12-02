@@ -56,7 +56,7 @@ const find = (id: string) => {
 
 test("the Settings actions pass the checks of the one action list with the other actions", () => {
   const controls = new Proxy({}, { get: () => () => true }) as unknown as IssueControls;
-  const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+  const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
   expect(checkActions([...appActions(layout), ...issueActions(controls), ...actions])).toEqual([]);
 });
 
