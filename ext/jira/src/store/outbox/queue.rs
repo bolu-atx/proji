@@ -212,6 +212,32 @@ impl Outbox {
             let Some(saved) = saved.filter(|saved| saved == wanted) else {
                 return Ok(None);
             };
+            // A comment: the saved draft must still be the queued one, checked again here, in the
+            // same transaction as the claim (story 8.10, step 3). An edit during the checks' reads
+            // then stops it, and the queue says why at its next look.
+            if let ChangeKind::Comment(comment) = saved.kind() {
+                let draft: Option<(String, i64)> = tx
+                    .query_row(
+                        "SELECT body, edit_no FROM drafts
+                         WHERE site = ?1 AND account = ?2 AND issue_id = ?3",
+                        params![wanted.site(), wanted.account(), comment.issue_id],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()?;
+                let same = draft.is_some_and(|(text, edit_no)| {
+                    Some(edit_no) == queued.draft_edit
+                        && crate::pending::CommentChange::from_text(
+                            &comment.issue_id,
+                            &comment.draft_id,
+                            &text,
+                            None,
+                        )
+                        .is_ok_and(|now| now.body == comment.body)
+                });
+                if !same {
+                    return Ok(None);
+                }
+            }
             let Ok(mut claimed) = mark_claimed(&saved, saved.all_parts()) else {
                 return Ok(None);
             };

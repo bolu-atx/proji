@@ -30,10 +30,10 @@
 //!
 //! | # | Step | A crash right after leaves |
 //! | --- | --- | --- |
-//! | 1 | check: local, account, site, no hold, input, no other open change for it | nothing |
-//! | 2 | take the write lock (a lock file; one write at a time for all windows and processes) | nothing |
-//! | 3 | recover orphans, check again under the lock (also that a comment's draft is still the same) | rows made final, see below |
-//! | 4 | save `Saved` | `Saved`: at the next start `NotSent` |
+//! | 1 | queued (`queue.rs`): local, account, site, no hold, input, no other open change for it | `Queued`: at the next start `NotSent` |
+//! | 2 | the queue's thread takes the write lock (a lock file; one write at a time for all windows and processes) | same |
+//! | 3 | recover orphans, read what Jira shows now (`queue_ask.rs`; for a comment `queue_comment.rs`), the pass | same |
+//! | 4 | the claim: `Saved` (a comment's draft is checked again in the same transaction) | `Saved`: at the next start `NotSent` |
 //! | 5 | `mark_sending`, save `Sending` | `Sending`: at the next start `Unclear` |
 //! | 6 | gate again (hold, stop). Closed: save `NotSent`, send nothing | `Sending`: `Unclear` |
 //! | 7 | send ONCE | `Sending`: `Unclear` (the request may have arrived) |

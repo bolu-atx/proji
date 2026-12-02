@@ -102,6 +102,30 @@ fn a_draft_edited_while_it_is_posted_keeps_the_newer_text() {
 }
 
 #[test]
+fn a_draft_edited_while_the_queue_reads_the_comments_sends_nothing_and_stays() {
+    // The edit comes after the queue's first look at the draft, during the slow read of the
+    // comment IDs. The claim looks at the draft again: nothing is sent, and edit 2 stays.
+    let (w, opened, wire) = write_world(options());
+    let engine = opened.engine.clone();
+    save(&engine, "10", "version one", 1);
+    w.fake
+        .with(|s| s.slow_comments = Some(Duration::from_millis(800)));
+    let queued = block_on(engine.post_comment("10".to_owned(), false, false));
+    assert_eq!(queued.kind, AnswerKind::Queued);
+    wait_for("the read of the comments", || {
+        let read = |r: &common::Recorded| r.method == "GET" && r.path.contains("/issue/10/comment");
+        w.server.requests().iter().any(read)
+    });
+    assert!(save(&engine, "10", "version two", 2).saved);
+    let ended = settled(&engine, queued);
+    assert_eq!(ended.kind, AnswerKind::NotSent, "{ended:?}");
+    assert_eq!(ended.title, jira::writes_view::say::draft_changed().title);
+    assert_eq!(wire.write_count(), 0);
+    let read = block_on(engine.read_draft("10".to_owned()));
+    assert_eq!((read.text.as_str(), read.edit_no), ("version two", 2));
+}
+
+#[test]
 fn a_draft_edited_before_its_queued_post_is_checked_sends_nothing_and_stays() {
     // Story 8.10: the queued comment has the exact text of edit 1. While another process holds
     // the write lock, the person edits the draft. The queue then finds that the saved draft is

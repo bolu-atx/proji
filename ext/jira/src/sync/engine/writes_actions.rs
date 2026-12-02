@@ -559,7 +559,12 @@ impl Engine {
             )
             .max_by_key(|row| row.created_at)
             .is_some_and(|row| {
+                // The same edit AND the same text: edit numbers start again after a post is done.
+                let same_text = matches!(row.change.kind(), ChangeKind::Comment(c)
+                    if CommentChange::from_text(&issue_id, &issue_id, &draft.text, None)
+                        .is_ok_and(|now| now.body == c.body));
                 row.draft_edit == Some(draft.edit_no)
+                    && same_text
                     && row
                         .message
                         .as_ref()
