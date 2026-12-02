@@ -140,8 +140,17 @@ fn relocate(assembled: &mut Assembled, overlay: &Overlay, board: u32, board_star
         };
         let target = match to {
             Place::Backlog => None,
+            // Only a sprint that Planning shows as a group: a target that was closed since (or
+            // is unknown) would make the issue vanish from every group.
             Place::Sprint(sprint) => {
-                match assembled.sprints.iter().position(|one| one.id == sprint) {
+                let open = |one: &crate::boards::Sprint| {
+                    one.id == sprint
+                        && matches!(
+                            one.state,
+                            crate::boards::SprintState::Active | crate::boards::SprintState::Future
+                        )
+                };
+                match assembled.sprints.iter().position(open) {
                     Some(at) => Some(at),
                     None => continue,
                 }

@@ -121,7 +121,8 @@ pub struct ColumnView {
     pub status_ids: Vec<String>,
     /// The cards, in the sprint's order.
     pub cards: Vec<Card>,
-    /// The number of cards that show.
+    /// The number of cards that show. While an open move takes a card in or out of the sprint it is
+    /// the synced number instead, with the note (`SprintBoard::take_totals`).
     pub count: usize,
     /// The number of cards of the column, also the ones that a filter hides.
     pub total: usize,
@@ -148,7 +149,8 @@ pub struct CardGroup {
     pub note: String,
     /// The cards, in the sprint's order.
     pub cards: Vec<Card>,
-    /// The number of cards that show.
+    /// The number of cards that show. While an open move takes a card in or out of the sprint it is
+    /// the synced number instead, with the note (`SprintBoard::take_totals`).
     pub count: usize,
     /// The number of cards of the group, also the ones that a filter hides.
     pub total: usize,
@@ -214,7 +216,11 @@ impl SprintBoard {
         self.header.points = synced.header.points;
         self.header.points_text = format!("{} · {note}", synced.header.points_text);
         self.header.blocked_text = synced.header.blocked_text;
+        // What a screen reader says has the same numbers and the note.
+        self.header.name = format!("{}, {note}", synced.header.name);
+        self.header.not_available_text = synced.header.not_available_text;
         for (column, numbers) in self.columns.iter_mut().zip(synced.columns) {
+            column.name_text = numbers.name_text;
             column.count = numbers.count;
             column.total = numbers.total;
             column.count_text = numbers.count_text;

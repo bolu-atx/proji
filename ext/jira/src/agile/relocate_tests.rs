@@ -117,6 +117,10 @@ fn an_ended_move_a_rank_and_a_closed_target_leave_the_issue_in_its_synced_place(
         ids(&["1", "2"]),
         "a sprint this board does not show"
     );
+    // Sprint 9 was closed after the move: Planning shows no closed sprint, so the issue stays.
+    let (members, _, _) = after(entry("sprint-1", "sprint-9", PendingState::Unclear, None));
+    assert_eq!(members[0], ids(&["1", "2"]), "a closed sprint");
+    assert!(members[2].is_empty());
     // A move of another board never shows here.
     let mut other = entry("sprint-1", "backlog", PendingState::Saved, None);
     other.board = "8".to_owned();
