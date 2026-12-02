@@ -38,7 +38,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use super::Engine;
 use super::details::on_blocking;
 use super::real::Real;
-use super::writes::{Plan, Scope, answer, on_outbox, take_lock};
+use super::writes::{Plan, Scope, answer, on_outbox, refused, take_lock};
 use crate::endpoint;
 use crate::pending::queue_time::Moment;
 use crate::pending::{ChangeKind, Owner, PendingChange, Words};
@@ -72,6 +72,9 @@ pub(super) struct Pass {
     pub(super) pauses: u64,
     /// True once the change was refused or cancelled. It never becomes false again.
     pub(super) revoked: Arc<AtomicBool>,
+    /// A comment only: the person said yes to posting it without the read of the comment IDs
+    /// (`queue_comment.rs`). Only for this post.
+    pub(super) unchecked: bool,
 }
 
 /// The queue of this session.
@@ -109,11 +112,25 @@ pub(super) struct Signals {
     pub(super) quitting: AtomicBool,
 }
 
+/// Why a change was not added.
+enum AddNo {
+    Words(Words),
+    /// The rules for a second open change, with their reason.
+    Refused(crate::pending::PendingError),
+}
+
 /// A change that may be queued, before its details are known.
 pub(super) struct Begun {
     /// Where it is saved.
     pub(super) scope: Scope,
     pass: Pass,
+}
+
+impl Begun {
+    /// A comment that the person said yes to posting without the read of the comment IDs.
+    pub(super) fn accept_unchecked(&mut self) {
+        self.pass.unchecked = true;
+    }
 }
 
 /// A change that is being added or sent. See [`Engine::count_sending`].
@@ -131,8 +148,7 @@ pub(super) fn action_of(kind: &ChangeKind) -> Option<Action> {
         ChangeKind::Assignee(_) => Some(Action::Assignee),
         ChangeKind::Label(_) => Some(Action::Labels),
         ChangeKind::Move(_) => Some(Action::Move),
-        // Not queued yet (story 8.10, step 3).
-        ChangeKind::Comment(_) => None,
+        ChangeKind::Comment(_) => Some(Action::Comment),
     }
 }
 
@@ -234,6 +250,7 @@ impl Engine {
             real,
             pauses,
             revoked: Arc::default(),
+            unchecked: false,
         };
         Ok(Begun { scope, pass })
     }
@@ -270,7 +287,9 @@ impl Engine {
                     false,
                 )
             }
-            Ok(Err(words)) => *no(&issue_id, words, false),
+            Ok(Err(AddNo::Words(words))) => *no(&issue_id, words, false),
+            // The rules for a second open change: the one exact confirmation is a question.
+            Ok(Err(AddNo::Refused(error))) => refused(&issue_id, &error),
             Err(_) => *no(&issue_id, say::save_failed(), false),
         }
     }
@@ -282,21 +301,21 @@ impl Engine {
         change: &PendingChange,
         plan: &Plan,
         pass: Pass,
-    ) -> Result<Result<(), Words>, StoreError> {
+    ) -> Result<Result<(), AddNo>, StoreError> {
         // Before the mutex: the question before quitting counts this change already.
         let _adding = self.count_sending();
         let mut queue = self.queue();
         if queue.ended && !self.cancel.is_set() {
-            return Ok(Err(say::queue_broken()));
+            return Ok(Err(AddNo::Words(say::queue_broken())));
         }
         if self.stopping() {
-            return Ok(Err(self.gate_words()));
+            return Ok(Err(AddNo::Words(self.gate_words())));
         }
         if pass.pauses != self.signals.pauses.load(Ordering::SeqCst) {
-            return Ok(Err(say::queue_paused()));
+            return Ok(Err(AddNo::Words(say::queue_paused())));
         }
         if pass.mine.generation() != self.generation() {
-            return Ok(Err(say::real_refused(Refusal::Changed)));
+            return Ok(Err(AddNo::Words(say::real_refused(Refusal::Changed))));
         }
         self.start_queue(&mut queue)?;
         let owner = match &queue.owner {
@@ -317,11 +336,7 @@ impl Engine {
         // The thread looks for the pass with the same mutex, so it never sees a row without one.
         let added = outbox.enqueue(change, &plan.extra, plan.draft_edit, plan.warning, &ticket)?;
         if let Err(error) = added {
-            return Ok(Err(Words {
-                title: error.title,
-                what_to_do: error.what_to_do,
-                screen_name: error.screen_name,
-            }));
+            return Ok(Err(AddNo::Refused(error)));
         }
         queue.passes.insert(change.local_id().to_owned(), pass);
         self.count_waiting(&queue);
@@ -370,15 +385,6 @@ impl Engine {
             say::closing()
         } else {
             say::gate_closed()
-        }
-    }
-
-    /// Why the write lock could not be had ([`Engine::lock_after_queue`]).
-    pub(super) fn busy_words(&self) -> Words {
-        if self.stopping() {
-            say::closing()
-        } else {
-            say::busy()
         }
     }
 

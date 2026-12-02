@@ -379,6 +379,17 @@ impl PendingChange {
         }
     }
 
+    /// The same change with another kind, and the same owner and parts. `None` if the kind does not
+    /// fit the parts (every check of [`PendingChange::restore`] runs).
+    pub fn with_kind(&self, kind: ChangeKind) -> Option<Self> {
+        let owner = Owner {
+            local_id: &self.local_id,
+            site: &self.site,
+            account: &self.account,
+        };
+        Self::restore(owner, kind, self.parts.clone()).ok()
+    }
+
     /// The issue the change belongs to. For a move, the first issue.
     pub fn issue_id(&self) -> &str {
         match &self.kind {

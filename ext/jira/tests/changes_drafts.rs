@@ -63,12 +63,20 @@ fn a_draft_over_the_limit_is_not_saved_and_the_old_text_stays() {
     assert_eq!(block_on(engine.read_draft("10".to_owned())).text, "small");
 }
 
+/// Posts the draft (it is queued, story 8.10) and waits for its end.
+fn posted(engine: &Arc<Engine>, unchecked: bool, repost: bool) -> jira::writes_view::WriteAnswer {
+    settled(
+        engine,
+        block_on(engine.post_comment("10".to_owned(), unchecked, repost)),
+    )
+}
+
 #[test]
 fn posting_sends_the_draft_and_deletes_it_after_done() {
     let (_w, opened, wire) = write_world(options());
     let engine = &opened.engine;
     save(engine, "10", "hello there", 1);
-    let answer = block_on(engine.post_comment("10".to_owned(), false, false));
+    let answer = posted(engine, false, false);
     assert_eq!(answer.kind, AnswerKind::Done, "{answer:?}");
     assert_eq!(
         wire.writes(),
@@ -83,14 +91,38 @@ fn a_draft_edited_while_it_is_posted_keeps_the_newer_text() {
     let engine = opened.engine.clone();
     save(&engine, "10", "version one", 1);
     wire.script(Rule::ok().slow(Duration::from_millis(700)));
-    let poster = engine.clone();
-    let post =
-        std::thread::spawn(move || block_on(poster.post_comment("10".to_owned(), false, false)));
-    std::thread::sleep(Duration::from_millis(250));
+    let queued = block_on(engine.post_comment("10".to_owned(), false, false));
+    assert_eq!(queued.kind, AnswerKind::Queued);
+    // The request is out (slow) when the draft is edited.
+    wait_for("the request", || wire.write_count() == 1);
     assert!(save(&engine, "10", "version two", 2).saved);
-    assert_eq!(post.join().unwrap().kind, AnswerKind::Done);
+    assert_eq!(settled(&engine, queued).kind, AnswerKind::Done);
     let read = block_on(engine.read_draft("10".to_owned()));
     assert_eq!((read.text.as_str(), read.edit_no), ("version two", 2));
+}
+
+#[test]
+fn a_draft_edited_before_its_queued_post_is_checked_sends_nothing_and_stays() {
+    // Story 8.10: the queued comment has the exact text of edit 1. While another process holds
+    // the write lock, the person edits the draft. The queue then finds that the saved draft is
+    // not the queued one: nothing is sent, and the newer draft stays.
+    let (w, opened, wire) = write_world(options());
+    let engine = opened.engine.clone();
+    save(&engine, "10", "version one", 1);
+    let held = jira::sync::lock::try_lock(common::queue::outbox(&engine).path())
+        .unwrap()
+        .expect("free");
+    let queued = block_on(engine.post_comment("10".to_owned(), false, false));
+    assert_eq!(queued.kind, AnswerKind::Queued);
+    assert!(save(&engine, "10", "version two", 2).saved);
+    drop(held);
+    let ended = settled(&engine, queued);
+    assert_eq!(ended.kind, AnswerKind::NotSent, "{ended:?}");
+    assert_eq!(ended.title, jira::writes_view::say::draft_changed().title);
+    assert_eq!(wire.write_count(), 0);
+    let read = block_on(engine.read_draft("10".to_owned()));
+    assert_eq!((read.text.as_str(), read.edit_no), ("version two", 2));
+    let _ = w;
 }
 
 #[test]
@@ -110,15 +142,23 @@ fn a_comment_list_that_cannot_be_read_asks_for_confirmation_before_anything_is_s
             retry_after: None,
         })
     });
+    // Story 8.10: the queue cannot read the comments, so nothing is sent: "Needs your answer".
+    let first = posted(engine, false, false);
+    assert_eq!(first.kind, AnswerKind::NotSent, "{first:?}");
+    assert_eq!(
+        first.title,
+        jira::writes_view::say::comment_needs_answer().title
+    );
+    assert_eq!(wire.write_count(), 0);
+    // Posting the same draft again asks the question. The app never answers it.
     let asked = block_on(engine.post_comment("10".to_owned(), false, false));
     assert_eq!(asked.kind, AnswerKind::NeedsConfirmation);
-    assert_eq!(wire.write_count(), 0);
-    assert!(
-        block_on(engine.read_changes(Some("10".to_owned())))
-            .changes
-            .is_empty()
+    assert_eq!(
+        asked.question,
+        Some(jira::writes_view::QuestionKind::Unchecked)
     );
-    let accepted = block_on(engine.post_comment("10".to_owned(), true, false));
+    assert_eq!(wire.write_count(), 0);
+    let accepted = posted(engine, true, false);
     assert_eq!(accepted.kind, AnswerKind::Done, "{accepted:?}");
     assert_eq!(wire.write_count(), 1);
 }
@@ -129,14 +169,15 @@ fn the_same_draft_can_be_posted_again_only_after_the_warning() {
     let engine = &opened.engine;
     save(engine, "10", "once or twice", 1);
     wire.script(Rule::refuse(503));
-    assert_eq!(
-        block_on(engine.post_comment("10".to_owned(), false, false)).kind,
-        AnswerKind::Unclear
-    );
+    assert_eq!(posted(engine, false, false).kind, AnswerKind::Unclear);
     let blocked = block_on(engine.post_comment("10".to_owned(), false, false));
     assert_eq!(blocked.kind, AnswerKind::NeedsConfirmation);
+    assert_eq!(
+        blocked.question,
+        Some(jira::writes_view::QuestionKind::Repost)
+    );
     assert_eq!(wire.write_count(), 1);
-    let again = block_on(engine.post_comment("10".to_owned(), false, true));
+    let again = posted(engine, false, true);
     assert_eq!(again.kind, AnswerKind::Done);
     assert_eq!(wire.write_count(), 2, "a new change, one request");
 }
@@ -153,7 +194,17 @@ fn two_posts_of_one_draft_at_the_same_time_send_it_once() {
             std::thread::spawn(move || block_on(poster.post_comment("10".to_owned(), false, false)))
         })
         .collect();
-    let kinds: Vec<_> = posts.into_iter().map(|p| p.join().unwrap().kind).collect();
+    let answers: Vec<_> = posts.into_iter().map(|p| p.join().unwrap()).collect();
+    let kinds: Vec<_> = answers.iter().map(|a| a.kind).collect();
+    // One is queued; the other is refused when it is added, because the same draft waits.
+    assert_eq!(
+        kinds.iter().filter(|k| **k == AnswerKind::Queued).count(),
+        1,
+        "{kinds:?}"
+    );
+    for answer in answers {
+        settled(&engine, answer);
+    }
     assert_eq!(wire.write_count(), 1, "{kinds:?}");
 }
 

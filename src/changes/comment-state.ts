@@ -317,6 +317,15 @@ export function createComposer(ctx: MenuContext) {
       answeredLate(ctx, answer);
       return;
     }
+    if (answer.kind === "queued") {
+      // Story 8.10: saved, and sent in the background. The text is NOT cleared here: an empty save
+      // would be a newer draft, and the queued post would then refuse to send. Rust deletes the
+      // draft after Done; the editor reads the draft from Rust each time it opens.
+      if (mine) result.set(answer);
+      ctx.answered(answer);
+      if (mine && untracked(phase) === "ready" && sentVersion === editor.version) ctx.close();
+      return;
+    }
     if (answer.kind === "done") {
       if (mine) {
         if (sentVersion === editor.version) {

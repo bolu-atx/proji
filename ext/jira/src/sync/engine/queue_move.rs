@@ -77,7 +77,7 @@ impl Engine {
             return self.drop_queued(&outbox, queued, why).await;
         }
         let (wanted, now) = (queued.clone(), self.now_secs());
-        let claimed = on_outbox(&outbox, move |outbox| outbox.claim(&wanted, now)).await;
+        let claimed = on_outbox(&outbox, move |outbox| outbox.claim(&wanted, None, now)).await;
         let claimed = match claimed {
             Ok(Some(claimed)) => claimed,
             // A person cancelled it just now.

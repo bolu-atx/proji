@@ -605,7 +605,7 @@ fn a_waiting_change_that_was_sent_after_the_yes_needs_a_new_yes() {
     // Another copy of proji sends it now, and Jira makes the change. The panel said "not sent".
     make_outbox(&d, |outbox| {
         let queued = outbox.queued("session", &db(), "acc-1").unwrap().remove(0);
-        let claimed = outbox.claim(&queued, 150).unwrap().unwrap();
+        let claimed = outbox.claim(&queued, None, 150).unwrap().unwrap();
         let sending = mark_sending(&claimed, 0..1).unwrap();
         let step = outbox::WriteStep::Sending;
         outbox.save(step, &sending, None, 150, None).unwrap();
@@ -627,7 +627,7 @@ fn send_one(outbox: &Outbox, id: &str, issue: &str) {
     let listed = outbox.queued("session", &db(), "acc-1").unwrap();
     let wanted = |one: &&outbox::queue::Queued| one.change.local_id() == id;
     let queued = listed.iter().find(wanted).unwrap();
-    let claimed = outbox.claim(queued, 150).unwrap().unwrap();
+    let claimed = outbox.claim(queued, None, 150).unwrap().unwrap();
     let sending = mark_sending(&claimed, 0..1).unwrap();
     let step = outbox::WriteStep::Sending;
     outbox.save(step, &sending, None, 150, None).unwrap();

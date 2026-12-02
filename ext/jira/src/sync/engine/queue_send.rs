@@ -370,7 +370,25 @@ impl Engine {
                 .await;
         }
         let generation = pass.mine.generation();
-        let asked = self.queue_ask(&ready.client, change.kind(), generation);
+        // A comment has its own checks, and its claim saves the comment IDs that they read.
+        let mut new_kind = None;
+        let asked = async {
+            if matches!(change.kind(), crate::pending::ChangeKind::Comment(_)) {
+                match self
+                    .comment_ask(&ready, change, queued.draft_edit, pass)
+                    .await
+                {
+                    Ok(kind) => {
+                        new_kind = Some(kind);
+                        Asked::Same
+                    }
+                    Err(asked) => asked,
+                }
+            } else {
+                self.queue_ask(&ready.client, change.kind(), generation)
+                    .await
+            }
+        };
         // It only reads, so a stop may end it.
         let Ok(asked) = self.cancel.guard(asked).await else {
             return Next::Again;
@@ -392,7 +410,10 @@ impl Engine {
             return self.drop_queued(outbox, queued, Message::of(words)).await;
         }
         let (wanted, now) = (queued.clone(), self.now_secs());
-        let claimed = on_outbox(outbox, move |outbox| outbox.claim(&wanted, now)).await;
+        let claimed = on_outbox(outbox, move |outbox| {
+            outbox.claim(&wanted, new_kind.as_ref(), now)
+        })
+        .await;
         let claimed = match claimed {
             Ok(Some(claimed)) => claimed,
             // A person cancelled it just now.

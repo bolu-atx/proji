@@ -367,7 +367,7 @@ test("only a done answer clears the editor, and every other answer keeps the tex
     expect(f.composer.result()?.kind).toBe(kind);
     expect(f.record.closes).toBe(0);
   }
-  const done = make();
+  const done = make({ postComment: (issueId) => answer(issueId, "done", "Posted", "Nothing more to do.") });
   done.composer.open(subject);
   await settleAll();
   done.composer.setText("posted");
@@ -375,6 +375,22 @@ test("only a done answer clears the editor, and every other answer keeps the tex
   await settleAll();
   expect(done.composer.text()).toBe("");
   expect(done.record.closes).toBe(1);
+});
+
+test("a queued post closes the editor and saves no newer draft, so the queued text still matches", async () => {
+  // Story 8.10: Rust sends the exact draft that was posted, only if the saved draft is still it.
+  const f = make();
+  f.composer.open(subject);
+  await settleAll();
+  f.composer.setText("queued text");
+  f.composer.post();
+  await settleAll();
+  expect(f.composer.result()?.kind).toBe("queued");
+  expect(f.record.closes).toBe(1);
+  const calls = f.stand.calls;
+  const posted = calls.findIndex((call) => call.name === "postComment");
+  expect(posted).toBeGreaterThan(-1);
+  expect(calls.slice(posted + 1).some((call) => call.name === "saveDraft")).toBe(false);
 });
 
 // ---- 4. a stale save ----------------------------------------------------------------------------------------------------------
