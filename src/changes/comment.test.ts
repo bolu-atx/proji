@@ -68,7 +68,8 @@ test("a rejected read is the same: a problem, and no save", async () => {
 });
 
 test("edit numbers start after the loaded one and only grow, also after a post that deleted the draft", async () => {
-  const f = make();
+  // A post that is done (the stand-in deletes the draft then, as Rust does in the commit of `Done`).
+  const f = make({ postComment: (issueId) => answer(issueId, "done", "Posted", "Nothing more to do.") });
   f.stand.setDraft("142", "start", 5);
   f.composer.open(subject);
   await settleAll();
