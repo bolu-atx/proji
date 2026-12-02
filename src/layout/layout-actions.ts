@@ -33,6 +33,8 @@ export function layoutActions(layout: LayoutControls): Action[] {
       group: "View",
       keys: ["mod+shift+\\"],
       contexts: ["global"],
+      // The bar keeps its five places for the pane's own actions; the key shows in the palette and the help.
+      noHint: true,
       run: () => layout.toggleDetails(),
     },
     {

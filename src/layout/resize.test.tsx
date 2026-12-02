@@ -1,4 +1,4 @@
-// Resizing the panes by keyboard and by mouse, and its limits. NONE OF THESE TESTS HAVE BEEN RUN.
+// Resizing the panes by keyboard and by mouse, and its limits.
 // A drag of the divider is a real gesture in the headless driver; whether it reaches the divider's
 // band there is the thing to watch when the tests first run.
 
@@ -27,14 +27,16 @@ test("the keyboard widens and narrows the sidebar by 16, up to its limits", asyn
   await app.waitUntil(() => Math.abs(width(app, "sidebar") - 180) <= 1);
   await app.keyboard.press("mod+alt+left");
   near(width(app, "sidebar"), 180);
-  // The largest is 360.
+  // No fixed largest: past the old 360, up to what leaves the main area its 320 (1216 - 320 - 320 = 576).
   for (let i = 0; i < 14; i++) await app.keyboard.press("mod+alt+right");
-  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 404) <= 1);
+  for (let i = 0; i < 14; i++) await app.keyboard.press("mod+alt+right");
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 576) <= 1);
   await app.keyboard.press("mod+alt+right");
-  near(width(app, "sidebar"), 360);
-  // The main area took the rest. The details pane did not change.
+  near(width(app, "sidebar"), 576);
+  // The main area kept its minimum. The details pane did not change.
   near(width(app, "details"), 320);
-  near(width(app, "main"), 1280 - 64 - 360 - 320);
+  near(width(app, "main"), 320);
 });
 
 test("the keyboard resizes the details pane, and the main area gives the room", async () => {
@@ -46,8 +48,9 @@ test("the keyboard resizes the details pane, and the main area gives the room", 
   near(width(app, "main"), 1280 - 64 - 224 - 336);
   for (let i = 0; i < 20; i++) await app.keyboard.press("mod+alt+left");
   await app.waitUntil(() => Math.abs(width(app, "details") - 280) <= 1);
+  // Past the old 480: 280 + 20 steps of 16 = 600, inside 1216 - 224 - 320 = 672.
   for (let i = 0; i < 20; i++) await app.keyboard.press("mod+alt+right");
-  await app.waitUntil(() => Math.abs(width(app, "details") - 480) <= 1);
+  await app.waitUntil(() => Math.abs(width(app, "details") - 600) <= 1);
 });
 
 test("the main area never gets narrower than 320, at 1000x640", async () => {
@@ -80,7 +83,8 @@ test("a drag of the divider resizes the sidebar and stops at the limits", async 
   await app.waitUntil(() => Math.abs(width(app, "sidebar") - 264) <= 2);
   near(width(app, "main"), 1280 - 64 - width(app, "sidebar") - 320);
   await app.drag(divider, { x: 400 });
-  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 2);
+  // It stops where the main area keeps 320: 1216 - 320 - 320 = 576.
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 576) <= 2);
   expect(width(app, "main")).toBeGreaterThanOrEqual(319);
   await app.drag(divider, { x: -400 });
   await app.waitUntil(() => Math.abs(width(app, "sidebar") - 180) <= 2);
@@ -92,7 +96,8 @@ test("a drag of the second divider resizes the details pane", async () => {
   await app.drag(divider, { x: -40 });
   await app.waitUntil(() => Math.abs(width(app, "details") - 360) <= 2);
   await app.drag(divider, { x: -500 });
-  await app.waitUntil(() => Math.abs(width(app, "details") - 480) <= 2);
+  // It stops where the main area keeps 320: 1216 - 224 - 320 = 672.
+  await app.waitUntil(() => Math.abs(width(app, "details") - 672) <= 2);
   await app.drag(divider, { x: 500 });
   await app.waitUntil(() => Math.abs(width(app, "details") - 280) <= 2);
 });
@@ -116,11 +121,11 @@ test("the dividers are named for screen readers", async () => {
   await hidden.waitUntil(() => hidden.count("label:Resize panes") === 1);
 });
 
-/** Widens the sidebar to its largest (360) and the details pane to its largest (480). */
+/** Widens the sidebar by 12 steps (416) and the details pane as far as the room allows (1216 - 416 - 320 = 480). */
 async function widenBoth(app: TestApp) {
   await focusPane(app, "sidebar");
   for (let i = 0; i < 12; i++) await app.keyboard.press("mod+alt+right");
-  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 416) <= 1);
   await app.keyboard.press("f6"); // main
   await app.keyboard.press("f6"); // details
   expect(where(app)).toBe("details");
@@ -140,7 +145,7 @@ test("shrinking the window keeps the main area at 320: the sidebar gives way fir
   expect(details.x + details.width).toBeLessThanOrEqual(1001);
   // The chosen widths come back when there is room.
   await app.setViewport(1280, 800);
-  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 416) <= 1);
   near(width(app, "details"), 480);
 });
 
@@ -148,7 +153,7 @@ test("a sidebar shown again at 1000x640 does not squeeze the main area", async (
   const app = await ready();
   await focusPane(app, "sidebar");
   for (let i = 0; i < 12; i++) await app.keyboard.press("mod+alt+right");
-  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 360) <= 1);
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 416) <= 1);
   await app.keyboard.press("mod+\\");
   await app.waitUntil(() => !paneShows(app, "sidebar"));
   await app.setViewport(1000, 640);
