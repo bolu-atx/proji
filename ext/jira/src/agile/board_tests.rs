@@ -421,3 +421,36 @@ fn a_card_that_an_open_move_takes_out_leaves_the_synced_numbers_with_a_note() {
             .ends_with(crate::agile::planning::TOTALS_FROM_SYNC)
     );
 }
+
+#[test]
+fn an_open_status_change_shows_the_card_in_its_new_lane_with_the_synced_numbers() {
+    // Story 8.10: issue 1 is To do in Jira, with an open change to Doing (status 2).
+    let mut moving = with_status("1", "1");
+    moving.lane_status_id = Some("2".to_owned());
+    let issues = vec![moving, with_status("2", "1")];
+    let mut shown = SprintBoard::build(input(settings(), &["1", "2"], issues.clone(), None));
+    let lane = |board: &SprintBoard, column: usize| -> Vec<String> {
+        board.columns[column]
+            .cards
+            .iter()
+            .map(|card| card.id.clone())
+            .collect()
+    };
+    assert_eq!(lane(&shown, 0), ["2"]);
+    assert_eq!(lane(&shown, 1), ["1"], "the card is in its new lane");
+    let synced_issues: Vec<AgileIssue> = issues
+        .into_iter()
+        .map(|mut one| {
+            one.lane_status_id = None;
+            one
+        })
+        .collect();
+    let synced = SprintBoard::build(input(settings(), &["1", "2"], synced_issues, None));
+    let synced_todo = synced.columns[0].count_text.clone();
+    shown.take_totals(synced);
+    assert_eq!(
+        shown.columns[0].count_text, synced_todo,
+        "the counts are what Jira last said"
+    );
+    assert_eq!(lane(&shown, 1), ["1"]);
+}

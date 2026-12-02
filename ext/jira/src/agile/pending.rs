@@ -10,9 +10,10 @@
 //! lists are kept (`Assembled::synced_members`, `synced_backlog`): the totals, the points, the
 //! limits and the epic progress use them, and the screens say when they may not match the cards.
 //!
-//! What it does NOT do: a status or assignee change never moves a card to another lane or person.
-//! The status ID and category stay the synced ones, so the lanes and the blocked states use what Jira
-//! last said. A reopened done issue, and a done issue with an open move, stay visible when completed
+//! **Status changes (story 8.10):** an open status change (pending, unclear, or done and waiting for the
+//! next sync) shows the card in the lane of its new status (`AgileIssue::lane_status_id`). The status ID
+//! and category stay the synced ones, so the counts, the limits and the blocked states use what Jira last
+//! said, and the Sprint header says so. An assignee change never moves a card to another person. A reopened done issue, and a done issue with an open move, stay visible when completed
 //! work is hidden (`hide.rs`). Reads the table that the engine builds from the outbox. Never writes.
 
 use std::collections::HashMap;
@@ -49,7 +50,9 @@ pub(crate) fn apply(
         if let Some(over) = status
             && let Some(name) = &over.name
         {
-            // The ID and the category are NOT changed: see the module text.
+            // The ID and the category are NOT changed: see the module text. The lane follows the
+            // change (story 8.10).
+            issue.lane_status_id.clone_from(&over.id);
             issue.status_name = Some(name.clone());
             issue.status_note = Some(over.label.to_owned());
         }
@@ -383,6 +386,7 @@ mod tests {
         table.status.insert(
             "1".to_owned(),
             StatusOver {
+                id: None,
                 name: Some("Done".to_owned()),
                 category: Some("done".to_owned()),
                 label: "pending",

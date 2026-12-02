@@ -56,6 +56,8 @@ pub type OverlaySource = Arc<dyn Fn(&Store) -> Option<Overlay> + Send + Sync>;
 /// A status that a change shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatusOver {
+    /// The status ID that the change asks for: the Sprint board shows the card in its lane.
+    pub id: Option<String>,
     /// The status name to show.
     pub name: Option<String>,
     /// The status category to show (after the rule for `done`).
@@ -264,6 +266,10 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                 table.status.insert(
                     issue.clone(),
                     StatusOver {
+                        id: match change.kind() {
+                            ChangeKind::Status(status) => Some(status.to_status.clone()),
+                            _ => None,
+                        },
                         name: row.extra.to_name.clone(),
                         category: row.extra.to_category.clone(),
                         label: label_for(row, shown.flag),
@@ -661,6 +667,7 @@ mod tests {
             };
             table.assignee.insert("1".to_owned(), over);
             let over = StatusOver {
+                id: None,
                 name: Some("Next".to_owned()),
                 category: category.map(str::to_owned),
                 label: "pending",

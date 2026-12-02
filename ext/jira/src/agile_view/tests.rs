@@ -713,6 +713,7 @@ fn open_changes() -> crate::overlay::Overlay {
     table.status.insert(
         "1".to_owned(),
         StatusOver {
+            id: None,
             name: Some("Status 3".to_owned()),
             category: Some("done".to_owned()),
             label: "pending",

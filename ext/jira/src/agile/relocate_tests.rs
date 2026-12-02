@@ -238,3 +238,28 @@ fn the_selection_follows_an_issue_that_an_open_move_put_in_another_group() {
         Some(1)
     );
 }
+
+#[test]
+fn an_open_status_change_gives_the_issue_the_lane_of_its_new_status() {
+    let mut data = board_data();
+    let mut table = Overlay::default();
+    table.status.insert(
+        "1".to_owned(),
+        crate::overlay::StatusOver {
+            id: Some("2".to_owned()),
+            name: Some("Doing".to_owned()),
+            category: Some("indeterminate".to_owned()),
+            label: "pending",
+        },
+    );
+    pending::apply(&mut data, &table, 7, Some(150));
+    let one = data.issues.iter().find(|i| i.id == "1").unwrap();
+    assert_eq!(one.lane_status_id.as_deref(), Some("2"));
+    assert_eq!(
+        one.status_id.as_deref(),
+        Some("1"),
+        "the synced status stays"
+    );
+    let two = data.issues.iter().find(|i| i.id == "2").unwrap();
+    assert_eq!(two.lane_status_id, None);
+}

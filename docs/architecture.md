@@ -1318,7 +1318,7 @@ its new group (`agile_view::planning::pick`).
 | Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
 | Details pane (`Engine::read_details`) | status, assignee and labels properties, with words, and the status and assignee marks | `apply_detail_labels` before the view is built, then `apply_details` |
 | Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
-| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, move words (`move_note`), and an open move's issue in its new group (story 8.10); never a lane, order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, move words (`move_note`), an open move's issue in its new group, and an open status change's card in the lane of its new status (story 8.10, `lane_status_id`); never an order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read

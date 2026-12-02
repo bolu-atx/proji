@@ -209,6 +209,7 @@ fn a_found_row_says_pending_and_the_order_and_matching_ignore_it() {
     table.status.insert(
         "2".to_owned(),
         StatusOver {
+            id: None,
             name: Some("Done".to_owned()),
             category: Some("done".to_owned()),
             label: "pending",

@@ -247,6 +247,7 @@ impl Assembled {
                 move_note: None,
                 move_waiting: false,
                 move_waiting_to: Vec::new(),
+                lane_status_id: None,
             });
         }
         for person in people.values_mut() {
