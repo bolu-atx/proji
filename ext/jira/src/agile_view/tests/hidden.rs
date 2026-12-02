@@ -158,6 +158,7 @@ fn changed(category: Option<&str>) -> ViewData {
     overlay.status.insert(
         "2".to_owned(),
         StatusOver {
+            id: None,
             name: Some("Another status".to_owned()),
             category: category.map(str::to_owned),
             label: "pending",

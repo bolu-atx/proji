@@ -263,15 +263,26 @@ pub fn build(
     // The cards follow open moves (story 8.10). The header and the column numbers are what Jira
     // last said: they come from a board of the synced members, and say so when they differ.
     let synced: Vec<String> = at.map_or_else(Vec::new, |at| assembled.synced_members[at].clone());
-    let differs = {
+    // An open status change puts its card in another lane: the numbers are the synced ones then too.
+    let lanes_moved = assembled.issues.iter().any(|one| {
+        one.lane_status_id.is_some()
+            && one.lane_status_id != one.status_id
+            && members.contains(&one.id)
+    });
+    let differs = lanes_moved || {
         let shown: HashSet<&str> = members.iter().map(String::as_str).collect();
         let before: HashSet<&str> = synced.iter().map(String::as_str).collect();
         shown != before
     };
     let mut board = SprintBoard::build(input.clone());
     if differs {
+        let mut issues = input.issues.clone();
+        for one in &mut issues {
+            one.lane_status_id = None;
+        }
         let numbers = SprintBoard::build(SprintInput {
             members: synced,
+            issues,
             ..input
         });
         board.take_totals(numbers);

@@ -287,7 +287,12 @@ impl SprintBoard {
                 BlockedState::Clear => {}
             }
             let show = shows(id);
-            match columns.place(issue.status_id.as_deref()) {
+            // An open status change shows the card in its new lane (story 8.10).
+            let lane_status = issue
+                .lane_status_id
+                .as_deref()
+                .or(issue.status_id.as_deref());
+            match columns.place(lane_status) {
                 Place::Column(lane) => {
                     levels[lane].push(issue.type_level);
                     totals[lane] += 1;

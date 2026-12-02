@@ -191,6 +191,10 @@ pub struct AgileIssue {
     /// Where those still-open moves go: the `to_place` of each waiting entry on this board
     /// (`backlog` or `sprint-<ID>`). Empty when `move_waiting` is false.
     pub move_waiting_to: Vec<String>,
+    /// The status of an open status change (pending, unclear, or done and waiting for the next
+    /// sync): the Sprint board shows the card in that status's lane (story 8.10). `status_id`
+    /// stays the synced one, for the counts, the limits and the blocked markers.
+    pub lane_status_id: Option<String>,
 }
 
 /// The parts of one board's configuration that these views use.
