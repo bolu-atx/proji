@@ -40,7 +40,9 @@ export function createLayout(options: {
     if (startWidth === 0) startWidth = width;
     return options.sidebarHiddenAtStart?.(view, startWidth) ?? false;
   }, options.readItem);
-  const detailsShown = () => options.detailsShown?.() ?? true;
+  /** The person's choice to show or hide the details pane, for each view (`details.<view>`). */
+  const detailsChoice = createSidebarChoice(options.viewKey, options.knownViews, () => false, options.readItem, "details.");
+  const detailsShown = () => (options.detailsShown?.() ?? true) && detailsChoice.shown();
   // The widths the person chose. They are kept, and what shows is `fitted`.
   const wantedSidebar = signal(SIDEBAR.initial);
   const wantedDetails = signal(DETAILS.initial);
@@ -50,10 +52,12 @@ export function createLayout(options: {
   const sidebarWidth = computed(() => fitted().sidebar || wantedSidebar());
   const detailsWidth = computed(() => fitted().details);
   /** The most each side pane may have now, for a drag: the main area keeps its minimum. */
-  const sidebarMax = computed(() => limitWidth(SIDEBAR, SIDEBAR.max, groupWidth(), fitted().details));
-  const detailsMax = computed(() => limitWidth(DETAILS, DETAILS.max, groupWidth(), fitted().sidebar));
+  // Asked for the whole width: what is left after the main area's minimum and the other pane. Before the
+  // first layout there is no width, and the pane's own width is the most.
+  const sidebarMax = computed(() => limitWidth(SIDEBAR, groupWidth() || sidebarWidth(), groupWidth(), fitted().details));
+  const detailsMax = computed(() => limitWidth(DETAILS, groupWidth() || detailsWidth(), groupWidth(), fitted().sidebar));
 
-  /** The panes that show, in F6 order. The details pane always shows. */
+  /** The panes that show, in F6 order. The details pane shows unless the view or the person hid it. */
   const visiblePanes = computed<PaneId[]>(() => {
     const panes: PaneId[] = ["main"];
     if (sidebar.shown()) panes.unshift("sidebar");
@@ -77,6 +81,7 @@ export function createLayout(options: {
    * toggle or view switch calls this, never a late read of the saved choice. */
   function leaveHiddenSidebar() {
     if (untracked(focused) === "sidebar" && !untracked(sidebar.shown)) focusPane("main");
+    if (untracked(focused) === "details" && !untracked(detailsShown)) focusPane("main");
   }
 
   // Switching views can hide the sidebar (each view has its own choice).
@@ -113,6 +118,10 @@ export function createLayout(options: {
       sidebar.toggle();
       leaveHiddenSidebar();
     },
+    toggleDetails() {
+      detailsChoice.toggle();
+      leaveHiddenSidebar();
+    },
     movePane: (step) => focusPane(cyclePane(untracked(visiblePanes), untracked(focused), step)),
     canResize: () => resizable() !== null,
     resize,
@@ -132,6 +141,12 @@ export function createLayout(options: {
     detailsMax,
     /** Moves the keyboard focus to the main area. */
     focusMain: () => focusPane("main"),
+    /** Shows the details pane if the person hid it (opening an issue's details does this). */
+    showDetails(): boolean {
+      if (untracked(detailsChoice.shown)) return false;
+      detailsChoice.toggle();
+      return true;
+    },
     /** A pane takes its view, so that F6 can focus it. */
     setRef(pane: PaneId, ref: ViewRef) {
       refs[pane] = ref;

@@ -28,7 +28,7 @@ const issue: IssueControls = {
   syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
   openDetails: note("details"), closeDetails: note("back"), canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const all = () => [...appActions(layout, setup), ...issueActions(issue), ...timelineActions(timeline)];
 

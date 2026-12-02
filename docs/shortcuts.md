@@ -83,6 +83,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | --- | --- | --- |
 | Go to Issues, Planning, Sprint or Gantt | `Cmd+1` to `Cmd+4` | Global |
 | Show or hide sidebar | `Cmd+\` | Global |
+| Show or hide the details pane | `Cmd+Shift+\` | Global. Saved for each view. Opening an issue's details (`Enter`) shows it again |
 | Show or hide the hint bar | `Cmd+/` | Global |
 | Go to the next or previous pane | `F6` / `Shift+F6` | Global |
 | Make the focused pane wider or narrower | `Cmd+Option+→` / `Cmd+Option+←` | Global (works only in the sidebar and the details pane) |

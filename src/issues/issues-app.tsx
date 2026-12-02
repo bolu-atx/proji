@@ -493,19 +493,19 @@ export function IssuesApp(props: {
           </>
         );
       }}
-      detailsOf={(shortcuts) => (
+      detailsOf={(shortcuts, _focusMain, layout) => (
         <>
           <If when={view() === "issues" && !settings.open()}>
-            <IssueDetails issues={issues} shortcuts={shortcuts} />
+            <IssueDetails issues={issues} shortcuts={shortcuts} showPane={layout.showDetails} />
           </If>
           <If when={onPlanning() && !settings.open()}>
-            <IssueDetails issues={planning} shortcuts={shortcuts} />
+            <IssueDetails issues={planning} shortcuts={shortcuts} showPane={layout.showDetails} />
           </If>
           <If when={onSprint() && !settings.open()}>
-            <IssueDetails issues={sprint} shortcuts={shortcuts} />
+            <IssueDetails issues={sprint} shortcuts={shortcuts} showPane={layout.showDetails} />
           </If>
           <If when={timeline.detailsPane()}>
-            <IssueDetails issues={timeline} shortcuts={shortcuts} />
+            <IssueDetails issues={timeline} shortcuts={shortcuts} showPane={layout.showDetails} />
           </If>
         </>
       )}

@@ -39,7 +39,7 @@ const controls: IssueControls = {
   closeDetails: () => calls.push("back"),
   canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 
 test("the app's list with the issue actions passes every check: no duplicate IDs, valid keys, no conflicts", () => {

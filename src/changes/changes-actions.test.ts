@@ -39,7 +39,7 @@ const controls: ChangeControls = {
   canClose: () => on.close,
   canDismiss: () => on.dismiss,
 };
-const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const everything = () => [
   ...appActions(layout, setup),

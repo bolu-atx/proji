@@ -22,7 +22,7 @@ const boards: BoardControls = {
   hasBoard: () => true, hasProjects: () => true, stepSprint: (by) => calls.push(`step${by}`), canStepSprint: () => true, toggleByPerson: note("byPerson"), canByPerson: () => true,
   toggleHide: (what) => calls.push(`hide ${what}`), canHide: () => true,
 };
-const layout = { toggleSidebar() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
 const setup = { isChecking: () => false, start() {} };
 const timeline = { panEarlier() {}, panLater() {}, zoomIn() {}, zoomOut() {}, today() {}, toSelected() {}, toggleBlockers() {}, toggleNoDates() {}, nameWider() {}, nameNarrower() {}, hasIssue: () => true };
 const moves: MoveControls = {
