@@ -608,3 +608,34 @@ fn stopping_during_the_launch_sync_saves_nothing_and_leaves_no_thread() {
         "quitting is not a failure"
     );
 }
+
+#[test]
+fn a_short_rate_limit_on_the_last_try_still_backs_off_the_schedule() {
+    let (w, moving) = world(3);
+    let mut options = moving_options(&moving);
+    let mut retry = jira::api::Retry::standard(options.clock.clone().unwrap());
+    // The waits between the tries take no time here.
+    retry.sleep = Arc::new(|_| Box::pin(std::future::ready(())));
+    options.retry = Some(retry);
+    let opened = w.open(options);
+    let engine = &opened.engine;
+    // Three tries in a row get a 429 that asks for 1 second.
+    w.fake
+        .with(|s| s.fail_next.push(fail("search", 3, 429, Some("1"))));
+    assert!(engine.enable_schedule());
+    step(engine);
+    assert!(
+        engine.status().last_failure.is_some(),
+        "the first sync failed"
+    );
+    let before = searches(&w);
+    // Jira's own wait is over, but the schedule waits after a failure: about a minute the first time.
+    advance(&moving, &w.fake, 2);
+    let decision = step(engine);
+    assert_eq!(searches(&w), before, "no new sync 2 seconds later");
+    assert!(
+        matches!(decision, Decision::Wait(wait) if wait > secs(30)),
+        "{decision:?}"
+    );
+    finish(engine);
+}

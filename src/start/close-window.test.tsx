@@ -87,10 +87,27 @@ test("a quit takes the place of the question about the window, and a close never
   await app.waitUntil(() => app.quit());
 });
 
-test("in onboarding the window closes at once, also after the issues had a guard", async () => {
+test("in onboarding the window closes at once", async () => {
   const setUp: StatusStep = { kind: "value", status: { needed: true, reason: "notSetUp", title: "x", message: "", localTest: false, canStartOver: false, site: null, email: null } };
   const { app, log } = await launch([waits], setUp, "id:onboarding-screen");
   await app.window("main").pressClose();
   await app.waitUntil(() => log.includes("onboarding.close"));
   expect(app.shows("id:quit-question")).toBe(false);
+});
+
+test("after the issues go to onboarding, their guard is gone: the window closes at once", async () => {
+  const broken: StatusStep = { kind: "value", status: { needed: false, reason: "brokenToken", title: "x", message: "", localTest: false, canStartOver: true, site: null, email: null } };
+  const problem = { code: "noToken", title: "No token", fix: "Set the token.", setting: null, project: null } as const;
+  const { app, client, log } = await launch([{ ...waits, attention: { problem, setup: true } }], broken);
+  // First proof that the issues have a guard: it asks.
+  await app.window("main").pressClose();
+  await app.waitFor("id:quit-question");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:quit-question"));
+  await app.press("id:banner:again");
+  await app.waitFor("id:onboarding-screen");
+  await app.window("main").pressClose();
+  await app.waitUntil(() => log.includes("onboarding.close"));
+  expect(app.shows("id:quit-question")).toBe(false);
+  expect(client.stand(0).changes.calls.map((call) => call.name)).not.toContain("stopQueue");
 });

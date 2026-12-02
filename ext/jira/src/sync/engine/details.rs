@@ -505,7 +505,11 @@ impl Engine {
             return Err(self.account_flow(SyncError::SettingsChanged, mine));
         }
         let settings = Settings::of(&prepared.config);
-        let client = prepared.client.clone().with_retry(self.retry.clone());
+        let client = prepared
+            .client
+            .clone()
+            .with_retry(self.retry.clone())
+            .with_wait_report(self.wait_report());
         let asking = self.gated(&client, mode);
         let who = self.guarded(mine, asking.myself()).await?;
         match who {

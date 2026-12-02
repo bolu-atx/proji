@@ -1134,8 +1134,9 @@ cards and rows still stay in their synced place. Those are steps 2 and 3 of the 
 - **Waiting:** before the claim, no connection, a timeout, a rate limit or a hold lets
   the change wait (2, 5, 15, then every 30 seconds), and so does a claim that cannot be saved. Each change has its own next try. Of those that are
   due, the one whose turn came first is sent, and one that was never tried has had its turn since it was queued. So changes that cannot
-  go on do not starve the others. If the LAST try of any read gets a 429 with a `Retry-After`, also a short one, it sets the shared
-  hold (`api.rs`): nothing goes out before it ends. This is so for every request that retries, such as a sync. Only a hold and a failed check of the account make all of
+  go on do not starve the others. If the LAST try of any read gets a 429 with a `Retry-After`, also a short one, the client tells the engine
+  (`Client::with_wait_report`), which sets the shared hold: nothing goes out before it ends. The read still fails as before, so a sync
+  still backs off and a board still counts the try. This is so for the sync, the boards and the kept client of details and the queue. Only a hold and a failed check of the account make all of
   them wait. One read with its retries can still take up to about 90 seconds, and the thread does one thing at a time. Any other problem makes it `NotSent`. After the claim, nothing is ever tried
   again. Any 401 pauses, also when the result is unclear (an assignment) or Jira also asked to wait. It counts only for the settings that
   its request began with. Each new pause is COUNTED (`Engine::count_pause`), and a change has the number from when it began. So a pause

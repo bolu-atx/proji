@@ -709,6 +709,7 @@ impl Engine {
             .client
             .clone()
             .with_retry(self.retry.clone())
+            .with_wait_report(self.wait_report())
             .with_gate(Arc::new(move || engine.hold().is_none()));
         let known = save::known(&self.store)?;
         // A delta needs the settings of the last full sync and a recent last sync. If the settings

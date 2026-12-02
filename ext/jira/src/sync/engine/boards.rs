@@ -525,7 +525,11 @@ impl Engine {
         let settings = Settings::of(&prepared.config);
         self.set_configured(settings);
         self.drop_client_unless(&prepared.client);
-        let client = prepared.client.clone().with_retry(self.retry.clone());
+        let client = prepared
+            .client
+            .clone()
+            .with_retry(self.retry.clone())
+            .with_wait_report(self.wait_report());
         let asking = self.board_gated(&client, manual, generation);
         match self.cancel.guard(asking.myself()).await {
             Err(_) => Err(None),

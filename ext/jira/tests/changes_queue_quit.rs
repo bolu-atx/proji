@@ -306,3 +306,74 @@ fn two_changes_that_cannot_go_on_do_not_starve_a_third() {
     assert_eq!(first.as_deref(), Some(path), "its turn came first");
     end(engine);
 }
+
+/// A world whose retries take no time.
+fn rate_limited_world(moving: &Moving) -> (World, jira::sync::open::Opened, Arc<Wire>) {
+    let base = moving_options(moving);
+    let mut retry = jira::api::Retry::standard(base.clock.clone().unwrap());
+    retry.sleep = Arc::new(|_| Box::pin(std::future::ready(())));
+    write_world(Options {
+        retry: Some(retry),
+        ..base
+    })
+}
+
+/// Three tries of `kind` get a 429 that asks for 20 seconds.
+fn limit(w: &World, kind: &str) {
+    w.fake.with(|s| {
+        s.fail_next.push(common::fake_jira::FailRule {
+            kind: kind.to_owned(),
+            status: 429,
+            remaining: 3,
+            retry_after: Some("20".to_owned()),
+        })
+    });
+}
+
+/// Nothing is sent before the 20 seconds end, and then it is.
+fn sent_only_after_the_wait(
+    moving: &Moving,
+    engine: &Arc<jira::sync::engine::Engine>,
+    wire: &Wire,
+    answer: jira::writes_view::WriteAnswer,
+) {
+    for seconds in [0, 10, 9] {
+        moving.offset.fetch_add(seconds, Ordering::SeqCst);
+        poke(engine);
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(wire.write_count(), 0, "Jira asked to wait 20 seconds");
+    }
+    moving.offset.fetch_add(2, Ordering::SeqCst);
+    poke(engine);
+    assert_eq!(settled(engine, answer).kind, AnswerKind::Done);
+}
+
+#[test]
+fn a_short_rate_limit_of_the_account_check_holds_the_queue() {
+    let moving = Moving::default();
+    let (w, opened, wire) = rate_limited_world(&moving);
+    let engine = &opened.engine;
+    let held = block(engine);
+    let answer = assign(engine, "10");
+    limit(&w, "myself");
+    drop(held);
+    wait_for("the third 429", || {
+        w.fake
+            .with(|s| s.fail_next.iter().all(|rule| rule.remaining == 0))
+    });
+    sent_only_after_the_wait(&moving, engine, &wire, answer);
+    end(engine);
+}
+
+#[test]
+fn a_short_rate_limit_of_a_sync_holds_the_queue_too() {
+    let moving = Moving::default();
+    let (w, opened, wire) = rate_limited_world(&moving);
+    let engine = &opened.engine;
+    limit(&w, "search");
+    sync(engine);
+    assert!(engine.status().last_failure.is_some(), "the sync failed");
+    let answer = assign(engine, "10");
+    sent_only_after_the_wait(&moving, engine, &wire, answer);
+    end(engine);
+}

@@ -11,7 +11,8 @@
 //!   counts as absent. A wait of at most [`Retry::longest_wait`] is waited for. A longer wait is not:
 //!   the request fails with `ApiError::RateLimited`, which carries the wait (at most
 //!   [`HOLD_LIMIT`]), and the engine sends no request before that time. A shorter wait of the LAST
-//!   try's 429 fails in the same way: no try is left to wait for it.
+//!   try's 429 is told apart (`Client::with_wait_report`), and the engine holds every request until
+//!   it ends too. The request fails as usual, so a sync still backs off.
 //! - The wait is part of the request's future. The sync races each request against its stop
 //!   signal, so a stop ends a wait at once.
 
