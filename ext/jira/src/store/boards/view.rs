@@ -47,8 +47,9 @@ pub struct ViewData {
     /// its own snapshot. A change that ends between the two reads is missed until the next board
     /// read: the safe side, since a missed change only drops words while the rows stay synced. A
     /// damaged move row gives a note on its first issue and never hides the board. Status and assignee
-    /// entries are words and the assignee filter only; move entries are words only: the lanes,
-    /// groups, limits, totals, counts, points and the order ignore all of them.
+    /// entries are words and the assignee filter only. An open move puts its issue in its new place
+    /// (story 8.10, `agile::pending::relocate`); the lanes, limits, totals, counts, points and the
+    /// order of the synced issues ignore all of them.
     pub overlay: Option<crate::overlay::Overlay>,
 }
 

@@ -141,10 +141,11 @@ fn an_unclear_move_of_the_group_says_to_check_or_close_it() {
     assert_eq!(rank.title, words.title);
     assert_eq!(rank.what_to_do, words.what_to_do);
     assert!(rank.what_to_do.contains("Check or close"));
-    // The unclear issue itself cannot move either, to a place as well.
+    // The unclear issue itself cannot move either, to a place as well. Its open move shows it in
+    // sprint 2 already (story 8.10): that is its row now.
     let place = ask(
         &prepared,
-        &["sprint:1/2"],
+        &["sprint:2/2"],
         PlanningMoveKind::Place,
         Some("backlog"),
     );
