@@ -363,9 +363,10 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       // the person dismisses them; the change itself is found from any of its issues and from the
       // list of open changes, by its local ID.
       if (!closed) {
-        // No answer ever hides an older move of this board that is still unclear.
+        // No answer ever hides an older move of this board that is still unclear. A queued move
+        // (story 8.10) is only said: its result shows on its issues and in the list of open changes.
         if (answer.outcome === "done") await clearDoneMoveResult(sentBoard);
-        else setMoveResults(sentBoard, (kept) => addMoveResult(kept, answer));
+        else if (answer.outcome !== "queued") setMoveResults(sentBoard, (kept) => addMoveResult(kept, answer));
         choice.say(answer.summary);
       }
       if (answer.outcome === "done" || answer.outcome === "partial") {

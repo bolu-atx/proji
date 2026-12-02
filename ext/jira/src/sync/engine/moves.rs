@@ -12,29 +12,30 @@
 //! and not in its old one. Jira's reads can be late, so it looks a few times. A crash leaves `Unclear`.
 //! No check there ever says "not made": Jira may have moved the issue, and someone may have moved it back.
 //!
-//! One move is up to 1,000 issues, sent in groups of at most 50, one request at a time. The write
-//! lock is held from before the first save until the last result is saved.
+//! One move is up to 1,000 issues, sent in groups of at most 50, one request at a time. Since story
+//! 8.10 a move is QUEUED (`move_issues`) and the queue's thread sends it (`queue_move.rs`): steps 2 to
+//! 4 run there, step 5 is the claim, and the write lock is held from it until the last result is
+//! saved. The confirming reads of a real site run after the lock is released.
 //!
 //! | # | Step | A crash right after leaves |
 //! | --- | --- | --- |
-//! | 1 | check the input (no I/O), then `ready`: local, account, no hold | nothing |
-//! | 2 | take the write lock | nothing |
-//! | 3 | recover orphans, no other open move for these issues, no hold | rows made final |
-//! | 4 | FRESH reads: the account, the board, the open sprints, one complete list per place (`moves_read.rs`), then `check_before_send` | nothing |
-//! | 5 | save every issue as `Saved` | all `Saved`: at the next start `NotSent` |
+//! | 1 | check the input (no I/O), then queue it: `queue_begin`, `queue_add` | `Queued`: at the next start `NotSent` |
+//! | 2 | the queue's thread takes the write lock | same |
+//! | 3 | recover orphans, `ready`: local, account, no hold | same |
+//! | 4 | FRESH reads: the account, the board, the open sprints, one complete list per place (`moves_read.rs`), then `check_before_send` | same |
+//! | 5 | the pass, then the claim: every issue `Saved` | all `Saved`: at the next start `NotSent` |
 //! | 6 | for each group, in order: `gate_groups`, then the hold and the stop signal | this group and every later one `Saved`: at the next start `NotSent` |
 //! | 7 | save the group's parts (and only those) as `Sending` | `Sending`: at the next start `Unclear`. Later groups `Saved`: `NotSent` |
-//! | 8 | on a real site: every check again, and the permit. Then gate again | same as 7 |
+//! | 8 | on a real site: every check again, and the permit. Then the pass and the gate again | same as 7 |
 //! | 9 | send ONE request for the group | same as 7 |
 //! | 10 | save each issue's result, before the next group is marked `Sending` | done and final issues stay; later groups `Saved`: `NotSent` |
 //!
 //! If a save before step 9 fails, nothing is sent for that group and none after it. If the save of
 //! step 10 fails, the file still says `Sending`: the answer is "not known", and no later group goes
-//! out. A closed gate, a hold or a stop turns the group and every group after it into `NotSent`
+//! out; the queue then settles the file at once, as a restart would. A closed gate, a hold or a stop turns the group and every group after it into `NotSent`
 //! (`mark_not_sent` takes `Saved` and `Sending`). A group after one that was not completely done is
 //! never sent (`gate_groups` says `Hold`): its anchor would not be certain. Nothing is ever retried
-//! or sent again by itself. Dropping the future (the window closes) leaves the file as it was after
-//! the last save: `Sending` becomes `Unclear` at the next start and `Saved` becomes `NotSent`.
+//! or sent again by itself.
 //!
 //! **Which request** (`pending::moves::request_kind`, `writes/apply.rs`): to a sprint, when an
 //! issue comes from another place, `move_to_sprint` (it takes the rank fields; 204 only); to the
@@ -50,53 +51,36 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::Engine;
-use super::details::{Mode, on_blocking};
+use super::details::on_blocking;
+use super::queue::Pass;
 use super::real::Route;
-use super::writes::{Need, Ready, Sender, on_outbox, plain};
+use super::writes::{Plan, Ready, Sender, on_outbox, plain};
 use crate::api::ApiError;
 use crate::moves_view::{IssueMoveRequest, MoveAnswer};
 use crate::pending::groups::group_inputs;
 use crate::pending::moves::{
-    self, RequestKind, check_unclear, group_ranges, issue_results, places_to_check, plan_steps,
+    RequestKind, check_unclear, group_ranges, issue_results, places_to_check, plan_steps,
     request_kind,
 };
 use crate::pending::{
     ChangeKind, FieldCheck, GroupGate, IssueResult, MoveAnchor, MoveChange, Owner, PendingChange,
-    PendingError, PendingState, Place, Words, apply_field_check, gate_groups, mark_not_sent,
-    mark_sending, move_words, refuse_if_open, settle_group,
+    PendingState, Place, Words, gate_groups, mark_not_sent, mark_sending, move_words, settle_group,
 };
+use crate::permission::Action;
 use crate::store::name;
 use crate::store::outbox::{Extra, Message, Outbox, WriteStep};
 use crate::sync::boards::ReadFail;
 use crate::writes::batches::{MAX_BATCH, RankStep};
 use crate::writes::ids::check_issue_list;
 use crate::writes::{RankTo, WriteClient, WriteOutcome, WriteResult};
+use crate::writes_view::AnswerKind;
 use crate::writes_view::say;
-
-/// How one move ended, for the caller.
-struct Run {
-    answer: MoveAnswer,
-    /// True if at least one issue is done: the board is asked to read again.
-    any_done: bool,
-}
-
-impl Run {
-    fn stopped(answer: MoveAnswer) -> Self {
-        Self {
-            answer,
-            any_done: false,
-        }
-    }
-}
 
 /// What one request gave.
 struct GroupReply {
     result: WriteResult,
     /// One result for each issue of the group, in order.
     results: Vec<IssueResult>,
-    /// True if the reply had a result for each issue (a 207): the words of the whole request do not
-    /// fit one issue then.
-    per_issue: bool,
     /// True if a 207 entry said 401: the sign-in is not accepted.
     unauthorized: bool,
 }
@@ -142,11 +126,14 @@ pub(super) fn part_words(change: &PendingChange) -> Option<Message> {
     if !some(PendingState::Done) || all(PendingState::Done) {
         return None;
     }
-    Some(Message::of(if some(PendingState::Unclear) {
-        say::moves_partly_confirmed()
-    } else {
-        say::moves_mixed()
-    }))
+    // "Did not move" only when that is known: a closed part is not known either.
+    Some(Message::of(
+        if some(PendingState::Unclear) || some(PendingState::ClosedUnknown) {
+            say::moves_partly_confirmed()
+        } else {
+            say::moves_mixed()
+        },
+    ))
 }
 
 /// How often a real site is asked where the issues are after a move, and the wait before each time.
@@ -171,30 +158,10 @@ fn to_confirm(mut reply: GroupReply) -> GroupReply {
     reply
 }
 
-fn words_of(error: &PendingError) -> Words {
-    Words {
-        title: error.title,
-        what_to_do: error.what_to_do,
-        screen_name: error.screen_name,
-    }
-}
-
-/// The ready words of a whole request, for the issues it settled.
-fn words_of_result(result: &WriteResult) -> Words {
-    Words {
-        title: result.title,
-        what_to_do: result.what_to_do,
-        screen_name: result.title,
-    }
-}
-
 fn batch_reply(batch: crate::writes::BatchMoveResult, asked: &[String]) -> GroupReply {
     let results = issue_results(&batch.result, Some(&batch), asked);
-    let per_issue = batch.result.outcome != WriteOutcome::Done
-        && !(batch.done.is_empty() && batch.rejected.is_empty() && batch.unclear.is_empty());
     GroupReply {
         unauthorized: batch.rejected.iter().any(|(_, status)| *status == 401),
-        per_issue,
         results,
         result: batch.result,
     }
@@ -221,7 +188,6 @@ async fn send_group(
             GroupReply {
                 results: issue_results(&result, None, &step.issues),
                 result,
-                per_issue: false,
                 unauthorized: false,
             }
         }
@@ -241,7 +207,6 @@ impl Engine {
     /// Moves or ranks issues. Never panics. Sends at most one request for each group, and never
     /// sends any request twice. See the module text for the order.
     pub async fn move_issues(self: &Arc<Self>, request: IssueMoveRequest) -> MoveAnswer {
-        let board = request.board;
         let moved = change_of(request);
         let issues = moved.issues.clone();
         let refuse =
@@ -260,8 +225,10 @@ impl Engine {
             return refuse(say::moves_real(), false);
         }
         let first = moved.issues.first().cloned().unwrap_or_default();
-        let ready = match self.ready(&first, Mode::Explicit, Need::Move).await {
-            Ok(ready) => ready,
+        // 2. Queued, durably, with no request (story 8.10). The queue's thread sends it
+        // (`moves_queue.rs`). The rules for a second open move are checked when it is saved.
+        let begun = match self.queue_begin(&first, Action::Move).await {
+            Ok(begun) => begun,
             Err(no) => {
                 return MoveAnswer::refused_with(
                     &no.title,
@@ -272,31 +239,23 @@ impl Engine {
                 );
             }
         };
-        let local = self.new_local_id();
-        let owner = Owner {
-            local_id: &local,
-            site: &ready.scope.site,
-            account: &ready.scope.account,
+        let plan = Plan {
+            kind: ChangeKind::Move(moved),
+            extra: Extra::default(),
+            draft_edit: None,
+            warning: false,
         };
-        let Ok(candidate) = PendingChange::new(owner, ChangeKind::Move(moved.clone())) else {
-            return refuse(move_words::bad_move(), false);
-        };
-        // 2. The write lock: one write at a time, for all windows and processes.
-        let outbox = ready.scope.outbox.clone();
-        let held = match self.lock_after_queue(&outbox).await {
-            Ok(Some(held)) => held,
-            Ok(None) => return refuse(self.busy_words(), false),
-            Err(_) => return refuse(say::outbox_unavailable(), true),
-        };
-        let sending = self.count_sending();
-        let run = self.locked_move(&ready, candidate, &moved).await;
-        drop(sending);
-        drop(held);
-        self.changes_updated();
-        if run.any_done {
-            self.ask_board(board).await;
+        let added = self.queue_add(begun, plan).await;
+        match (added.kind, added.local_id) {
+            (AnswerKind::Queued, Some(local)) => MoveAnswer::queued(&local, &issues),
+            _ => MoveAnswer::refused_with(
+                &added.title,
+                &added.what_to_do,
+                &added.screen_name,
+                &issues,
+                added.unavailable,
+            ),
         }
-        run.answer
     }
 
     /// Asks for a refresh of the board with the existing `refresh_board`. It does not wait for the
@@ -304,86 +263,6 @@ impl Engine {
     pub(super) async fn ask_board(self: &Arc<Self>, board: u32) {
         let engine = self.clone();
         let _ = on_blocking(move || engine.refresh_board(board)).await;
-    }
-
-    /// Steps 3 to 10, with the write lock held.
-    async fn locked_move(
-        self: &Arc<Self>,
-        ready: &Ready,
-        candidate: PendingChange,
-        moved: &MoveChange,
-    ) -> Run {
-        let scope = &ready.scope;
-        let outbox = &scope.outbox;
-        let issues = moved.issues.clone();
-        let stop = |words: Words, unavailable: bool| {
-            Run::stopped(MoveAnswer::refused(words, &issues, unavailable))
-        };
-        // 3. Rows of dead processes become final. Then the checks, with nothing else changing them.
-        let (site, account, now) = (scope.site.clone(), scope.account.clone(), self.now_secs());
-        let loaded = on_outbox(outbox, move |outbox| {
-            outbox.recover(now)?;
-            outbox.load(&site, &account)
-        })
-        .await;
-        let Ok(loaded) = loaded else {
-            return stop(say::outbox_unavailable(), true);
-        };
-        // A saved move that cannot be read may be for ANY issue: its issues are not known. So it
-        // stops every new move, not only one of the issues that its row names (the first issue).
-        // A status, assignee or comment row keeps its own rule (`writes.rs`).
-        if loaded.unreadable.iter().any(|row| row.field == "move") {
-            return stop(move_words::unreadable_move(), false);
-        }
-        if let Err(error) = refuse_if_open(&loaded.open_changes(), &candidate, false) {
-            return stop(words_of(&error), false);
-        }
-        if self.hold().is_some() || self.stopping() {
-            return stop(self.gate_words(), false);
-        }
-        // 4. Fresh reads, never the cache. Nothing is sent unless every list is complete and the
-        // board is as the person saw it.
-        let fresh = match self.read_before_move(ready, moved).await {
-            Ok(fresh) => fresh,
-            Err(words) => return stop(words, false),
-        };
-        if let Err(words) = moves::check_before_send(moved, &fresh.open_sprints, &fresh.lists) {
-            return stop(words, false);
-        }
-        if self.hold().is_some() || self.stopping() {
-            return stop(self.gate_words(), false);
-        }
-        if outbox.at(WriteStep::Checked).is_err() {
-            return stop(say::save_failed(), false);
-        }
-        // A real site gets no rank field.
-        let local = matches!(ready.sender, Sender::Test(_));
-        let rank_field = fresh.rank_field.filter(|_| local);
-        self.save_and_send(ready, candidate, moved, rank_field)
-            .await
-    }
-
-    /// Steps 5 to 10.
-    async fn save_and_send(
-        self: &Arc<Self>,
-        ready: &Ready,
-        candidate: PendingChange,
-        moved: &MoveChange,
-        rank_field: Option<String>,
-    ) -> Run {
-        let (outbox, now) = (&ready.scope.outbox, self.now_secs());
-        // 5. Every issue saved as `Saved`.
-        let (change, extra) = (candidate.clone(), Extra::default());
-        let saved = on_outbox(outbox, move |outbox| {
-            outbox.insert(&change, &extra, None, now)
-        })
-        .await;
-        if saved.is_err() {
-            let words = say::save_failed();
-            return Run::stopped(MoveAnswer::refused(words, &moved.issues, false));
-        }
-        self.changes_updated();
-        self.send_groups(ready, candidate, moved, rank_field).await
     }
 
     /// The client that may send one group: the test server's, or on a real site one for exactly
@@ -414,26 +293,26 @@ impl Engine {
         }
     }
 
-    /// Steps 6 to 10 for each group, in order.
-    async fn send_groups(
+    /// Steps 6 to 10 for each group, in order, for a claimed move (`Saved`), with the write lock
+    /// held. A queued move has its `pass`, checked once more right before each request. Returns the
+    /// change as it stands in memory and how many requests went out. A save that failed leaves the
+    /// file saying `Saved` or `Sending`: the caller recovers it under the same lock.
+    pub(super) async fn send_groups(
         self: &Arc<Self>,
         ready: &Ready,
         candidate: PendingChange,
         moved: &MoveChange,
         rank_field: Option<String>,
-    ) -> Run {
+        pass: Option<&Pass>,
+    ) -> (PendingChange, u32) {
         let outbox = &ready.scope.outbox;
-        let count = moved.issues.len();
         let steps = plan_steps(moved);
-        let ranges = group_ranges(count);
+        let ranges = group_ranges(moved.issues.len());
         let mut change = candidate;
-        let mut notes: Vec<Option<Words>> = vec![None; count];
-        let mut stopped_from: Option<usize> = None;
         let mut sent = 0u32;
         let Some(kind) = request_kind(moved) else {
             let words = move_words::bad_move();
-            change = self.stop_rest(outbox, change, 0, words).await;
-            return Self::finish(change, notes, Some(0), sent);
+            return (self.stop_rest(outbox, change, 0, words).await, sent);
         };
         for (index, range) in ranges.iter().enumerate() {
             // 6. The gate of the groups, then the hold and the stop signal.
@@ -446,18 +325,18 @@ impl Engine {
                 _ => Some(self.gate_words()),
             };
             if let Some(words) = stop_words {
-                notes[range.start..].fill(Some(words));
-                stopped_from = Some(range.start);
-                change = self.stop_rest(outbox, change, range.start, words).await;
-                break;
+                return (
+                    self.stop_rest(outbox, change, range.start, words).await,
+                    sent,
+                );
             }
             // 7. Only this group's parts are saved as `Sending`, durably, BEFORE the request.
             let Ok(sending) = mark_sending(&change, range.clone()) else {
                 let words = say::save_failed();
-                notes[range.start..].fill(Some(words));
-                stopped_from = Some(range.start);
-                change = self.stop_rest(outbox, change, range.start, words).await;
-                break;
+                return (
+                    self.stop_rest(outbox, change, range.start, words).await,
+                    sent,
+                );
             };
             let (snapshot, now) = (sending.clone(), self.now_secs());
             let saved = on_outbox(outbox, move |outbox| {
@@ -467,29 +346,37 @@ impl Engine {
             if saved.is_err() {
                 // The file still says `Saved` for this group: nothing went out.
                 let words = say::save_failed();
-                notes[range.start..].fill(Some(words));
-                stopped_from = Some(range.start);
-                change = self.stop_rest(outbox, change, range.start, words).await;
-                break;
+                return (
+                    self.stop_rest(outbox, change, range.start, words).await,
+                    sent,
+                );
             }
             change = sending;
             // 8. On a real site every check again, and the permit for this one request. Then the
-            // gate once more, just before the request.
+            // pass of a queued move, and the gate once more, just before the request.
             let writer = match self.move_writer(ready, moved).await {
                 Ok(writer) => writer,
                 Err(words) => {
-                    notes[range.start..].fill(Some(words));
-                    stopped_from = Some(range.start);
-                    change = self.stop_rest(outbox, change, range.start, words).await;
-                    break;
+                    return (
+                        self.stop_rest(outbox, change, range.start, words).await,
+                        sent,
+                    );
                 }
             };
+            if let Some(pass) = pass
+                && let Err(words) = self.pass_ok(pass).await
+            {
+                return (
+                    self.stop_rest(outbox, change, range.start, words).await,
+                    sent,
+                );
+            }
             if self.stopping() || self.hold().is_some() || outbox.at(WriteStep::Gate).is_err() {
                 let words = self.gate_words();
-                notes[range.start..].fill(Some(words));
-                stopped_from = Some(range.start);
-                change = self.stop_rest(outbox, change, range.start, words).await;
-                break;
+                return (
+                    self.stop_rest(outbox, change, range.start, words).await,
+                    sent,
+                );
             }
             // 9. Send ONCE. From here on, never "not sent" for a request that may be out.
             let step = &steps[index];
@@ -505,9 +392,10 @@ impl Engine {
                 Sender::Test(_) => reply,
                 _ => to_confirm(reply),
             };
-            // 10. Save each issue's result, before the next group is even marked `Sending`.
+            // 10. Save each issue's result, before the next group is even marked `Sending`. If that
+            // fails, the file says `Sending`, and no later group goes out.
             let Ok(next) = settle_group(&change, range.clone(), &reply.results, at) else {
-                return self.result_not_saved(change, notes, range.clone(), at, sent);
+                return (change, sent);
             };
             let message = reply
                 .results
@@ -520,38 +408,27 @@ impl Engine {
             })
             .await;
             if saved.is_err() {
-                return self.result_not_saved(change, notes, range.clone(), at, sent);
+                return (change, sent);
             }
             change = next;
-            if !reply.per_issue {
-                for (note, result) in notes[range.clone()].iter_mut().zip(&reply.results) {
-                    if *result != IssueResult::Done {
-                        *note = Some(words_of_result(&reply.result));
-                    }
-                }
-            }
             self.changes_updated();
         }
-        if sent > 0 && !matches!(ready.sender, Sender::Test(_)) {
-            change = self.confirm_move(ready, change).await;
-        }
-        Self::finish(change, notes, stopped_from, sent)
+        (change, sent)
     }
 
-    /// Reads where the unclear issues of a move on a real site are, a few times. An issue becomes
-    /// `Done` only if complete lists prove it, and nothing else changes: "not made" is for a later
-    /// check, when a late request cannot still arrive. It never sends a change. Any doubt, a failed
-    /// read or a failed save leaves the issue unclear.
-    pub(super) async fn confirm_move(
-        self: &Arc<Self>,
-        ready: &Ready,
-        mut change: PendingChange,
-    ) -> PendingChange {
+    /// Reads where the unclear issues of a move on a real site are, a few times, WITHOUT the write
+    /// lock: other changes go on. An issue becomes `Done` only if complete lists prove it. Each
+    /// proof is saved on the freshest row, only for parts that are still unclear
+    /// (`Engine::settle_fresh`), so a check or a close in the meantime is never undone, and each
+    /// new `Done` asks the board to read again. "Not made" is for a later check, when a late request
+    /// cannot still arrive. It never sends a change. Any doubt, a failed read or a failed save
+    /// leaves the issue unclear.
+    pub(super) async fn confirm_move(self: &Arc<Self>, ready: &Ready, mut change: PendingChange) {
         let ChangeKind::Move(moved) = change.kind().clone() else {
-            return change;
+            return;
         };
         let Ok(board) = moved.board.parse::<u64>() else {
-            return change;
+            return;
         };
         for _ in 0..CONFIRM_READS {
             let unclear = |part: &crate::pending::Part| part.state == PendingState::Unclear;
@@ -560,7 +437,8 @@ impl Engine {
             }
             let waited = self.cancel.guard(tokio::time::sleep(CONFIRM_WAIT)).await;
             let newer = self.generation() != ready.mine.generation();
-            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() || newer {
+            let paused = self.stopping() || self.pause_why().is_some();
+            if waited.is_err() || self.hold().is_some() || ready.mine.is_set() || newer || paused {
                 break;
             }
             let started = self.now_secs();
@@ -575,68 +453,43 @@ impl Engine {
                     Err(ReadFail::Api(error)) => {
                         // A 401 of an old token never pauses the new sign-in.
                         self.read_failed_at(error, ready.mine.generation());
-                        return change;
+                        return;
                     }
-                    Err(_) => return change,
+                    Err(_) => return,
                 }
             }
             let proved: Vec<_> = check_unclear(&change, &lists, started)
                 .into_iter()
                 .filter(|verdict| verdict.check == FieldCheck::Done)
                 .collect();
-            let next = proved.iter().fold(change.clone(), |next, verdict| {
-                apply_field_check(&next, verdict.index, &verdict.check, started).unwrap_or(next)
-            });
-            if next == change {
+            if proved.is_empty() {
                 continue;
             }
-            let message = part_words(&next);
-            let (snapshot, now) = (next.clone(), self.now_secs());
-            let saved = on_outbox(&ready.scope.outbox, move |outbox| {
-                outbox.save_checked(&snapshot, message.as_ref(), now)
-            })
-            .await;
-            if saved.is_err() {
-                break;
-            }
-            change = next;
-            self.changes_updated();
-        }
-        change
-    }
-
-    /// The answer when a result could not be saved. The file still says `Sending` for the group
-    /// (and `Saved` for the groups after it): the group is not known, no later group goes out, and
-    /// the next start turns `Sending` into `Unclear` and `Saved` into `NotSent`. The answer shows the
-    /// same states, in memory only.
-    fn result_not_saved(
-        &self,
-        change: PendingChange,
-        mut notes: Vec<Option<Words>>,
-        range: std::ops::Range<usize>,
-        at: i64,
-        sent: u32,
-    ) -> Run {
-        let count = change.parts().len();
-        let mut shown = crate::pending::mark_unclear(&change, range.clone(), at).unwrap_or(change);
-        for note in &mut notes[range.clone()] {
-            *note = Some(say::result_not_saved());
-        }
-        if range.end < count
-            && let Ok(rest) = mark_not_sent(&shown, range.end..count)
-        {
-            shown = rest;
-            for note in &mut notes[range.end..] {
-                *note = Some(self.gate_words());
+            let local = change.local_id().to_owned();
+            match self
+                .settle_fresh(&ready.scope, &local, &proved, started)
+                .await
+            {
+                Ok((saved, _)) => {
+                    let before = done_count(&change);
+                    change = saved;
+                    self.changes_updated();
+                    if done_count(&change) > before
+                        && let Ok(board) = u32::try_from(board)
+                    {
+                        self.ask_board(board).await;
+                    }
+                }
+                // Busy: the next look tries again. Gone or not saved: stop.
+                Err(words) if words.title == say::busy().title => {}
+                Err(_) => break,
             }
         }
-        let from = (range.end < count).then_some(range.end);
-        Self::finish(shown, notes, from, sent)
     }
 
     /// Nothing went out for the parts from `from` on: save them as `NotSent`, with the words. A
-    /// failed save leaves `Saved` or `Sending` in the file, and the next start makes them `NotSent`
-    /// or `Unclear`. Returns the change as it stands in memory.
+    /// failed save leaves `Saved` or `Sending` in the file, and the caller or the next start makes
+    /// them `NotSent` or `Unclear`. Returns the change as it stands in memory.
     async fn stop_rest(
         &self,
         outbox: &Arc<Outbox>,
@@ -655,22 +508,15 @@ impl Engine {
         .await;
         next
     }
+}
 
-    fn finish(
-        change: PendingChange,
-        notes: Vec<Option<Words>>,
-        stopped_from: Option<usize>,
-        sent: u32,
-    ) -> Run {
-        let any_done = change
-            .parts()
-            .iter()
-            .any(|part| part.state == PendingState::Done);
-        Run {
-            answer: MoveAnswer::of_change(&change, &notes, stopped_from, sent),
-            any_done,
-        }
-    }
+/// How many issues of a move are done.
+pub(super) fn done_count(change: &PendingChange) -> usize {
+    change
+        .parts()
+        .iter()
+        .filter(|part| part.state == PendingState::Done)
+        .count()
 }
 
 #[cfg(test)]
@@ -686,7 +532,6 @@ mod tests {
             to_confirm(GroupReply {
                 result,
                 results: results.to_vec(),
-                per_issue: false,
                 unauthorized: false,
             })
         };
@@ -702,5 +547,44 @@ mod tests {
         );
         assert_eq!(mixed.results, [Unclear, Rejected, NotSent, Unclear]);
         assert_eq!(mixed.result.outcome, WriteOutcome::NotSent);
+    }
+
+    #[test]
+    fn the_words_say_did_not_move_only_when_that_is_known() {
+        use crate::pending::Part;
+        let with = |second: PendingState| {
+            let done = Part {
+                state: PendingState::Done,
+                request_ended: Some(10),
+                fresh_from: Some(11),
+            };
+            let other = Part {
+                state: second,
+                request_ended: (second == PendingState::ClosedUnknown).then_some(10),
+                fresh_from: None,
+            };
+            let moved = MoveChange {
+                board: "1".to_owned(),
+                issues: vec!["10".to_owned(), "11".to_owned()],
+                from_place: vec!["backlog".to_owned(); 2],
+                to_place: "sprint-5".to_owned(),
+                anchor: MoveAnchor {
+                    before: None,
+                    after: None,
+                },
+            };
+            let owner = Owner {
+                local_id: "c",
+                site: "s",
+                account: "a",
+            };
+            let change = PendingChange::restore(owner, ChangeKind::Move(moved), vec![done, other]);
+            part_words(&change.unwrap()).unwrap().title
+        };
+        let not_known = say::moves_partly_confirmed().title;
+        assert_eq!(with(PendingState::Unclear), not_known);
+        // A closed part is not known either: it never says that the issue did not move.
+        assert_eq!(with(PendingState::ClosedUnknown), not_known);
+        assert_eq!(with(PendingState::Rejected), say::moves_mixed().title);
     }
 }

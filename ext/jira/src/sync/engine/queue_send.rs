@@ -20,7 +20,7 @@ use crate::sync::lock;
 use crate::writes_view::say;
 
 /// The wait when another process sends, or the outbox cannot be read.
-const BUSY_WAIT: Duration = Duration::from_millis(250);
+pub(super) const BUSY_WAIT: Duration = Duration::from_millis(250);
 
 /// The wait before a refusal that could not be saved is saved again. It makes no request.
 const SAVE_WAIT: Duration = Duration::from_secs(5);
@@ -30,7 +30,7 @@ const LATER_WAITS: [u64; 4] = [2, 5, 15, 30];
 
 /// What the thread does next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Next {
+pub(super) enum Next {
     Again,
     Wait(Duration),
     Idle,
@@ -143,7 +143,7 @@ impl Engine {
 
     /// Settles what a failed save left behind. The caller holds the write lock, and this thread has
     /// no request out. False: it could not be saved, and the thread tries again.
-    async fn recover_own(self: &Arc<Self>, outbox: &Arc<Outbox>) -> bool {
+    pub(super) async fn recover_own(self: &Arc<Self>, outbox: &Arc<Outbox>) -> bool {
         let now = self.now_secs();
         let Ok(count) = on_outbox(outbox, move |outbox| outbox.recover(now)).await else {
             return false;
@@ -157,7 +157,7 @@ impl Engine {
 
     /// This one change could not go on. It is tried again later, with longer waits each time. The
     /// other changes go on.
-    fn later_for(&self, id: &str) -> Next {
+    pub(super) fn later_for(&self, id: &str) -> Next {
         let now = self.moment().steady;
         let mut queue = self.queue();
         let (count, due) = queue.tries.entry(id.to_owned()).or_default();
@@ -177,7 +177,7 @@ impl Engine {
 
     /// Refuses one queued change for good, and makes it `NotSent` unless it is not queued any more.
     /// The FIRST reason stays. If the save fails, the thread tries only the save again.
-    async fn drop_queued(
+    pub(super) async fn drop_queued(
         self: &Arc<Self>,
         outbox: &Arc<Outbox>,
         queued: &Queued,
@@ -363,6 +363,12 @@ impl Engine {
         }
         self.queue().failures = 0;
         ready.mine = pass.mine.clone();
+        if let crate::pending::ChangeKind::Move(moved) = change.kind() {
+            let moved = moved.clone();
+            return self
+                .send_queued_move(queued, pass, ready, held, moved)
+                .await;
+        }
         let generation = pass.mine.generation();
         let asked = self.queue_ask(&ready.client, change.kind(), generation);
         // It only reads, so a stop may end it.

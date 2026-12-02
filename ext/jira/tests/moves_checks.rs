@@ -1,6 +1,7 @@
 //! The checks before a move is sent (story 8.4, rule 5): fresh reads, complete lists, an open
 //! target sprint that the board shows, issues still in the place where they were seen. Every one of
-//! them sends nothing and saves nothing. NONE OF THESE TESTS HAS BEEN RUN.
+//! them sends nothing. Since story 8.10 a move is queued first: its row stays, as not sent, with the
+//! reason. A refusal when it is added saves nothing.
 
 mod common;
 
@@ -8,23 +9,32 @@ use jira::moves_view::{IssueMoveRequest, MoveAnswer, MoveOutcome};
 use jira::pending::move_words;
 use jira::sync::open::Opened;
 
-use common::block_on;
 use common::board_world::{raw, read_now, want};
 use common::fake_boards::{BoardFail, FakeBoard, FakeSprint};
 use common::fake_moves::*;
 use common::world::*;
 
 fn go(opened: &Opened, request: IssueMoveRequest) -> MoveAnswer {
-    block_on(opened.engine.move_issues(request))
+    moved(&opened.engine, request)
 }
 
 /// What a refusal must not change: the requests sent and the rows saved before it was tried. A
 /// test takes one before its first attempt, so that it also works after an earlier move.
 fn snapshot(w: &World, opened: &Opened, wire: &Wire) -> (usize, usize) {
-    (wire.count(), rows(w, &opened.engine).rows.len())
+    (wire.count(), kept(w, opened))
 }
 
-/// A refusal that sent nothing and saved nothing: the counts and rows are as they were before.
+/// The rows that are not "not sent".
+fn kept(w: &World, opened: &Opened) -> usize {
+    let loaded = rows(w, &opened.engine);
+    let not_sent = |row: &&jira::store::outbox::Row| {
+        row.change.state() == jira::pending::PendingState::NotSent
+    };
+    loaded.rows.iter().filter(|row| !not_sent(row)).count()
+}
+
+/// A refusal that sent nothing: the requests are as they were before, and only the queued move (if
+/// it was queued) is saved, as not sent.
 fn refused(
     w: &World,
     opened: &Opened,
@@ -38,11 +48,7 @@ fn refused(
     assert!(answer.issues.iter().all(|r| r.title == words.title));
     assert!(!answer.unavailable);
     assert_eq!(wire.count(), before.0, "nothing was sent");
-    assert_eq!(
-        rows(w, &opened.engine).rows.len(),
-        before.1,
-        "nothing was saved"
-    );
+    assert_eq!(kept(w, opened), before.1, "only not-sent rows are new");
 }
 
 fn to_sprint(to: &str, issues: &[String], after: Option<&str>) -> IssueMoveRequest {
@@ -400,51 +406,31 @@ fn a_move_to_a_place_with_nobody_in_the_way_still_names_only_digits_and_issue_id
 }
 
 #[test]
-fn a_rank_next_to_an_issue_with_an_unclear_move_follows_that_issue_where_jira_has_it_now() {
-    // The anchor is not one of the ranked issues, so `refuse_if_open` lets this request start (it names issue 11 only). What protects it is
-    // the fresh read of the board: the anchor must be in the target list now (pending/moves.rs `check_before_send`), and Jira ranks
-    // relative to the anchor wherever it is, because its rank is one order for every board.
-    // 1. The unclear move of 10 DID apply (a lost reply): 10 is in sprint 12 now, so it is not in the backlog list any more.
+fn a_rank_waits_while_any_move_of_its_board_is_open_and_a_plain_move_of_other_issues_does_not() {
+    // Story 8.10: a move next to an issue needs a settled order. While the move of 10 is unclear,
+    // every rank on the board is refused when it is added, also one that names neither 10 nor its
+    // anchor. A move of other issues to another place, with no anchor, still goes out.
     let (w, opened, wire) = world();
     wire.script(Rule::applied_but(503));
     assert_eq!(
         go(&opened, to_sprint("sprint-12", &ids(10, 1), None)).outcome,
         MoveOutcome::Unclear
     );
-    let before = snapshot(&w, &opened, &wire);
-    let answer = go(
-        &opened,
-        ask(1, &ids(11, 1), "backlog", "backlog", None, Some("10")),
-    );
-    refused(
-        &w,
-        &opened,
-        &wire,
-        &answer,
-        move_words::anchor_missing(),
-        before,
-    );
-    // 2. The unclear move of 10 did NOT apply: 10 is still in the backlog, so the rank goes out next to it, and nothing else is sent for 10.
-    let (w, opened, wire) = world();
-    wire.script(Rule::refuse(503));
-    assert_eq!(
-        go(&opened, to_sprint("sprint-12", &ids(10, 1), None)).outcome,
-        MoveOutcome::Unclear
-    );
-    let sent = wire.count();
-    let answer = go(
-        &opened,
-        ask(1, &ids(12, 1), "backlog", "backlog", None, Some("10")),
-    );
+    for anchor in ["10", "13"] {
+        let before = snapshot(&w, &opened, &wire);
+        let answer = go(
+            &opened,
+            ask(1, &ids(11, 1), "backlog", "backlog", None, Some(anchor)),
+        );
+        refused(
+            &w,
+            &opened,
+            &wire,
+            &answer,
+            jira::pending::words::unclear_blocks(),
+            before,
+        );
+    }
+    let answer = go(&opened, to_sprint("sprint-11", &ids(12, 1), None));
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
-    let moves = wire.moves();
-    assert_eq!(
-        moves.len(),
-        sent + 1,
-        "one request for the rank, none for 10"
-    );
-    let last = moves.last().unwrap();
-    assert_eq!(last.issues, ids(12, 1));
-    assert_eq!(last.after.as_deref(), Some("10"));
-    let _ = (&w, &opened);
 }

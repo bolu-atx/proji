@@ -72,8 +72,36 @@ impl Engine {
             account: &ready.scope.account,
         };
         let candidate = PendingChange::new(owner, ChangeKind::Move(moved.clone())).unwrap();
-        self.save_and_send(ready, candidate, &moved, None)
-            .await
-            .answer
+        let outbox = &ready.scope.outbox;
+        let now = self.now_secs();
+        outbox
+            .insert(
+                &candidate,
+                &crate::store::outbox::Extra::default(),
+                None,
+                now,
+            )
+            .unwrap();
+        let (change, sent) = self.send_groups(ready, candidate, &moved, None, None).await;
+        if sent > 0 && !matches!(ready.sender, super::Sender::Test(_)) {
+            self.confirm_move(ready, change).await;
+        }
+        let scope = &ready.scope;
+        let loaded = outbox.load(&scope.site, &scope.account).unwrap();
+        let row = loaded
+            .rows
+            .into_iter()
+            .find(|row| row.change.local_id() == local)
+            .unwrap();
+        // The reason that the row keeps, for each issue that is not done.
+        let mut answer = MoveAnswer::of_change(&row.change, &[], None, sent);
+        if let Some(message) = &row.message {
+            for issue in &mut answer.issues {
+                if issue.kind != crate::writes_view::AnswerKind::Done {
+                    issue.title.clone_from(&message.title);
+                }
+            }
+        }
+        answer
     }
 }

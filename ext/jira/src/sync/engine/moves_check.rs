@@ -33,7 +33,7 @@ use crate::writes_view::{AnswerKind, WriteAnswer, say};
 
 /// The outcomes in the row saved under the write lock.
 #[derive(Default)]
-struct Counts {
+pub(super) struct Counts {
     done: usize,
     not_made: usize,
     unclear: usize,
@@ -139,57 +139,60 @@ impl Engine {
         started: i64,
     ) -> WriteAnswer {
         let issue_id = row.change.issue_id().to_owned();
-        let outbox = &scope.outbox;
-        let held = take_lock(outbox).await;
-        let Ok(Some(held)) = held else {
-            return crate::sync::engine::writes::answer(
+        let local = row.change.local_id().to_owned();
+        match self.settle_fresh(scope, &local, verdicts, started).await {
+            Ok((_, counts)) => answer_of(&local, &issue_id, &counts),
+            Err(words) => crate::sync::engine::writes::answer(
                 AnswerKind::NotSent,
                 None,
                 &issue_id,
-                say::busy(),
+                words,
                 false,
-            );
+            ),
+        }
+    }
+
+    /// Takes the write lock, reads the freshest row of the change, applies the verdicts to its parts
+    /// that are STILL unclear and saves it. Nothing is saved from a copy in memory, so a check, a
+    /// close or a confirmation of the same change at the same time is never undone. Returns the
+    /// saved change and its counts. `Err`: busy, gone, or the save failed; nothing changed.
+    pub(super) async fn settle_fresh(
+        self: &Arc<Self>,
+        scope: &Scope,
+        local_id: &str,
+        verdicts: &[crate::pending::moves::MoveVerdict],
+        started: i64,
+    ) -> Result<(PendingChange, Counts), Words> {
+        let outbox = &scope.outbox;
+        let Ok(Some(held)) = take_lock(outbox).await else {
+            return Err(say::busy());
         };
         let (site, account, id) = (
             scope.site.clone(),
             scope.account.clone(),
-            row.change.local_id().to_owned(),
+            local_id.to_owned(),
         );
         let fresh = on_outbox(outbox, move |outbox| outbox.load(&site, &account))
             .await
             .ok()
             .and_then(|loaded| loaded.rows.into_iter().find(|r| r.change.local_id() == id));
         let Some(fresh) = fresh else {
-            drop(held);
-            return crate::sync::engine::writes::answer(
-                AnswerKind::NotSent,
-                None,
-                &issue_id,
-                say::no_such_change(),
-                false,
-            );
+            return Err(say::no_such_change());
         };
         let (next, counts, message) = settle(&fresh.change, verdicts, started);
         if next != fresh.change {
-            let now = self.now_secs();
+            let (snapshot, now) = (next.clone(), self.now_secs());
             let saved = on_outbox(outbox, move |outbox| {
-                let message = message.or_else(|| part_words(&next));
-                outbox.save_checked(&next, message.as_ref(), now)
+                let message = message.or_else(|| part_words(&snapshot));
+                outbox.save_checked(&snapshot, message.as_ref(), now)
             })
             .await;
             if saved.is_err() {
-                drop(held);
-                return crate::sync::engine::writes::answer(
-                    AnswerKind::NotSent,
-                    None,
-                    &issue_id,
-                    say::save_failed(),
-                    false,
-                );
+                return Err(say::save_failed());
             }
         }
         drop(held);
-        answer_of(fresh.change.local_id(), &issue_id, &counts)
+        Ok((next, counts))
     }
 }
 

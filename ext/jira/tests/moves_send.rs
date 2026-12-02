@@ -53,8 +53,10 @@ fn one_issue_goes_to_a_sprint_with_one_move_request_after_the_reads_that_prove_i
     let (w, opened, wire) = move_world(options(), 4, 2); // backlog 10 11, sprint 11: 12 13
     let engine = &opened.engine;
     let before = w.server.requests().len();
-    let answer =
-        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    let answer = moved(
+        engine,
+        ask(1, &ids(10, 1), "backlog", "sprint-12", None, None),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
     assert_eq!((answer.issues.len(), answer.requests_sent), (1, 1));
     assert!(!answer.later_not_sent && !answer.unavailable);
@@ -94,14 +96,10 @@ fn one_issue_goes_to_a_sprint_with_one_move_request_after_the_reads_that_prove_i
 fn a_move_to_the_backlog_uses_the_board_endpoint_and_a_rank_only_change_uses_rank() {
     let (w, opened, wire) = move_world(options(), 4, 1); // backlog 10, sprint 11: 11 12 13
     let engine = &opened.engine;
-    let answer = block_on(engine.move_issues(ask(
-        1,
-        &ids(11, 1),
-        "sprint-11",
-        "backlog",
-        None,
-        Some("10"),
-    )));
+    let answer = moved(
+        engine,
+        ask(1, &ids(11, 1), "sprint-11", "backlog", None, Some("10")),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
     let first = &wire.moves()[0];
     assert_eq!(
@@ -114,14 +112,10 @@ fn a_move_to_the_backlog_uses_the_board_endpoint_and_a_rank_only_change_uses_ran
     );
     assert_eq!(list_of(&w, "backlog"), ["10", "11"]);
     // A new order inside one place.
-    let answer = block_on(engine.move_issues(ask(
-        1,
-        &ids(13, 1),
-        "sprint-11",
-        "sprint-11",
-        Some("12"),
-        None,
-    )));
+    let answer = moved(
+        engine,
+        ask(1, &ids(13, 1), "sprint-11", "sprint-11", Some("12"), None),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
     let rank = &wire.moves()[1];
     assert_eq!(
@@ -147,14 +141,10 @@ fn groups_of_one_fifty_fifty_one_and_one_hundred_twenty_go_in_order_with_chained
         // Issues 10 and 11 are in sprint 12: the moved issues go after 10, in order.
         let (w, opened, wire) =
             move_world_lists(options(), 12 + count as u32, &[], &ids(10, 2), &moving);
-        let answer = block_on(opened.engine.move_issues(ask(
-            1,
-            &moving,
-            "backlog",
-            "sprint-12",
-            None,
-            Some("10"),
-        )));
+        let answer = moved(
+            &opened.engine,
+            ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+        );
         assert_eq!(answer.outcome, MoveOutcome::Done, "{count}: {answer:?}");
         assert_eq!(answer.requests_sent as usize, sizes.len());
         let requests = wire.moves();
@@ -208,8 +198,10 @@ fn each_group_is_saved_as_sending_before_its_request_and_its_result_before_the_n
             .collect();
         sink.lock().unwrap().push(parts);
     }));
-    let answer =
-        block_on(engine.move_issues(ask(1, &moving, "backlog", "sprint-12", None, Some("10"))));
+    let answer = moved(
+        &engine,
+        ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Done, "{answer:?}");
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 3);
@@ -244,14 +236,10 @@ fn a_rejected_group_two_leaves_group_one_done_and_group_three_not_sent() {
     let (w, opened, wire) = move_world_lists(options(), 132, &[], &ids(10, 2), &moving);
     wire.script(Rule::ok());
     wire.script(Rule::refuse(400));
-    let answer = block_on(opened.engine.move_issues(ask(
-        1,
-        &moving,
-        "backlog",
-        "sprint-12",
-        None,
-        Some("10"),
-    )));
+    let answer = moved(
+        &opened.engine,
+        ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+    );
     assert_eq!(wire.count(), 2, "group three is never sent");
     assert_eq!(answer.outcome, MoveOutcome::Partial, "{answer:?}");
     assert!(answer.later_not_sent);
@@ -278,14 +266,14 @@ fn an_unclear_group_two_holds_group_three_and_is_never_undone_or_sent_again() {
     wire.script(Rule::applied_but(500));
     let engine = &opened.engine;
     let ask_it = || ask(1, &moving, "backlog", "sprint-12", None, Some("10"));
-    let answer = block_on(engine.move_issues(ask_it()));
+    let answer = moved(engine, ask_it());
     assert_eq!(wire.count(), 2);
     assert_eq!(answer.outcome, MoveOutcome::Partial, "{answer:?}");
     let parts = states(&w, engine);
     assert!(parts[50..100].iter().all(|s| *s == PendingState::Unclear));
     assert!(parts[100..].iter().all(|s| *s == PendingState::NotSent));
     // The same move again is refused: an unclear issue blocks it. Nothing more is sent.
-    let again = block_on(engine.move_issues(ask_it()));
+    let again = moved(engine, ask_it());
     assert_eq!(again.outcome, MoveOutcome::NotSent);
     assert_eq!(wire.count(), 2, "never sent again");
     assert_eq!(again.title, jira::pending::words::unclear_blocks().title);
@@ -299,14 +287,10 @@ fn a_gate_that_closes_between_groups_stops_the_later_groups() {
         let options = failing_at(WriteStep::Gate, 2);
         move_world_lists(options, 132, &[], &ids(10, 2), &moving)
     };
-    let answer = block_on(opened.engine.move_issues(ask(
-        1,
-        &moving,
-        "backlog",
-        "sprint-12",
-        None,
-        Some("10"),
-    )));
+    let answer = moved(
+        &opened.engine,
+        ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+    );
     assert_eq!(wire.count(), 1);
     assert_eq!(answer.outcome, MoveOutcome::Partial, "{answer:?}");
     assert!(answer.later_not_sent);
@@ -322,8 +306,10 @@ fn a_stop_between_groups_sends_no_later_group() {
     let engine = opened.engine.clone();
     let stopper = engine.clone();
     *wire.spy.lock().unwrap() = Some(Arc::new(move |_| stopper.stop()));
-    let answer =
-        block_on(engine.move_issues(ask(1, &moving, "backlog", "sprint-12", None, Some("10"))));
+    let answer = moved(
+        &engine,
+        ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+    );
     assert_eq!(
         wire.count(),
         1,
@@ -341,8 +327,10 @@ fn a_429_with_retry_after_sets_the_hold_and_no_later_group_or_move_goes_out() {
     let (w, opened, wire) = move_world_lists(options(), 132, &[], &ids(10, 2), &moving);
     let engine = &opened.engine;
     wire.script(Rule::refuse(429).retry_after("120"));
-    let answer =
-        block_on(engine.move_issues(ask(1, &moving, "backlog", "sprint-12", None, Some("10"))));
+    let answer = moved(
+        engine,
+        ask(1, &moving, "backlog", "sprint-12", None, Some("10")),
+    );
     assert_eq!(wire.count(), 1);
     assert_eq!(answer.outcome, MoveOutcome::Unclear, "{answer:?}");
     assert!(
@@ -354,14 +342,10 @@ fn a_429_with_retry_after_sets_the_hold_and_no_later_group_or_move_goes_out() {
     assert!(parts[50..].iter().all(|s| *s == PendingState::NotSent));
     // The hold is shared: another move sends nothing, not even a read.
     let before = w.server.requests().len();
-    let next = block_on(engine.move_issues(ask(
-        1,
-        &ids(10, 1),
-        "sprint-12",
-        "backlog",
-        None,
-        Some("99"),
-    )));
+    let next = moved(
+        engine,
+        ask(1, &ids(10, 1), "sprint-12", "backlog", None, Some("99")),
+    );
     assert_eq!(next.outcome, MoveOutcome::NotSent);
     assert_eq!(w.server.requests().len(), before);
 }
@@ -371,8 +355,10 @@ fn a_401_is_a_rejection_that_pauses_like_a_sync() {
     let (_w, opened, wire) = move_world(options(), 3, 3);
     let engine = &opened.engine;
     wire.script(Rule::refuse(401));
-    let answer =
-        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    let answer = moved(
+        engine,
+        ask(1, &ids(10, 1), "backlog", "sprint-12", None, None),
+    );
     assert_eq!(answer.outcome, MoveOutcome::Rejected, "{answer:?}");
     assert!(engine.status().last_failure.is_some(), "the 401 paused");
 }
@@ -382,14 +368,10 @@ fn a_401_is_a_rejection_that_pauses_like_a_sync() {
 fn one_group(rule: Rule) -> (jira::moves_view::MoveAnswer, Vec<PendingState>, usize) {
     let (w, opened, wire) = move_world(options(), 3, 3);
     wire.script(rule);
-    let answer = block_on(opened.engine.move_issues(ask(
-        1,
-        &ids(10, 2),
-        "backlog",
-        "sprint-12",
-        None,
-        None,
-    )));
+    let answer = moved(
+        &opened.engine,
+        ask(1, &ids(10, 2), "backlog", "sprint-12", None, None),
+    );
     let parts = states(&w, &opened.engine);
     (answer, parts, wire.count())
 }
@@ -443,10 +425,9 @@ fn rank_world() -> (World, jira::sync::open::Opened, Arc<Wire>) {
 }
 
 fn rank(opened: &jira::sync::open::Opened, issues: &[String]) -> jira::moves_view::MoveAnswer {
-    block_on(
-        opened
-            .engine
-            .move_issues(ask(1, issues, "sprint-11", "sprint-11", Some("10"), None)),
+    moved(
+        &opened.engine,
+        ask(1, issues, "sprint-11", "sprint-11", Some("10"), None),
     )
 }
 
@@ -534,14 +515,10 @@ fn a_207_with_every_issue_rejected_is_rejected_and_an_unreadable_one_is_unclear(
 fn a_207_for_a_backlog_move_is_read_for_each_issue_too() {
     let (w, opened, wire) = move_world(options(), 4, 1);
     wire.script(Rule::partial(1, &reply_207(&[("11", 200), ("12", 404)])));
-    let answer = block_on(opened.engine.move_issues(ask(
-        1,
-        &ids(11, 2),
-        "sprint-11",
-        "backlog",
-        None,
-        Some("10"),
-    )));
+    let answer = moved(
+        &opened.engine,
+        ask(1, &ids(11, 2), "sprint-11", "backlog", None, Some("10")),
+    );
     let kinds: Vec<AnswerKind> = answer.issues.iter().map(|r| r.kind).collect();
     assert_eq!(
         kinds,
@@ -571,13 +548,11 @@ fn two_presses_at_once_send_one_move_and_the_second_is_busy() {
     let (_w, opened, wire) = move_world(options(), 3, 3);
     wire.script(Rule::ok().slow(Duration::from_millis(800)));
     let (a, b) = (opened.engine.clone(), opened.engine.clone());
-    let moved = ids(10, 1);
+    let issues = ids(10, 1);
     let results = std::thread::scope(|scope| {
-        let one = scope
-            .spawn(|| block_on(a.move_issues(ask(1, &moved, "backlog", "sprint-12", None, None))));
+        let one = scope.spawn(|| moved(&a, ask(1, &issues, "backlog", "sprint-12", None, None)));
         std::thread::sleep(Duration::from_millis(300));
-        let two = scope
-            .spawn(|| block_on(b.move_issues(ask(1, &moved, "backlog", "sprint-12", None, None))));
+        let two = scope.spawn(|| moved(&b, ask(1, &issues, "backlog", "sprint-12", None, None)));
         (one.join().unwrap(), two.join().unwrap())
     });
     assert_eq!(results.0.outcome, MoveOutcome::Done, "{:?}", results.0);
@@ -589,11 +564,8 @@ fn two_presses_at_once_send_one_move_and_the_second_is_busy() {
 fn a_second_press_after_the_move_finds_the_issue_gone_from_its_place_and_sends_nothing() {
     let (_w, opened, wire) = move_world(options(), 3, 3);
     let request = || ask(1, &ids(10, 1), "backlog", "sprint-12", None, None);
-    assert_eq!(
-        block_on(opened.engine.move_issues(request())).outcome,
-        MoveOutcome::Done
-    );
-    let again = block_on(opened.engine.move_issues(request()));
+    assert_eq!(moved(&opened.engine, request()).outcome, MoveOutcome::Done);
+    let again = moved(&opened.engine, request());
     assert_eq!(again.outcome, MoveOutcome::NotSent, "{again:?}");
     assert_eq!(
         again.title,
@@ -636,8 +608,10 @@ fn a_move_at_its_last_gate_is_not_sent_after_quit() {
     let (w, opened, wire) = move_world(hooked, 4, 2);
     let engine = &opened.engine;
     assert!(quits.set(Arc::downgrade(engine)).is_ok());
-    let answer =
-        block_on(engine.move_issues(ask(1, &ids(10, 1), "backlog", "sprint-12", None, None)));
+    let answer = moved(
+        engine,
+        ask(1, &ids(10, 1), "backlog", "sprint-12", None, None),
+    );
     assert_eq!(answer.requests_sent, 0, "{answer:?}");
     assert!(wire.moves().is_empty());
     assert_eq!(states(&w, engine), [PendingState::NotSent]);

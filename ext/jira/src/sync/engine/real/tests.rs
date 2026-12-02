@@ -364,9 +364,9 @@ fn a_move_needs_its_own_action_and_the_project_of_the_permission() {
     let mut other = one_move();
     other.issues = vec!["201".to_owned()];
     assert_eq!(world.moves(other), refused(Refusal::OtherProject));
-    // The right one gets as far as asking Jira who is signed in.
-    assert_eq!(world.moved(), "Jira could not be checked");
-    assert_eq!(world.changes("101"), 0);
+    // The right one is queued, with no request: the queue's thread sends it (story 8.10).
+    assert_eq!(world.moved(), say::queued().title);
+    assert_eq!(world.changes("101"), 1);
 }
 
 /// Runs the move from its save to its end, as `move_issues` does after its own reads. `between`
@@ -474,6 +474,15 @@ fn right_before_a_move_each_change_in_the_world_refuses_by_itself() {
 /// A move whose request got an answer: its issues are not known yet. Two issues go from the backlog
 /// to sprint 5. `looks` says which of them each look at Jira shows in the sprint.
 fn confirm(looks: &[&[&str]]) -> (Vec<PendingState>, Vec<PendingState>, usize) {
+    confirm_with(looks, |change| change.clone())
+}
+
+/// The same, but `meanwhile` makes the row that the file has after the request and before the
+/// looks: a check or a close in another window, while the write lock is free (story 8.10).
+fn confirm_with(
+    looks: &[&[&str]],
+    meanwhile: fn(&crate::pending::PendingChange) -> crate::pending::PendingChange,
+) -> (Vec<PendingState>, Vec<PendingState>, usize) {
     let world = world(Ok(Some(all())));
     let all_ids = ["101", "102"];
     let list = |place, ids: Vec<&str>| PlaceList {
@@ -497,10 +506,16 @@ fn confirm(looks: &[&[&str]]) -> (Vec<PendingState>, Vec<PendingState>, usize) {
         request.issues = all_ids.map(str::to_owned).to_vec();
         request.from_places = vec!["backlog".to_owned(); 2];
         let change = engine.unclear_move(&ready, request).await;
-        let now = engine.confirm_move(&ready, change).await;
+        let newer = meanwhile(&change);
+        if newer != change {
+            let scope = &ready.scope;
+            scope.outbox.save_checked(&newer, None, 0).unwrap();
+        }
+        engine.confirm_move(&ready, change).await;
         let scope = &ready.scope;
         let loaded = scope.outbox.load(&scope.site, &scope.account).unwrap();
-        (now, loaded.rows[0].change.clone())
+        let saved = loaded.rows[0].change.clone();
+        (saved.clone(), saved)
     });
     let states = |change: &crate::pending::PendingChange| {
         change.parts().iter().map(|part| part.state).collect()
@@ -523,6 +538,23 @@ fn a_move_is_done_only_for_the_issues_that_jira_shows_in_their_new_place() {
     // A list cannot be read: nothing is proved, and it does not ask again.
     let failed = confirm(&[]);
     assert_eq!(failed, (vec![Unclear; 2], vec![Unclear; 2], 1));
+}
+
+#[test]
+fn a_late_confirmation_never_replaces_a_newer_result_in_the_file() {
+    use PendingState::{ClosedUnknown, Done};
+    // A check in another window proved 102 first. The look proves only 101: 102 stays done.
+    let checked = confirm_with(&[&["101"]], |change| {
+        let ended = change.parts()[1].request_ended.unwrap_or_default();
+        crate::pending::apply_field_check(change, 1, &crate::pending::FieldCheck::Done, ended + 1)
+            .unwrap()
+    });
+    assert_eq!(checked.1, vec![Done, Done]);
+    // The person closed the move. Jira then shows both issues moved: the change stays closed.
+    let closed = confirm_with(&[&["101", "102"]], |change| {
+        crate::pending::close_unclear(change, change.all_parts(), true).unwrap()
+    });
+    assert_eq!(closed.1, vec![ClosedUnknown, ClosedUnknown]);
 }
 
 fn change_board(world: &World, change: impl FnOnce(&mut MoveFacts)) {

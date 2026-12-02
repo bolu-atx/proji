@@ -7,7 +7,9 @@
 //!
 //! - Status and assignee: refused while another one for the same issue is open.
 //! - Move: refused if ANY issue is also in an open part of another move. Two
-//!   moves with no shared issue are fine.
+//!   moves with no shared issue are fine, unless one of them goes next to an
+//!   issue (an anchor) on the same board: that needs a settled order, so any
+//!   open move of the board is in the way.
 //! - Comment: only the SAME draft counts. Another draft is independent. A
 //!   same-draft post that is saved or sending is refused. While a same-draft
 //!   post is unclear, a new post needs the warning accepted first. Saving or
@@ -68,6 +70,10 @@ fn block_of(other: &PendingChange, hit: impl Fn(usize, &Part) -> bool) -> Option
         })
 }
 
+fn anchored(moved: &super::MoveChange) -> bool {
+    moved.anchor.before.is_some() || moved.anchor.after.is_some()
+}
+
 fn conflict<'a>(other: &'a PendingChange, candidate: &PendingChange) -> Option<Hit<'a>> {
     match (other.kind(), candidate.kind()) {
         (ChangeKind::Status(_), ChangeKind::Status(_))
@@ -78,6 +84,13 @@ fn conflict<'a>(other: &'a PendingChange, candidate: &PendingChange) -> Option<H
             } else {
                 None
             }
+        }
+        // A move next to an issue needs a settled order: any open move of the same board is in
+        // the way, both ways (story 8.10).
+        (ChangeKind::Move(open), ChangeKind::Move(wanted))
+            if open.board == wanted.board && (anchored(open) || anchored(wanted)) =>
+        {
+            block_of(other, |_, _| true)
         }
         (ChangeKind::Move(open), ChangeKind::Move(wanted)) => block_of(other, |index, _| {
             open.issues
