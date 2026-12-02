@@ -158,6 +158,18 @@ fn a_comment_list_that_cannot_be_read_asks_for_confirmation_before_anything_is_s
         Some(jira::writes_view::QuestionKind::Unchecked)
     );
     assert_eq!(wire.write_count(), 0);
+    // An old answer is not an answer for a newer draft: edit 2 is checked again, and is not sent.
+    save(engine, "10", "careful, edited", 2);
+    let old = posted(engine, true, false);
+    assert_eq!(old.kind, AnswerKind::NotSent, "{old:?}");
+    assert_eq!(
+        old.title,
+        jira::writes_view::say::comment_needs_answer().title
+    );
+    assert_eq!(wire.write_count(), 0);
+    // The answer to the question of edit 2 posts edit 2, once.
+    let asked = block_on(engine.post_comment("10".to_owned(), false, false));
+    assert_eq!(asked.kind, AnswerKind::NeedsConfirmation);
     let accepted = posted(engine, true, false);
     assert_eq!(accepted.kind, AnswerKind::Done, "{accepted:?}");
     assert_eq!(wire.write_count(), 1);

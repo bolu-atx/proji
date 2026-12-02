@@ -576,7 +576,9 @@ impl Engine {
             unchecked.question = Some(QuestionKind::Unchecked);
             return unchecked;
         }
-        if accept_unchecked {
+        // A yes counts only for the question of THIS draft edit: an old answer is ignored, and the
+        // read of the comment IDs runs as usual.
+        if accept_unchecked && asked {
             begun.accept_unchecked();
         }
         let Ok(comment) = CommentChange::from_text(&issue_id, &issue_id, &draft.text, None) else {
