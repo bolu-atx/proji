@@ -62,7 +62,14 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     /** The board registers how it shows a card (lane number and place). */
     reveal: (_lane: number, _place: number): void => {},
   };
-  const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "sprint" };
+  const focus = {
+    main: () => {},
+    details: () => {},
+    /** The window sets this: the action context that has the keyboard focus. */
+    context: (): Context => "sprint",
+    /** The window sets this: the layer that has the keys (a menu, the palette, a question), or `null`. */
+    layer: (): unknown => null,
+  };
   const session = () => issues.session();
   const board = () => choice.board();
   let dirty = false;
@@ -195,8 +202,10 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
           selectedIndex.set(null);
           loading.set(true);
         });
-        // The card, the columns and any running choice belong to the old board: drop the menu.
+        // The card, the columns and any running choice belong to the old board: drop the menu, and
+        // a drag (its lane frames are the old board's).
         column.closed();
+        drag.cancel();
       }
       if (!on || !ready) return;
       if (read() === null || dirty) {
@@ -306,7 +315,11 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
   const drag = createCardDrag({
     laneOf: (id) => untracked(session)?.sprintCard(id)?.lane ?? null,
     drop(id, lane) {
+      // The same gate as `m` (`sprint.column`): the Sprint view is on screen, and no menu, dialog or
+      // palette has the focus. A drop then does nothing.
+      if (!untracked(options.active) || focus.layer() !== null || !["sprint", "details", "relations"].includes(focus.context())) return;
       select(id);
+      if (!untracked(canColumn)) return;
       const issue = untracked(selectedIssue);
       const lanes = untracked(columnTargets);
       const target = lanes.find((one) => one.lane === lane);

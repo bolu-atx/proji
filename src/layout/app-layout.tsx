@@ -50,6 +50,9 @@ export function AppLayout(props: {
    * the palette or the help comes before it. */
   layer?: () => Layer | null;
   /** A layer above every other one, also the palette, the help and the find window: the question before quitting (story 8.10). */
+  /** Gets the layer that has the keys now (the quit question, the palette, a menu…), or `null`. A pointer
+   * gesture that opens a menu (a card drag) asks it, so it never opens a second layer. */
+  onLayer?: (layer: () => Layer | null) => void;
   topLayer?: () => Layer | null;
   setup?: SetupControls;
   /** The project that the view on screen shows, at the left of the title bar. */
@@ -87,11 +90,13 @@ export function AppLayout(props: {
   props.onContext?.(layout.context);
   const layers = createLayers(layout.context);
   const actions: readonly Action[] = [...appActions(layout.controls, props.setup), ...paletteActions(layers.controls), ...(props.find?.actions(layers) ?? []), ...(props.actions ?? [])];
+  // The question before quitting first, then the palette, the help or the find window, then the menus of the view.
+  const topLayer = () => props.topLayer?.() ?? layers.layer() ?? props.layer?.() ?? null;
+  props.onLayer?.(topLayer);
   const shortcuts = bindShortcuts({
     actions,
     context: layout.context,
-    // The question before quitting first, then the palette, the help or the find window, then the menus of the view.
-    layer: () => props.topLayer?.() ?? layers.layer() ?? props.layer?.() ?? null,
+    layer: topLayer,
   });
   loadHintBar();
   void loadColorScheme();

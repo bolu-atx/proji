@@ -33,3 +33,19 @@ test("while dragged, a ghost follows; a drop on its own lane opens nothing", asy
   expect(app.shows("id:column-menu")).toBe(false);
   expect(calls(stand, "columnMoves").length).toBe(0);
 });
+
+test("a drop while the palette is open opens nothing, and the palette stays", async () => {
+  const { app, stand } = await openSprint({ stand: columnStand() });
+  await app.keyboard.press("m"); // the column menu has the focus now
+  await app.waitFor("id:column-columns");
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:column-menu"));
+  await app.keyboard.press("mod+k"); // the palette has the focus
+  await app.waitFor("id:palette");
+  await app.dragAndHold("id:card:1", { x: LANE_W + LANE_GAP, y: 0 });
+  await app.drop();
+  await app.wait(300);
+  expect(app.shows("id:palette")).toBe(true);
+  expect(app.shows("id:column-list")).toBe(false);
+  expect(calls(stand, "columnMoves").length).toBe(0);
+});
