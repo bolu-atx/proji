@@ -8,15 +8,19 @@ import { DETAILS, limitWidth, MAIN_MIN, SIDEBAR } from "./sizes";
 test("a width stays inside its range", () => {
   expect(limitWidth(SIDEBAR, 100, 1216, 320)).toBe(SIDEBAR.min);
   expect(limitWidth(SIDEBAR, 224, 1216, 320)).toBe(224);
-  expect(limitWidth(SIDEBAR, 999, 1216, 320)).toBe(SIDEBAR.max);
+  // No fixed maximum: only the room the main area leaves. 1216 - 320 - 320 = 576.
+  expect(limitWidth(SIDEBAR, 999, 1216, 320)).toBe(1216 - MAIN_MIN - 320);
+  expect(SIDEBAR.max).toBe(Number.POSITIVE_INFINITY);
+  expect(DETAILS.max).toBe(Number.POSITIVE_INFINITY);
 });
 
 test("a width leaves the main area its minimum", () => {
   // 936 wide at the smallest window, with the details pane at 320: 936 - 320 - 320 = 296 is left.
   expect(limitWidth(SIDEBAR, 360, 936, 320)).toBe(936 - MAIN_MIN - 320);
   expect(limitWidth(DETAILS, 480, 936, 224)).toBe(936 - MAIN_MIN - 224);
-  // With the sidebar hidden, the details pane may take the room.
-  expect(limitWidth(DETAILS, 480, 936, 0)).toBe(DETAILS.max);
+  // With the sidebar hidden, the details pane may take the room: 480 fits, and more takes all of it.
+  expect(limitWidth(DETAILS, 480, 936, 0)).toBe(480);
+  expect(limitWidth(DETAILS, 999, 936, 0)).toBe(936 - MAIN_MIN);
 });
 
 test("the range wins when the window is too narrow, and no room is checked before layout", () => {
