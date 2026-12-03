@@ -12,6 +12,7 @@ import { NO_NETWORK } from "../issues/stand-in";
 import { sampleStatus } from "../issues/sample-data";
 import { openList as openListDriver, type ListOptions } from "../issues/test-driver";
 import type { StandInClient } from "../issues/bridge-client";
+import { NAME_MAX } from "./choices";
 import { lastFrame, openGantt, rowsShown, selectedRow, viaPalette } from "./test-driver";
 
 /** The app with a stand-in that lives in the app: the test's, or a new one. */
@@ -301,7 +302,7 @@ test("saved choices of two projects are used, and bad ones give the defaults", a
   expect(lastFrame(stand).showAllBlockers).toBe(true);
   expect(stand.timeline.frames.length).toBeGreaterThan(0);
   expect(app.shows("id:row:120")).toBe(false); // APP-100 is closed by the saved choice
-  expect(app.layout("id:name:100")?.width).toBe(560); // the width kept inside its limits
+  expect(app.layout("id:name:100")?.width).toBe(NAME_MAX); // the width kept inside its limits
   await app.keyboard.press("mod+1");
   await app.waitFor("id:list");
   await app.press("id:sidebar:project:2");

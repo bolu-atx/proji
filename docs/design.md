@@ -121,7 +121,10 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   because the sidebar is navigation that reads fine narrow and the details pane
   holds the issue text. The chosen widths come back when there is room.
   `Cmd+Shift+\` hides or shows the details pane, saved for each view; opening an
-  issue's details shows it again.
+  issue's details shows it again. The sidebar width is saved too (one for all views); the palette action "Reset the sidebar width" puts back 224.
+- A column or lane edge that a person drags (the Gantt names, the Sprint lanes, `src/ui/resize-edge.tsx`) looks like a pane divider: a 1 point `border` line
+  in an 8 point band, `input` while hovered, `ring` while dragged, with an accessible name. A double click puts back the first width. Long titles show whole
+  in a tooltip (`src/ui/text-tooltip.tsx`).
   `src/layout/sizes.ts` holds these numbers.
 - An app rail, 64 points wide, sits to the left of the sidebar. See
   [views.md](views.md). The sketch above does not show it. `Cmd+\` hides the

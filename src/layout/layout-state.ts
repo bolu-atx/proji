@@ -1,7 +1,7 @@
 // The layout's state and its actions: which pane has the focus, the sidebar choice, and the widths
 // of the sidebar and the details pane. The layout stays in TSX: Rust owns no layout state.
 
-import { computed, effect, signal, untracked } from "nsh";
+import { computed, effect, signal, Storage, untracked } from "nsh";
 import type { ViewRef } from "nsh/types";
 
 import type { Context } from "../shortcuts/action";
@@ -9,7 +9,10 @@ import { controlFocused } from "../shortcuts/focus";
 import type { LayoutControls } from "./layout-actions";
 import { cyclePane, type FocusPlace, type PaneId } from "./panes";
 import { createSidebarChoice } from "./sidebar-choice";
-import { DETAILS, fitWidths, limitWidth, RESIZE_STEP, SIDEBAR } from "./sizes";
+import { DETAILS, fitWidths, limitWidth, parseSidebarWidth, RESIZE_STEP, SIDEBAR } from "./sizes";
+
+/** The saved width of the sidebar, one for every view. */
+export const SIDEBAR_WIDTH_KEY = "layout.sidebarWidth";
 
 /** What the layout screen needs. */
 export type Layout = ReturnType<typeof createLayout>;
@@ -45,6 +48,23 @@ export function createLayout(options: {
   const detailsShown = () => (options.detailsShown?.() ?? true) && detailsChoice.shown();
   // The widths the person chose. They are kept, and what shows is `fitted`.
   const wantedSidebar = signal(SIDEBAR.initial);
+  // The saved width comes with the saved sidebar choice. A drag, a step or a reset before it arrives wins.
+  let widthTouched = false;
+  void Promise.resolve()
+    .then(() => (options.readItem ?? ((key: string) => Storage.getItem(key)))(SIDEBAR_WIDTH_KEY))
+    .then((value) => {
+      const width = parseSidebarWidth(value);
+      if (width !== null && !widthTouched) wantedSidebar.set(width);
+    })
+    .catch(() => {}); // a failed read leaves the first width
+  /** The person chose this sidebar width (a drag, a step or a reset): it is kept for the next start. */
+  const chooseSidebar = (width: number) => {
+    widthTouched = true;
+    wantedSidebar.set(width);
+    Storage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(width))).catch((error: unknown) => {
+      console.error(`proji: could not save the sidebar width, so it will not survive a restart: ${error}`);
+    });
+  };
   const wantedDetails = signal(DETAILS.initial);
   /** The widths that show: the chosen ones, kept inside the window (see `fitWidths`). Computed, so
    * a smaller window, a shown sidebar or a new width cannot leave the main area too narrow. */
@@ -107,7 +127,7 @@ export function createLayout(options: {
     const group = groupWidth();
     const { sidebar: s, details: d } = fitted();
     if (pane === "sidebar") {
-      wantedSidebar.set(limitWidth(SIDEBAR, s + direction * RESIZE_STEP, group, d));
+      chooseSidebar(limitWidth(SIDEBAR, s + direction * RESIZE_STEP, group, d));
     } else {
       wantedDetails.set(limitWidth(DETAILS, d + direction * RESIZE_STEP, group, s));
     }
@@ -125,6 +145,7 @@ export function createLayout(options: {
     movePane: (step) => focusPane(cyclePane(untracked(visiblePanes), untracked(focused), step)),
     canResize: () => resizable() !== null,
     resize,
+    resetSidebar: () => chooseSidebar(SIDEBAR.initial),
   };
 
   return {
@@ -164,7 +185,7 @@ export function createLayout(options: {
     /** The panes together have this width now. */
     setGroupWidth: (width: number) => groupWidth.set(width),
     /** A drag gave the sidebar this width: the person chose it. */
-    setSidebarWidth: (width: number) => wantedSidebar.set(width),
+    setSidebarWidth: chooseSidebar,
     /** A drag gave the details pane this width: the person chose it. */
     setDetailsWidth: (width: number) => wantedDetails.set(width),
   };

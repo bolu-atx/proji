@@ -18,6 +18,7 @@ const timeline: TimelineControls = {
   toggleBlockers: note("blockers"),
   toggleNoDates: note("nodates"),
   nameWider: note("wider"),
+  resetNames: note("reset names"),
   nameNarrower: note("narrower"),
   hasIssue: () => true,
 };
@@ -28,7 +29,7 @@ const issue: IssueControls = {
   syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), copyLink: note("link"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
   openDetails: note("details"), closeDetails: note("back"), canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };
 const setup = { isChecking: () => false, start() {} };
 const all = () => [...appActions(layout, setup), ...issueActions(issue), ...timelineActions(timeline)];
 
@@ -80,6 +81,7 @@ test("the timeline's actions run the functions of its state", () => {
     ["timeline.noDates", "nodates"],
     ["timeline.names.wider", "wider"],
     ["timeline.names.narrower", "narrower"],
+    ["timeline.names.reset", "reset names"],
   ] as const) {
     list.get(id)!.run();
     expect(calls[calls.length - 1]).toBe(call);

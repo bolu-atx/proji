@@ -15,7 +15,7 @@ import { createReader } from "../issues/read-loop";
 import type { Layer } from "../shortcuts/action";
 import { saveShown } from "../fields/fields";
 import type { ToastOptions } from "../toasts/toast-state";
-import { defaults, loadSaved, saveByPerson, saveSprintByPerson, saveBoard, saveClosed, saveHide, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
+import { defaults, loadSaved, saveByPerson, saveSprintByPerson, saveBoard, saveClosed, saveHide, saveLaneWidth, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -52,7 +52,7 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
   });
   const choicesOf = (id: number | null): BoardChoices => (id === null ? defaults() : (byBoard()[id] ?? defaults()));
 
-  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick" | "planningFields" | "sprintFields" | "byPerson" | "sprintByPerson" | "hide") {
+  function patch(id: number, next: Partial<BoardChoices>, persist: "closed" | "planningFilters" | "sprintFilters" | "pick" | "planningFields" | "sprintFields" | "byPerson" | "sprintByPerson" | "hide" | "laneWidth") {
     const now = untracked(() => choicesOf(id));
     const merged = { ...now, ...next };
     byBoard.update((all) => ({ ...all, [id]: merged }));
@@ -64,6 +64,7 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
     else if (persist === "byPerson") saveByPerson(id, merged.byPerson);
     else if (persist === "sprintByPerson") saveSprintByPerson(id, merged.sprintByPerson);
     else if (persist === "hide") saveHide(id, merged.hide);
+    else if (persist === "laneWidth") saveLaneWidth(id, merged.laneWidth);
     else savePick(id, merged.pick);
   }
 

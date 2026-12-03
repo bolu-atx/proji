@@ -10,6 +10,7 @@ import { spokenName } from "../fields/fields";
 import { Markers } from "../issues/markers";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
+import { TextTooltip } from "../ui/text-tooltip";
 import { PersonHeading } from "./person-heading";
 import type { Planning } from "./planning-state";
 import { PLAN_H } from "./sizes";
@@ -51,6 +52,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
     const words = props.row().fields;
     return spokenName(props.row().name, props.planning.display.shown(), { assignee: words.assigneeSpoken, due: words.dueSpoken, labels: words.labelsSpoken });
   };
+  const title = () => (props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`);
   const label = () => (chosen() ? `${named()} Selected for the move.` : named());
   const toggle = () => {
     props.planning.select(props.id());
@@ -90,7 +92,10 @@ function Issue(props: Props & { row: () => BoardRow }) {
         <Icon name="circle-question-mark" tone="muted" />
       </If>
       <Text class="w-20 shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
-      <Text testID={`title:${props.id()}`} class="flex-1 truncate text-[13px] text-foreground">{props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`}</Text>
+      {/* The whole title in a tooltip: NSH cannot tell whether the text was cut, so every title has it. */}
+      <View class="flex-1" tooltip={<TextTooltip testID={`title-tip:${props.id()}`} text={title()} />}>
+        <Text testID={`title:${props.id()}`} class="truncate text-[13px] text-foreground">{title()}</Text>
+      </View>
       <Markers row={props.row} fixedSlot={false} />
       <If when={props.planning.epicsShown()}>
         <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>

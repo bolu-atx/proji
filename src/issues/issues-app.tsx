@@ -339,6 +339,7 @@ export function IssuesApp(props: {
       const next = list[at + by];
       if (next !== undefined) sprint.controls.chooseSprint(next.id, next.active);
     },
+    resetLaneWidth: () => sprint.controls.resetLaneWidth(),
     toggleByPerson: () => display()?.byPerson?.toggle(),
     canByPerson: () => display()?.byPerson !== undefined && display()?.ready() === true,
     toggleHide: (what) => display()?.hide?.toggle(what),

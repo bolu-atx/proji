@@ -16,6 +16,7 @@ export interface TimelineControls {
   toggleNoDates(): void;
   nameWider(): void;
   nameNarrower(): void;
+  resetNames(): void;
   /** Whether an issue is selected. */
   hasIssue(): boolean;
 }
@@ -53,5 +54,6 @@ export function timelineActions(timeline: TimelineControls): Action[] {
     plain("timeline.noDates", "Show only issues without dates", [], () => timeline.toggleNoDates()),
     plain("timeline.names.wider", "Make the name column wider", [], () => timeline.nameWider()),
     plain("timeline.names.narrower", "Make the name column narrower", [], () => timeline.nameNarrower()),
+    plain("timeline.names.reset", "Reset the name column width", [], () => timeline.resetNames()),
   ];
 }

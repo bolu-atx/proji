@@ -6,6 +6,9 @@ import type { Shown } from "../fields/fields";
 export const PLAN_H = 36;
 /** The width of a Sprint lane and the gap between lanes. */
 export const LANE_W = 288;
+/** The least and the most a person can drag a lane to. */
+export const LANE_MIN = 200;
+export const LANE_MAX = 600;
 export const LANE_GAP = 12;
 /** The height of a Sprint card, and the gap below it. A card has four lines: the key row (16: a
  * 14 point icon beside 12 point text on a 16 point line), the title (13 point on a 20 point line),

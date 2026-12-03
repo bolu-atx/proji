@@ -19,7 +19,9 @@ export type ZoomName = (typeof ZOOMS)[number];
 /** The width of the name column, in points: where it starts, and its limits. */
 export const NAME_W = 320;
 export const NAME_MIN = 200;
-export const NAME_MAX = 560;
+export const NAME_MAX = 800;
+/** The date lane keeps at least this much room, so the names cannot take the whole window. */
+export const DATES_MIN = 240;
 /** How far one step of "wider" or "narrower" moves the name column. */
 export const NAME_STEP = 40;
 

@@ -7,9 +7,13 @@ import { spokenName } from "../fields/fields";
 import { Markers } from "../issues/markers";
 import { Icon } from "../ui/icon";
 import { StatusIcon } from "../ui/status-icon";
+import { TextTooltip } from "../ui/text-tooltip";
 import { DRAG_START } from "./card-drag";
 import { CARD_GAP, cardHeight } from "./sizes";
 import type { Sprint } from "./sprint-state";
+
+/** The title, and the note of a move that is not done yet. */
+const titleOf = (card: { title: string; moveNote?: string | null }) => (card.moveNote === null || card.moveNote === undefined ? card.title : `${card.title} (${card.moveNote})`);
 
 export function SprintCard(props: { id: () => string; sprint: Sprint }) {
   const card = () => props.sprint.cardOf(props.id());
@@ -47,7 +51,10 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
             <Text class="flex-1 truncate text-xs tabular-nums text-muted-foreground">{now().key}</Text>
             <Text testID={`estimate:${props.id()}`} class="shrink-0 text-xs tabular-nums text-muted-foreground">{now().points ?? ""}</Text>
           </View>
-          <Text class="truncate text-[13px] text-foreground">{now().moveNote === null || now().moveNote === undefined ? now().title : `${now().title} (${now().moveNote})`}</Text>
+          {/* The whole title in a tooltip: NSH cannot tell whether the text was cut, so every title has it. */}
+          <View tooltip={<TextTooltip testID={`title-tip:${props.id()}`} text={titleOf(now())} />}>
+            <Text class="truncate text-[13px] text-foreground">{titleOf(now())}</Text>
+          </View>
           <Text class="truncate text-xs text-muted-foreground">{now().epic}</Text>
           <If when={shown().due && now().fields.due !== ""}>
             <Text testID={`due:${props.id()}`} class="h-4 truncate text-xs tabular-nums text-muted-foreground">{now().fields.due}</Text>
