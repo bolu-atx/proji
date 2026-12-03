@@ -13,7 +13,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
+import { about, accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownResult } from "./menu-context";
 
 export type StatusPhase = "loading" | "ready" | "failed" | "unavailable";
 
@@ -104,6 +104,7 @@ export function createStatusMenu(ctx: MenuContext) {
     }
     if (!row.canChoose) return;
     choosing.set(true);
+    const title = about(target.key, row.toName);
     const mine = seq;
     const own = ++choice;
     let answer: WriteAnswer;
@@ -117,7 +118,7 @@ export function createStatusMenu(ctx: MenuContext) {
           text.set(unknownResult(error));
           phase.set("failed");
         });
-      } else ctx.say(unknownResult(error));
+      } else ctx.say(unknownResult(error), { title, sticky: true });
       return;
     }
     // The menu may have closed meanwhile, or another read (a reload) took its place. The change is real: the views
@@ -128,7 +129,7 @@ export function createStatusMenu(ctx: MenuContext) {
         choosing.set(false);
         spent.set(!accepted(answer));
       }
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, title);
       return;
     }
     batch(() => {
@@ -143,7 +144,7 @@ export function createStatusMenu(ctx: MenuContext) {
     });
     if (answer.unavailable) return;
     if (accepted(answer)) {
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       ctx.close();
     } else if (answer.kind === "notSent") {
       // Nothing was sent. The list may be old: read it again, so that a new choice uses a new number. The person

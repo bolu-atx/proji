@@ -121,16 +121,16 @@ test("a change from the sync keeps the selection on the same issue", async () =>
   expect(app.accessibility("id:row:143")?.selected).toBe(true);
 });
 
-test("the notice has a width and its text shows in a 1000-point window with the sidebar and the details open", async () => {
+test("the toast has a width and its text shows in a 1000-point window with the sidebar and the details open", async () => {
   const { app } = await openList({ storage: STORAGE, openOk: false, width: 1000, height: 640 });
   expect(app.shows("id:sidebar:all")).toBe(true); // the sidebar is open
   await app.press("id:row:143");
   await app.waitFor("id:details:title"); // the details are open
   await app.keyboard.press("o");
   await app.waitUntil(() => app.texts().includes("Could not open APP-143 in Jira."));
-  // The old header row squeezed the notice to nothing at this width (its layout was null). The
-  // reserved row under the header always has room, so the notice draws and reads.
-  const box = app.layout("id:notice");
+  // The old header row squeezed the message to nothing at this width (its layout was null). The
+  // toast floats over the views, so it always has room, draws and reads.
+  const box = app.layout("id:toasts");
   expect((box?.width ?? 0) > 0).toBe(true);
   expect(app.texts()).toContain("Could not open APP-143 in Jira.");
 });

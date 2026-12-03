@@ -367,18 +367,17 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
         // (story 8.10) is only said: its result shows on its issues and in the list of open changes.
         if (answer.outcome === "done") await clearDoneMoveResult(sentBoard);
         else if (answer.outcome !== "queued") setMoveResults(sentBoard, (kept) => addMoveResult(kept, answer));
-        choice.say(answer.summary);
+        // Not all done: the toast stays until it is dismissed.
+        choice.say(answer.summary, { sticky: answer.outcome !== "done" && answer.outcome !== "queued" });
       }
       if (answer.outcome === "done" || answer.outcome === "partial") {
         // The existing board refresh: a read of this board only, never a write. It brings the new
-        // words. It says its own sentence first, and the answer is said after, so a failed refresh
-        // never hides the answer. Only the board that moved refreshes: another chosen board reads
-        // through the change event.
+        // words, and its own sentence is a toast of its own, so it never hides the answer. Only the
+        // board that moved refreshes: another chosen board reads through the change event.
         if (untracked(board) === sentBoard) await choice.controls.refresh();
       }
-      // `closed` only skips what is Planning's own: the notice and the new prepare. Other views
+      // `closed` only skips what is Planning's own: the toast and the new prepare. Other views
       // read again through the engine's change event, which the sent move fires.
-      if (!closed) choice.say(answer.summary);
     } catch (error) {
       // A thrown error may come AFTER the request was sent: the result is not known, and proji
       // will not send it again, so there is nothing to offer. The message stays for its board
@@ -386,7 +385,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
       if (!closed) {
         const text = unknownResult(error);
         setMoveError(sentBoard, text);
-        choice.say(text);
+        choice.say(text, { sticky: true });
       }
     } finally {
       sending = false;

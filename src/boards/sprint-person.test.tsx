@@ -92,7 +92,12 @@ test("a step to a card that already shows in full does not scroll: a heading cou
     const list = app.layout("id:list:0")!;
     const first = app.layout(`id:card:${order[2]}`)!;
     expect(Math.abs(first.y - list.y)).toBeLessThan(2); // Ada's third card is at the top: the lane is scrolled
-    const whole = order.slice(0, 11).filter((id) => inView(app, `card:${id}`));
+    // A row is the card and the gap under it, and the list reveals whole rows: a card counts only with its gap.
+    const list0 = app.layout("id:list:0")!;
+    const whole = order.slice(0, 11).filter((id) => {
+      const card = app.layout(`id:card:${id}`);
+      return card !== null && card.y >= list0.y - 1 && card.y + card.height + CARD_GAP <= list0.y + list0.height + 1;
+    });
     const last = order.indexOf(whole.at(-1)!);
     expect(last).toBeGreaterThanOrEqual(5); // Bo's first card or a later one: below Bo's heading
     const end = app.layout(`id:card:${order[last]}`)!;

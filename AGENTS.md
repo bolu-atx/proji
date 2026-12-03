@@ -81,6 +81,7 @@ seconds.
 | `src/start/` | The root of the app: onboarding or the Issues view, and the way between them |
 | `src/find/`, `ext/jira/src/finder.rs`, `remote_view.rs`, `sync/engine/search.rs` | The find window (`Cmd+F`): quick find and Jira search, stories 6.1 and 6.2 |
 | `src/fields/` | The shown fields (story 7.4): the "Display" menu, the choices for each view and board, and which columns have room. Rust writes the values |
+| `src/toasts/` | The window's toasts (story 8.11): what each action did, for every view. Every `say` of the views and the change screens ends here |
 | `src/hint-bar.tsx` | Hint bar, with its `?` that opens the help. `src/ui/kbd.tsx` is `Kbd` |
 | `src/palette/` | The command palette (`Cmd+K`) and the shortcut help (`?`): their two actions, the layers they open, the rows made from the action list, and the one place where a chosen action runs |
 | `src/issues/` sort and filter | `list-filter-state.ts` (choices, layer), `filter-menu.tsx`, `sort-menu.tsx`, `filter-chips.tsx`; `src/ui/popup-menu.tsx` and `choice-list.tsx` wrap `Popover` and `Command`. Rust: `ext/jira/src/views/{sort,filter,choices}.rs`, `priorities.rs` |

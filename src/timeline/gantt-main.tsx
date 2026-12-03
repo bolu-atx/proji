@@ -58,11 +58,9 @@ function Header(props: { timeline: Timeline; shortcuts: Shortcuts }) {
   );
 }
 
-/** The notice about old closed issues, which always shows, and the message about the last action. */
+/** The notice about old closed issues, which always shows. Messages about actions are toasts (`src/toasts/`). */
 function NoticeRow(props: { timeline: Timeline; issues: Issues; shortcuts: Shortcuts }) {
   const timeline = props.timeline;
-  /** The message about the last action: the Issues state keeps the one of "Open in Jira" and "Copy issue key". */
-  const message = () => timeline.notice() ?? props.issues.notice();
   return (
     <View class="shrink-0 flex-row items-center gap-3 border-b border-border px-4" style={{ height: 24 }}>
       <View tooltip={<TextTooltip text={timeline.read()?.notice ?? ""} />} class="min-w-0 flex-1">
@@ -79,15 +77,6 @@ function NoticeRow(props: { timeline: Timeline; issues: Issues; shortcuts: Short
           <Text class="text-xs font-medium text-primary underline">Change</Text>
         </BaseButton>
       </FocusEnd>
-      <View testID="notice" role="group" accessibilityLabel={message() ?? ""} accessibilityLiveRegion="polite" class="min-w-0 flex-1 items-end">
-        <If when={message()}>
-          {(text) => (
-            <View tooltip={<TextTooltip text={text()} />} class="min-w-0 flex-1">
-              <Text class="truncate text-xs text-muted-foreground">{text()}</Text>
-            </View>
-          )}
-        </If>
-      </View>
     </View>
   );
 }

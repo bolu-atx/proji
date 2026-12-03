@@ -12,9 +12,8 @@ import { BoardMenu, ProjectMenu } from "./board-menus";
 import type { BoardChoice } from "./board-state";
 
 /** The top of Planning and Sprint: the two choices (project, board), the board's name and how old its data is (Rust's words),
- * and the buttons that `extra` adds. "Refresh this board" is an action, so its tooltip shows its key. The message about
- * the last action is not here but on its own reserved row below (a `NoticeRow` in each main area): in a narrow window
- * this bar squeezes a notice to nothing. */
+ * and the buttons that `extra` adds. "Refresh this board" is an action, so its tooltip shows its key. Messages about
+ * actions are toasts (`src/toasts/`). */
 export function BoardBar(props: {
   choice: BoardChoice;
   shortcuts: Shortcuts;

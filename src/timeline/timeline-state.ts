@@ -49,7 +49,6 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
   const summary = signal<TimelineDetails | null>(null);
   const readError = signal<string | null>(null);
   const loading = signal(true);
-  const notice = signal<string | null>(null);
   const offset = signal(0);
   const scrollY = signal(0);
   const body = signal({ width: 0, height: 0 });
@@ -77,15 +76,11 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
   let closed = false;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let dayTimer: ReturnType<typeof setTimeout> | undefined;
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** What the shown frame was asked for, to know when it is old. */
   let asked = { selected: null as string | null, blockers: false, noDates: false, zoom: "" };
 
-  function say(text: string | null) {
-    clearTimeout(noticeTimer);
-    notice.set(text);
-    if (text !== null) noticeTimer = setTimeout(() => notice.set(null), 6000);
-  }
+  /** Shows a toast (the window's, through the Issues state). */
+  const say = (text: string | null) => issues.say(text);
 
   // ---- what is chosen, and saved ---------------------------------------------------------------
 
@@ -478,7 +473,6 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     stopChange();
     flushSave();
     clearTimeout(dayTimer);
-    clearTimeout(noticeTimer);
   });
 
   // ---- what the screen shows --------------------------------------------------------------------
@@ -624,7 +618,6 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     focus,
     scroll,
     readError: readError as () => string | null,
-    notice: notice as () => string | null,
     offset: offset as () => number,
     laneWidth: laneWidth as () => number,
     rowNumbers: numbers,

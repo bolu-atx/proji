@@ -20,6 +20,7 @@ import { createAssigneeMenu } from "./assignee-state";
 import { createComposer } from "./comment-state";
 import { createLabelsMenu } from "./labels-state";
 import { accepted, failure, type MenuContext, sentence, type Subject } from "./menu-context";
+import type { ToastOptions } from "../toasts/toast-state";
 import type { ChangesSession } from "./session";
 import { createStatusMenu } from "./status-state";
 
@@ -45,7 +46,7 @@ export interface ChangesOptions {
   showIssue: (id: string, key: string) => void;
   /** The key of an issue by ID, or `null`. */
   keyOf: (id: string) => Promise<string | null>;
-  say: (text: string) => void;
+  say: (text: string, options?: ToastOptions) => void;
 }
 
 /** The ID of the layer that every screen makes. The layer allows ONE action: "Post the comment" (Cmd+Enter). It is a global action that is enabled only while the
@@ -90,8 +91,8 @@ export function createChanges(options: ChangesOptions) {
       closeMenu();
       options.openInJira(key);
     },
-    answered(answer) {
-      if (accepted(answer)) options.say(sentence(answer));
+    answered(answer, title) {
+      if (accepted(answer)) options.say(sentence(answer), { title });
       void readPane();
       if (untracked(menu) === "list") void readList();
     },

@@ -14,9 +14,9 @@ import type { Issues } from "../issues/issues-state";
 import { createReader } from "../issues/read-loop";
 import type { Layer } from "../shortcuts/action";
 import { saveShown } from "../fields/fields";
+import type { ToastOptions } from "../toasts/toast-state";
 import { defaults, loadSaved, saveByPerson, saveSprintByPerson, saveBoard, saveClosed, saveHide, savePick, savePlanningFilters, saveProject, saveSprintFilters, type BoardChoices, type SprintPick } from "./choices";
 
-const NOTICE_MS = 6000;
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** What is said when a board is chosen. It holds no data: Rust's state of the board follows in the view. */
@@ -32,21 +32,16 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
   const byBoard = signal<Record<number, BoardChoices>>({});
   const picker = signal<BoardPicker | null>(null);
   const pickerError = signal<string | null>(null);
-  const notice = signal<string | null>(null);
   const boardMenu = signal(false);
   const projectMenu = signal(false);
   let dirty = false;
   let closed = false;
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window sets this: it moves the keyboard focus to the main area. */
   const focus = { main: () => {} };
   const session = () => issues.session();
 
-  function say(text: string | null) {
-    clearTimeout(noticeTimer);
-    notice.set(text);
-    if (text !== null) noticeTimer = setTimeout(() => notice.set(null), NOTICE_MS);
-  }
+  /** Shows a toast (the window's, through the Issues state). */
+  const say = (text: string | null, options?: ToastOptions) => issues.say(text, options);
 
   /** The project whose boards show: Rust says which saved project it is. */
   const current = computed<string | null>(() => picker()?.project ?? null);
@@ -211,7 +206,6 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
     closed = true;
     reader.close();
     stop();
-    clearTimeout(noticeTimer);
   });
 
   /** A layer while a menu is open: the app's keys are off, so typing in the menu only types. */
@@ -224,7 +218,6 @@ export function createBoardChoice(options: { issues: Issues; active: () => boole
     board,
     picker: picker as () => BoardPicker | null,
     pickerError: pickerError as () => string | null,
-    notice: notice as () => string | null,
     boardMenu: boardMenu as () => boolean,
     projectMenu: projectMenu as () => boolean,
     layer,

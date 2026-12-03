@@ -4,6 +4,7 @@
 
 import type { WriteAnswer } from "jira";
 
+import type { ToastOptions } from "../toasts/toast-state";
 import type { ChangesSession } from "./session";
 
 /** The issue a screen was opened for. The ID never changes while the screen is open. */
@@ -20,10 +21,11 @@ export interface MenuContext {
   close: () => void;
   /** Opens the issue in Jira (the screen's "Open in Jira" row). */
   openInJira: (key: string) => void;
-  /** A change was made, or its answer came after the screen closed: read the views again, say it. */
-  answered: (answer: WriteAnswer) => void;
-  /** Says a short sentence in the window's notice (Rust's words). */
-  say: (text: string) => void;
+  /** A change was made, or its answer came after the screen closed: read the views again, say it. `about` names the issue
+   * and the change (`about()`), the title of its toast. */
+  answered: (answer: WriteAnswer, about?: string) => void;
+  /** Says a short sentence in a toast (Rust's words). */
+  say: (text: string, options?: ToastOptions) => void;
 }
 
 /** The sentence when no session is open. The same words as the list's. */
@@ -57,10 +59,13 @@ export const unknownAnswer = (issueId: string, error: unknown): WriteAnswer => (
 /** Rust took the change: it is made, or it is queued and goes out by itself (story 8.10). A menu then closes, and waits for nothing. */
 export const accepted = (answer: Pick<WriteAnswer, "kind">): boolean => answer.kind === "done" || answer.kind === "queued";
 
-/** An answer that came after its menu closed, so no screen shows it: every kind is said. An unclear
- * change stays open, so the words say where it is (`changes.list`). */
-export function answeredLate(ctx: Pick<MenuContext, "answered" | "say">, answer: WriteAnswer) {
-  ctx.answered(answer); // it says an accepted answer
+/** The title of a change's toast: the issue key, and what the change asks for (Rust's names: a status, a person, a label). */
+export const about = (key: string, what: string): string => `${key} → ${what}`;
+
+/** An answer that came after its menu closed, so no screen shows it: every kind is said. A toast for an answer that is not
+ * accepted stays until it is dismissed. An unclear change stays open, so the words say where it is (`changes.list`). */
+export function answeredLate(ctx: Pick<MenuContext, "answered" | "say">, answer: WriteAnswer, title?: string) {
+  ctx.answered(answer, title); // it says an accepted answer
   if (accepted(answer)) return;
-  ctx.say(answer.kind === "unclear" ? `${sentence(answer)} “Show the open changes” has this change.` : sentence(answer));
+  ctx.say(answer.kind === "unclear" ? `${sentence(answer)} “Show the open changes” has this change.` : sentence(answer), { title, sticky: true });
 }

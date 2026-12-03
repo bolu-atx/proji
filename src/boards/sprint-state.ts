@@ -95,11 +95,11 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
         focus.main();
       },
       openInJira: (key) => void issues.act.openKey(key),
-      answered: (answer) => {
-        if (accepted(answer)) issues.say(sentence(answer));
+      answered: (answer, title) => {
+        if (accepted(answer)) issues.say(sentence(answer), { title });
         request();
       },
-      say: (text) => issues.say(text),
+      say: (text, options) => issues.say(text, options),
     },
     () => untracked(board),
   );

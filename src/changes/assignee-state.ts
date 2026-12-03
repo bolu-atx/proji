@@ -14,7 +14,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { PersonRow, WriteAnswer } from "jira";
 
-import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
+import { about, accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
 import type { ChangesSession } from "./session";
 
 /** The fixed rows that come before the people. */
@@ -117,7 +117,8 @@ export function createAssigneeMenu(ctx: MenuContext) {
     });
   }
 
-  async function send(run: (session: ChangesSession, id: string) => Promise<WriteAnswer>) {
+  /** `who` is the person the change asks for, for the toast. */
+  async function send(who: string, run: (session: ChangesSession, id: string) => Promise<WriteAnswer>) {
     const target = untracked(subject);
     if (target === null || untracked(choosing) || untracked(unavailable) || untracked(result) !== null) return; // see `OPEN_AGAIN`
     const session = ctx.session();
@@ -126,6 +127,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
       return;
     }
     choosing.set(true);
+    const title = about(target.key, who);
     const mine = opening;
     let answer: WriteAnswer;
     try {
@@ -136,11 +138,11 @@ export function createAssigneeMenu(ctx: MenuContext) {
           choosing.set(false);
           result.set(unknownAnswer(target.id, error)); // not `text`: the next search clears that
         });
-      } else ctx.say(unknownResult(error));
+      } else ctx.say(unknownResult(error), { title, sticky: true });
       return;
     }
     if (mine !== opening) {
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, title);
       return;
     }
     batch(() => {
@@ -151,7 +153,7 @@ export function createAssigneeMenu(ctx: MenuContext) {
       } else result.set(answer);
     });
     if (!answer.unavailable && accepted(answer)) {
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       ctx.close();
     }
   }
@@ -186,13 +188,13 @@ export function createAssigneeMenu(ctx: MenuContext) {
       const target = untracked(subject);
       if (target !== null && !untracked(unavailable)) void search(target.id, untracked(query), 0);
     },
-    chooseMe: () => send((session, id) => session.assignToMe(id)),
-    chooseNobody: () => send((session, id) => session.unassignIssue(id)),
+    chooseMe: () => send("You", (session, id) => session.assignToMe(id)),
+    chooseNobody: () => send("Unassigned", (session, id) => session.unassignIssue(id)),
     /** Chooses a person of the list. Only an active person of the page that is on screen, and never while a search loads. */
     choosePerson(accountId: string) {
       const row = untracked(people).find((one) => one.accountId === accountId);
       if (row === undefined || !row.selectable || untracked(loading)) return Promise.resolve();
-      return send((session, id) => session.assignIssue(id, accountId));
+      return send(row.label, (session, id) => session.assignIssue(id, accountId));
     },
   };
 }

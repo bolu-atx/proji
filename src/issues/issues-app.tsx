@@ -34,6 +34,7 @@ import { createSettings } from "../settings/settings-state";
 import { createSetupCheck } from "../setup/setup-state";
 import { boardActions, columnActions, moveActions, type BoardControls } from "../boards/board-actions";
 import { createBoardChoice } from "../boards/board-state";
+import { ToastLayer } from "../toasts/toast-stack";
 import { createPlanning } from "../boards/planning-state";
 import { PlanningMain } from "../boards/planning-main";
 import { PlanningSidebar } from "../boards/planning-sidebar";
@@ -490,6 +491,7 @@ export function IssuesApp(props: {
             <If when={settings.open()}>
               <SettingsMain settings={settings} shortcuts={shortcuts} />
             </If>
+            <ToastLayer toasts={issues.toasts} />
           </>
         );
       }}

@@ -13,6 +13,7 @@ import type { ChangeEvent, ChoiceList, ChoicesQuery, DetailsRequest, FrameReques
 import type { BoardsSession } from "../boards/session";
 import type { Changes } from "../changes/changes-state";
 import { changeTarget } from "../changes/target";
+import { createToasts, type ToastOptions } from "../toasts/toast-state";
 import type { ChangesSession } from "../changes/session";
 import type { Context } from "../shortcuts/action";
 import type { FindSession } from "../find/find-state";
@@ -50,9 +51,6 @@ export interface SessionLike extends DetailsSession, RelationsSession, BoardsSes
   timelineDetails(request: DetailsRequest): TimelineDetails | null;
 }
 
-/** How long a message about an action stays. */
-const NOTICE_MS = 6000;
-
 /** What the main area shows. */
 export type Mode = "loading" | "list" | "setup" | "syncing" | "error" | "empty" | "failed";
 
@@ -70,7 +68,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   const status = signal<SyncStatus | null>(null);
   const readError = signal<string | null>(null);
   const loading = signal(true);
-  const notice = signal<string | null>(null);
+  /** The window's toasts (story 8.11): every view says what happened through them. */
+  const toasts = createToasts();
   const width = signal(0);
   /** What the sidebar's live region says. It changes only when the kind of state changes. */
   const announcement = signal("");
@@ -87,7 +86,6 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   let session: SessionLike | null = null;
   let closed = false;
   let scrollToSelection = false;
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   /** The window sets this: it moves the keyboard focus to the list. */
   const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "list" };
 
@@ -241,10 +239,9 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     focusList: () => focus.main(),
   });
 
-  function say(text: string | null) {
-    clearTimeout(noticeTimer);
-    notice.set(text);
-    if (text !== null) noticeTimer = setTimeout(() => notice.set(null), NOTICE_MS);
+  /** Shows a toast. `null` says nothing (a result that needs no message). */
+  function say(text: string | null, options?: ToastOptions) {
+    if (text !== null) toasts.show(text, options);
   }
 
   /** The kind of state that a screen reader hears about. Progress, the clock and a quiet delta are not one. */
@@ -329,7 +326,6 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   cleanup(() => {
     closed = true;
     reader.close();
-    clearTimeout(noticeTimer);
     stops.splice(0).forEach((stop) => stop());
     // THE ORDER: the comment draft is saved first, by the change screens that hold it, and the session closes after
     // it. A cleanup's promise is not awaited by NSH (`cleanup` takes `() => void`), so this only orders the two calls.
@@ -505,7 +501,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
   };
 
   /** Opens an issue in Jira and copies a key: ONE function each for every view. A view gives the key of its own target. Both say
-   * what happened in the notice (Rust's sentence). */
+   * what happened in a toast (Rust's sentence). */
   const actions = {
     async openKey(key: string | null) {
       if (key === null) return;
@@ -681,7 +677,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     read: read as () => ViewRead | null,
     view: view as () => string,
     readError: readError as () => string | null,
-    notice: notice as () => string | null,
+    /** The window's toasts, drawn once by the window. */
+    toasts,
     display,
     /** The chosen columns that the list is wide enough for. */
     columns: computed(() => fitting(display.shown(), width())),
@@ -717,7 +714,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     },
     /** Opens a key in Jira and copies one: shared by every view. */
     act: actions,
-    /** Shows a short sentence in the window's notice. */
+    /** Shows a short sentence in a toast, with what it was about as its title. */
     say,
     /** The refresh of the issue this view acts on. */
     refreshTarget,
