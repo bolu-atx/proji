@@ -281,6 +281,8 @@ test("a failed read after a move keeps moves locked, says why, and only a good n
   await stand.gate({ fail: false });
   await stand.bump();
   await app.waitUntil(() => !app.shows("id:read-problem"));
+  // The moves unlock when the new read ends, which can be after the banner goes (slow CI runners).
+  await app.waitUntil(() => app.enabled("id:move-button"));
   await app.keyboard.press("shift+down");
   await app.waitUntil(() => stand.changes.calls.filter((call) => call.name === "moveIssues").length === 2);
 });
