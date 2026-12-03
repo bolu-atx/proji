@@ -30,6 +30,7 @@ pub mod pending;
 pub mod permission;
 pub mod priorities;
 pub mod problem;
+pub mod pull_requests;
 pub mod relations;
 pub mod remote_search;
 pub mod remote_view;

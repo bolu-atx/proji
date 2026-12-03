@@ -23,6 +23,7 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Map, Value};
 
 use crate::detail::{Doc, IssueDetail};
+use crate::pull_requests::{PullRequest, PullRequests, PullState};
 use crate::store::{Store, StoreError};
 
 /// The largest saved document (a description or one comment), in bytes of its JSON.
@@ -41,16 +42,19 @@ pub enum DetailStep {
     Details,
     /// The comments are written.
     Comments,
+    /// The pull requests are written (story 4.6).
+    PullRequests,
     /// Everything is written. Only the commit is left.
     BeforeCommit,
 }
 
 /// Every step, in order.
-pub const DETAIL_STEPS: [DetailStep; 5] = [
+pub const DETAIL_STEPS: [DetailStep; 6] = [
     DetailStep::Account,
     DetailStep::Issue,
     DetailStep::Details,
     DetailStep::Comments,
+    DetailStep::PullRequests,
     DetailStep::BeforeCommit,
 ];
 
@@ -171,6 +175,8 @@ pub struct SavedDetail {
     pub description: Body,
     /// Every comment, oldest first.
     pub comments: Vec<SavedComment>,
+    /// The GitHub pull requests, in the order to show (story 4.6).
+    pub pull_requests: PullRequests,
 }
 
 /// Saves `detail` in one transaction. `account_id` is the account of the fetch and `fetched_at`
@@ -210,8 +216,8 @@ pub fn save(
         let description = body_of(&detail.description);
         tx.execute(
             "INSERT INTO details (issue_id, key, fetched_at, issue_updated, props,
-                 description_kind, description)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                 description_kind, description, pull_requests)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 detail.id,
                 detail.key,
@@ -220,6 +226,11 @@ pub fn save(
                 serde_json::to_string(&detail.props).unwrap_or_else(|_| "{}".to_owned()),
                 description.kind.name(),
                 description.raw,
+                match detail.pull_requests {
+                    PullRequests::NotRead => None,
+                    PullRequests::Read(_) => Some("read"),
+                    PullRequests::Unavailable => Some("unavailable"),
+                },
             ],
         )?;
         hook(DetailStep::Details)?;
@@ -244,6 +255,26 @@ pub fn save(
         }
         drop(insert);
         hook(DetailStep::Comments)?;
+        if let PullRequests::Read(pulls) = &detail.pull_requests {
+            let mut insert = tx.prepare_cached(
+                "INSERT INTO pull_requests (issue_id, position, number, title, state, url,
+                     repository, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for (position, pull) in pulls.iter().enumerate() {
+                insert.execute(params![
+                    detail.id,
+                    i64::try_from(position).unwrap_or(i64::MAX),
+                    pull.number,
+                    pull.title,
+                    pull.state.name(),
+                    pull.url,
+                    pull.repository,
+                    pull.updated,
+                ])?;
+            }
+        }
+        hook(DetailStep::PullRequests)?;
         hook(DetailStep::BeforeCommit)?;
         Ok(Saved::Saved)
     })
@@ -254,7 +285,8 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Option<SavedDetail>, StoreE
     store.read(|tx| {
         let row = tx
             .query_row(
-                "SELECT key, fetched_at, issue_updated, props, description_kind, description
+                "SELECT key, fetched_at, issue_updated, props, description_kind, description,
+                     pull_requests
                  FROM details WHERE issue_id = ?1",
                 [issue_id],
                 |row| {
@@ -265,11 +297,12 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Option<SavedDetail>, StoreE
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
                         row.get::<_, Option<String>>(5)?,
+                        row.get::<_, Option<String>>(6)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((key, fetched_at, issue_updated, props, kind, raw)) = row else {
+        let Some((key, fetched_at, issue_updated, props, kind, raw, pulls_read)) = row else {
             return Ok(None);
         };
         let mut statement = tx.prepare_cached(
@@ -290,6 +323,29 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Option<SavedDetail>, StoreE
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let pull_requests = match pulls_read.as_deref() {
+            Some("read") => {
+                let mut statement = tx.prepare_cached(
+                    "SELECT number, title, state, url, repository, updated
+                     FROM pull_requests WHERE issue_id = ?1 ORDER BY position",
+                )?;
+                let rows = statement
+                    .query_map([issue_id], |row| {
+                        Ok(PullRequest {
+                            number: row.get(0)?,
+                            title: row.get(1)?,
+                            state: PullState::of(&row.get::<_, String>(2)?),
+                            url: row.get(3)?,
+                            repository: row.get(4)?,
+                            updated: row.get(5)?,
+                        })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                PullRequests::Read(rows)
+            }
+            Some(_) => PullRequests::Unavailable,
+            None => PullRequests::NotRead,
+        };
         let mut order = tx.prepare_cached("SELECT id FROM priorities ORDER BY position, id")?;
         let priority_order = order
             .query_map([], |row| row.get(0))?
@@ -306,6 +362,7 @@ pub fn read(store: &Store, issue_id: &str) -> Result<Option<SavedDetail>, StoreE
                 raw,
             },
             comments,
+            pull_requests,
         }))
     })
 }

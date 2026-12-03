@@ -691,6 +691,9 @@ mod tests {
                 },
                 comments_title: String::new(),
                 comments: Vec::new(),
+                pull_requests_title: None,
+                pull_requests: Vec::new(),
+                pull_requests_note: None,
             };
             table.apply_details("1", &mut details);
             let [status, assignee] = &details.properties[..] else {

@@ -219,6 +219,12 @@ have no style. Build shadcn-style versions in `src/ui/`:
   cursor is `bg-accent` plus a 2 point `primary` bar at the left edge, so colour is not the only sign. Group titles of "Other
   links" are small, medium weight, `muted-foreground`. Back and Forward are outline buttons next to "Open in Jira", disabled
   without a step. Tokens: `accent`, `primary`, `muted-foreground`, `foreground`, `warning`, `status-*`.
+- Pull requests (story 4.6, `src/issues/details-pulls.tsx`) come after the relationships and before the description:
+  a medium-weight title (`2 pull requests`, Rust's words), then one row per pull request: the state as a small bordered
+  word (`Open` in `success`, `Merged` in `primary`, `Declined` in `destructive`, `Draft` and `Unknown` in
+  `muted-foreground`), the title on one line, and a muted line with the repository, the number and the update date.
+  A row is a link button with the pane's hover and focus look; it opens the page on GitHub. No section when there are
+  none. Rust's sentence when they could not be read. No avatar is shown.
 - Toasts (story 8.11, `src/toasts/`) say what an action did. They are the only place for that message: there is no notice
   row in the views. One stack for the window, at the bottom right, 360 points wide, over every view. A toast has a title
   when it is about a change (the issue key and what the change asks for: `APP-12 → In Progress`, Rust's names), then Rust's

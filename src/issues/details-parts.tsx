@@ -4,7 +4,7 @@
 // Every sentence that depends on data is Rust's.
 
 import { Text, View } from "nsh";
-import type { BodyView, CommentView, Property, RelRow, StatusKind } from "jira";
+import type { BodyView, CommentView, Property, PullRequestView, RelRow, StatusKind } from "jira";
 
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -27,6 +27,8 @@ export type Item =
   | { kind: "facts"; key: "facts"; row: DetailsRow }
   | { kind: "props"; key: "props"; props: readonly Property[] }
   | { kind: "rel"; key: string; row: RelRow }
+  | { kind: "pulls"; key: "pulls"; title: string | null; note: string | null }
+  | { kind: "pull"; key: string; pull: PullRequestView }
   | { kind: "description"; key: "description"; body: BodyView }
   | { kind: "comments"; key: "comments"; title: string }
   | { kind: "comment"; key: string; comment: CommentView };

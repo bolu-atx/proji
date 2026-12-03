@@ -1,9 +1,10 @@
 //! The details of one issue from Jira: the fields the pane shows, the description and EVERY comment.
 //!
-//! Two requests, both reads, by the issue's ID (never its key, which a move changes):
+//! Reads only, by the issue's ID (never its key, which a move changes):
 //! `GET /rest/api/3/issue/{id}?fields=...` and then
 //! `GET /rest/api/3/issue/{id}/comment?startAt=N&maxResults=100&orderBy=created` for each page,
-//! oldest first. Rules:
+//! oldest first. Then the GitHub pull requests (story 4.6, `pull_requests.rs`), whose problems never
+//! fail the read. Rules:
 //!
 //! - The reply must be for the issue that was asked for.
 //! - Missing data is unknown, never empty. A property is in [`IssueDetail::props`] only if the reply
@@ -25,6 +26,7 @@ use serde_json::{Map, Value, json};
 use crate::api::{ApiError, Client};
 use crate::day::Day;
 use crate::issue::{id_of, utc};
+use crate::pull_requests::PullRequests;
 
 #[cfg(test)]
 #[path = "detail_tests.rs"]
@@ -93,6 +95,8 @@ pub struct IssueDetail {
     pub description: Doc,
     /// Every comment, oldest first.
     pub comments: Vec<CommentRaw>,
+    /// The GitHub pull requests (story 4.6, `pull_requests.rs`).
+    pub pull_requests: PullRequests,
 }
 
 /// The fields of the first request. `start_field` is the configured start date field.
@@ -236,6 +240,7 @@ pub fn parse_detail(
         props,
         description: doc(fields, "description"),
         comments: Vec::new(),
+        pull_requests: PullRequests::NotRead,
     })
 }
 
@@ -368,6 +373,7 @@ impl Client {
             }
         }
         detail.comments = collector.finish();
+        detail.pull_requests = self.pull_requests(id, before).await?;
         Ok(detail)
     }
 }

@@ -51,7 +51,7 @@ impl Kind {
             Kind::Boards
         } else if path == "/rest/api/3/search/jql" || path == "/rest/api/3/issue/bulkfetch" {
             Kind::Issues
-        } else if path.starts_with("/rest/api/3/issue/") {
+        } else if path.starts_with("/rest/api/3/issue/") || path.starts_with("/rest/dev-status/") {
             Kind::Details
         } else {
             Kind::Other

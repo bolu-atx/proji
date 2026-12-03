@@ -465,6 +465,7 @@ fn a_save_for_another_account_is_refused_inside_the_transaction() {
         props: serde_json::Map::new(),
         description: jira::detail::Doc::None,
         comments: Vec::new(),
+        pull_requests: jira::pull_requests::PullRequests::NotRead,
     };
     let error = jira::store::details::save(
         &store,

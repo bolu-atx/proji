@@ -22,6 +22,7 @@ pub const MIGRATIONS: &[&str] = &[
     MIGRATION_6,
     MIGRATION_7,
     MIGRATION_8,
+    MIGRATION_9,
 ];
 
 /// The newest version this code knows.
@@ -454,4 +455,22 @@ CREATE TABLE board_older_parents (
     epic INTEGER NOT NULL CHECK (epic IN (0, 1)),
     PRIMARY KEY (board_id, issue_id)
 );
+";
+
+// Story 4.6. The GitHub pull requests of an issue, saved with its details and replaced with them.
+// `details.pull_requests` says what the read found: `read` (the rows, maybe none) or `unavailable`.
+// NULL: details saved before this story, which never read them.
+const MIGRATION_9: &str = "
+ALTER TABLE details ADD COLUMN pull_requests TEXT CHECK (pull_requests IN ('read', 'unavailable'));
+CREATE TABLE pull_requests (
+    issue_id TEXT NOT NULL REFERENCES details (issue_id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    number TEXT NOT NULL,
+    title TEXT NOT NULL,
+    state TEXT NOT NULL,
+    url TEXT NOT NULL,
+    repository TEXT NOT NULL,
+    updated TEXT,
+    PRIMARY KEY (issue_id, position)
+) STRICT;
 ";

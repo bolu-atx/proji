@@ -17,6 +17,8 @@ with "unknown mock request:" and the runner fails the scenario):
                                       each exactly once. The fixture's "priorities" list gives the
                                       order. A fixture with none answers 404, as a site that refuses
                                       the read does: the sync still works and the order is unknown.
+  GET  /rest/dev-status/latest/issue/summary  } the development panel (story 4.6), in mock_devstatus.py:
+  GET  /rest/dev-status/latest/issue/detail   } an issue's "pullRequests" list, as Jira's entries
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter; a text search is in mock_search.py, older done work in mock_older.py
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
   GET  /rest/agile/1.0/board                       } the boards, sprints and board issues of
@@ -107,6 +109,7 @@ sys.dont_write_bytecode = True
 
 import mock_boards  # noqa: E402  (it needs the path above)
 import mock_older  # noqa: E402
+import mock_devstatus  # noqa: E402
 import mock_search  # noqa: E402
 import mock_writes  # noqa: E402
 from mock_times import jira_stamp, moment, resolve_now  # noqa: E402
@@ -468,6 +471,8 @@ def is_known(method, path, query, writes=False):
     and logs it; here the method and path are enough. The caller passes `writes`."""
     if mock_boards.is_route(method, path, query):
         return True
+    if mock_devstatus.is_route(method, path, query):
+        return True
     if writes and mock_writes.is_route(method, path):
         return True
     if method == "GET" and path == SEARCH_PATH:
@@ -570,6 +575,8 @@ def route(fixture, method, path, body, log, rule=None, query=""):
     """(status, payload) for a known request."""
     if mock_boards.is_route(method, path, query):
         return mock_boards.answer(fixture, path, query)
+    if mock_devstatus.is_route(method, path, query):
+        return mock_devstatus.answer(fixture, path, query)
     if method == "GET" and path == SEARCH_PATH:
         return project_search(fixture, query)
     if method == "GET" and path == PRIORITY_PATH:
