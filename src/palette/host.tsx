@@ -14,7 +14,8 @@ import type { LayerId, Layers } from "./layers";
 export function PaletteHost(props: { actions: readonly Action[]; layers: Layers; shortcuts: Shortcuts }) {
   /** The action chosen from the palette, until it ran. */
   const pending = signal<string | null>(null);
-  const byId = new Map(props.actions.map((action) => [action.id, action]));
+  /** The actions by ID, with the keys a person chose (they can change in Settings). */
+  const byId = computed(() => new Map(props.actions.map((action) => [action.id, action])));
   // The rows of the open layer, made once for each opening, from the context saved then: the enabled
   // state of a row is what it was as the layer opened. Untracked, so that what an action reads while
   // the rows are made does not rebuild them; `Command` does the filtering itself.
@@ -67,7 +68,7 @@ export function PaletteHost(props: { actions: readonly Action[]; layers: Layers;
         class="w-[560px] overflow-hidden rounded-(--radius) border border-border bg-popover shadow-2xl"
         open={() => props.layers.id() === "palette"}
         rows={rows}
-        actions={byId}
+        actions={byId()}
         keys={firstKey}
         onSelect={(id) => {
           pending.set(id);
@@ -86,7 +87,7 @@ export function PaletteHost(props: { actions: readonly Action[]; layers: Layers;
         class="w-[600px] overflow-hidden rounded-(--radius) border border-border bg-popover shadow-2xl"
         open={() => props.layers.id() === "help"}
         rows={rows}
-        actions={byId}
+        actions={byId()}
         keys={allKeys}
         onClose={() => closeOnly("help")}
       />

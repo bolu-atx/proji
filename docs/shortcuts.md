@@ -73,6 +73,23 @@ Each action has:
 - Ordinary text editing, `Tab`, and `Enter` or `Space` on a focused control
   keep their normal behavior. They do not need an entry in the list.
 
+## Keys a person chooses (story 6.6)
+
+The Shortcuts tab of Settings lists every action except the dialog and layer-only ones, in group order, with its keys
+(`None` if it has none) and, once changed, its default. **Record** waits for one key press, with or without modifiers, and
+saves it at once in place of the action's keys. A person cannot record a sequence such as `g i`; Reset puts one back. While
+a row records, a layer that allows nothing blocks every app key, and `bindShortcuts` binds every keystroke (each key name
+with each set of modifiers, except macOS's own) to that row, so the press reaches only the row. Esc cancels. macOS's own
+keys never reach the row, so they cannot be chosen. A key that another action uses where this one runs (the same context,
+or a global and a pane action; a dialog action meets only another dialog action) names that action: **Use it here** takes
+the key from it, **Cancel** changes nothing. `checkActions` then checks the rest of the list with the new key. **Reset**
+puts back one action's default and **Reset all to defaults** every default. Leaving the tab ends a recording.
+
+Only the changes are saved, in NSH `Storage` as `shortcuts.overrides`: a map from action ID to keys (`src/shortcuts/overrides.ts`).
+The defaults stay in the action list. An ID that no action has is ignored, and a key that does not parse drops its entry when
+it is read. `bindShortcuts` applies the map, so the bindings, the hints, the tooltips (`keyOf`), the palette and the help all
+follow at once. A changed action no longer claims `replacesGlobal`.
+
 ## Default keys
 
 Add each shortcut with the feature that needs it. View keys do

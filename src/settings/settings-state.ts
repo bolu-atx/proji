@@ -35,6 +35,7 @@ export const TABS = [
   { id: "account", title: "Account" },
   { id: "sync", title: "Sync" },
   { id: "changes", title: "Jira changes" },
+  { id: "shortcuts", title: "Shortcuts" },
   { id: "files", title: "Files" },
 ] as const;
 export type Tab = (typeof TABS)[number]["id"];

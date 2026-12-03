@@ -11,6 +11,7 @@ import { TextField } from "../ui/text-field";
 import { RealSection } from "./real-section";
 import { Fact, Live, Lines, ProblemBox, Section } from "./settings-parts";
 import { tabAction } from "./settings-actions";
+import { ShortcutsSection } from "./shortcuts-section";
 import { TABS, type Settings } from "./settings-state";
 import { DisconnectSection, DiscardPanel, TokenSection } from "./settings-token";
 
@@ -231,6 +232,9 @@ export function SettingsMain(props: { settings: Settings; shortcuts: Shortcuts }
             </If>
             <If when={s.tab() === "changes"}>
               <RealSection real={s.real} shortcuts={props.shortcuts} />
+            </If>
+            <If when={s.tab() === "shortcuts"}>
+              <ShortcutsSection shortcuts={props.shortcuts} />
             </If>
             <If when={s.tab() === "files"}>
               <PathsSection settings={s} />

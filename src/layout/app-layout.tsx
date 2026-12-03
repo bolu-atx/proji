@@ -3,6 +3,7 @@ import type { JSX } from "nsh/types";
 import type { RequestUse } from "jira";
 
 import { appActions } from "../app-actions";
+import { loadOverrides } from "../shortcuts/overrides";
 import { loadColorScheme } from "../color-scheme-state";
 import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
@@ -99,6 +100,7 @@ export function AppLayout(props: {
     layer: topLayer,
   });
   loadHintBar();
+  void loadOverrides();
   void loadColorScheme();
 
   return (
@@ -184,7 +186,7 @@ export function AppLayout(props: {
           help={{ id: HELP_ACTION_ID, label: shortcuts.labelOf(HELP_ACTION_ID), keys: shortcuts.keyOf(HELP_ACTION_ID), onPress: () => shortcuts.run(HELP_ACTION_ID) }}
         />
       </View>
-      <PaletteHost actions={actions} layers={layers} shortcuts={shortcuts} />
+      <PaletteHost actions={shortcuts.actions()} layers={layers} shortcuts={shortcuts} />
       {props.find?.overlay(layers, shortcuts)}
       {props.overlay?.(shortcuts)}
     </View>
