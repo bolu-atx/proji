@@ -39,6 +39,9 @@ test("Cmd+Shift+C copies the key, and the buttons of the details pane run the sa
   await app.waitUntil(() => app.texts().includes("Copied APP-142."));
   await app.press("id:details:copy");
   await app.waitUntil(() => copied.length === 2);
+  await app.press("id:details:copy-link");
+  await app.waitUntil(() => copied.length === 3);
+  expect(copied[2]).toBe("https://example.test/browse/APP-142");
   await app.press("id:details:open");
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual(["https://example.test/browse/APP-142"]);
@@ -50,6 +53,27 @@ test("a copy that fails says so", async () => {
   await app.keyboard.press("mod+shift+c");
   await app.waitUntil(() => app.texts().includes("Could not copy APP-142."));
   expect(copied).toEqual(["APP-142"]);
+});
+
+test("y copies the key and Shift+Y copies the Jira link that Rust built, and each says so", async () => {
+  const { app, copied } = await openList({ storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("y");
+  await app.waitUntil(() => copied.length === 1);
+  expect(copied).toEqual(["APP-142"]);
+  await app.waitUntil(() => app.texts().includes("Copied APP-142."));
+  await app.keyboard.press("shift+y");
+  await app.waitUntil(() => copied.length === 2);
+  expect(copied[1]).toBe("https://example.test/browse/APP-142");
+  await app.waitUntil(() => app.texts().includes("Copied the link to APP-142."));
+});
+
+test("a link copy that fails says so", async () => {
+  const { app, copied } = await openList({ storage: STORAGE, copyOk: false });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+y");
+  await app.waitUntil(() => app.texts().includes("Could not copy the link to APP-142."));
+  expect(copied).toEqual(["https://example.test/browse/APP-142"]);
 });
 
 test("a group header has no issue to open or copy: the keys do nothing and the buttons are gone", async () => {

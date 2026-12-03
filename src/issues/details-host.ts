@@ -36,7 +36,7 @@ export interface DetailsHost {
   selectedRow: () => ViewRow | null;
   /** Whether the pane's own buttons can run: the shown issue has a key. */
   hasShownKey: () => boolean;
-  controls: { openInJira(of: "shown"): void | Promise<void>; copyKey(of: "shown"): void | Promise<void> };
+  controls: { openInJira(of: "shown"): void | Promise<void>; copyKey(of: "shown"): void | Promise<void>; copyLink(of: "shown"): void | Promise<void> };
   /** The window's change screens (stories 8.1 to 8.3), if there are any: the pane shows the changes of the shown issue. */
   changes?: () => Changes | null;
   /** The timeline's words about the shown issue. The Issues view has none. */

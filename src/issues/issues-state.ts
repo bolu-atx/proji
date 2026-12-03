@@ -530,6 +530,23 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       }
       say(Views.resultText("copyKey", key, copied));
     },
+    async copyLink(key: string | null) {
+      if (key === null) return;
+      let url: string;
+      try {
+        url = await Views.issueUrl(key);
+      } catch (error) {
+        say(message(error)); // Rust's sentence
+        return;
+      }
+      let copied = false;
+      try {
+        copied = (await Clipboard.writeText(url)) !== "failed";
+      } catch {
+        copied = false;
+      }
+      say(Views.resultText("copyLink", key, copied));
+    },
   };
 
   /** The refresh part of Cmd+R for the issue this view acts on: the pane's refresh if the pane shows it, else a direct ask. */
@@ -658,6 +675,7 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     /** `of: "shown"`: the pane's own button, always for the shown issue. */
     openInJira: (of?: "shown") => actions.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => actions.copyText(untracked(() => targetKey(of))),
+    copyLink: (of?: "shown") => actions.copyLink(untracked(() => targetKey(of))),
   };
 
   return {

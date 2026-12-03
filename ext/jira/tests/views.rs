@@ -734,6 +734,14 @@ fn issue_addresses_are_encoded_and_cannot_leave_the_site() {
         result_text(IssueAction::CopyKey, "APP-1", false),
         "Could not copy APP-1."
     );
+    assert_eq!(
+        result_text(IssueAction::CopyLink, "APP-1", true),
+        "Copied the link to APP-1."
+    );
+    assert_eq!(
+        result_text(IssueAction::CopyLink, "APP-1", false),
+        "Could not copy the link to APP-1."
+    );
 }
 
 #[test]

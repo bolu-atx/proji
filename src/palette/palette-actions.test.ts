@@ -31,6 +31,7 @@ const issues: IssueControls = {
   syncNow: () => {},
   openInJira: () => {},
   copyKey: () => {},
+  copyLink: () => {},
   sortBy: () => {},
   reverseSort: () => {},
   openFilter: () => {},

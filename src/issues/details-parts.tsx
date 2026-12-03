@@ -74,6 +74,7 @@ export function Head(props: { head: () => HeadData; shortcuts: Shortcuts; issues
         <IconButton testID="details:forward" icon="arrow-right" label={props.shortcuts.labelOf("nav.forward")} keys={keys("nav.forward")} disabled={!props.issues.shown.canForward()} onPress={() => props.shortcuts.run("nav.forward")} />
         <IconButton testID="details:open" icon="external-link" label={props.shortcuts.labelOf("issue.openInJira")} keys={keys("issue.openInJira")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.openInJira("shown")} />
         <IconButton testID="details:copy" icon="copy" label={props.shortcuts.labelOf("issue.copyKey")} keys={keys("issue.copyKey")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyKey("shown")} />
+        <IconButton testID="details:copy-link" icon="link-2" label={props.shortcuts.labelOf("issue.copyLink")} keys={keys("issue.copyLink")} disabled={!props.issues.hasShownKey()} onPress={() => void props.issues.controls.copyLink("shown")} />
       </View>
       <If when={props.issues.changes?.()}>
         {() => (

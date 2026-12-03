@@ -505,6 +505,7 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     /** One shared function opens a key in Jira and one copies it (`issues.act`); this view gives its own target. */
     openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
+    copyLink: (of?: "shown") => issues.act.copyLink(untracked(() => targetKey(of))),
     /** Next (1) or previous (-1) row. Rust decides, from the rows that show now. */
     move(by: 1 | -1) {
       step(by === 1 ? "next" : "previous");
