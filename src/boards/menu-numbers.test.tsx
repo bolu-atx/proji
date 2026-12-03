@@ -44,7 +44,7 @@ test("the keys are bound only in a layer that allows them, and never repeat whil
 
 test("Planning: the rows show their numbers, and a number moves to its place once, as Return does", async () => {
   const request = async (choose: (app: Awaited<ReturnType<typeof openPlanning>>["app"]) => Promise<void>) => {
-    const { app, stand } = await openPlanning({ stand: createStandIn() });
+    const { app, stand } = await openPlanning({ clock: true, stand: createStandIn() });
     await app.keyboard.press("j");
     await app.keyboard.press("5"); // no menu yet
     await app.keyboard.press("m");
@@ -69,7 +69,7 @@ test("Planning: the rows show their numbers, and a number moves to its place onc
 });
 
 test("Planning: the places come first (sprints, then the backlog), then the four orders", async () => {
-  const { app } = await openPlanning({ stand: createStandIn() });
+  const { app } = await openPlanning({ clock: true, stand: createStandIn() });
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
@@ -84,7 +84,7 @@ test("Planning: the places come first (sprints, then the backlog), then the four
 
 test("Planning on a real site: the move menu names the site and project, and chooses nothing in its first half second", async () => {
   const note = "Changes go to https://proji-test.invalid, project APP.";
-  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { available: { available: true, text: null, note, badge: "Real changes: APP" } } }) });
+  const { app, stand } = await openPlanning({ clock: true, stand: createStandIn({ changes: { available: { available: true, text: null, note, badge: "Real changes: APP" } } }) });
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
@@ -101,7 +101,7 @@ test("Planning on a real site: the move menu names the site and project, and cho
 test("Planning: when the site note changes while the move menu is open, the half second starts again", async () => {
   const at = (key: string) => ({ available: true, text: null, note: `Changes go to https://proji-test.invalid, project ${key}.`, badge: `Real changes: ${key}` });
   for (const before of [{ available: true, text: null }, at("APP")]) {
-    const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { available: before } }) });
+    const { app, stand } = await openPlanning({ clock: true, stand: createStandIn({ changes: { available: before } }) });
     await app.keyboard.press("j");
     await app.keyboard.press("m");
     await app.waitFor("id:move-menu");
@@ -120,7 +120,7 @@ test("Planning: when the site note changes while the move menu is open, the half
 
 test("Planning: an event with the same site note does not start the half second again", async () => {
   const here = { available: true, text: null, note: "Changes go to https://proji-test.invalid, project APP.", badge: "Real changes: APP" };
-  const { app, stand } = await openPlanning({ stand: createStandIn({ changes: { available: here } }) });
+  const { app, stand } = await openPlanning({ clock: true, stand: createStandIn({ changes: { available: here } }) });
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
@@ -132,7 +132,7 @@ test("Planning: an event with the same site note does not start the half second 
 });
 
 test("Planning by person: a row that cannot be chosen shows its number, and its key does nothing", async () => {
-  const { app, stand } = await openPlanning({ stand: createStandIn(), storage: { "planning.person.7": "on" } });
+  const { app, stand } = await openPlanning({ clock: true, stand: createStandIn(), storage: { "planning.person.7": "on" } });
   await app.keyboard.press("j");
   await app.keyboard.press("m");
   await app.waitFor("id:move-menu");
@@ -148,7 +148,7 @@ test("Planning by person: a row that cannot be chosen shows its number, and its 
 });
 
 test("Sprint: a number chooses the column, then another press chooses the change, once", async () => {
-  const { app, stand } = await openSprint({ stand: createStandIn({ scripts: { ...changes(), changeStatus: { kind: "hold" } } }) });
+  const { app, stand } = await openSprint({ clock: true, stand: createStandIn({ scripts: { ...changes(), changeStatus: { kind: "hold" } } }) });
   await app.keyboard.press("m");
   await app.waitFor("id:column-columns");
   await app.keyboard.press("1");
@@ -165,7 +165,7 @@ test("Sprint: a number chooses the column, then another press chooses the change
 });
 
 test("Sprint: presses while the second list loads choose nothing, also after it is there", async () => {
-  const { app, stand } = await openSprint({ stand: createStandIn({ scripts: { columnMoves: { kind: "hold" } } }) });
+  const { app, stand } = await openSprint({ clock: true, stand: createStandIn({ scripts: { columnMoves: { kind: "hold" } } }) });
   await app.keyboard.press("m");
   await app.waitFor("id:column-columns");
   for (let i = 0; i < 4; i++) await app.keyboard.press("1");
@@ -181,7 +181,7 @@ test("Sprint: presses while the second list loads choose nothing, also after it 
 });
 
 test("Sprint: a second tap right after the second list came chooses nothing, and a later press does", async () => {
-  const { app, stand } = await openSprint({ stand: createStandIn({ scripts: changes() }) });
+  const { app, stand } = await openSprint({ clock: true, stand: createStandIn({ scripts: changes() }) });
   await app.keyboard.press("m");
   await app.waitFor("id:column-columns");
   await app.keyboard.press("1");
@@ -196,7 +196,7 @@ test("Sprint: a second tap right after the second list came chooses nothing, and
 
 test("Sprint: a second Return or press right after the second list came chooses nothing, and a later one does", async () => {
   for (const choose of ["return", "press"] as const) {
-    const { app, stand } = await openSprint({ stand: createStandIn({ scripts: changes() }) });
+    const { app, stand } = await openSprint({ clock: true, stand: createStandIn({ scripts: changes() }) });
     const act = () => (choose === "return" ? app.keyboard.press("enter") : app.press("label:Start progress"));
     await app.keyboard.press("m");
     await app.waitFor("id:column-columns");
@@ -214,7 +214,7 @@ test("Sprint: a second Return or press right after the second list came chooses 
 
 test("numbers do nothing in the board menu, and the hint bar does not list them", async () => {
   const world = sampleWorld();
-  const { app } = await openSprint({ stand: createStandIn({ boards: { world } }) });
+  const { app } = await openSprint({ clock: true, stand: createStandIn({ boards: { world } }) });
   await app.keyboard.press("b");
   await app.waitFor("id:board-menu");
   await app.keyboard.press("2");
