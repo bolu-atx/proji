@@ -47,12 +47,12 @@ Not built yet: dragging Planning rows, the speed checks and the release checklis
 ### Requirements
 
 - macOS 14 or later
-- [NSH](https://nsh.dev) 0.7.2 (the exact version: `nsh.json` refuses others)
+- [NSH](https://nsh.dev) 0.8.0 (the exact version: `nsh.json` refuses others)
 - [rustup](https://rustup.rs). `rust-toolchain.toml` picks Rust 1.100.0 for you.
 - A Jira Cloud site and an [API token](https://id.atlassian.com/manage-profile/security/api-tokens)
 
 ```bash
-nsh --version     # nsh 0.7.2
+nsh --version     # nsh 0.8.0
 rustc --version   # rustc 1.100.0 (run it in the repository)
 ```
 

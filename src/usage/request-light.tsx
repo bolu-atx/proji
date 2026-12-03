@@ -12,8 +12,8 @@ const LAMPS = [
   { level: "limited", on: "bg-destructive" },
 ] as const;
 
-/** The request light at the bottom of the rail (story 6.5): three lamps and a word, so color is not the only sign. With no data no lamp is on. The pointer or the
- * keyboard focus shows Rust's lines. It is not a button: a press does nothing, and it has no action. */
+/** The request light at the bottom of the rail (story 6.5): three lamps and a word, so color is not the only sign. With no data no lamp is on. The pointer shows
+ * Rust's lines; the keyboard focus shows none on macOS. It is not a button: a press does nothing, and it has no action. */
 export function RequestLight(props: { use: RequestUse }) {
   return (
     <FocusEnd>

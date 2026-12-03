@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "=0.7.2"
+nsh-core = "=0.8.0"
 proji-fixture = { path = "../../../fixture" }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # The worker wakes the engine thread through this channel, which any executor can await.

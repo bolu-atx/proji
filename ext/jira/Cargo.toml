@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "=0.7.2"
+nsh-core = "=0.8.0"
 # Jira sends `created` and `updated` with a time zone. Only the parsing is used.
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 # Jira Cloud over HTTPS. rustls checks certificates through the macOS system

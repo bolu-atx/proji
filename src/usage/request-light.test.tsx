@@ -48,22 +48,12 @@ test("the light is at the bottom of the rail, below Settings, with a word and no
   }
 });
 
-test("the pointer shows the numbers, and so does the keyboard focus", async () => {
+test("the pointer shows the numbers", async () => {
   const { app } = await openPlanning({ stand: createStandIn({ requestUse: OK }) });
   expect(app.shows("id:request-light:tooltip")).toBe(false);
   await app.hover("id:request-light");
   await app.waitFor("id:request-light:tooltip");
   for (const line of OK.lines) expect(app.texts()).toContain(line);
-  app.dispose();
-
-  const keys = await openPlanning({ stand: createStandIn({ requestUse: NEAR }) });
-  // It is the stop of Tab right after Settings. The focus starts in the main area, so the rail comes late.
-  for (let i = 0; i < 60 && !keys.app.shows("id:rail:settings:tooltip"); i++) await keys.app.keyboard.press("tab");
-  expect(keys.app.shows("id:rail:settings:tooltip")).toBe(true);
-  await keys.app.keyboard.press("tab");
-  expect(keys.app.shows("id:rail:settings:tooltip")).toBe(false);
-  expect(keys.app.shows("id:request-light:tooltip")).toBe(true);
-  for (const line of NEAR.lines) expect(keys.app.texts()).toContain(line);
 });
 
 test("the light and the open tooltip follow Rust, and nothing is sent for it", async () => {

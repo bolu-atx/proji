@@ -1,6 +1,6 @@
 // The app rail, with the test app's four views: keyboard, mouse, tooltips with shortcuts, the
-// current view without color, screen readers, and the real app's rail. Tooltip tests rely on the keyboard focus showing a tooltip at once (NSH docs for
-// `tooltip`).
+// current view without color, screen readers, and the real app's rail. Tooltips follow only the pointer on macOS (NSH docs
+// for `tooltip`).
 
 import { expect, test } from "nsh/test";
 
@@ -78,17 +78,16 @@ test("every rail item has an accessible name, a role and a shortcut hint", async
   // checked in the tooltip test below.
 });
 
-test("a rail item shows its name and shortcut in a tooltip when the keyboard focuses it", async () => {
+test("a rail item shows its name and shortcut in a tooltip under the pointer", async () => {
   const app = await ready();
-  // Tab until a rail item has the focus: the title bar button comes first.
-  for (let i = 0; i < 8 && !app.shows("id:rail:issues:tooltip"); i++) await app.keyboard.press("tab");
+  await app.hover("id:rail:issues");
   await app.waitFor("id:rail:issues:tooltip");
   expect(app.texts()).toContain("⌘1");
 });
 
-test("the title bar's sidebar button shows its name and shortcut in a tooltip on keyboard focus", async () => {
+test("the title bar's sidebar button shows its name and shortcut in a tooltip", async () => {
   const app = await ready();
-  await app.keyboard.press("tab");
+  await app.hover("id:sidebar-toggle");
   await app.waitFor("id:sidebar-toggle:tooltip");
   expect(app.texts()).toContain("⌘\\");
   expect(app.texts().filter((t) => t === "Show or hide the sidebar").length).toBeGreaterThanOrEqual(1);
@@ -96,8 +95,8 @@ test("the title bar's sidebar button shows its name and shortcut in a tooltip on
 
 test("a rail item is a stop of Tab and Space or Return runs it", async () => {
   const app = await ready();
-  for (let i = 0; i < 8 && !app.shows("id:rail:issues:tooltip"); i++) await app.keyboard.press("tab");
-  expect(app.shows("id:rail:issues:tooltip")).toBe(true);
+  // The sidebar button and the light and dark button in the title bar come first.
+  for (let i = 0; i < 3; i++) await app.keyboard.press("tab");
   await app.keyboard.press("enter");
   await app.waitUntil(() => viewName(app) === "issues");
   expect(where(app)).toBe("global"); // the focus is in the rail, which is no pane
@@ -139,12 +138,9 @@ function shortcutTexts(app: TestApp) {
 test("the shortcut that a rail item shows is the key that runs it", async () => {
   // Nothing here knows the keys: the test reads the shortcut from the item's tooltip and presses it.
   const app = await ready();
-  await app.keyboard.press("tab"); // the sidebar button in the title bar
-  await app.keyboard.press("tab"); // the light and dark button
-  await app.waitFor("id:color-scheme-toggle:tooltip");
   for (const [id] of VIEWS) {
     const before = shortcutTexts(app);
-    await app.keyboard.press("tab"); // the next rail item
+    await app.hover(`id:rail:${id}`);
     await app.waitFor(`id:rail:${id}:tooltip`);
     const after = shortcutTexts(app);
     const shown = Object.keys(after).filter((text) => after[text]! > (before[text] ?? 0));

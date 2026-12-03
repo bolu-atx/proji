@@ -5,12 +5,12 @@ and seen. Passing tests alone do not prove a visual or live-Jira change.
 
 ## Setup
 
-You need macOS 14 or later, NSH 0.7.2 and rustup. `rust-toolchain.toml` sets
+You need macOS 14 or later, NSH 0.8.0 and rustup. `rust-toolchain.toml` sets
 the Rust version, and `nsh.json` rejects other NSH versions. The first run
 needs network access to download dependencies.
 
 ```bash
-nsh --version                       # nsh 0.7.2
+nsh --version                       # nsh 0.8.0
 rustc --version                     # rustc 1.100.0, from the repo root
 ```
 

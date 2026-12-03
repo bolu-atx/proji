@@ -7,7 +7,7 @@ publish = false
 [workspace]
 
 [dependencies]
-nsh-core = "=0.7.2"
+nsh-core = "=0.8.0"
 # Only the folder rules come from the core. Depending on the crate does not
 # register its "jira" module: only crates listed in nsh.json do.
 jira = { path = "../../../../ext/jira" }
