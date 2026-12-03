@@ -41,6 +41,7 @@ export interface IssueControls {
   syncNow(): void;
   openInJira(): void;
   copyKey(): void;
+  copyLink(): void;
   /** Whether a selected row is an issue. */
   hasIssue(): boolean;
   /** Whether the issue that "Open in Jira" and "Copy issue key" act on has a key: the shown issue when the
@@ -116,7 +117,8 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.sort.reverse", label: "Reverse the sort order", group: "Issues", keys: [], contexts: ["list"], run: () => issues.reverseSort() },
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
     { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openInJira() },
-    { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["mod+shift+c"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyKey() },
+    { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["y", "mod+shift+c"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyKey() },
+    { id: "issue.copyLink", label: "Copy issue link", group: "Issues", keys: ["shift+y"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyLink() },
     // No `repeat`: holding Cmd+R does not start more syncs. It also refreshes the open issue (once), so
     // it can run while no sync can start (a full sync runs or is queued): `syncNow` starts a sync only if
     // `canSync` and never a second one.

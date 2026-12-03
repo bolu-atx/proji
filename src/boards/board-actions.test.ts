@@ -14,7 +14,7 @@ const issue: IssueControls = {
   move: note("move"), toggle: note("toggle"), right: note("right"), left: note("left"), openAll: note("openAll"), closeAll: note("closeAll"),
   setLayout: note("layout"), toggleLayout: note("layout"), goTo: note("go"), showList: note("list"), showGantt: note("gantt"), reload: note("reload"),
   sortBy: note("sort"), reverseSort: note("reverse"), openFilter: note("filter"), clearFilters: note("clear"), hasFilters: () => true, openDisplay: note("display"), setGroup: note("group"), toggleField: note("field"), canDisplay: () => true,
-  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
+  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), copyLink: note("link"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
   openDetails: note("details"), closeDetails: note("back"), canRefresh: () => true,
 };
 const boards: BoardControls = {
@@ -56,7 +56,7 @@ test("Planning and Sprint have the keys and contexts of docs/views.md", () => {
 
 test("the list's keys, filter, details and issue actions also work in Planning and Sprint", () => {
   const list = new Map(all().map((a) => [a.id, a]));
-  for (const id of ["list.next", "list.previous", "list.right", "list.left", "list.filter", "list.filter.clear", "details.open", "details.back", "issue.openInJira", "issue.copyKey"]) {
+  for (const id of ["list.next", "list.previous", "list.right", "list.left", "list.filter", "list.filter.clear", "details.open", "details.back", "issue.openInJira", "issue.copyKey", "issue.copyLink"]) {
     expect(list.get(id)?.contexts).toContain("planning");
     expect(list.get(id)?.contexts).toContain("sprint");
   }

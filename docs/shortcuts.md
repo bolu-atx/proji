@@ -8,7 +8,7 @@ hint bar and `Kbd`. The app's list (`src/app-actions.ts`) has these actions toda
 (`Cmd+/`) and, from story 2.2 (`src/layout/layout-actions.ts`), "Show or hide the sidebar",
 the next and previous pane, and wider and narrower for the focused pane. Stories 2.5 and 2.6 add the list's actions (`src/issues/issue-actions.ts`): the Issues view (`Cmd+1`), My Issues (`g i`), All Issues
 (`g a`), next and previous issue (`j` `k` and the arrows, the only actions that repeat), open or close a row (`Space`),
-`→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`Cmd+Shift+C`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
+`→` and `←`, `t`, open all and close all (no key), "Open in Jira" (`o`), "Copy issue key" (`y` or `Cmd+Shift+C`), "Copy issue link" (`Shift+Y`), "Sync now" (`Cmd+R`, from story 3.1/3.4:
 global, no key repeat) and "Read the saved issues again". Story 4.3 adds "Filter issues" (`f`, list context), "Clear filters" (enabled only while a filter is on), "Sort by updated", "Sort by created",
 "Sort by priority", "Sort by key" and "Reverse the sort order" (no keys). Story 7.5 adds "Sort by due date" and
 "Sort by assignee" (no keys). `f` is used by no other action. The list's keys need no `overFocused`
@@ -152,7 +152,8 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Turn Hide completed issues, or Hide completed epics, on or off (story 7.8) | No key | Planning (palette and the Display menu). Saved for each board |
 | Choose a row of a move menu (story 7.10) | `1` to `9`, `0` for the tenth | Only in the "Move to…" and "Move to column…" menus (`layerOnly`, and `noHint`: the rows show the keys, not the hint bar). No repeat |
 | Open in Jira | `o` | List, details, relationships. The shown issue when the details have the focus, the selected row when the list does |
-| Copy issue key | `Cmd+Shift+C` | List, details, relationships. Same rule |
+| Copy issue key | `y`, `Cmd+Shift+C` | List, details, relationships. Same rule |
+| Copy issue link | `Shift+Y` | Same places and rule. It copies the Jira address that "Open in Jira" opens (`Views.issueUrl`) |
 | Close, cancel or go back | `Esc` | Current layer. In the details pane it goes back to the list (`details.back`; it comes after an open sequence, a layer and a search) |
 
 `s` (status), `a` (assignee), `l` (labels) and `c` (comment) belong to the change screens.

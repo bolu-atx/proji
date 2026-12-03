@@ -579,6 +579,7 @@ export function createPlanning(options: { issues: Issues; choice: BoardChoice; a
     reload: request,
     openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
+    copyLink: (of?: "shown") => issues.act.copyLink(untracked(() => targetKey(of))),
     /** Enter: the keyboard focus goes to the details pane. */
     openDetails() {
       const id = untracked(selectedIssue);
