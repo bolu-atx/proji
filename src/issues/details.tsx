@@ -22,6 +22,7 @@ import type { Shortcuts } from "../shortcuts/bind";
 import { Comment, CommentsTitle, Dates, Description, Facts, Head, type HeadData, type Item, Notes, Props, State } from "./details-parts";
 import type { DetailsHost } from "./details-host";
 import { IssueChanges, hasChanges } from "../changes/issue-changes";
+import { PullRow, PullsTitle } from "./details-pulls";
 import { RelationsRow } from "./relations-parts";
 import { afterFrame } from "./scroll-track";
 
@@ -99,6 +100,10 @@ export function IssueDetails(props: {
       out.push({ kind: "props", key: "props", props: mine.properties });
     }
     for (const rel of shown.relations()?.rows ?? []) out.push({ kind: "rel", key: rel.id, row: rel });
+    if (mine !== null && (mine.pullRequestsTitle != null || mine.pullRequestsNote != null)) {
+      out.push({ kind: "pulls", key: "pulls", title: mine.pullRequestsTitle ?? null, note: mine.pullRequestsNote ?? null });
+      for (const pull of mine.pullRequests) out.push({ kind: "pull", key: `pull:${pull.url}`, pull });
+    }
     if (mine !== null) {
       out.push({ kind: "description", key: "description", body: mine.description });
       out.push({ kind: "comments", key: "comments", title: mine.commentsTitle });
@@ -167,7 +172,7 @@ export function IssueDetails(props: {
           estimatedItemSize={96}
         >
           {(item) => (
-            <View selectable={item().kind !== "rel"} class={item().kind === "rel" ? "" : "gap-3 pb-3"}>
+            <View selectable={item().kind !== "rel" && item().kind !== "pull"} class={item().kind === "rel" || item().kind === "pull" ? "" : "gap-3 pb-3"}>
               <If when={of(item(), "head")}>{(part) => <Head head={() => part().head} shortcuts={props.shortcuts} issues={props.issues} />}</If>
               <If when={of(item(), "state")}>{() => <State details={details} />}</If>
               <If when={of(item(), "changes")}>{(part) => <IssueChanges changes={props.issues.changes?.() as Changes} issueId={part().issueId} />}</If>
@@ -176,6 +181,8 @@ export function IssueDetails(props: {
               <If when={of(item(), "facts")}>{(part) => <Facts row={() => part().row} />}</If>
               <If when={of(item(), "props")}>{(part) => <Props items={() => part().props} />}</If>
               <If when={relRow(item())}>{(part) => <RelationsRow row={part} shown={shown} />}</If>
+              <If when={of(item(), "pulls")}>{(part) => <PullsTitle title={() => part().title} note={() => part().note} />}</If>
+              <If when={of(item(), "pull")}>{(part) => <PullRow pull={() => part().pull} />}</If>
               <If when={of(item(), "description")}>{(part) => <Description body={() => part().body} />}</If>
               <If when={of(item(), "comments")}>{(part) => <CommentsTitle title={() => part().title} />}</If>
               <If when={of(item(), "comment")}>{(part) => <Comment comment={() => part().comment} />}</If>

@@ -60,6 +60,7 @@ fn a_new_database_has_the_schema_the_version_and_one_state_row() {
                     "parent_unavailable",
                     "priorities",
                     "projects",
+                    "pull_requests",
                     "sync_state"
                 ]
             );

@@ -1,7 +1,7 @@
 // Made-up details for tests and screenshots. In the app, Rust makes every one of these values, with
 // every text (`ext/jira/src/detail_view.rs`, with Rust tests). All names and texts are made up.
 
-import type { BodyView, CommentView, DetailsView, Mark, Property } from "jira";
+import type { BodyView, CommentView, DetailsView, Mark, Property, PullRequestView } from "jira";
 
 /** A body with Markdown to show. */
 export const text = (markdown: string): BodyView => ({ state: "text", markdown, note: null });
@@ -67,6 +67,23 @@ export function sampleDetails(issueId: string, extra: Partial<DetailsView> = {})
     description: text(DESCRIPTION),
     commentsTitle: comments.length === 0 ? "No comments" : comments.length === 1 ? "1 comment" : `${comments.length} comments`,
     comments,
+    pullRequestsTitle: null,
+    pullRequests: [],
+    pullRequestsNote: null,
     ...extra,
+  };
+}
+
+/** A pull request row, as Rust would make it (story 4.6). Made-up data. */
+export function samplePull(number: number, title: string, state: PullRequestView["state"] = "open"): PullRequestView {
+  const stateText = state[0]!.toUpperCase() + state.slice(1);
+  return {
+    url: `https://github.com/example/app/pull/${number}`,
+    title,
+    state,
+    stateText,
+    placeText: `example/app #${number}`,
+    dateText: "Updated Dec 3",
+    screenName: `Pull request: ${title}. ${stateText}. example/app #${number}. Opens on GitHub.`,
   };
 }

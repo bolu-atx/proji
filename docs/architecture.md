@@ -51,7 +51,7 @@ missing or stale (see "Issue details" below).
 - Save start and due dates as calendar days. The start date field is chosen for
   each site. See [timeline.md](timeline.md).
 - Tables: `projects`, `issues` (with `is_context`), `parent_unavailable`, `links`, `link_targets`
-  and `sync_state` exist (story 2.4), `details` and `comments` (story 4.1), `priorities` (4.3), and
+  and `sync_state` exist (story 2.4), `details` and `comments` (story 4.1), `pull_requests` (4.6), `priorities` (4.3), and
   the board tables (story 7.1, see "Boards and sprints" below). Planned: `versions`.
 - An issue that only a board needs is a **board issue**. It is in `board_issues`, never in `issues`,
   so no list, count, filter, quick find, timeline or sync number can see it.
@@ -433,6 +433,17 @@ Jira site.
   comment ID, a total that changes or more than 100 pages is a bad reply: never a short list that looks complete. A
   property is saved only if Jira sent it (`null` is "known empty", absent is "unknown" and shows `Unknown`). Only a
   person's account ID and display name are kept: no email.
+- **GitHub pull requests (story 4.6, `pull_requests.rs`).** After the comments, `GET /rest/dev-status/latest/issue/
+  summary?issueId={id}`, then, for each source in `summary.pullrequest.byInstanceType` with a count above 0 (at most 5),
+  `GET .../issue/detail?issueId={id}&applicationType={source}&dataType=pullrequest`. This is Jira's own undocumented
+  API for its Development panel: it can change without notice. The source must be the key that the summary gave
+  (`oAuth-com.github.integration.production` for the GitHub for Jira app): `GitHub` gives an empty list and no
+  `applicationType` a 500 (checked on a real site, 2026-12-03, #125). Any problem with these reads is "could not be
+  read" (`details.pull_requests = 'unavailable'`) and never fails the details; only a stop ends the read. Kept: the
+  number, title (500 characters at most), state, URL, repository name and last update, at most 50, open and draft first,
+  then the newest. Only an `https://github.com/` URL is kept. No author, reviewer or picture is kept. The requests count
+  as Details in the request light. They are read only with a details refresh, and linking a PR does not change the
+  issue's `updated`, so an automatic refresh can skip them; `Cmd+R` reads them again.
 - **Store.** The description and each comment are saved as the RAW ADF JSON, and converted by `adf.rs` when they are read (off
   the engine thread, so converter fixes also apply to saved details). A document over 1 MB is not saved: it is marked too
   large. Details and all comments go in ONE transaction, after every request worked, with the fetch time and the

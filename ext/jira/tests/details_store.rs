@@ -38,6 +38,7 @@ fn plain_detail(id: &str) -> IssueDetail {
         props: Map::new(),
         description: Doc::None,
         comments: Vec::new(),
+        pull_requests: jira::pull_requests::PullRequests::NotRead,
     }
 }
 

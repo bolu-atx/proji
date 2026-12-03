@@ -54,7 +54,7 @@ yet.
 
 ## Not in the first release
 
-GitHub PRs and their links to issues, dependency maps, boards, sprints, custom
+GitHub PRs beyond the read-only list of an issue's linked pull requests in its details (story 4.6), dependency maps, boards, sprints, custom
 fields other than the chosen start date, editing dates, issue creation, offline writes, Jira Server or Data Center, multiple
 Jira sites, and platforms other than macOS.
 

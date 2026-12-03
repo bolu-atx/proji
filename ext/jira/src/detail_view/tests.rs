@@ -19,6 +19,7 @@ fn marks(props: Value, order: &[&str]) -> Vec<(String, Option<Mark>)> {
             raw: None,
         },
         comments: Vec::new(),
+        pull_requests: crate::pull_requests::PullRequests::NotRead,
     };
     let shown = Shown {
         now: std::time::UNIX_EPOCH,

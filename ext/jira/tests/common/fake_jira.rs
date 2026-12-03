@@ -239,6 +239,10 @@ pub struct State {
     pub detail_requests: Vec<String>,
     /// The path and query of every comment request, in order.
     pub comment_requests: Vec<String>,
+    /// The pull requests of each issue ID, as dev-status entries (`fake_devstatus.rs`).
+    pub pull_requests: BTreeMap<String, Vec<Value>>,
+    /// The path and query of every dev-status request, in order.
+    pub devstatus_requests: Vec<String>,
     /// Query names of a details request that the fake does not know. A test asserts this is empty.
     pub unknown_queries: Vec<String>,
     /// The site's priorities, in the order that `priority/search` lists them. `None`: the route
@@ -304,6 +308,8 @@ impl FakeJira {
                 detail_wrong_id: None,
                 detail_requests: Vec::new(),
                 comment_requests: Vec::new(),
+                pull_requests: BTreeMap::new(),
+                devstatus_requests: Vec::new(),
                 unknown_queries: Vec::new(),
                 priorities: None,
                 priorities_status: None,
@@ -338,6 +344,7 @@ impl FakeJira {
                 }
                 ("GET", _) if path.starts_with("/rest/api/3/issue/") => "detail",
                 ("GET", "/rest/api/3/priority/search") => "priorities",
+                ("GET", _) if super::fake_devstatus::is_path(path) => "devstatus",
                 _ => "",
             };
             if let Some(rule) = state
@@ -379,6 +386,9 @@ impl FakeJira {
                 }
                 ("GET", _) if kind == "comments" => comments_reply(&mut state, &request.path),
                 ("GET", _) if kind == "detail" => detail_reply(&mut state, &request.path),
+                ("GET", _) if kind == "devstatus" => {
+                    super::fake_devstatus::reply(&mut state, &request.path)
+                }
                 _ => Reply::json(404, "{}"),
             }
         }

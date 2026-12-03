@@ -190,6 +190,10 @@
    "id": "20001",
    "key": "APP-1",
    "project": "APP",
+   "pullRequests": [
+    {"id": "#12", "name": "Add the export button", "status": "OPEN", "url": "https://github.com/example/app/pull/12", "lastUpdate": "2026-11-28T10:00:00.000+0000", "repositoryName": "example/app", "author": {"name": "Ada Example"}, "reviewers": [], "commentCount": 2},
+    {"id": "#9", "name": "Fix the date header", "status": "MERGED", "url": "https://github.com/example/app/pull/9", "lastUpdate": "2026-11-20T10:00:00.000+0000", "repositoryName": "example/app", "author": {"name": "Sam Sample"}, "reviewers": [], "commentCount": 0}
+   ],
    "fields": {
     "summary": "Platform 2027",
     "status": {

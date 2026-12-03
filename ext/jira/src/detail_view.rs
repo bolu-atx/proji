@@ -22,6 +22,8 @@ pub mod marks;
 
 use marks::Mark;
 
+use crate::pull_requests::{PullRequest, PullRequests, PullState};
+
 /// What a body is, for the pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
 pub enum BodyState {
@@ -33,6 +35,40 @@ pub enum BodyState {
     Unknown,
     /// It is past the size limit and was not saved. `note` says so.
     Large,
+}
+
+/// The state of a pull request, for its mark (story 4.6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PullStateView {
+    /// Open for review.
+    Open,
+    /// A draft.
+    Draft,
+    /// Merged.
+    Merged,
+    /// Closed without a merge.
+    Declined,
+    /// Not known.
+    Unknown,
+}
+
+/// One GitHub pull request of the issue (story 4.6).
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct PullRequestView {
+    /// Its page on GitHub, always `https://github.com/...`. Also what identifies the row.
+    pub url: String,
+    /// Its title.
+    pub title: String,
+    /// Its state, for the mark.
+    pub state: PullStateView,
+    /// `Open`, `Draft`, `Merged`, `Declined` or `Unknown`: the state in words, never only a color.
+    pub state_text: String,
+    /// `example/app #2`: the repository and the number.
+    pub place_text: String,
+    /// `Updated Dec 3`, or `None` if Jira did not say.
+    pub date_text: Option<String>,
+    /// The name for screen readers.
+    pub screen_name: String,
 }
 
 /// A description or the body of one comment.
@@ -93,6 +129,12 @@ pub struct DetailsView {
     pub comments_title: String,
     /// Every comment, oldest first.
     pub comments: Vec<CommentView>,
+    /// `1 pull request` or `2 pull requests`, or `None` when there are none or they were not read.
+    pub pull_requests_title: Option<String>,
+    /// The GitHub pull requests: open and draft first, then the newest.
+    pub pull_requests: Vec<PullRequestView>,
+    /// Why they are not shown, when Jira could not give them.
+    pub pull_requests_note: Option<String>,
 }
 
 /// The answer to a read of saved details.
@@ -320,6 +362,50 @@ pub fn build(saved: &SavedDetail, shown: &Shown) -> DetailsView {
             plural(comments.len(), "comment")
         },
         comments,
+        pull_requests_title: match &saved.pull_requests {
+            PullRequests::Read(pulls) if !pulls.is_empty() => {
+                Some(plural(pulls.len(), "pull request"))
+            }
+            _ => None,
+        },
+        pull_requests: match &saved.pull_requests {
+            PullRequests::Read(pulls) => pulls.iter().map(|pull| pull_view(pull, shown)).collect(),
+            _ => Vec::new(),
+        },
+        pull_requests_note: matches!(saved.pull_requests, PullRequests::Unavailable)
+            .then(|| "Pull requests could not be read from Jira.".to_owned()),
+    }
+}
+
+/// One pull request, ready to draw.
+fn pull_view(pull: &PullRequest, shown: &Shown) -> PullRequestView {
+    let (state, state_text) = match pull.state {
+        PullState::Open => (PullStateView::Open, "Open"),
+        PullState::Draft => (PullStateView::Draft, "Draft"),
+        PullState::Merged => (PullStateView::Merged, "Merged"),
+        PullState::Declined => (PullStateView::Declined, "Declined"),
+        PullState::Unknown => (PullStateView::Unknown, "Unknown"),
+    };
+    let place_text = [pull.repository.as_str(), pull.number.as_str()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let date_text = pull
+        .updated
+        .as_deref()
+        .map(|at| format!("Updated {}", readable_stamp(at, shown)));
+    PullRequestView {
+        url: pull.url.clone(),
+        screen_name: format!(
+            "Pull request: {}. {state_text}. {place_text}. Opens on GitHub.",
+            pull.title
+        ),
+        title: pull.title.clone(),
+        state,
+        state_text: state_text.to_owned(),
+        place_text,
+        date_text,
     }
 }
 

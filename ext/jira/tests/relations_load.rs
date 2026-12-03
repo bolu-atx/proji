@@ -108,6 +108,7 @@ fn a_save_for_a_link_end_needs_the_same_account_and_never_touches_issue_rows_or_
         props: serde_json::Map::new(),
         description: jira::detail::Doc::None,
         comments: Vec::new(),
+        pull_requests: jira::pull_requests::PullRequests::NotRead,
     };
     let wrong = details::save(
         store,

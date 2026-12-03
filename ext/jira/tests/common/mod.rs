@@ -10,6 +10,7 @@ pub mod board_data;
 pub mod board_world;
 pub mod details;
 pub mod fake_boards;
+pub mod fake_devstatus;
 pub mod fake_jira;
 pub mod fake_jql;
 pub mod fake_moves;
