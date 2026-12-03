@@ -122,8 +122,11 @@ probes/packaged/verify.sh
 bash -n scripts/e2e/run.sh
 bash -n scripts/safe-env.sh
 bash -n scripts/local-jira.sh
+bash -n scripts/install-nsh.sh
+bash -n scripts/release.sh
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_jira.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_boards.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_devstatus.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_older.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_search.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/mock_times.py

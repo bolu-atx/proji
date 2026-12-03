@@ -1,0 +1,68 @@
+# Story 6.7: a tag vX.Y.Z builds proji for macOS on Apple silicon and attaches it to a DRAFT release.
+# A person publishes the draft. The tag must equal nsh.json's version and be on main.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::the tag must be vX.Y.Z, not $TAG"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::the tag $TAG is not on main"
+            exit 1
+          fi
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - name: NSH (the version nsh.json pins, checked against a pinned SHA-256)
+        run: scripts/install-nsh.sh "$RUNNER_TEMP/nsh" >> "$GITHUB_PATH"
+      - name: Gate
+        run: ./scripts/verify.sh
+      - name: Build
+        env:
+          TAG: ${{ github.ref_name }}
+          BUILD: ${{ github.run_number }}
+        run: scripts/release.sh "${TAG#v}" "$BUILD"
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          proji $version for macOS 14 or later on Apple silicon (arm64). There is no Intel build.
+
+          **Install:** download \`proji-$version-macos-arm64.zip\`, unzip it and move \`proji.app\` to Applications.
+
+          This build is signed ad hoc, not with an Apple Developer ID, and is not notarized. macOS blocks it on the first open. To open it, open proji once, then go to **System Settings > Privacy & Security** and choose **Open Anyway** for this app. A managed Mac may not allow this.
+
+          Check the download: \`shasum -a 256 -c proji-$version-macos-arm64.zip.sha256\`
+          NOTES
+          gh release create "$TAG" --draft --verify-tag --title "proji $version" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            "dist/proji-$version-macos-arm64.zip" "dist/proji-$version-macos-arm64.zip.sha256"

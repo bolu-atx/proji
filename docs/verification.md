@@ -639,11 +639,33 @@ never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
 data. The normal app saves its data in the user's own folders.
 
+## CI and releases
+
+Story 6.7. macOS on Apple silicon (`arm64`) only: no Intel and no universal build. Agreed with
+the user on 2026-12-03.
+
+- **CI** (`.github/workflows/ci.yml`): `./scripts/verify.sh` on a `macos-15` runner for each pull
+  request and each push to `main`. A newer push to the same branch cancels the older run.
+- **NSH on CI:** `scripts/install-nsh.sh` installs the version that `nsh.json` pins, from the NSH
+  GitHub release, and checks it against the SHA-256 in the script. Upgrade both together.
+- **A release:** raise `version` in `nsh.json` in a pull request and merge it. Then tag that commit
+  on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow
+  refuses a tag that is not `vX.Y.Z` or not on `main`. It runs the gate, then
+  `scripts/release.sh`, and creates a **draft** GitHub Release with the zip and its `.sha256`. A
+  person reads the draft and publishes it.
+- **`scripts/release.sh X.Y.Z [BUILD]`:** the same build on a Mac. `X.Y.Z` must equal `nsh.json`'s
+  version. It packages `arm64` only (the build number is CI's run number), checks the program is
+  arm64, verifies the signature, runs the bundle check, and writes
+  `dist/proji-X.Y.Z-macos-arm64.zip` (made with `ditto`, so the signature stays) and its `.sha256`.
+  It never opens the app.
+- **Signing:** ad hoc, with no secret and no Apple account. Developer ID signing and notarization
+  are a later story. The workflows use only the built-in `GITHUB_TOKEN`; only the release job can
+  write.
+
 ## Release (read-only)
 
-Story 6.4 prepares a release that only reads. Nothing here publishes,
-uploads, signs or releases anything. Signing, notarization and
-distribution are the user's decisions and are not done. Changes to Jira
+Story 6.4 prepares a release that only reads. Releases are built by CI as drafts (see above); a
+person publishes them. Developer ID signing and notarization are not done. Changes to Jira
 on a real site are off unless a person turns them on in Settings (story
 8.6), and none has been approved or made.
 
