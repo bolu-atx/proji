@@ -68,19 +68,21 @@ test("an icon button is 28 points square, a button is 28 high", async () => {
   expect(app.layout("id:button:primary")?.height).toBe(28);
 });
 
-test("an icon button shows its name in a tooltip when the keyboard focuses it", async () => {
+test("an icon button shows its name in a tooltip under the pointer, not on keyboard focus", async () => {
   const app = await ready();
-  expect(app.shows("id:icon-button:tooltip")).toBe(false);
-  for (let i = 0; i < 20 && !app.shows("id:icon-button:tooltip"); i++) await app.keyboard.press("tab");
-  expect(app.shows("id:icon-button:tooltip")).toBe(true);
+  // NSH follows macOS: its tooltips follow only the pointer. The title bar button is the first stop of Tab.
+  await app.keyboard.press("tab");
+  expect(app.shows("id:sidebar-toggle:tooltip")).toBe(false);
+  await app.hover("id:icon-button");
+  await app.waitFor("id:icon-button:tooltip");
   expect(app.texts()).toContain("Open the board");
 });
 
-test("the tooltip of the title bar button hides again when the focus moves on", async () => {
+test("the tooltip of the title bar button hides again when the pointer leaves", async () => {
   const app = await ready();
-  await app.keyboard.press("tab");
+  await app.hover("id:sidebar-toggle");
   await app.waitFor("id:sidebar-toggle:tooltip");
-  await app.keyboard.press("tab");
+  await app.hover("id:button:primary");
   await app.waitUntil(() => !app.shows("id:sidebar-toggle:tooltip"));
 });
 

@@ -315,7 +315,7 @@ are on the allow list, so the menu rows run them through `shortcuts.run`. The "D
 | --- | --- |
 | Command palette | Shortcut on the right of each action |
 | Menus and context menus | Shortcut on the right |
-| Tooltips | Action name and shortcut, on hover and keyboard focus |
+| Tooltips | Action name and shortcut, on hover. On macOS the keyboard focus shows none |
 | Hint bar | Up to five useful actions for the focused pane, plus `?` |
 | After `g` | The possible next keys and what they do |
 | Help (`?`) | All shortcuts, grouped and searchable, with the current context first |

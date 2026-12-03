@@ -10,11 +10,11 @@ Use them in this order. Project rules come first. For API details, the
 generated types and the crate source are always right.
 
 1. `AGENTS.md` and `docs/`: project rules
-2. `.nsh/types/` (TSX) and the `nsh-*` 0.7.2 crate source (Rust): exact APIs.
+2. `.nsh/types/` (TSX) and the `nsh-*` 0.8.0 crate source (Rust): exact APIs.
    Run `nsh check` to create the types. `cargo metadata` shows where the crate
    source is
 3. `.claude/skills/nsh/` and `.claude/skills/nsh-design-guides/`: NSH's own
-   guides, copied from v0.7.2. They are also at `.agents/skills/`
+   guides, copied from v0.8.0. They are also at `.agents/skills/`
 4. `/Users/blu/Github/nsvim`, commit `b47ae34`: a real app. Its main author
    also wrote NSH. It is read-only and may not be on every computer
 5. <https://nsh.dev>: may describe a newer version than ours
@@ -228,10 +228,20 @@ test run and the manual check in the packaged app confirm or correct them.
   (`panel.rs:178-181`).
 - **`<Window minSize>`** sets the least size the user may give the window. A test cannot read it.
 - **A tooltip is the `tooltip` prop of a view.** A `Tooltip` shows after the pointer rests on the
-  view, and at once when the keyboard moves the focus there.
+  view. On macOS the keyboard focus shows none (since NSH 0.8.0).
 - **The test driver has no "focused view" query.** A headless test sees focus only through what it
-  changes (`onFocusIn` handlers, tooltips). `app.viewStyle` gives the style as set, so it does not
+  changes (`onFocusIn` handlers). `app.viewStyle` gives the style as set, so it does not
   show `focus-visible:` styles.
+
+## NSH 0.8.0
+
+The facts elsewhere on this page that name 0.7.2 were not checked again on 0.8.0.
+
+- **A press outside a text field ends its editing,** also a press on a button. A view with `focusable={false}`
+  around the pressed view keeps the field's focus. Seen in a headless test; not tried in a real window.
+- **A quit listener slows headless tests.** After `Application.on(...)`, the test driver is never idle, so each
+  step waits about 100 ms more. This is an NSH bug. The list probe's tests replace `Application.on` for this reason
+  (`probes/list/tests/driver.ts`).
 
 ## What we read for story 2.3
 
@@ -288,10 +298,6 @@ Read in the source and compiled. **None of it has been run.**
   of its content, and that content's effects still run. A small headless app showed it. A real window has not been
   tried. On macOS, the app keeps running, and the Dock icon only sends `Application.on("reopen")`. So
   `src/start/app-window.tsx` controls the window: see its first comment before you change it or add a window.
-- **Tooltips after a dialog.** After a dialog closes, a keyboard focus shows no tooltip until the person uses the
-  mouse and then a key. `restoring_modal_focus` (`nsh-core` `core/classes.rs`) ends only when the input changes
-  between mouse and keys, because `EngineControl::set_input_modality` (`nsh-engine` `lib.rs`) drops a value that is
-  the same as the last one. macOS uses the same call. Nothing in our code can end it.
 - **Never write `ref={props.x}`** for an optional ref. If the caller leaves it out, NSH writes the node into `props`.
   That can throw (`src/ui/forward-ref.ts`), or keep a closed component and its keys alive
   (`src/palette/command-dialog.tsx`).

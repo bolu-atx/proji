@@ -19,7 +19,9 @@ export const FIRST = "10000";
 
 /** Opens the probe in `variant`, with the first row selected. `modules` can replace Rust exports. */
 export async function openProbe(variant: Variant = "flat-list", modules?: Record<string, Record<string, {} | null | ((...args: any[]) => unknown)>>) {
-  const app = await open("../App.tsx", { ...WINDOW, modules });
+  // NSH 0.8.0: a quit listener keeps the headless driver from ever being idle, so each step waits 100 ms. No test that
+  // uses this driver needs the listener.
+  const app = await open("../App.tsx", { ...WINDOW, modules: { "nsh/desktop": { "Application.on": null }, ...modules } });
   if (variant === "rust-list" || variant === "rust-status") await app.press("id:impl-rust");
   if (variant === "nsh-tree") await app.press("id:impl-tree");
   if (variant === "status" || variant === "rust-status") await app.press("id:layout-status");

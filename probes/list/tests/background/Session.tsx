@@ -99,7 +99,8 @@ export function TestSession() {
     }
   };
   return <View class="flex-1 bg-background">
-    <View class="flex-row flex-wrap gap-1">
+    {/* A press on these buttons must not end the text field's editing. */}
+    <View class="flex-row flex-wrap gap-1" focusable={false}>
       <Each of={["title", "above", "selection", "move", "hide", "target-move", "target-remove"]}>
         {(name) => <Button testID={`apply-${name()}`} onPress={() => run(`saved ${name()}`, () => apply(name()))}><Text>{name()}</Text></Button>}
       </Each>

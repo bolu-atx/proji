@@ -23,6 +23,10 @@ test("today is centered, a one-day bar draws, and filtering keeps the date and o
   expect(app.layout("id:bar:20034")?.width).toBe(3);
   await app.keyboard.press("plus");
   await app.waitUntil(() => app.layout("id:diamond:20026")?.x === 910);
+  // A zoom out stops at the start of the range, so the round trip can end at another date. The view is saved 400 ms
+  // after a change.
+  await app.wait(500);
+  const zoomed = JSON.parse(app.storage()["gantt.view.1"]!) as { position: number };
   await app.keyboard.press("f");
   await app.waitFor("id:filter-types");
   await app.press("label:Label");
@@ -33,7 +37,7 @@ test("today is centered, a one-day bar draws, and filtering keeps the date and o
   await app.keyboard.press("escape");
   await app.waitUntil(() => !app.shows("id:filter-types"));
   await app.waitUntil(() => JSON.parse(app.storage()["gantt.view.1"]!).zoom === "month");
-  expect(JSON.parse(app.storage()["gantt.view.1"]!).position).toBe(view.position);
+  expect(JSON.parse(app.storage()["gantt.view.1"]!).position).toBe(zoomed.position);
   expect(app.shows("id:overdue:20026")).toBe(true);
   expect(app.layout("id:overdue:20026")?.width).toBeGreaterThan(0);
 });

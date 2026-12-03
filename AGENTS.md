@@ -97,7 +97,7 @@ seconds.
 | `tests/e2e/` | Test-only NSH app and tests for the end-to-end runner. Never ships |
 | `scripts/e2e/` | End-to-end runner, mock Jira server, fixtures and scenarios |
 | `scripts/verify.sh` | Required gate |
-| `.claude/skills/` | NSH's guides for v0.7.2, also linked from `.agents/skills`. Do not edit |
+| `.claude/skills/` | NSH's guides for v0.8.0, also linked from `.agents/skills`. Do not edit |
 | `docs/mockups/` | Approved look, with made-up data |
 | `theme.json` | Light and dark design tokens |
 | `nsh.json` | App identity, NSH version pin, native modules |

@@ -3,7 +3,7 @@
   "id": "com.boluatx.proji.probe.packaged",
   "version": "0.1.0",
   "build": 1,
-  "nsh": "=0.7.2",
+  "nsh": "=0.8.0",
   "appearance": "system",
   "theme": "../../theme.json",
   "dependencies": {

@@ -7,8 +7,8 @@ import { Kbd } from "./kbd";
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
 /** The tooltip of a control that runs an action: its name, then its shortcut if it has one. Give it
- * as the control's `tooltip`. It shows after the pointer rests on the control, and at once when the
- * keyboard moves the focus there. */
+ * as the control's `tooltip`. It shows after the pointer rests on the control. On macOS the
+ * keyboard focus shows none. */
 export function ActionTooltip(props: { label: string; keys?: string; side?: TooltipSide; testID?: string }) {
   return (
     <Tooltip

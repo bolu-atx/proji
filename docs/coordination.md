@@ -98,9 +98,9 @@ Story <number> (#<issue>): <title>. <One sentence on why it matters.>
 
 ABOUT THE PROJECT
 proji is a keyboard-first macOS app for Jira Cloud. It has a TSX UI and an
-in-process Rust core (ext/jira), built with NSH 0.7.2. NSH is a new native UI
+in-process Rust core (ext/jira), built with NSH 0.8.0. NSH is a new native UI
 framework. You have probably never seen it. It is not React. Components run
-once. Never guess an API. Look it up in .nsh/types/ or the nsh-* 0.7.2 source.
+once. Never guess an API. Look it up in .nsh/types/ or the nsh-* 0.8.0 source.
 
 READ FIRST, IN ORDER
 1. AGENTS.md
