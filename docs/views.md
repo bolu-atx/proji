@@ -126,6 +126,12 @@ sent (paging follows `isLast`, then `total`).
 
 ### Rules for both views
 
+- Widths and long titles (story 7.5). The divider between the sidebar and the main area is the app's: a person drags it
+  and the width is saved, one for all views (`layout.sidebarWidth`, 180 points at least, 224 at first). In Sprint, a person drags
+  the right edge of any lane. Every lane takes the new width, 200 to 600 points, 288 at first, saved for each board
+  (`sprint.lane.<board>`). A double click on a lane edge puts back 288, and so does the palette action "Reset the lane width".
+  The palette action "Reset the sidebar width" puts back the sidebar's width (NSH has no double click on a pane divider). A title in a Planning
+  row or a Sprint card always has a tooltip with the whole title: NSH cannot tell whether the text was cut off.
 - People choose a board. The app remembers it for each project.
 - Use the board's points field. Do not guess a field by its name. Boards can
   also use issue counts or no estimates. Show the right unit. Show missing

@@ -58,3 +58,10 @@ export function fitWidths(
   if (excess > 0) details = Math.max(DETAILS.min, details - excess);
   return { sidebar, details };
 }
+
+/** A saved sidebar width: a whole number of points that the sidebar may have, or `null` for a missing, old or bad value. */
+export function parseSidebarWidth(value: unknown): number | null {
+  if (typeof value !== "string" || !/^[0-9]{1,5}$/.test(value)) return null;
+  const width = Number(value);
+  return width >= SIDEBAR.min && width <= 4000 ? width : null;
+}

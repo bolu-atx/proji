@@ -26,7 +26,7 @@ const controls: FindControls = {
 };
 const noop = () => {};
 const issues = new Proxy({}, { get: (_, name) => (name.toString().startsWith("has") || name.toString().startsWith("can") ? () => true : noop) }) as IssueControls;
-const layout = { toggleSidebar: noop, toggleDetails: noop, movePane: noop, canResize: () => true, resize: noop };
+const layout = { toggleSidebar: noop, toggleDetails: noop, movePane: noop, canResize: () => true, resize: noop, resetSidebar: noop };
 const all = () => [...appActions(layout), ...paletteActions({ togglePalette: noop, toggleHelp: noop }), ...findActions(controls), ...issueActions(issues)];
 
 test("Cmd+F is a global action named Find an issue, and the rest are dialog actions with a modifier", () => {

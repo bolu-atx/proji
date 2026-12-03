@@ -176,3 +176,21 @@ test("a drag stops where the keyboard stops, at 1000x640", async () => {
   near(width(app, "details"), 320);
   expect(width(app, "main")).toBeGreaterThanOrEqual(319);
 });
+
+test("a drag of the divider saves the sidebar width, it comes back after a restart, and the palette puts back the first width", async () => {
+  const app = await ready();
+  await app.drag("label:Resize panes >> nth=0", { x: 40 });
+  await app.waitUntil(() => Math.abs(width(app, "sidebar") - 264) <= 2);
+  await app.waitUntil(() => Math.abs(Number(app.storage()["layout.sidebarWidth"]) - 264) <= 2);
+  const again = await ready({ storage: { "layout.sidebarWidth": "300" } });
+  await again.waitUntil(() => Math.abs(width(again, "sidebar") - 300) <= 1);
+  // A bad saved value gives the first width.
+  const bad = await ready({ storage: { "layout.sidebarWidth": "wide" } });
+  near(width(bad, "sidebar"), 224);
+  await again.keyboard.press("mod+k");
+  await again.waitFor("label:Search actions");
+  await again.type("label:Search actions", "Reset the sidebar width");
+  await again.keyboard.press("enter");
+  await again.waitUntil(() => Math.abs(width(again, "sidebar") - 224) <= 1);
+  expect(again.storage()["layout.sidebarWidth"]).toBe("224");
+});

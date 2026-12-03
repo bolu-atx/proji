@@ -9,9 +9,10 @@ import type { BoardLane } from "jira";
 
 import { afterFrame } from "../issues/scroll-track";
 import { Icon } from "../ui/icon";
+import { ResizeEdge } from "../ui/resize-edge";
 import { PersonHeading } from "./person-heading";
 import { revealItem, withHeadings } from "./reveal";
-import { cardHeight, LANE_GAP, LANE_HEAD_H, LANE_W, PERSON_H } from "./sizes";
+import { cardHeight, LANE_GAP, LANE_HEAD_H, PERSON_H } from "./sizes";
 import { SprintCard } from "./sprint-card";
 import type { Sprint } from "./sprint-state";
 
@@ -39,7 +40,7 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
       accessibilityLabel={props.lane().name}
       class="rounded-lg border border-border bg-muted/40"
       classList={{ "border-primary bg-accent/40": props.sprint.drag.over() === number }}
-      style={{ width: LANE_W }}
+      style={{ width: props.sprint.laneWidth() }}
     >
       <View class="gap-0.5 px-3 py-2" style={{ height: LANE_HEAD_H }}>
         <View class="flex-row items-center gap-2">
@@ -85,6 +86,15 @@ function Lane(props: { lane: () => BoardLane; sprint: Sprint; register: (lane: n
           </If>
         )}
       </List>
+      {/* The right edge of every lane: a drag gives all the lanes one width, kept for this board. */}
+      <ResizeEdge
+        testID={`lane-edge:${props.lane().id}`}
+        label={`Resize the lanes, edge of ${props.lane().title}`}
+        width={props.sprint.laneWidth}
+        onWidth={props.sprint.controls.setLaneWidth}
+        onReset={props.sprint.controls.resetLaneWidth}
+        style={{ right: -4 }}
+      />
     </View>
   );
 }
@@ -101,7 +111,7 @@ function DragGhost(props: { sprint: Sprint }) {
               testID="drag-ghost"
               accessibilityElementsHidden
               class="gap-1 rounded-md border border-primary bg-card px-3 py-2 shadow-lg"
-              style={{ position: "fixed", left: now().x - 24, top: now().y - 16, width: LANE_W - 16 }}
+              style={{ position: "fixed", left: now().x - 24, top: now().y - 16, width: props.sprint.laneWidth() - 16 }}
             >
               <Text class="truncate text-xs tabular-nums text-muted-foreground">{card().key}</Text>
               <Text class="truncate text-[13px] text-foreground">{card().title}</Text>

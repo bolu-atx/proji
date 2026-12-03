@@ -25,7 +25,7 @@ import { createReader } from "../issues/read-loop";
 import { createScrollHooks } from "../issues/scroll-hooks";
 import { afterFrame, createScrollTrack } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
-import { DEFAULT_VIEW, loadSaved, NAME_MAX, NAME_MIN, NAME_STEP, parseZoom, saveClosed, saveFilters, saveProject, saveView, type ProjectChoices } from "./choices";
+import { DEFAULT_VIEW, loadSaved, DATES_MIN, NAME_MAX, NAME_MIN, NAME_STEP, NAME_W, parseZoom, saveClosed, saveFilters, saveProject, saveView, type ProjectChoices } from "./choices";
 import { EDGE_ROWS, LINE_POINTS, OVERLAY_BELOW, PAD_ROWS, ROW_H } from "./sizes";
 
 /** What the main area shows. */
@@ -95,6 +95,12 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     if (persist === "view") scheduleSave();
     else if (persist === "closed") saveClosed(id, next.closed);
     else if (persist === "filters") saveFilters(id, next.filters);
+  }
+  /** A name width inside the limits: 200 to 800, and the date lane keeps 240 once the window has a width. */
+  function setNames(width: number) {
+    const room = untracked(body).width;
+    const most = room > 0 ? Math.max(NAME_MIN, Math.min(NAME_MAX, room - DATES_MIN)) : NAME_MAX;
+    update({ names: Math.round(Math.min(most, Math.max(NAME_MIN, width))) }, "view");
   }
   function scheduleSave() {
     clearTimeout(saveTimer);
@@ -541,8 +547,12 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
       scroll.top();
       ensureFrame(true);
     },
-    nameWider: () => update({ names: Math.min(NAME_MAX, untracked(current).names + NAME_STEP) }, "view"),
-    nameNarrower: () => update({ names: Math.max(NAME_MIN, untracked(current).names - NAME_STEP) }, "view"),
+    nameWider: () => setNames(untracked(current).names + NAME_STEP),
+    nameNarrower: () => setNames(untracked(current).names - NAME_STEP),
+    /** A drag of the edge between the names and the dates gave this width. */
+    setNames,
+    /** Puts the name column back to its first width. */
+    resetNames: () => setNames(NAME_W),
     /** Enter: the details open (beside the dates, or over them in a small window), and take the focus. */
     openDetails() {
       const id = untracked(selectedId);

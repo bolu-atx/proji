@@ -104,6 +104,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Show or hide the hint bar | `Cmd+/` | Global |
 | Go to the next or previous pane | `F6` / `Shift+F6` | Global |
 | Make the focused pane wider or narrower | `Cmd+Option+→` / `Cmd+Option+←` | Global (works only in the sidebar and the details pane) |
+| Reset the sidebar width | No key | Global (palette). A drag of the divider sets the width |
 | Open command palette | `Cmd+K` | Global |
 | Show keyboard shortcuts | `?` | Global |
 | Find an issue (story 6.1) | `Cmd+F` | Global. Opens the find window from every view. It is in the palette. With the palette, the help or a menu open it does nothing (their layers block it); with the window open it closes it |
@@ -116,7 +117,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Go to My Issues | `g` `i` | Global |
 | Go to All Issues | `g` `a` | Global |
 | Go to Planning, Sprint | `Cmd+2` or `g` `p`; `Cmd+3` or `g` `s` | Global (stories 7.2 and 7.3). The old plan for `g` `p` (go to a project) is dropped: the project of the boards is chosen in the view. `Esc`, `f`, `Enter`, `o`, `Cmd+Shift+C` and the list's `j`/`k`, `←`/`→` also work in Planning and Sprint; `Space`, "Open all" and "Close all" only in Planning |
-| Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons) |
+| Choose a board | `b` | Planning and Sprint. "Choose a project for the boards", "Refresh this board", "Show the next sprint" and "Show the previous sprint" have no key (palette and buttons). "Reset the lane width" (Sprint only) has no key either: a drag of a lane edge sets the width |
 | Move Planning rows (story 8.4) | `x` chooses the highlighted row, `m` (or its button) opens a menu with the other groups, then the four moves inside the group, `Shift+↑` / `Shift+↓` move, `Shift+Home` / `Shift+End` go first or last | Planning only. `Esc` clears the choice first. With no choice the moves act on the highlighted row. One press sends at most one request. While a move is being sent, and until a board read that STARTED after its answer arrives, every move action is disabled (the keys, the buttons and the palette agree), and a failed read says why. `x`, `m` and the `Shift` combinations were free in Planning (`board-actions.test.ts` checks them with the rest) |
 | A move result: check its change again, close it without checking, dismiss it | none | Planning, only while a result of THIS board shows. The newest result is first, and a newer one never hides an unclear one. Each result has its own buttons. From the palette, `plan.resultCheck` and `plan.resultClose` act on the first result that can be checked, and `plan.resultDismiss` on the banner for an unknown result, else on the first result. `Esc` dismisses neither. Check and close act on the result's local change ID through `changes.check`/`changes.close`, so closing still asks Rust's warning first. No key is taken: a palette entry without a key is enough |
 | Go to the project timeline | `Cmd+4` or `g` `t` | Global. Built (stories 5.1 to 5.3). `Cmd+1`, `g i` and `g a` go back to Issues |
@@ -131,7 +132,7 @@ Jira" and "Copy issue key" shortcuts also work in the timeline, except `t`.
 | Scroll to selected issue's dates | `z` | Timeline |
 | Show or hide all blocker lines | `b` | Timeline |
 | Show only issues without dates | No key | Timeline (palette and button) |
-| Make the name column wider or narrower | No key | Timeline (palette and buttons) |
+| Make the name column wider or narrower, or reset it | No key | Timeline (palette and buttons for wider and narrower; a drag of the edge sets the width) |
 | Filter timeline | `f` | Timeline |
 | Next or previous issue | `j` / `k` or `↓` / `↑` | List. Not in the details pane: there the arrow keys, Page Up and Down, Home and End scroll it |
 | Open issue details | `Enter` | List. Moves the focus to the details pane (only on an issue). |
