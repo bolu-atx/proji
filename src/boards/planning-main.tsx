@@ -3,7 +3,6 @@ import { Text, View } from "nsh";
 import { DisplayMenu } from "../fields/display-menu";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
-import { NoticeRow } from "../issues/view-header";
 import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import { Icon } from "../ui/icon";
@@ -36,7 +35,6 @@ export function PlanningMain(props: { planning: Planning; issues: Issues; shortc
           </View>
         }
       />
-      <NoticeRow notice={() => planning.choice.notice() ?? props.issues.notice()} />
       <BoardBanner screen={() => read()?.screen ?? null} />
       <ReadProblem planning={planning} shortcuts={shortcuts} />
       <MoveError planning={planning} />

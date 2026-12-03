@@ -12,7 +12,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { LabelRow, WriteAnswer } from "jira";
 
-import { accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
+import { about, accepted, answeredLate, failure, type MenuContext, NOT_OPEN, type Subject, unknownAnswer, unknownResult } from "./menu-context";
 
 /** Makes the state of the label menu. */
 export function createLabelsMenu(ctx: MenuContext) {
@@ -103,6 +103,7 @@ export function createLabelsMenu(ctx: MenuContext) {
       return;
     }
     choosing.set(true);
+    const title = about(target.key, `${row.on ? "Remove" : "Add"} ${row.label}`);
     const mine = opening;
     let answer: WriteAnswer;
     try {
@@ -113,11 +114,11 @@ export function createLabelsMenu(ctx: MenuContext) {
           choosing.set(false);
           result.set(unknownAnswer(target.id, error)); // not `text`: the next search clears that
         });
-      } else ctx.say(unknownResult(error));
+      } else ctx.say(unknownResult(error), { title, sticky: true });
       return;
     }
     if (mine !== opening) {
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, title);
       return;
     }
     batch(() => {
@@ -128,7 +129,7 @@ export function createLabelsMenu(ctx: MenuContext) {
       } else result.set(answer);
     });
     if (!answer.unavailable && accepted(answer)) {
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       ctx.close();
     }
   }

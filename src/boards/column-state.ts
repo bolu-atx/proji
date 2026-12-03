@@ -23,7 +23,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { AllowedChanges, WriteAnswer } from "jira";
 
-import { accepted, answeredLate, failure, NOT_OPEN, OPEN_AGAIN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
+import { about, accepted, answeredLate, failure, NOT_OPEN, OPEN_AGAIN, unknownResult, type MenuContext, type Subject } from "../changes/menu-context";
 
 export type ColumnPhase = "columns" | "loading" | "ready" | "failed" | "unavailable";
 
@@ -182,6 +182,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     }
     if (!row.canChoose) return;
     choosing.set(true);
+    const title = about(target.key, row.toName);
     const mine = seq;
     const sentIn = opening;
     let answer: WriteAnswer;
@@ -197,7 +198,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
           text.set(words);
           phase.set("failed");
         });
-      } else ctx.say(words);
+      } else ctx.say(words, { title, sticky: true });
       return;
     }
     // The menu may have closed meanwhile, or another read (a reload) took its place. The change is real: the views
@@ -206,7 +207,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     if (mine !== seq) {
       choosing.set(false);
       if (sentIn === opening) spent.set(!accepted(answer));
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, title);
       return;
     }
     batch(() => {
@@ -221,7 +222,7 @@ export function createColumnMenu(ctx: MenuContext, boardOf: () => number | null)
     });
     if (answer.unavailable) return;
     if (accepted(answer)) {
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       ctx.close();
     } else if (answer.kind === "notSent") {
       // Nothing was sent. The list may be old: read it again, so that a new choice uses a new number. The person

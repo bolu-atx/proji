@@ -220,8 +220,7 @@ test("opening a result in the tree opens its closed parents and says so", async 
   await app.waitUntil(() => app.shows("id:row:174"));
   expect(selected(app, ["174"])).toBe("174");
   expect(JSON.parse(app.storage()["issues.closed.all"] ?? "[]")).toEqual([]); // saved, with no filter on
-  await app.waitFor("id:notice");
-  expect(app.texts().some((text) => text.includes("Opened 3 closed parents."))).toBe(true);
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Opened 3 closed parents.")));
 });
 
 test("with a filter on the closed parents are opened for the filter only, and nothing is saved", async () => {

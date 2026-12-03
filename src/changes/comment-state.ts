@@ -29,7 +29,7 @@
 import { batch, signal, untracked } from "nsh";
 import type { DraftSaved, WriteAnswer } from "jira";
 
-import { answeredLate, failure, type MenuContext, NOT_OPEN, sentence, type Subject, unknownAnswer } from "./menu-context";
+import { about, answeredLate, failure, type MenuContext, NOT_OPEN, sentence, type Subject, unknownAnswer } from "./menu-context";
 
 /** How long the person must stop typing before the draft is saved. */
 export const SAVE_PAUSE_MS = 700;
@@ -287,6 +287,7 @@ export function createComposer(ctx: MenuContext) {
 
   /** Gives one answer to its own object. Only the object on screen draws; any other answer only tells the window. */
   function answerArrived(editor: Editor, answer: WriteAnswer, sentVersion: number) {
+    const title = about(editor.key, "Comment");
     // The editor that was reopened for this issue while its post ran waits for exactly this answer: it also shows a refusal, so a post that
     // sent nothing is never silent. It is not the question's object, so it never gets a question, and `done` needs no words (the draft is gone).
     const waiting = !isCurrent(editor) && current !== null && current.id === editor.id && untracked(phase) === "posting";
@@ -297,8 +298,8 @@ export function createComposer(ctx: MenuContext) {
         notAvailable.set(`${answer.title}. ${answer.whatToDo}`);
         result.set(answer);
       });
-      if (mine) ctx.answered(answer);
-      else answeredLate(ctx, answer);
+      if (mine) ctx.answered(answer, title);
+      else answeredLate(ctx, answer, title);
       return;
     }
     if (answer.kind === "needsConfirmation" && answer.question !== null && answer.question !== undefined) {
@@ -314,7 +315,7 @@ export function createComposer(ctx: MenuContext) {
         });
         return;
       }
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, title);
       return;
     }
     if (answer.kind === "queued") {
@@ -322,7 +323,7 @@ export function createComposer(ctx: MenuContext) {
       // would be a newer draft, and the queued post would then refuse to send. Rust deletes the
       // draft after Done; the editor reads the draft from Rust each time it opens.
       if (mine) result.set(answer);
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       if (mine && untracked(phase) === "ready" && sentVersion === editor.version) ctx.close();
       return;
     }
@@ -343,7 +344,7 @@ export function createComposer(ctx: MenuContext) {
           schedule(editor); // edited after the send: the new text is a new draft, saved as usual
         }
       }
-      ctx.answered(answer);
+      ctx.answered(answer, title);
       if (mine && untracked(phase) === "ready" && sentVersion === editor.version - 1) ctx.close();
       return;
     }
@@ -352,8 +353,8 @@ export function createComposer(ctx: MenuContext) {
       markUnsaved(editor);
     });
     else if (waiting) result.set(answer);
-    if (mine || waiting) ctx.answered(answer);
-    else answeredLate(ctx, answer); // no editor shows it
+    if (mine || waiting) ctx.answered(answer, title);
+    else answeredLate(ctx, answer, title); // no editor shows it
   }
 
   async function send(editor: Editor) {
@@ -374,14 +375,14 @@ export function createComposer(ctx: MenuContext) {
         const unknown = unknownAnswer(editor.id, error);
         runEnded(editor);
         if (isCurrent(editor)) result.set(unknown);
-        else ctx.say(sentence(unknown));
+        else ctx.say(sentence(unknown), { title: about(editor.key, "Comment"), sticky: true });
         ctx.answered(unknown);
       }
       return;
     }
     if (postRun === null || postRun.editor !== editor) {
       // The editor was replaced between the answer and here: the answer still goes to the general path.
-      answeredLate(ctx, answer);
+      answeredLate(ctx, answer, about(editor.key, "Comment"));
       return;
     }
     answerArrived(editor, answer, sentVersion);

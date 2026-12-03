@@ -4,7 +4,6 @@ import { DisplayMenu } from "../fields/display-menu";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
 import { Message } from "../issues/states";
-import { NoticeRow } from "../issues/view-header";
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
 import { Icon } from "../ui/icon";
@@ -72,7 +71,6 @@ export function SprintMain(props: { sprint: Sprint; issues: Issues; shortcuts: S
           </View>
         }
       />
-      <NoticeRow notice={() => sprint.choice.notice() ?? props.issues.notice()} />
       <BoardBanner screen={() => read()?.screen ?? null} />
       <BoardChips host={sprint} shortcuts={shortcuts} />
       <If when={shows()}>

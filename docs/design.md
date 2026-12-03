@@ -219,6 +219,13 @@ have no style. Build shadcn-style versions in `src/ui/`:
   cursor is `bg-accent` plus a 2 point `primary` bar at the left edge, so colour is not the only sign. Group titles of "Other
   links" are small, medium weight, `muted-foreground`. Back and Forward are outline buttons next to "Open in Jira", disabled
   without a step. Tokens: `accent`, `primary`, `muted-foreground`, `foreground`, `warning`, `status-*`.
+- Toasts (story 8.11, `src/toasts/`) say what an action did. They are the only place for that message: there is no notice
+  row in the views. One stack for the window, at the bottom right, 360 points wide, over every view. A toast has a title
+  when it is about a change (the issue key and what the change asks for: `APP-12 → In Progress`, Rust's names), then Rust's
+  sentence. It closes by itself after 4 seconds when the change was taken. It stays, with a warning icon and a close button,
+  when something went wrong or the result is not known. The pointer on the stack stops the timers. A swipe dismisses a
+  toast. Escape does not: it stays with the menus and the views. The screen reader reads each toast once. It fades in and
+  out in 150 ms. Tokens: `popover`, `border`, `foreground`, `muted-foreground`, `success`, `warning`.
 - Do not hide important actions until hover. Icon-only buttons need a tooltip
   and an accessible name. The tooltip includes the shortcut, if there is one.
 

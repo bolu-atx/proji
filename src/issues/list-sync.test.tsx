@@ -88,7 +88,7 @@ test("the outcomes queued and alreadyRunning say nothing when the status already
     await app.press("id:sync-now");
     await app.waitUntil(() => stand.calls.startSync === 1);
     await app.wait(150);
-    expect(app.accessibility("id:notice")?.name).toBe("");
+    expect(app.count("role:alert")).toBe(0); // no toast
     app.dispose();
   }
 });
