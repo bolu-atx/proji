@@ -542,7 +542,7 @@ the tree is walked without recursion.
 
 **What TSX owns.** The view, the layout for each view, the closed IDs for each view, the selected ID, and the order of
 calls. They are saved in NSH `Storage` as `issues.view`, `issues.layout.<view>`, `issues.group.<view>` and
-`issues.closed.<view>`: IDs and
+`issues.closed.<view>` (the keys a person chose are `shortcuts.overrides`: docs/shortcuts.md): IDs and
 choices only, never issue text, at most 2,000 closed IDs, and every value is checked when it is read
 (`src/issues/choices.ts`). `j`, `k` and the arrows move to the next or previous row that TSX already has, so they never
 wait for Rust. Everything that needs data starts a read (`src/issues/read-loop.ts`): one at a time, with one more if

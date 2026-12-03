@@ -13,7 +13,11 @@ import type { Action, Context, Layer } from "./action";
 import { candidates, hints, planBindings, type Hint } from "./plan";
 import { setSequenceCanceller } from "./focus";
 import { typesText } from "./keystroke";
+import { ALL_STROKES, applyOverrides, overrides, recording } from "./overrides";
 import { createSequence, type Pending } from "./sequence";
+
+/** While a row of the Shortcuts tab records a key, no app key runs: the row takes every key (story 6.6). */
+const RECORDING: Layer = { id: "record-key", allow: [], exclusive: true };
 
 /** What the screen needs from the shortcut code. */
 export interface Shortcuts {
@@ -33,17 +37,23 @@ export interface Shortcuts {
   /** The label of an action. Buttons show it, so that the text is written once. It throws for an
    * action that is not in the list. */
   readonly labelOf: (id: string) => string;
+  /** The actions with the keys a person chose in Settings in place of the defaults. */
+  readonly actions: () => readonly Action[];
+  /** The actions with their default keys, as the list gives them. */
+  readonly defaults: readonly Action[];
 }
 
 /** Binds the actions while the calling component lives. `context` is the pane that has the focus
- * and `layer` the top layer that is open. Both are read again when they change. A change ends an
- * open sequence. */
+ * and `layer` the top layer that is open. Both are read again when they change, and so are the keys
+ * a person chose in Settings (`overrides.ts`). A change ends an open sequence. */
 export function bindShortcuts(options: {
   actions: readonly Action[];
   context: () => Context;
   layer: () => Layer | null;
 }): Shortcuts {
-  const { actions } = options;
+  const defaults = options.actions;
+  const actions = computed(() => applyOverrides(defaults, overrides()));
+  const layer = () => (recording() !== null ? RECORDING : options.layer());
 
   const enabled = (action: Action) => action.enabled === undefined || action.enabled();
 
@@ -54,7 +64,7 @@ export function bindShortcuts(options: {
   const sequence = createSequence(runAction);
 
   effect(() => {
-    const plan = planBindings(actions, options.context(), options.layer());
+    const plan = planBindings(actions(), options.context(), layer());
     sequence.cancel(); // the focus moved to another pane, or a layer opened or closed
     const own = plan.flatMap((b) => (b.entry.single !== null && !typesText(b.keystroke) ? [{ keystroke: b.keystroke, action: b.entry.single }] : []));
     const stops = plan.map(({ keystroke, entry, options: bindOptions }) =>
@@ -71,6 +81,15 @@ export function bindShortcuts(options: {
     return () => stops.forEach((stop) => stop());
   });
 
+  // While a row of the Shortcuts tab records, every keystroke goes to it (story 6.6). The layer above has removed the app's own
+  // bindings. A plain Space or Return reaches the row too, not the focused button.
+  effect(() => {
+    const open = recording();
+    if (open === null) return;
+    const bindings = Object.fromEntries(ALL_STROKES.map((stroke) => [stroke, () => open.onKey(stroke)]));
+    return keymap.bind(bindings, { when: "always", forFocus: true, overFocused: true });
+  });
+
   // Leaving the app or the window ends a sequence.
   effect(() => {
     if (lifecycle() !== "active") sequence.cancel();
@@ -84,22 +103,24 @@ export function bindShortcuts(options: {
 
   return {
     pending: sequence.pending,
-    hints: computed(() => hints(actions, options.context(), options.layer())),
+    hints: computed(() => hints(actions(), options.context(), layer())),
     run(id) {
       // Only an action that could run now: in the focused pane (or global), or in the open layer
       // or allowed by it. Its keys do not matter: it may have none, or a pane may have replaced them.
-      const { low, high } = candidates(actions, options.context(), options.layer());
+      const { low, high } = candidates(actions(), options.context(), layer());
       const action = [...low, ...high].find((a) => a.id === id);
       if (action === undefined) return;
       sequence.cancel();
       runAction(action);
     },
     cancelSequence: sequence.cancel,
-    keyOf: (id) => actions.find((a) => a.id === id)?.keys[0],
+    keyOf: (id) => actions().find((a) => a.id === id)?.keys[0],
     labelOf(id) {
-      const action = actions.find((a) => a.id === id);
+      const action = defaults.find((a) => a.id === id);
       if (action === undefined) throw new Error(`no action "${id}"`);
       return action.label;
     },
+    actions,
+    defaults,
   };
 }
