@@ -28,11 +28,15 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # A new key, so that the first run with the NSH builds saves them (a key that exists is never saved again).
-          prefix-key: v1-rust-nsh
+          prefix-key: v2-rust-nsh
           cache-on-failure: true
-          # NSH builds each Rust crate in ~/.cargo/targets/<crate>-<hash>, not in its target/ folder: without this,
-          # every run builds them again (about 35 minutes on the runner).
-          cache-directories: ~/.cargo/targets
+          # With stock Cargo, NSH builds each app's Rust in that app's .nsh/rust/target, not in the crate's target/ folder:
+          # without these, every run builds them again (about 24 minutes on the runner).
+          cache-directories: |
+            .nsh/rust/target
+            probes/list/.nsh/rust/target
+            probes/timeline/.nsh/rust/target
+            tests/e2e/.nsh/rust/target
           workspaces: |
             ext/jira
             probes/fixture
