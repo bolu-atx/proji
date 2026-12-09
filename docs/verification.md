@@ -645,12 +645,17 @@ Story 6.7. macOS on Apple silicon (`arm64`) only: no Intel and no universal buil
 the user on 2026-12-03. Releases are built on this Mac, not on CI (decided on 2026-12-09: every
 CI run of the gate failed, after about 50 minutes each). There is no GitHub workflow.
 
-- **A release:** raise `version` in `nsh.json` in a pull request and merge it. On an up-to-date,
-  clean `main`, run `./scripts/verify.sh`, then `scripts/release.sh X.Y.Z`. Tag that commit and
-  push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. Then create a **draft** release:
-  `gh release create vX.Y.Z --draft --verify-tag --title "proji X.Y.Z" --notes-file dist/notes.md
-  dist/proji-X.Y.Z-macos-arm64.zip dist/proji-X.Y.Z-macos-arm64.zip.sha256`. A person reads the
-  draft and publishes it.
+- **A release:** raise `version` in `nsh.json` in a pull request and merge it. Then, on an
+  up-to-date, clean `main`, run `scripts/publish-release.sh X.Y.Z TLDR_FILE` (or the Claude
+  command `/release X.Y.Z`, which writes the summary from the pull requests and runs it). The
+  script refuses another branch, local changes, a `main` that is not `origin/main` and a tag that
+  exists. It runs `./scripts/verify.sh` and `scripts/release.sh`, writes `dist/notes.md`, pushes
+  the tag `vX.Y.Z` and creates a **draft** GitHub release with the zip and its `.sha256`. A person
+  reads the draft and publishes it.
+- **The release text** (`dist/notes.md`): a TL;DR (`TLDR_FILE`, a few bullets for the people who
+  use the app), the install text from `scripts/release.sh`, then `scripts/release-changes.sh`: the
+  pull requests merged into `main` since the last `vX.Y.Z` tag (all of them for the first
+  release), and the commits, folded.
 - **`scripts/release.sh X.Y.Z [BUILD]`:** `X.Y.Z` must equal `nsh.json`'s version. `BUILD` is
   the bundle's build number (default: `nsh.json`'s `build`). It packages `arm64` only, checks the
   program is arm64, verifies the signature, runs the bundle check, and writes
