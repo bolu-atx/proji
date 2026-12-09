@@ -18,6 +18,7 @@ const timeline: TimelineControls = {
   toggleBlockers: note("blockers"),
   toggleNoDates: note("nodates"),
   nameWider: note("wider"),
+  resetNames: note("reset names"),
   nameNarrower: note("narrower"),
   hasIssue: () => true,
 };
@@ -25,10 +26,10 @@ const issue: IssueControls = {
   move: note("move"), toggle: note("toggle"), right: note("right"), left: note("left"), openAll: note("openAll"), closeAll: note("closeAll"),
   setLayout: note("layout"), toggleLayout: note("layout"), goTo: note("go"), showList: note("list"), showGantt: note("gantt"), reload: note("reload"),
   sortBy: note("sort"), reverseSort: note("reverse"), openFilter: note("filter"), clearFilters: note("clear"), hasFilters: () => true, openDisplay: note("display"), setGroup: note("group"), toggleField: note("field"), canDisplay: () => true,
-  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
+  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), copyLink: note("link"), openPull: note("pull"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
   openDetails: note("details"), closeDetails: note("back"), canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };
 const setup = { isChecking: () => false, start() {} };
 const all = () => [...appActions(layout, setup), ...issueActions(issue), ...timelineActions(timeline)];
 
@@ -56,7 +57,7 @@ test("each timeline action has the keys, context and repeat of docs/timeline.md"
 
 test("the list's tree, filter, details and issue actions also work in the timeline, and `t` does not", () => {
   const list = new Map(all().map((a) => [a.id, a]));
-  for (const id of ["list.next", "list.previous", "list.toggle", "list.right", "list.left", "list.openAll", "list.closeAll", "list.filter", "list.filter.clear", "details.open", "issue.openInJira", "issue.copyKey"]) {
+  for (const id of ["list.next", "list.previous", "list.toggle", "list.right", "list.left", "list.openAll", "list.closeAll", "list.filter", "list.filter.clear", "details.open", "issue.openInJira", "issue.copyKey", "issue.copyLink"]) {
     expect(list.get(id)?.contexts).toContain("timeline");
     expect(list.get(id)?.contexts).toContain(id.startsWith("issue.") ? "details" : "list");
   }
@@ -80,6 +81,7 @@ test("the timeline's actions run the functions of its state", () => {
     ["timeline.noDates", "nodates"],
     ["timeline.names.wider", "wider"],
     ["timeline.names.narrower", "narrower"],
+    ["timeline.names.reset", "reset names"],
   ] as const) {
     list.get(id)!.run();
     expect(calls[calls.length - 1]).toBe(call);

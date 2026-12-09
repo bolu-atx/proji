@@ -7,6 +7,7 @@ import { expect, test } from "nsh/test";
 import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
 import { openList as openListDriver, type ListOptions } from "./test-driver";
 import { SAMPLES, sampleStatus } from "./sample-data";
+import { sampleDetails, samplePull } from "./sample-details";
 
 const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
   openListDriver({ ...options, stand: options.stand ?? createStandIn() });
@@ -39,6 +40,9 @@ test("Cmd+Shift+C copies the key, and the buttons of the details pane run the sa
   await app.waitUntil(() => app.texts().includes("Copied APP-142."));
   await app.press("id:details:copy");
   await app.waitUntil(() => copied.length === 2);
+  await app.press("id:details:copy-link");
+  await app.waitUntil(() => copied.length === 3);
+  expect(copied[2]).toBe("https://example.test/browse/APP-142");
   await app.press("id:details:open");
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual(["https://example.test/browse/APP-142"]);
@@ -50,6 +54,45 @@ test("a copy that fails says so", async () => {
   await app.keyboard.press("mod+shift+c");
   await app.waitUntil(() => app.texts().includes("Could not copy APP-142."));
   expect(copied).toEqual(["APP-142"]);
+});
+
+test("y copies the key and Shift+Y copies the Jira link that Rust built, and each says so", async () => {
+  const { app, copied } = await openList({ storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("y");
+  await app.waitUntil(() => copied.length === 1);
+  expect(copied).toEqual(["APP-142"]);
+  await app.waitUntil(() => app.texts().includes("Copied APP-142."));
+  await app.keyboard.press("shift+y");
+  await app.waitUntil(() => copied.length === 2);
+  expect(copied[1]).toBe("https://example.test/browse/APP-142");
+  await app.waitUntil(() => app.texts().includes("Copied the link to APP-142."));
+});
+
+test("a link copy that fails says so", async () => {
+  const { app, copied } = await openList({ storage: STORAGE, copyOk: false });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+y");
+  await app.waitUntil(() => app.texts().includes("Could not copy the link to APP-142."));
+  expect(copied).toEqual(["https://example.test/browse/APP-142"]);
+});
+
+test("Shift+O opens the first pull request that Rust listed, and says so", async () => {
+  const stand = createStandIn({ details: { "142": sampleDetails("142", { pullRequestsTitle: "2 pull requests", pullRequests: [samplePull(7, "Fix it"), samplePull(5, "Old", "merged")] }) } });
+  const { app, opened } = await openList({ stand, storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+o");
+  await app.waitUntil(() => opened.length === 1);
+  expect(opened).toEqual(["https://github.com/example/app/pull/7"]);
+  await app.waitUntil(() => app.texts().includes("Opened the pull request of APP-142."));
+});
+
+test("Shift+O with no pull request says so and opens nothing", async () => {
+  const { app, opened } = await openList({ storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+o");
+  await app.waitUntil(() => app.texts().includes("APP-142 has no pull request."));
+  expect(opened).toEqual([]);
 });
 
 test("a group header has no issue to open or copy: the keys do nothing and the buttons are gone", async () => {

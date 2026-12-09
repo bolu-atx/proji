@@ -217,11 +217,13 @@ reading a drawing.
 - **Sidebar.** It lists the saved projects and starts hidden in a window narrower than 1100 points, unless a saved choice says otherwise.
 - **Keys.** `=` is the key named `plus` in NSH. `Esc` also closes the details in the `timeline` context, because an overlay is inside the main pane.
   While the details are over the dates, `j`, `k` and the arrows still move the selection (the keys of the timeline win).
-- **Name column.** 200 to 560 points, 320 at first, changed with "Make the name column wider / narrower" (buttons and palette, no key) and saved for
-  each project. A drag handle is not built.
+- **Name column.** 200 to 800 points, 320 at first, and the date lane keeps at least 240 points (so the most is the body's width minus 240). A person drags the edge
+  between the names and the bars (`names-edge`, named "Resize the name column"), or uses "Make the name column wider / narrower" (buttons and palette, no key).
+  A double click on the edge, or the palette action "Reset the name column width", puts back 320. The width is saved for each project. The tooltip of a name shows
+  the key and the whole title.
 - **Filters.** The timeline offers label and epic. A saved type that a view does not offer never filters there: the list drops `epics`, the timeline drops everything but `labels` and `epics`, both when saved filters load and in Rust. See [architecture.md](architecture.md#the-project-timeline-stories-51-to-53) for the epic rules.
 
-**Left out of the first version (polish):** a drag handle for the name column; a grid or heading for weeks inside the month zoom; the blocker lines are elbow
+**Left out of the first version (polish):** a grid or heading for weeks inside the month zoom; the blocker lines are elbow
 lines drawn from views (no arrow head, up to 200); a marker sits on its row's first date and may cover the bar's start; a very fast fling can show blank
 names for one frame before the next frame arrives; Shift and the wheel are read from the wheel event (not checked whether the List also scrolls up and down
 then); the keys j and k in an overlay keep moving the selection; speed with 5,000 issues is not measured.

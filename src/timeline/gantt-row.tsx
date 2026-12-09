@@ -59,7 +59,7 @@ function NameCell(props: Props) {
       <If when={props.row().levelText}>{(text) => <Text class="text-[11px] tabular-nums text-muted-foreground">{text()}</Text>}</If>
       <StatusIcon kind={props.row().statusKind} />
       <Text class="w-[72px] shrink-0 text-xs tabular-nums text-muted-foreground">{props.row().key}</Text>
-      <View class="flex-1" tooltip={<TextTooltip text={`${props.row().key} ${props.row().title}`} />}>
+      <View class="flex-1" tooltip={<TextTooltip testID={`title-tip:${props.row().id}`} text={`${props.row().key} ${props.row().title}`} />}>
         <Text class={`truncate text-[13px] text-foreground ${props.row().canOpen ? "font-medium" : ""}`}>{props.row().title}</Text>
       </View>
       <If when={props.row().treeWarning}>

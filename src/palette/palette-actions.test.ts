@@ -31,6 +31,8 @@ const issues: IssueControls = {
   syncNow: () => {},
   openInJira: () => {},
   copyKey: () => {},
+  copyLink: () => {},
+  openPull: () => {},
   sortBy: () => {},
   reverseSort: () => {},
   openFilter: () => {},
@@ -48,7 +50,7 @@ const issues: IssueControls = {
   canToggle: () => true,
   canSync: () => true,
 };
-const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };
 
 test("the two actions are global, in the View group, with Cmd+K and ? and the label of the action list", () => {
   const actions = paletteActions(controls);

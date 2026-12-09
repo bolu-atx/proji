@@ -22,6 +22,7 @@ import { DEFAULT_GROUP, DEFAULT_LAYOUT, DEFAULT_VIEW, filtersText, hasFilters, l
 import { createDisplay } from "../fields/display-state";
 import { DEFAULT_SHOWN, fitting, saveShown, type Shown } from "../fields/fields";
 import { createDetails, type DetailsSession } from "./details-state";
+import { safeUrl } from "../ui/safe-link";
 import { createListFilter } from "./list-filter-state";
 import { createShown, type RelationsSession } from "./relations-state";
 import { createReader } from "./read-loop";
@@ -530,6 +531,46 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
       }
       say(Views.resultText("copyKey", key, copied));
     },
+    /** Opens the first pull request of an issue. Rust orders them: open and draft first, then the newest. The saved details
+     * hold them, so an issue whose details were never read has none: the toast says so. */
+    async openPull(id: string | null, key: string | null) {
+      if (id === null || key === null) return;
+      let url: string | null = null;
+      try {
+        url = (await session?.readDetails(id))?.details?.pullRequests[0]?.url ?? null;
+      } catch {
+        url = null;
+      }
+      const safe = url === null ? null : safeUrl(url);
+      if (safe === null) {
+        say(Views.resultText("noPull", key, false));
+        return;
+      }
+      let opened = false;
+      try {
+        opened = (await openUrl(safe)).opened;
+      } catch {
+        opened = false;
+      }
+      say(Views.resultText("openPull", key, opened));
+    },
+    async copyLink(key: string | null) {
+      if (key === null) return;
+      let url: string;
+      try {
+        url = await Views.issueUrl(key);
+      } catch (error) {
+        say(message(error)); // Rust's sentence
+        return;
+      }
+      let copied = false;
+      try {
+        copied = (await Clipboard.writeText(url)) !== "failed";
+      } catch {
+        copied = false;
+      }
+      say(Views.resultText("copyLink", key, copied));
+    },
   };
 
   /** The refresh part of Cmd+R for the issue this view acts on: the pane's refresh if the pane shows it, else a direct ask. */
@@ -658,6 +699,8 @@ export function createIssues(options: { open: () => Promise<SessionLike>; active
     /** `of: "shown"`: the pane's own button, always for the shown issue. */
     openInJira: (of?: "shown") => actions.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => actions.copyText(untracked(() => targetKey(of))),
+    copyLink: (of?: "shown") => actions.copyLink(untracked(() => targetKey(of))),
+    openPull: (of?: "shown") => actions.openPull(untracked(() => targetId(of)), untracked(() => targetKey(of))),
   };
 
   return {

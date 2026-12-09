@@ -4,12 +4,13 @@
 // choice that points at something that is gone (a board, a sprint, a group) is dropped by Rust's answer, never breaks a view.
 //
 // Keys: `boards.project`, `boards.board.<project key>`, `planning.closed.<board>`, `planning.filters.<board>`,
-// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` and `sprint.person.<board>` (grouped by person), `planning.hide.<board>` (the completed work that is hidden), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
+// `sprint.filters.<board>`, `sprint.pick.<board>`, `planning.person.<board>` and `sprint.person.<board>` (grouped by person), `sprint.lane.<board>` (the width of the lanes), `planning.hide.<board>` (the completed work that is hidden), and `planning.fields.<board>`, `sprint.fields.<board>` (`fields/fields.ts`).
 
 import { Storage } from "nsh";
 import type { Filters } from "jira";
 
 import { DEFAULT_SHOWN, fieldsKey, parseShown, type Shown } from "../fields/fields";
+import { LANE_MAX, LANE_MIN, LANE_W } from "./sizes";
 import { closedText, filtersText, NO_FILTERS, parseClosed, parseFilters } from "../issues/choices";
 
 const PROJECT = "boards.project";
@@ -21,6 +22,7 @@ const PICK = "sprint.pick.";
 const PERSON = "planning.person.";
 const SPRINT_PERSON = "sprint.person.";
 const HIDE = "planning.hide.";
+const LANE = "sprint.lane.";
 const MAX_KEYS = 900;
 
 /** The filters these views offer: epic, label and assignee. Another type never filters here. */
@@ -79,6 +81,12 @@ export function parseHide(value: unknown): Hide {
 
 export const hideText = (hide: Hide): string => [hide.issues ? "issues" : "", hide.epics ? "epics" : ""].filter((part) => part !== "").join(",");
 
+/** A lane width inside the limits, as saved text. A missing, old or bad value gives the default. */
+export function parseLaneWidth(value: unknown): number {
+  if (typeof value !== "string" || !/^[0-9]{1,5}$/.test(value)) return LANE_W;
+  return Math.min(LANE_MAX, Math.max(LANE_MIN, Number(value)));
+}
+
 /** Everything saved for one board. */
 export interface BoardChoices {
   closed: string[];
@@ -90,11 +98,13 @@ export interface BoardChoices {
   /** Sprint is grouped by person. */
   sprintByPerson: boolean;
   hide: Hide;
+  /** The width of every Sprint lane. */
+  laneWidth: number;
   planningFields: Shown;
   sprintFields: Shown;
 }
 
-export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, sprintByPerson: false, hide: NO_HIDE, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
+export const defaults = (): BoardChoices => ({ closed: [], planningFilters: NO_FILTERS, sprintFilters: NO_FILTERS, pick: NO_PICK, byPerson: false, sprintByPerson: false, hide: NO_HIDE, laneWidth: LANE_W, planningFields: DEFAULT_SHOWN.planning, sprintFields: DEFAULT_SHOWN.sprint });
 
 export interface Saved {
   project: string | null;
@@ -124,6 +134,7 @@ export async function loadSaved(): Promise<Saved> {
         [PERSON, (id: number, text: unknown) => Object.assign(entry(id), { byPerson: text === "on" })],
         [SPRINT_PERSON, (id: number, text: unknown) => Object.assign(entry(id), { sprintByPerson: text === "on" })],
         [HIDE, (id: number, text: unknown) => Object.assign(entry(id), { hide: parseHide(text) })],
+        [LANE, (id: number, text: unknown) => Object.assign(entry(id), { laneWidth: parseLaneWidth(text) })],
         [fieldsKey("planning", ""), (id: number, text: unknown) => Object.assign(entry(id), { planningFields: parseShown(text, "planning") })],
         [fieldsKey("sprint", ""), (id: number, text: unknown) => Object.assign(entry(id), { sprintFields: parseShown(text, "sprint") })],
       ] as const) {
@@ -153,4 +164,5 @@ export const saveSprintFilters = (board: number, filters: Filters) => save(SPRIN
 export const savePick = (board: number, pick: SprintPick) => save(PICK + board, pickText(pick));
 export const saveByPerson = (board: number, on: boolean) => save(PERSON + board, on ? "on" : "off");
 export const saveSprintByPerson = (board: number, on: boolean) => save(SPRINT_PERSON + board, on ? "on" : "off");
+export const saveLaneWidth = (board: number, width: number) => save(LANE + board, String(Math.round(width)));
 export const saveHide = (board: number, hide: Hide) => save(HIDE + board, hideText(hide));

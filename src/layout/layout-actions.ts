@@ -13,6 +13,8 @@ export interface LayoutControls {
   canResize(): boolean;
   /** Widens (1) or narrows (-1) the focused pane by one step. */
   resize(direction: 1 | -1): void;
+  /** Puts the sidebar back to its first width. */
+  resetSidebar(): void;
 }
 
 /** The layout's actions. They are global: they work from every pane, even while typing (they
@@ -70,6 +72,14 @@ export function layoutActions(layout: LayoutControls): Action[] {
       contexts: ["global"],
       enabled: () => layout.canResize(),
       run: () => layout.resize(-1),
+    },
+    {
+      id: "sidebar.resetWidth",
+      label: "Reset the sidebar width",
+      group: "View",
+      keys: [],
+      contexts: ["global"],
+      run: () => layout.resetSidebar(),
     },
   ];
 }

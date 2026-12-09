@@ -92,7 +92,7 @@ test("the sidebar button in the title bar and the hint run the same action", asy
   await app.waitUntil(() => !paneShows(app, "sidebar"));
   await app.press("id:hint:sidebar.toggle");
   await app.waitUntil(() => paneShows(app, "sidebar"));
-  const listed = layoutActions({ toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => false, resize() {} }).find((a) => a.id === "sidebar.toggle");
+  const listed = layoutActions({ toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => false, resize() {}, resetSidebar() {} }).find((a) => a.id === "sidebar.toggle");
   expect(app.accessibility("id:sidebar-toggle")?.name).toBe(listed?.label);
 });
 

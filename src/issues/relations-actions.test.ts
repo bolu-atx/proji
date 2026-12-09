@@ -34,10 +34,10 @@ const nothing = () => {};
 const issues: IssueControls = {
   move: nothing, toggle: nothing, right: nothing, left: nothing, openAll: nothing, closeAll: nothing, setLayout: nothing, toggleLayout: nothing, goTo: nothing,
   showList: nothing, showGantt: nothing, reload: nothing, sortBy: nothing, reverseSort: nothing, openFilter: nothing, clearFilters: nothing, hasFilters: () => true, openDisplay: nothing, setGroup: nothing, toggleField: nothing, canDisplay: () => true, syncNow: nothing,
-  openInJira: nothing, copyKey: nothing, hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true, openDetails: nothing,
+  openInJira: nothing, copyKey: nothing, copyLink: nothing, openPull: nothing, hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true, openDetails: nothing,
   closeDetails: nothing, canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };
 const setup = { isChecking: () => false, start() {} };
 const list = [...appActions(layout, setup), ...issueActions(issues), ...relationsActions(relations)];
 const byId = (id: string) => list.find((a) => a.id === id)!;
@@ -71,7 +71,7 @@ test("r works in the list, the details and the relationships. Cmd+[ and Cmd+] ar
 });
 
 test("Open in Jira and Copy issue key also work while the relationships have the focus", () => {
-  for (const id of ["issue.openInJira", "issue.copyKey"]) expect(byId(id).contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
+  for (const id of ["issue.openInJira", "issue.copyKey", "issue.copyLink"]) expect(byId(id).contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
 });
 
 test("each action is disabled when there is nothing to do, and runs the same function by key, mouse or palette", () => {

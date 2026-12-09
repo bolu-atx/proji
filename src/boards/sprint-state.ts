@@ -24,6 +24,7 @@ import { afterFrame, createScrollTrack, type ScrollTrack } from "../issues/scrol
 import type { Context, Layer } from "../shortcuts/action";
 import { NUMBER_ACTIONS } from "../ui/menu-numbers";
 import { boardMode } from "./board-mode";
+import { LANE_MAX, LANE_MIN, LANE_W } from "./sizes";
 import { createCardDrag } from "./card-drag";
 import { createColumnMenu, type ColumnTarget } from "./column-state";
 import type { BoardChoice } from "./board-state";
@@ -434,6 +435,8 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     reload: request,
     openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
+    copyLink: (of?: "shown") => issues.act.copyLink(untracked(() => targetKey(of))),
+    openPull: (of?: "shown") => issues.act.openPull(untracked(() => targetId(of)), untracked(() => targetKey(of))),
     openDetails() {
       const id = untracked(selectedIssue);
       if (id === null) return;
@@ -444,6 +447,16 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     closeDetails: () => focus.main(),
     showMain: () => focus.main(),
     chooseSprint,
+    /** A drag of a lane's edge gave this width. Every lane takes it, inside the limits. It is kept for this board. */
+    setLaneWidth(width: number) {
+      const id = untracked(board);
+      if (id !== null) choice.patch(id, { laneWidth: Math.round(Math.min(LANE_MAX, Math.max(LANE_MIN, width))) }, "laneWidth");
+    },
+    /** Puts the lanes back to their first width. */
+    resetLaneWidth() {
+      const id = untracked(board);
+      if (id !== null) choice.patch(id, { laneWidth: LANE_W }, "laneWidth");
+    },
     /** Opens "Move to column…" for the selected card: one card only. */
     openColumn() {
       const issue = untracked(selectedIssue);
@@ -458,6 +471,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     controls,
     display,
     revealSelected,
+    laneWidth: () => saved().laneWidth,
     filter: { controls: filterControls, filterOpen: filterOpen as () => boolean, active: () => hasFilters(filters()), filters: filters as () => Filters, layer },
     filterInfo: () => read()?.filters,
     read: read as () => SprintRead | null,

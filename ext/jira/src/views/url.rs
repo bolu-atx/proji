@@ -17,6 +17,12 @@ pub enum IssueAction {
     OpenInJira,
     /// Copied its key.
     CopyKey,
+    /// Copied its Jira address.
+    CopyLink,
+    /// Opened its first saved pull request on GitHub (open and draft first, then the newest).
+    OpenPull,
+    /// There was no pull request to open.
+    NoPull,
 }
 
 /// The browse address of `key` on `site`. The key is encoded, so that no key can change the
@@ -54,6 +60,11 @@ pub fn result_text(action: IssueAction, key: &str, ok: bool) -> String {
         (IssueAction::OpenInJira, false) => format!("Could not open {key} in Jira."),
         (IssueAction::CopyKey, true) => format!("Copied {key}."),
         (IssueAction::CopyKey, false) => format!("Could not copy {key}."),
+        (IssueAction::CopyLink, true) => format!("Copied the link to {key}."),
+        (IssueAction::CopyLink, false) => format!("Could not copy the link to {key}."),
+        (IssueAction::OpenPull, true) => format!("Opened the pull request of {key}."),
+        (IssueAction::OpenPull, false) => format!("Could not open the pull request of {key}."),
+        (IssueAction::NoPull, _) => format!("{key} has no pull request."),
     }
 }
 

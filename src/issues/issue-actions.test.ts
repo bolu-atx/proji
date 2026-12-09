@@ -31,6 +31,8 @@ const controls: IssueControls = {
   syncNow: () => calls.push("sync"),
   openInJira: () => calls.push("open"),
   copyKey: () => calls.push("copy"),
+  copyLink: () => calls.push("link"),
+  openPull: () => calls.push("pull"),
   hasIssue: () => true,
   hasTarget: () => true,
   canToggle: () => true,
@@ -39,7 +41,7 @@ const controls: IssueControls = {
   closeDetails: () => calls.push("back"),
   canRefresh: () => true,
 };
-const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {} };
+const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };
 const setup = { isChecking: () => false, start() {} };
 
 test("the app's list with the issue actions passes every check: no duplicate IDs, valid keys, no conflicts", () => {
@@ -59,7 +61,9 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(keys("list.left")).toEqual(["left"]);
   expect(keys("list.layout")).toEqual(["t"]);
   expect(keys("issue.openInJira")).toEqual(["o"]);
-  expect(keys("issue.copyKey")).toEqual(["mod+shift+c"]);
+  expect(keys("issue.copyKey")).toEqual(["y", "mod+shift+c"]);
+  expect(keys("issue.copyLink")).toEqual(["shift+y"]);
+  expect(keys("issue.openPull")).toEqual(["shift+o"]);
   for (const id of ["list.openAll", "list.closeAll"]) expect(keys(id)).toEqual([]); // no shortcut yet
   // Story 4.3: only "Filter issues" has a key. `f` is free: no other action uses it, and `g` is the only sequence.
   expect(keys("list.filter")).toEqual(["f"]);
@@ -87,6 +91,8 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(list.get("sync.now")?.repeat).toBeUndefined(); // holding Cmd+R does not repeat
   expect(list.get("issue.openInJira")?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   expect(list.get("issue.copyKey")?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
+  expect(list.get("issue.copyLink")?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
+  expect(list.get("issue.copyLink")?.label).toBe("Copy issue link");
   // Only movement repeats: holding Cmd+R does not start more syncs.
   expect([...list.values()].filter((a) => a.repeat === true).map((a) => a.id).sort()).toEqual(["list.next", "list.previous"]);
   // Space leaves a focused button alone: no `forFocus`.
@@ -97,7 +103,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "copy", "sync", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "pull", "copy", "link", "sync", "back",
   ]);
 });
 
@@ -106,6 +112,7 @@ test("an action is off when it cannot run: no issue, nothing to open, a sync tha
   const enabled = (id: string) => off.find((a) => a.id === id)?.enabled?.() ?? true;
   expect(enabled("issue.openInJira")).toBe(false);
   expect(enabled("issue.copyKey")).toBe(false);
+  expect(enabled("issue.copyLink")).toBe(false);
   expect(enabled("list.toggle")).toBe(false);
   expect(enabled("sync.now")).toBe(false);
   expect(enabled("list.next")).toBe(true);

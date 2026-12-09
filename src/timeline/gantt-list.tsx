@@ -11,6 +11,7 @@
 import { cleanup, List, type ListRef, View } from "nsh";
 
 import { afterFrame } from "../issues/scroll-track";
+import { ResizeEdge } from "../ui/resize-edge";
 import { GanttRow } from "./gantt-row";
 import { Headings, LaneBack, LaneFront } from "./gantt-layers";
 import { ROW_H } from "./sizes";
@@ -95,6 +96,14 @@ export function GanttBody(props: { timeline: Timeline }) {
           {(at) => <GanttRow at={at} timeline={timeline} />}
         </List>
         <LaneFront timeline={timeline} />
+        <ResizeEdge
+          testID="names-edge"
+          label="Resize the name column"
+          width={() => timeline.settings().names}
+          onWidth={timeline.controls.setNames}
+          onReset={timeline.controls.resetNames}
+          style={{ left: timeline.settings().names - 4 }}
+        />
       </View>
     </View>
   );
