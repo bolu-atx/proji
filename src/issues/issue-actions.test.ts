@@ -32,6 +32,7 @@ const controls: IssueControls = {
   openInJira: () => calls.push("open"),
   copyKey: () => calls.push("copy"),
   copyLink: () => calls.push("link"),
+  openPull: () => calls.push("pull"),
   hasIssue: () => true,
   hasTarget: () => true,
   canToggle: () => true,
@@ -62,6 +63,7 @@ test("every action the story names exists, with the keys, contexts and key repea
   expect(keys("issue.openInJira")).toEqual(["o"]);
   expect(keys("issue.copyKey")).toEqual(["y", "mod+shift+c"]);
   expect(keys("issue.copyLink")).toEqual(["shift+y"]);
+  expect(keys("issue.openPull")).toEqual(["shift+o"]);
   for (const id of ["list.openAll", "list.closeAll"]) expect(keys(id)).toEqual([]); // no shortcut yet
   // Story 4.3: only "Filter issues" has a key. `f` is free: no other action uses it, and `g` is the only sequence.
   expect(keys("list.filter")).toEqual(["f"]);
@@ -101,7 +103,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "copy", "link", "sync", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "pull", "copy", "link", "sync", "back",
   ]);
 });
 

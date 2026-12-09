@@ -32,6 +32,7 @@ const issues: IssueControls = {
   openInJira: () => {},
   copyKey: () => {},
   copyLink: () => {},
+  openPull: () => {},
   sortBy: () => {},
   reverseSort: () => {},
   openFilter: () => {},

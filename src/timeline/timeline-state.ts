@@ -512,6 +512,7 @@ export function createTimeline(options: { issues: Issues; active: () => boolean 
     openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
     copyLink: (of?: "shown") => issues.act.copyLink(untracked(() => targetKey(of))),
+    openPull: (of?: "shown") => issues.act.openPull(untracked(() => targetId(of)), untracked(() => targetKey(of))),
     /** Next (1) or previous (-1) row. Rust decides, from the rows that show now. */
     move(by: 1 | -1) {
       step(by === 1 ? "next" : "previous");

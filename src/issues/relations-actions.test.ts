@@ -34,7 +34,7 @@ const nothing = () => {};
 const issues: IssueControls = {
   move: nothing, toggle: nothing, right: nothing, left: nothing, openAll: nothing, closeAll: nothing, setLayout: nothing, toggleLayout: nothing, goTo: nothing,
   showList: nothing, showGantt: nothing, reload: nothing, sortBy: nothing, reverseSort: nothing, openFilter: nothing, clearFilters: nothing, hasFilters: () => true, openDisplay: nothing, setGroup: nothing, toggleField: nothing, canDisplay: () => true, syncNow: nothing,
-  openInJira: nothing, copyKey: nothing, copyLink: nothing, hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true, openDetails: nothing,
+  openInJira: nothing, copyKey: nothing, copyLink: nothing, openPull: nothing, hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true, openDetails: nothing,
   closeDetails: nothing, canRefresh: () => true,
 };
 const layout = { toggleSidebar() {}, toggleDetails() {}, movePane() {}, canResize: () => true, resize() {}, resetSidebar() {} };

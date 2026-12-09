@@ -14,7 +14,7 @@ const issue: IssueControls = {
   move: note("move"), toggle: note("toggle"), right: note("right"), left: note("left"), openAll: note("openAll"), closeAll: note("closeAll"),
   setLayout: note("layout"), toggleLayout: note("layout"), goTo: note("go"), showList: note("list"), showGantt: note("gantt"), reload: note("reload"),
   sortBy: note("sort"), reverseSort: note("reverse"), openFilter: note("filter"), clearFilters: note("clear"), hasFilters: () => true, openDisplay: note("display"), setGroup: note("group"), toggleField: note("field"), canDisplay: () => true,
-  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), copyLink: note("link"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
+  syncNow: note("sync"), openInJira: note("open"), copyKey: note("copy"), copyLink: note("link"), openPull: note("pull"), hasIssue: () => true, hasTarget: () => true, canToggle: () => true, canSync: () => true,
   openDetails: note("details"), closeDetails: note("back"), canRefresh: () => true,
 };
 const boards: BoardControls = {
