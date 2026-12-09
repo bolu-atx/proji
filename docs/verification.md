@@ -43,7 +43,7 @@ crates. `tsconfig.json` leaves `probes/` out of the root type check for the same
 give a probe `-o`.
 
 `--locked` makes Clippy fail if `Cargo.lock` is out of date. `nsh check` does not
-run Clippy. There is no TypeScript linter or formatter yet. There is no CI yet,
+run Clippy. There is no TypeScript linter or formatter yet. There is no CI,
 so run the gate locally.
 
 On 2026-11-28, we broke one thing at a time to test the gate. It failed for
@@ -639,32 +639,31 @@ never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
 data. The normal app saves its data in the user's own folders.
 
-## CI and releases
+## Releases
 
 Story 6.7. macOS on Apple silicon (`arm64`) only: no Intel and no universal build. Agreed with
-the user on 2026-12-03.
+the user on 2026-12-03. Releases are built on this Mac, not on CI (decided on 2026-12-09: every
+CI run of the gate failed, after about 50 minutes each). There is no GitHub workflow.
 
-- **CI** (`.github/workflows/ci.yml`): `./scripts/verify.sh` on a `macos-15` runner for each pull
-  request and each push to `main`. A newer push to the same branch cancels the older run.
-- **NSH on CI:** `scripts/install-nsh.sh` installs the version that `nsh.json` pins, from the NSH
-  GitHub release, and checks it against the SHA-256 in the script. Upgrade both together.
-- **A release:** raise `version` in `nsh.json` in a pull request and merge it. Then tag that commit
-  on `main` and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. The release workflow
-  refuses a tag that is not `vX.Y.Z` or not on `main`. It runs the gate, then
-  `scripts/release.sh`, and creates a **draft** GitHub Release with the zip and its `.sha256`. A
-  person reads the draft and publishes it.
-- **`scripts/release.sh X.Y.Z [BUILD]`:** the same build on a Mac. `X.Y.Z` must equal `nsh.json`'s
-  version. It packages `arm64` only (the build number is CI's run number), checks the program is
-  arm64, verifies the signature, runs the bundle check, and writes
-  `dist/proji-X.Y.Z-macos-arm64.zip` (made with `ditto`, so the signature stays) and its `.sha256`.
-  It never opens the app.
+- **A release:** raise `version` in `nsh.json` in a pull request and merge it. On an up-to-date,
+  clean `main`, run `./scripts/verify.sh`, then `scripts/release.sh X.Y.Z`. Tag that commit and
+  push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. Then create a **draft** release:
+  `gh release create vX.Y.Z --draft --verify-tag --title "proji X.Y.Z" --notes-file dist/notes.md
+  dist/proji-X.Y.Z-macos-arm64.zip dist/proji-X.Y.Z-macos-arm64.zip.sha256`. A person reads the
+  draft and publishes it.
+- **`scripts/release.sh X.Y.Z [BUILD]`:** `X.Y.Z` must equal `nsh.json`'s version. `BUILD` is
+  the bundle's build number (default: `nsh.json`'s `build`). It packages `arm64` only, checks the
+  program is arm64, verifies the signature, runs the bundle check, and writes
+  `dist/proji-X.Y.Z-macos-arm64.zip` (made with `ditto`, so the signature stays), its `.sha256`
+  and `dist/notes.md` (the release text). It never opens the app.
+- **`scripts/install-nsh.sh DIR`:** installs the NSH that `nsh.json` pins, from the NSH GitHub
+  release, and checks it against the SHA-256 in the script. Upgrade both together.
 - **Signing:** ad hoc, with no secret and no Apple account. Developer ID signing and notarization
-  are a later story. The workflows use only the built-in `GITHUB_TOKEN`; only the release job can
-  write.
+  are a later story.
 
 ## Release (read-only)
 
-Story 6.4 prepares a release that only reads. Releases are built by CI as drafts (see above); a
+Story 6.4 prepares a release that only reads. Releases are built on this Mac as drafts (see above); a
 person publishes them. Developer ID signing and notarization are not done. Changes to Jira
 on a real site are off unless a person turns them on in Settings (story
 8.6), and none has been approved or made.

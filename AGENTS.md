@@ -56,7 +56,7 @@ issue is one story. Do not start feature work without an agreed story.
 scripts/safe-env.sh nsh run --background         # dev app, does not take keyboard focus
 scripts/safe-env.sh nsh test --filter "<name>"   # matching UI and Rust tests
 nsh package --target macos   # .nsh/out/proji.app, ad hoc signed
-scripts/release.sh X.Y.Z     # the release zip in dist/, as CI makes it (docs/verification.md#ci-and-releases)
+scripts/release.sh X.Y.Z     # the release zip and notes in dist/ (docs/verification.md#releases)
 scripts/local-jira.sh        # mock Jira with a full made-up fixture + the packaged app "proji local" (never `nsh run`; docs/verification.md#local-jira)
 ```
 
@@ -99,7 +99,7 @@ seconds.
 | `tests/e2e/` | Test-only NSH app and tests for the end-to-end runner. Never ships |
 | `scripts/e2e/` | End-to-end runner, mock Jira server, fixtures and scenarios |
 | `scripts/verify.sh` | Required gate |
-| `.github/workflows/`, `scripts/install-nsh.sh`, `scripts/release.sh` | CI and releases (story 6.7): the gate on each pull request and push to `main`, and a draft release from a `vX.Y.Z` tag. macOS arm64 only, ad hoc signed |
+| `scripts/install-nsh.sh`, `scripts/release.sh` | Releases (story 6.7), built on this Mac: the zip and notes for a draft release from a `vX.Y.Z` tag. macOS arm64 only, ad hoc signed |
 | `.claude/skills/` | NSH's guides for v0.8.0, also linked from `.agents/skills`. Do not edit |
 | `docs/mockups/` | Approved look, with made-up data |
 | `theme.json` | Light and dark design tokens |

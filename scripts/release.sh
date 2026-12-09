@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds a release of proji for macOS on Apple silicon (story 6.7). The same on CI and on a Mac.
+# Builds a release of proji for macOS on Apple silicon (story 6.7), on this Mac.
 #
 #   scripts/release.sh VERSION [BUILD]
 #
 # VERSION must equal nsh.json's "version" (raise it in a pull request, then tag vVERSION).
-# BUILD (default nsh.json's "build") is the bundle's build number; CI passes its run number.
+# BUILD (default nsh.json's "build") is the bundle's build number.
 # Writes, in dist/: proji-VERSION-macos-arm64.zip (the app, ad hoc signed, zipped with ditto so the
-# signature stays) and its .sha256. It checks the bundle with scripts/check-bundle.py before zipping.
+# signature stays), its .sha256, and notes.md, the text of the GitHub release. It checks the bundle with scripts/check-bundle.py before zipping.
 # It never opens the app.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -46,4 +46,13 @@ python3 -I scripts/check-bundle.py "$app"
 zip="proji-$version-macos-arm64.zip"
 ditto -c -k --keepParent "$app" "dist/$zip"
 (cd dist && shasum -a 256 "$zip" > "$zip.sha256")
+cat > dist/notes.md <<NOTES
+proji $version for macOS 14 or later on Apple silicon (arm64). There is no Intel build.
+
+**Install:** download \`$zip\`, unzip it and move \`proji.app\` to Applications.
+
+This build is signed ad hoc, not with an Apple Developer ID, and is not notarized. macOS blocks it on the first open. To open it, open proji once, then go to **System Settings > Privacy & Security** and choose **Open Anyway** for this app. A managed Mac may not allow this.
+
+Check the download: \`shasum -a 256 -c $zip.sha256\`
+NOTES
 echo "dist/$zip"
