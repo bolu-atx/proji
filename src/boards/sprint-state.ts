@@ -436,6 +436,7 @@ export function createSprint(options: { issues: Issues; choice: BoardChoice; act
     openInJira: (of?: "shown") => issues.act.openKey(untracked(() => targetKey(of))),
     copyKey: (of?: "shown") => issues.act.copyText(untracked(() => targetKey(of))),
     copyLink: (of?: "shown") => issues.act.copyLink(untracked(() => targetKey(of))),
+    openPull: (of?: "shown") => issues.act.openPull(untracked(() => targetId(of)), untracked(() => targetKey(of))),
     openDetails() {
       const id = untracked(selectedIssue);
       if (id === null) return;

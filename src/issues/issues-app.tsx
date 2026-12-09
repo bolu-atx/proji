@@ -316,6 +316,7 @@ export function IssuesApp(props: {
     openInJira: () => void pick(() => issues.controls.openInJira(), () => timeline.controls.openInJira(), () => planning.controls.openInJira(), () => sprint.controls.openInJira()),
     copyKey: () => void pick(() => issues.controls.copyKey(), () => timeline.controls.copyKey(), () => planning.controls.copyKey(), () => sprint.controls.copyKey()),
     copyLink: () => void pick(() => issues.controls.copyLink(), () => timeline.controls.copyLink(), () => planning.controls.copyLink(), () => sprint.controls.copyLink()),
+    openPull: () => void pick(() => issues.controls.openPull(), () => timeline.controls.openPull(), () => planning.controls.openPull(), () => sprint.controls.openPull()),
     hasIssue: () => pick(issues.hasIssue, timeline.hasIssue, planning.hasIssue, sprint.hasIssue),
     hasTarget: () => pick(issues.hasTarget, timeline.hasTarget, planning.hasTarget, sprint.hasTarget),
     canToggle: () => pick(issues.canToggle, timeline.canToggle, planning.canToggle, sprint.canToggle),

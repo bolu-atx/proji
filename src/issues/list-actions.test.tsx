@@ -7,6 +7,7 @@ import { expect, test } from "nsh/test";
 import { createStandInClient as createStandIn, type StandInClient } from "./bridge-client";
 import { openList as openListDriver, type ListOptions } from "./test-driver";
 import { SAMPLES, sampleStatus } from "./sample-data";
+import { sampleDetails, samplePull } from "./sample-details";
 
 const openList = (options: Omit<ListOptions, "stand" | "check"> & { stand?: StandInClient } = {}) =>
   openListDriver({ ...options, stand: options.stand ?? createStandIn() });
@@ -74,6 +75,24 @@ test("a link copy that fails says so", async () => {
   await app.keyboard.press("shift+y");
   await app.waitUntil(() => app.texts().includes("Could not copy the link to APP-142."));
   expect(copied).toEqual(["https://example.test/browse/APP-142"]);
+});
+
+test("Shift+O opens the first pull request that Rust listed, and says so", async () => {
+  const stand = createStandIn({ details: { "142": sampleDetails("142", { pullRequestsTitle: "2 pull requests", pullRequests: [samplePull(7, "Fix it"), samplePull(5, "Old", "merged")] }) } });
+  const { app, opened } = await openList({ stand, storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+o");
+  await app.waitUntil(() => opened.length === 1);
+  expect(opened).toEqual(["https://github.com/example/app/pull/7"]);
+  await app.waitUntil(() => app.texts().includes("Opened the pull request of APP-142."));
+});
+
+test("Shift+O with no pull request says so and opens nothing", async () => {
+  const { app, opened } = await openList({ storage: STORAGE });
+  await app.press("id:row:142");
+  await app.keyboard.press("shift+o");
+  await app.waitUntil(() => app.texts().includes("APP-142 has no pull request."));
+  expect(opened).toEqual([]);
 });
 
 test("a group header has no issue to open or copy: the keys do nothing and the buttons are gone", async () => {
