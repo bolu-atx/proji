@@ -35,6 +35,8 @@ export interface ListOptions {
   openOk?: boolean;
   copyOk?: boolean;
   check?: () => Promise<Report>;
+  /** A manual clock (`app.clock`): for checks of a time limit, which a slow machine must not change. */
+  clock?: boolean;
   /** Wait for this selector (`id:list` by default). `"none"` returns at once. */
   wait?: string;
 }
@@ -70,6 +72,7 @@ export async function openList(options: ListOptions = {}): Promise<Opened<StandI
       width: options.width ?? 1280,
       height: options.height ?? 800,
       ...(options.colorScheme ? { colorScheme: options.colorScheme } : {}),
+      ...(options.clock ? { clock: {} } : {}),
       ...(options.storage ? { storage: options.storage } : {}),
       host: { params: { bridge: true, scenario: "list", stand: stand.data } },
       modules: {
@@ -88,6 +91,7 @@ export async function openList(options: ListOptions = {}): Promise<Opened<StandI
     width: options.width,
     height: options.height,
     colorScheme: options.colorScheme,
+    clock: options.clock,
     storage: options.storage,
     library: () => {
       opens.calls++;

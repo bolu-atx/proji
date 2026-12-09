@@ -43,7 +43,7 @@ crates. `tsconfig.json` leaves `probes/` out of the root type check for the same
 give a probe `-o`.
 
 `--locked` makes Clippy fail if `Cargo.lock` is out of date. `nsh check` does not
-run Clippy. There is no TypeScript linter or formatter yet. There is no CI yet,
+run Clippy. There is no TypeScript linter or formatter yet. There is no CI,
 so run the gate locally.
 
 On 2026-11-28, we broke one thing at a time to test the gate. It failed for
@@ -639,11 +639,32 @@ never falls back to the normal folder. Launch every data-saving test build with
 both variables set to temporary folders. Never launch one with the user's real
 data. The normal app saves its data in the user's own folders.
 
+## Releases
+
+Story 6.7. macOS on Apple silicon (`arm64`) only: no Intel and no universal build. Agreed with
+the user on 2026-12-03. Releases are built on this Mac, not on CI (decided on 2026-12-09: every
+CI run of the gate failed, after about 50 minutes each). There is no GitHub workflow.
+
+- **A release:** raise `version` in `nsh.json` in a pull request and merge it. On an up-to-date,
+  clean `main`, run `./scripts/verify.sh`, then `scripts/release.sh X.Y.Z`. Tag that commit and
+  push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`. Then create a **draft** release:
+  `gh release create vX.Y.Z --draft --verify-tag --title "proji X.Y.Z" --notes-file dist/notes.md
+  dist/proji-X.Y.Z-macos-arm64.zip dist/proji-X.Y.Z-macos-arm64.zip.sha256`. A person reads the
+  draft and publishes it.
+- **`scripts/release.sh X.Y.Z [BUILD]`:** `X.Y.Z` must equal `nsh.json`'s version. `BUILD` is
+  the bundle's build number (default: `nsh.json`'s `build`). It packages `arm64` only, checks the
+  program is arm64, verifies the signature, runs the bundle check, and writes
+  `dist/proji-X.Y.Z-macos-arm64.zip` (made with `ditto`, so the signature stays), its `.sha256`
+  and `dist/notes.md` (the release text). It never opens the app.
+- **`scripts/install-nsh.sh DIR`:** installs the NSH that `nsh.json` pins, from the NSH GitHub
+  release, and checks it against the SHA-256 in the script. Upgrade both together.
+- **Signing:** ad hoc, with no secret and no Apple account. Developer ID signing and notarization
+  are a later story.
+
 ## Release (read-only)
 
-Story 6.4 prepares a release that only reads. Nothing here publishes,
-uploads, signs or releases anything. Signing, notarization and
-distribution are the user's decisions and are not done. Changes to Jira
+Story 6.4 prepares a release that only reads. Releases are built on this Mac as drafts (see above); a
+person publishes them. Developer ID signing and notarization are not done. Changes to Jira
 on a real site are off unless a person turns them on in Settings (story
 8.6), and none has been approved or made.
 
