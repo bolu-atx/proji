@@ -14,7 +14,7 @@
 // runs only when Rust says a setup problem is in the way (`attention.setup`: no or bad settings, no
 // or bad token) and there are no saved issues to show, or when the person asks. So the settings are not checked twice at startup.
 
-import { cleanup, computed, effect, openUrl, signal, untracked } from "nsh";
+import { cleanup, computed, effect, openUrl, signal, untracked, UrlScheme } from "nsh";
 import { Application, Window } from "nsh/desktop";
 import type { Report } from "jira";
 
@@ -48,6 +48,7 @@ import { timelineActions } from "../timeline/timeline-actions";
 import { createTimeline } from "../timeline/timeline-state";
 import { IssueDetails } from "./details";
 import { issueActions, type IssueControls } from "./issue-actions";
+import { issueKeyOfLink } from "./issue-link";
 import { relationsActions, type RelationsControls } from "./relations-actions";
 import { IssuesMain } from "./issues-main";
 import { createIssues, type SessionLike } from "./issues-state";
@@ -217,6 +218,36 @@ export function IssuesApp(props: {
     copyKey: (key) => void issues.act.copyText(key),
   });
   cleanup(issues.onChange(() => find.changed()));
+  // Links `proji://issue/<KEY>` (`issue-link.ts`), from a launcher or a script. The system brings the window forward (`reopen`).
+  // A saved issue opens as a quick find result does. One that is not saved opens in Jira, as quick find opens it. A link that
+  // came before the session opened waits for it; a newer link replaces it. A link that is not an issue link does nothing.
+  const linked = signal<string | null>(null);
+  cleanup(
+    UrlScheme.on("open", ({ url }) => {
+      const key = issueKeyOfLink(url);
+      if (key !== null) linked.set(key);
+    }),
+  );
+  effect(() => {
+    const key = linked();
+    const open = issues.session();
+    if (key === null || open === null) return;
+    untracked(() => {
+      linked.set(null);
+      void openLinked(open, key);
+    });
+  });
+  async function openLinked(open: SessionLike, key: string) {
+    let id: string | null = null;
+    try {
+      id = (await open.find({ text: key })).rows.find((row) => row.key.toUpperCase() === key)?.id ?? null;
+    } catch {
+      id = null; // the index could not be read: Jira still opens it
+    }
+    if (open !== untracked(issues.session)) return; // the window closed meanwhile
+    if (id !== null) void openFound(id, key);
+    else void issues.act.openKey(key);
+  }
   // The change screens (stories 8.1 to 8.3). The target is the issue that "Open in Jira" acts on in the view that shows. ONE `onChanges` listener, here:
   // it reads every view again (the views show open changes already: Rust applies them) and the shown issue's changes and details.
   const views = [issues, timeline, planning, sprint] as const;
