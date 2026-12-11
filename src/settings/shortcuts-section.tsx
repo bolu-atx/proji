@@ -103,6 +103,7 @@ export function ShortcutsSection(props: { shortcuts: Shortcuts }) {
               action={action()}
               defaults={defaultsOf.get(action().id) ?? []}
               changed={overrides()[action().id] !== undefined}
+              refused={props.shortcuts.refused().has(action().id)}
               recording={recording()?.id === action().id}
               onRecord={() => record(action().id)}
               onReset={() => batch(() => {
@@ -122,6 +123,8 @@ function ShortcutRow(props: {
   action: Action;
   defaults: readonly string[];
   changed: boolean;
+  /** A system-wide key (story 6.9) that macOS refused: another app holds it. */
+  refused: boolean;
   recording: boolean;
   onRecord: () => void;
   onReset: () => void;
@@ -132,8 +135,15 @@ function ShortcutRow(props: {
       <View class="min-w-0 flex-1">
         <Text class="truncate text-[13px] text-foreground">{props.action.label}</Text>
         <Text class="truncate text-xs text-muted-foreground">
-          {props.changed ? `${props.action.group} · Default: ${props.defaults.length === 0 ? "none" : props.defaults.map(keyDescription).join(", ")}` : props.action.group}
+          {[
+            props.action.group,
+            ...(props.action.systemWide === true ? ["Works from any app"] : []),
+            ...(props.changed ? [`Default: ${props.defaults.length === 0 ? "none" : props.defaults.map(keyDescription).join(", ")}`] : []),
+          ].join(" · ")}
         </Text>
+        <If when={props.refused}>
+          <Text testID={`shortcut-refused:${id()}`} class="truncate text-xs text-warning">Another app uses this key. Record another one.</Text>
+        </If>
       </View>
       <If
         when={props.recording}

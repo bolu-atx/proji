@@ -143,3 +143,12 @@ test("rejects Esc anywhere in a sequence, because Esc cancels a sequence", () =>
   }
   expect(checkActions([action("a", ["escape"], { contexts: ["list"] })])).toEqual([]);
 });
+
+test("a system-wide action is global only, with at most one keystroke that holds mod, ctrl or alt (story 6.9)", () => {
+  expect(checkActions([action("any", ["ctrl+alt+j"], { systemWide: true })])).toEqual([]);
+  expect(checkActions([action("any", [], { systemWide: true })])).toEqual([]);
+  expect(checkActions([action("any", ["ctrl+alt+j"], { systemWide: true, contexts: ["list"] })])).toEqual([`"any" is system-wide, so it must be global only`]);
+  expect(checkActions([action("any", ["ctrl+alt+j", "ctrl+alt+k"], { systemWide: true })])).toEqual([`"any" is system-wide, so it has at most one key`]);
+  expect(checkActions([action("any", ["j"], { systemWide: true })])).toEqual([`"any" is system-wide, so its key "j" must be one keystroke with mod, ctrl or alt`]);
+  expect(checkActions([action("any", ["g i"], { systemWide: true })])).toEqual([`"any" is system-wide, so its key "g i" must be one keystroke with mod, ctrl or alt`]);
+});
