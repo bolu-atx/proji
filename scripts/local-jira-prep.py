@@ -69,8 +69,13 @@ def check_bundle(app, outdir):
     for key in ("dataDir", "logDir"):
         if key in info:
             fail(f"app.json has {key}: the data or log folder would not follow the bundle ID")
-    if "CFBundleURLTypes" in plist:
-        fail("Info.plist registers URL schemes")
+    types = plist.get("CFBundleURLTypes", [])
+    if not isinstance(types, list) or any(
+        not isinstance(entry, dict) or not isinstance(entry.get("CFBundleURLSchemes"), list)
+        or any(scheme != "proji" for scheme in entry["CFBundleURLSchemes"])
+        for entry in types
+    ):
+        fail("Info.plist registers URL schemes other than proji")
     if os.path.lexists(os.path.join(real, "Contents", "Resources", "nsh", "assets", "nsh-updater.json")):
         fail("the bundle has an update source (nsh-updater.json)")
     exe = plist.get("CFBundleExecutable", "")

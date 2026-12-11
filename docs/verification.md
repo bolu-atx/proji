@@ -483,7 +483,8 @@ scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fi
   `nsh.json`; the app code is the same). A nested app with its own `nsh.json` does not work: NSH refuses an asset
   (`assets/fonts/*.ttf`) that is outside the app's folder. The launcher then checks the bundle (`local-jira-prep.py bundle`):
   the ID in `Contents/Info.plist` and in `Resources/nsh/app.json` must be exactly `com.boluatx.proji.local`, `app.json` has no
-  `dataDir` or `logDir`, there is no `nsh-updater.json` and no URL scheme, and the program is a real file inside
+  `dataDir` or `logDir`, there is no `nsh-updater.json` and no URL scheme but `proji` (the `proji://issue/KEY` links;
+  the user accepted on 2026-12-10 that such a link can also start this test app), and the program is a real file inside
   `.nsh/local-out` after symbolic links are resolved. It starts that program directly (never `open`, `nsh run` or Launch
   Services) with `/usr/bin/env -i` and only `HOME`, a fixed `PATH`, `TMPDIR`, `USER`, `LANG` and the four settings below.
 - **Storage.** NSH keeps its `Storage`, logs and saved window position under

@@ -16,7 +16,7 @@ Identity and layout checks (each failure names the file and the kind):
         any .icns file in Resources (NSH 0.7.2 writes AppIcon.icns)
     no update source: no nsh-updater.json anywhere in the bundle
     no dataDir or logDir in app.json (data must follow the bundle ID)
-    no URL schemes (no CFBundleURLTypes in Info.plist)
+    no URL scheme but proji (CFBundleURLTypes in Info.plist claims only proji)
     no symlink that points outside the bundle (broken links fail too)
     the program (Info.plist's CFBundleExecutable in Contents/MacOS) is a
         plain executable file, not a symlink
@@ -72,6 +72,18 @@ def fail(text):
     print(f"error: {text}", file=sys.stderr)
     return 2
 
+
+
+def only_proji_scheme(plist):
+    """True if Info.plist claims no URL scheme, or only proji (the proji://issue/KEY links)."""
+    types = plist.get("CFBundleURLTypes", [])
+    if not isinstance(types, list):
+        return False
+    for entry in types:
+        schemes = entry.get("CFBundleURLSchemes") if isinstance(entry, dict) else None
+        if not isinstance(schemes, list) or any(scheme != "proji" for scheme in schemes):
+            return False
+    return True
 
 class Checker:
     def __init__(self, app):
@@ -145,8 +157,8 @@ class Checker:
             if key in info:
                 self.bad("Contents/Resources/nsh/app.json",
                          f"holds {key}")
-        if "CFBundleURLTypes" in plist:
-            self.bad("Contents/Info.plist", "registers URL schemes")
+        if not only_proji_scheme(plist):
+            self.bad("Contents/Info.plist", "registers URL schemes other than proji")
 
         exe = plist.get("CFBundleExecutable", "")
         if not isinstance(exe, str) or not exe or "/" in exe or exe.startswith("."):

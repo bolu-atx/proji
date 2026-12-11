@@ -116,9 +116,10 @@ class BundleTest(unittest.TestCase):
         self.check_fails(app, "app.json")
 
     def test_custom_id_option(self):
-        code, _, _ = run_checker(self.good(), want_id="com.example.other")
+        app = self.good()
+        code, _, _ = run_checker(app, want_id="com.example.other")
         self.assertEqual(code, 1)
-        code, out, _ = run_checker(self.good(), want_id=GOOD_ID)
+        code, out, _ = run_checker(app, want_id=GOOD_ID)
         self.assertEqual(code, 0)
 
     def test_wrong_name(self):
@@ -134,8 +135,19 @@ class BundleTest(unittest.TestCase):
 
     def test_url_schemes(self):
         app = self.good()
+        self.rewrite_plist(app, {"CFBundleURLTypes": [{"CFBundleURLName": "x", "CFBundleURLSchemes": ["proji", "other"]}]})
+        self.check_fails(app, "Info.plist", "URL schemes")
+
+    def test_url_type_without_schemes(self):
+        app = self.good()
         self.rewrite_plist(app, {"CFBundleURLTypes": [{"CFBundleURLName": "x"}]})
         self.check_fails(app, "Info.plist", "URL schemes")
+
+    def test_proji_scheme_passes(self):
+        app = self.good()
+        self.rewrite_plist(app, {"CFBundleURLTypes": [{"CFBundleURLName": GOOD_ID, "CFBundleURLSchemes": ["proji"]}]})
+        code, _out, err = run_checker(app)
+        self.assertEqual(code, 0, err)
 
     def test_missing_icon(self):
         app = self.good()
