@@ -5,6 +5,8 @@ A fast, keyboard-first macOS app for Jira Cloud.
 proji keeps a local copy of your Jira issues, so the app opens at once and stays usable when Jira is slow
 or offline. You move through your work from the keyboard. Jira stays the source of truth.
 
+![proji: the issue tree, issue details, the timeline and quick find, with made-up data](docs/screenshots/tour.gif)
+
 > **Status: early, for one person's daily use.** The screens below are built and tested against a mock Jira.
 > Reads from a real Jira site work. Changes to a real site are off by default, and only a person can turn
 > them on, in Settings. Few things have been checked by a person in a real window. See
