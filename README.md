@@ -38,6 +38,8 @@ More in [docs/vision.md](docs/vision.md).
   - Each change is saved at once and sent in the background. You never wait for Jira.
   - The issue shows the change at once, marked Pending, until Jira confirms it.
   - Drag a Sprint card to another lane, or press `m`, to move it to another column.
+- **Links:** `proji://issue/APP-143` opens a saved issue in proji, as quick find does (an issue that is not saved
+  opens in Jira). A launcher or a script can use it: `open "proji://issue/APP-143"`.
 
 Not built yet: dragging Planning rows, the speed checks and the release checklist. The plan is in
 [GitHub Issues](https://github.com/bolu-atx/proji/issues).
