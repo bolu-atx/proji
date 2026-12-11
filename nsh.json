@@ -1,8 +1,8 @@
 {
   "name": "proji",
   "id": "com.boluatx.proji",
-  "version": "0.1.0",
-  "build": 1,
+  "version": "0.2.0",
+  "build": 2,
   "icon": "assets/icon.png",
   "nsh": "=0.8.0",
   "appearance": "system",
