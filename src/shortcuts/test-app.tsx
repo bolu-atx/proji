@@ -2,7 +2,8 @@
 // its own action list, with sequences, several contexts, several keys for one action, disabled
 // actions, a pane key that replaces a global key, `Cmd+1`, `Cmd+\`, a dialog and a text input.
 //
-// A test changes a key with `open`'s `host.params`: `{ keys: { "row.next": ["n"] } }`.
+// A test changes a key with `open`'s `host.params`: `{ keys: { "row.next": ["n"] } }`. The system-wide keys (story 6.9) go to a
+// stand-in for macOS: it lists the keys it holds, a button presses each, and `host.params.refuse` lists the keys it refuses.
 
 import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
@@ -13,6 +14,8 @@ import { HintBar } from "../hint-bar";
 import { loadHintBar } from "../hint-bar-state";
 import type { Action, Context } from "./action";
 import { bindShortcuts } from "./bind";
+import { loadOverrides } from "./overrides";
+import type { SystemKeys } from "./system-wide";
 
 const context = signal<Context>("global");
 const dialogOpen = signal(false);
@@ -24,6 +27,23 @@ const treeSelected = signal("none");
 const tails = signal(0);
 
 const override = host.params["keys"];
+const refuse = Array.isArray(host.params["refuse"]) ? host.params["refuse"].map(String) : [];
+
+/** The stand-in for macOS's global keys. */
+const held = signal<readonly string[]>([]);
+const presses = new Map<string, () => void>();
+const SYSTEM_KEYS: SystemKeys = {
+  register(key, onPress) {
+    if (refuse.includes(key)) return Promise.resolve(false);
+    presses.set(key, onPress);
+    held.set([...held().filter((one) => one !== key), key]);
+    return Promise.resolve(true);
+  },
+  unregister(key) {
+    presses.delete(key);
+    held.set(held().filter((one) => one !== key));
+  },
+};
 /** An action that records that it ran. A test can replace its keys. Its keys beat a focused `Tree`
  * (`overFocused`), unless it says otherwise. */
 function act(id: string, label: string, keys: string[], at: Context | Context[], extra: Partial<Action> = {}): Action {
@@ -80,6 +100,7 @@ const ACTIONS: readonly Action[] = [
   act("pane.back", "Go back", ["escape"], "list"),
   act("card.next", "Next card", ["j", "down"], "sprint", { repeat: true, overFocused: false }),
   act("dialog.accept", "Accept dialog", ["y"], "dialog"),
+  act("find.anywhere", "Find from any app", ["ctrl+alt+j"], "global", { systemWide: true }),
 ];
 
 /** One button for each action that the mouse or the palette would run by ID. */
@@ -97,13 +118,28 @@ function RunButtons(props: { prefix: string; run: (id: string) => void }) {
   );
 }
 
+/** One button for each key the stand-in for macOS holds: a press of it in another app. */
+function SystemPresses(props: { prefix: string }) {
+  return (
+    <Each of={held()} key={(key) => key}>
+      {(key) => (
+        <Button testID={`${props.prefix}:${key()}`} onPress={() => presses.get(key())?.()}>
+          <Text class="text-xs text-foreground">{`Press ${key()} in another app`}</Text>
+        </Button>
+      )}
+    </Each>
+  );
+}
+
 function Screen() {
   const shortcuts = bindShortcuts({
     actions: ACTIONS,
     context,
     layer: () => (dialogOpen() ? { id: "dialog", allow: ["help.show"] } : null),
+    systemKeys: SYSTEM_KEYS,
   });
   loadHintBar();
+  void loadOverrides();
   const enterPane = (pane: Context) => () => context.set(pane);
 
   return (
@@ -112,6 +148,8 @@ function Screen() {
         <Text testID="last-run" class="text-xs text-foreground">{last()}</Text>
         <Text testID="run-count" class="text-xs text-foreground">{`${count()}`}</Text>
         <Text testID="context" class="text-xs text-foreground">{context()}</Text>
+        <Text testID="system-held" class="text-xs text-foreground">{`held ${held().join(",")}`}</Text>
+        <Text testID="system-refused" class="text-xs text-foreground">{`refused ${[...shortcuts.refused()].join(",")}`}</Text>
         <View testID="list-pane" onFocusIn={enterPane("list")}>
           <Text class="text-xs text-foreground">List pane</Text>
           <Tree
@@ -142,6 +180,8 @@ function Screen() {
         <Button testID="toggle-selected" onPress={() => selected.update((s) => !s)}><Text class="text-xs text-foreground">Select or clear an issue</Text></Button>
         <RunButtons prefix="run" run={shortcuts.run} />
         <Button testID="click-dialog" onPress={() => shortcuts.run("dialog.open")}><Text class="text-xs text-foreground">Open dialog with the mouse</Text></Button>
+        {/* Last, so that the Tab order of the controls above stays as the tests count it. */}
+        <SystemPresses prefix="press-system" />
       </View>
       <HintBar shortcuts={shortcuts} />
       <Dialog
@@ -156,6 +196,7 @@ function Screen() {
       >
         <Text class="text-sm text-popover-foreground">Test dialog. Press Esc to close it.</Text>
         <RunButtons prefix="dlg" run={shortcuts.run} />
+        <SystemPresses prefix="dlg-press-system" />
         <Button testID="close-dialog" onPress={() => dialogOpen.set(false)}><Text class="text-xs text-foreground">Close</Text></Button>
       </Dialog>
     </View>

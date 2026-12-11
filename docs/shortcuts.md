@@ -295,6 +295,22 @@ window a frame later, as any palette action runs. `Up`, `Down`, `Enter` and `Esc
 then closes. `Ctrl+N` and `Ctrl+P` are the `dialog` actions `find.next` and `find.previous`. The focus goes back to where it was
 (NSH does that when the dialog closes). A chosen result opens a frame after the window closed.
 
+## Keys that work from any app (story 6.9)
+
+An action with `systemWide` gives its key to macOS (`GlobalShortcut` in `nsh/desktop`, Carbon hot keys, no permission asked),
+not to `keymap`, so the key works while another app is in front. `src/shortcuts/system-wide.ts` registers it; `plan.ts` leaves it
+out of the window's bindings. A press runs the action whatever pane or layer is open, if it is enabled. `check.ts` allows it only
+as a `global` action with at most one keystroke that holds `mod`, `ctrl` or `alt`.
+
+The one such action is "Find an issue from any app" (`find.anywhere`, `Ctrl+Option+J`, no hint). It brings the main window to the
+front (`WindowRef.focus()`, which activates the app and restores a minimized window) and opens the find window. It never closes find.
+It is in the palette and the help. The key can be changed in Settings like any other: a change gives back the old key and takes the
+new one. If macOS refuses a key (another app holds it), the row in Settings says so (`Shortcuts.refused`). The key works only while
+the main window is open (shown, hidden behind other apps or minimized): closing the window removes its content, and with it the key.
+
+macOS Spotlight cannot be used instead: NSH 0.8.0 drops the press on a Spotlight result (`nsh-platform-apple` `handoff.rs` continues
+only its own activity and web links).
+
 ## The change screens (stories 8.1 to 8.3 and 8.5)
 
 The code is in `src/changes/`. The status menu, the assignee menu, the label menu, the comment editor, the list of open changes and the

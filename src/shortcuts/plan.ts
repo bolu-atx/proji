@@ -93,7 +93,10 @@ export function hints(actions: readonly Action[], context: Context, layer: Layer
 
 /** The permanent bindings for the actions that can run now. */
 export function planBindings(actions: readonly Action[], context: Context, layer: Layer | null): Binding[] {
-  return [...entries(ranked(candidates(actions, context, layer), layer))].map(([keystroke, entry]) => {
+  // A system-wide key is macOS's, not the window's (`system-wide.ts`).
+  const { low, high } = candidates(actions, context, layer);
+  const inWindow = (list: Action[]) => list.filter((action) => action.systemWide !== true);
+  return [...entries(ranked({ low: inWindow(low), high: inWindow(high) }, layer))].map(([keystroke, entry]) => {
     // `when: "always"` fires while a text input has the focus, even when the input uses the
     // keystroke itself (NSH's `When::Auto` stays out of the way of such keys). It is only honored
     // for keystrokes that never type text: a plain key must never run while the person types.

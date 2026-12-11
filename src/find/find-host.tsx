@@ -2,6 +2,7 @@
 // state, which the layout owns) and the window itself. The layout adds both, so a window without a layout
 // (onboarding) has neither.
 
+import { Window } from "nsh/desktop";
 import type { JSX } from "nsh/types";
 
 import type { Layers } from "../palette/layers";
@@ -20,7 +21,7 @@ export interface FindHost {
 /** Makes the host of a find state. */
 export function findHost(find: Find): FindHost {
   return {
-    actions: (layers) => findActions({ ...find.controls, toggle: () => layers.toggle("find") }),
+    actions: (layers) => findActions({ ...find.controls, toggle: () => layers.toggle("find"), bringForward: () => Window.get("main")?.focus() }),
     overlay: (layers, shortcuts) => <FindWindow find={find} layers={layers} shortcuts={shortcuts} />,
   };
 }

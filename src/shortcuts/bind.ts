@@ -15,6 +15,7 @@ import { setSequenceCanceller } from "./focus";
 import { typesText } from "./keystroke";
 import { ALL_STROKES, applyOverrides, overrides, recording } from "./overrides";
 import { createSequence, type Pending } from "./sequence";
+import { bindSystemWide, MAC_KEYS, type SystemKeys } from "./system-wide";
 
 /** While a row of the Shortcuts tab records a key, no app key runs: the row takes every key (story 6.6). */
 const RECORDING: Layer = { id: "record-key", allow: [], exclusive: true };
@@ -41,6 +42,8 @@ export interface Shortcuts {
   readonly actions: () => readonly Action[];
   /** The actions with their default keys, as the list gives them. */
   readonly defaults: readonly Action[];
+  /** The system-wide actions (story 6.9) whose key macOS refused: another app holds it. */
+  readonly refused: () => ReadonlySet<string>;
 }
 
 /** Binds the actions while the calling component lives. `context` is the pane that has the focus
@@ -50,6 +53,8 @@ export function bindShortcuts(options: {
   actions: readonly Action[];
   context: () => Context;
   layer: () => Layer | null;
+  /** Where the system-wide keys go (story 6.9). Default: macOS. */
+  systemKeys?: SystemKeys;
 }): Shortcuts {
   const defaults = options.actions;
   const actions = computed(() => applyOverrides(defaults, overrides()));
@@ -62,6 +67,7 @@ export function bindShortcuts(options: {
     if (enabled(action)) action.run();
   }
   const sequence = createSequence(runAction);
+  const refused = bindSystemWide(actions, runAction, options.systemKeys ?? MAC_KEYS);
 
   effect(() => {
     const plan = planBindings(actions(), options.context(), layer());
@@ -122,5 +128,6 @@ export function bindShortcuts(options: {
     },
     actions,
     defaults,
+    refused,
   };
 }

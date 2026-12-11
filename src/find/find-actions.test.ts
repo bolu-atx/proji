@@ -9,13 +9,14 @@ import { paletteItems } from "../palette/commands";
 import { layerFor } from "../palette/layers";
 import { paletteActions } from "../palette/palette-actions";
 import { checkActions } from "../shortcuts/check";
-import { canRunNow } from "../shortcuts/plan";
-import { FIND_ACTION_ID, findActions, type FindControls } from "./find-actions";
+import { canRunNow, planBindings } from "../shortcuts/plan";
+import { FIND_ACTION_ID, FIND_ANYWHERE_ID, findActions, type FindControls } from "./find-actions";
 
 const calls: string[] = [];
 let open = false;
 const controls: FindControls = {
   toggle: () => calls.push("toggle"),
+  bringForward: () => calls.push("forward"),
   isOpen: () => open,
   move: (step) => calls.push(`move ${step}`),
   searchJira: () => calls.push("search"),
@@ -31,7 +32,7 @@ const all = () => [...appActions(layout), ...paletteActions({ togglePalette: noo
 
 test("Cmd+F is a global action named Find an issue, and the rest are dialog actions with a modifier", () => {
   const list = findActions(controls);
-  const [find, ...rest] = list;
+  const [find, , ...rest] = list;
   expect(find).toMatchObject({ id: FIND_ACTION_ID, label: "Find an issue", keys: ["mod+f"], contexts: ["global"] });
   expect(rest.map((action) => action.contexts)).toEqual(rest.map(() => ["dialog"]));
   // Typing letters never runs one of them: none is a plain key.
@@ -65,4 +66,25 @@ test("the window's actions run only while it is open, and Cmd+F still runs in it
   const find = findActions(controls)[0]!;
   expect(canRunNow(find, "list", layer)).toBe(true);
   expect(canRunNow(find, "list", { id: "palette", allow: [] })).toBe(false); // the palette blocks it
+});
+
+test("Find an issue from any app is system-wide, with Ctrl+Option+J, and never bound in the window", () => {
+  const anywhere = findActions(controls).find((action) => action.id === FIND_ANYWHERE_ID)!;
+  expect(anywhere).toMatchObject({ label: "Find an issue from any app", keys: ["ctrl+alt+j"], contexts: ["global"], systemWide: true, noHint: true });
+  // macOS has the key (`system-wide.ts`): the window binds no key for it.
+  expect(planBindings(all(), "list", null).some((binding) => binding.keystroke === "ctrl+alt+j")).toBe(false);
+  // It is in the palette like any global action.
+  expect(paletteItems(all(), "list").map((item) => item.id)).toContain(FIND_ANYWHERE_ID);
+});
+
+test("Find an issue from any app brings proji forward and opens find, and never closes it", () => {
+  const anywhere = findActions(controls).find((action) => action.id === FIND_ANYWHERE_ID)!;
+  calls.length = 0;
+  open = false;
+  anywhere.run();
+  expect(calls).toEqual(["forward", "toggle"]);
+  calls.length = 0;
+  open = true;
+  anywhere.run();
+  expect(calls).toEqual(["forward"]);
 });

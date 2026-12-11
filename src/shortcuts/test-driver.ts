@@ -20,6 +20,8 @@ export async function ready(
     modules?: Record<string, Record<string, unknown>>;
     /** Wait for the hint bar. Turn it off when the saved choice hides it. */
     bar?: boolean;
+    /** The system-wide keys (story 6.9) that the stand-in for macOS refuses. */
+    refuse?: string[];
   } = {},
 ) {
   const app = await open(options.path ?? "./test-app.tsx", {
@@ -28,7 +30,7 @@ export async function ready(
     colorScheme: options.colorScheme ?? "light",
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.modules ? { modules: options.modules as never } : {}),
-    host: { params: { keys: options.keys ?? {} } },
+    host: { params: { keys: options.keys ?? {}, refuse: options.refuse ?? [] } },
   });
   await app.waitFor("id:last-run");
   if (options.bar !== false) await app.waitFor("id:hint-bar");

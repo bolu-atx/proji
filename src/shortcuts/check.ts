@@ -3,7 +3,7 @@
 // runs", rules 5 and 6). Every key rule runs once for each context of an action.
 
 import { CONTEXTS, type Action, type Context } from "./action";
-import { parseKey } from "./keystroke";
+import { parseKey, typesText } from "./keystroke";
 
 interface Entry {
   readonly action: Action;
@@ -30,6 +30,16 @@ function checkContexts(action: Action): string[] {
   }
   if (contexts.length > 1 && (contexts.includes("global") || contexts.includes("dialog"))) {
     problems.push(`"${action.id}" is global or a dialog action and also in a pane: use one or the other`);
+  }
+  if (action.systemWide === true) {
+    if (contexts.length !== 1 || contexts[0] !== "global") problems.push(`"${action.id}" is system-wide, so it must be global only`);
+    if (action.keys.length > 1) problems.push(`"${action.id}" is system-wide, so it has at most one key`);
+    for (const key of action.keys) {
+      const parsed = parseKey(key);
+      if (!("error" in parsed) && (parsed.strokes.length > 1 || typesText(parsed.strokes[0]))) {
+        problems.push(`"${action.id}" is system-wide, so its key "${key}" must be one keystroke with mod, ctrl or alt`);
+      }
+    }
   }
   return problems;
 }

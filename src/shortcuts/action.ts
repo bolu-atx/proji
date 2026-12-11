@@ -45,6 +45,9 @@ export interface Action {
   readonly layerOnly?: boolean;
   /** The hint bar leaves the action out: its key shows somewhere else, such as on a menu row. Default: no. */
   readonly noHint?: boolean;
+  /** Its key works from any app, also when proji is not in front (story 6.9): `system-wide.ts` gives it to macOS
+   * (`GlobalShortcut`), never to `keymap`. Only a `global` action with at most one key that holds `mod`, `ctrl` or `alt`. Default: no. */
+  readonly systemWide?: boolean;
 }
 
 /** A layer, such as a dialog, that is open above the panes. It blocks every action except the

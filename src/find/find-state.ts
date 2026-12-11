@@ -287,7 +287,7 @@ export function createFind(options: {
   const ids = () => untracked(items).map((item) => item.id);
 
   /** What the window's actions do, but opening it: the layer of the layout does that (`find-host.tsx`). */
-  const controls: Omit<FindControls, "toggle"> = {
+  const controls: Omit<FindControls, "toggle" | "bringForward"> = {
     isOpen: () => open(),
     move(step) {
       const list = ids();
