@@ -8,6 +8,8 @@
 //! Moves are collected as raw per-issue entries (`moves`); only Planning and Sprint read them
 //! (through `ViewData::overlay` and `agile::pending::apply`), so the list, quick find and the
 //! timeline never change for a move.
+//! Parent changes (story 8.12) show only where a reader holds the parent in memory: see
+//! `overlay/parent.rs`.
 //!
 //! Rules (each has a test):
 //!
@@ -32,6 +34,10 @@
 //!   `fresh_from`. Syncs run one at a time (the sync lock), so a later sync is never older than the
 //!   stored one, except when the wall clock jumps back: then `fresh_from` is not reached and the new
 //!   value keeps showing until a later read, which is the safe side.
+
+mod parent;
+
+pub use parent::ParentOver;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -122,6 +128,8 @@ pub struct Overlay {
     pub assignee: HashMap<String, AssigneeOver>,
     /// Label edits by issue ID.
     pub labels: HashMap<String, LabelsOver>,
+    /// Parent changes by issue ID (story 8.12). Only the readers in `overlay/parent.rs` use them.
+    pub parent: HashMap<String, ParentOver>,
     /// The words for each issue that has a change that shows or a message that stays.
     pub notes: HashMap<String, String>,
     /// Move entries by issue ID, oldest change first. Boards read only this; the list, quick
@@ -296,6 +304,11 @@ pub fn build(loaded: &Loaded, read_started: &dyn Fn(&str) -> Option<i64>) -> Ove
                 add_note(&mut table.notes, &issue, note);
             }
         }
+        if let Some(flag) = parent::add(&mut table.parent, row, started)
+            && let Some(note) = note_for(row, flag)
+        {
+            add_note(&mut table.notes, &issue, note);
+        }
         // The synced value of one label is not needed: only a change that still shows is kept.
         if let Some(shown) = shown_label(change, false, site, account, started)
             && let ChangeKind::Label(edit) = change.kind()
@@ -377,6 +390,7 @@ impl Overlay {
         self.status.is_empty()
             && self.assignee.is_empty()
             && self.labels.is_empty()
+            && self.parent.is_empty()
             && self.notes.is_empty()
             && self.moves.is_empty()
     }
@@ -446,6 +460,7 @@ impl Overlay {
                 node.unknown &= !crate::issue::unknown::ASSIGNEE;
             }
             self.labels_for(&node.id, &mut node.labels);
+            self.parent_for(&node.id, &mut node.parent_id, &mut node.parent_unavailable);
             node.pending = self.notes.get(&node.id).cloned();
         }
     }
@@ -460,6 +475,7 @@ impl Overlay {
                 &mut row.assignee_name,
             );
             self.labels_for(&row.id, &mut row.labels);
+            self.parent_for(&row.id, &mut row.parent_id, &mut row.parent_unavailable);
         }
         for link in links {
             for end in [&mut link.source, &mut link.target] {
@@ -474,7 +490,7 @@ impl Overlay {
         }
     }
 
-    /// Applies the table to the details pane of one issue: the Status, Assignee and Labels
+    /// Applies the table to the details pane of one issue: the Status, Assignee, Labels and Parent
     /// properties say the pending value and, in words, why (`In Progress (pending)`). The label
     /// list itself comes from [`Overlay::apply_detail_labels`], before the pane was built.
     pub fn apply_details(&self, issue_id: &str, details: &mut crate::detail_view::DetailsView) {
@@ -511,6 +527,12 @@ impl Overlay {
                 "labels" => {
                     if let Some(over) = self.labels.get(issue_id) {
                         property.value = format!("{} ({})", property.value, over.label);
+                    }
+                }
+                "parent" => {
+                    if let Some(value) = self.parent_value(issue_id) {
+                        property.value = value;
+                        property.known = true;
                     }
                 }
                 _ => {}

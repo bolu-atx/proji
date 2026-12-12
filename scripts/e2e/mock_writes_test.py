@@ -211,6 +211,54 @@ class Labels(unittest.TestCase):
         self.assertIn("yes", found.issues["9001"]["fields"]["labels"])
 
 
+class Parents(unittest.TestCase):
+    """Story 8.12: set, move and clear a parent, and the refusals that Jira itself would give."""
+
+    PATH = "/rest/api/3/issue/9001"
+
+    def test_set_move_and_clear_change_only_the_parent(self):
+        found = fixture()
+        labels = list(found.issues["9001"]["fields"].get("labels", []))
+        for parent in ("9101", "9102"):
+            status, _, _, logs = send(found, "PUT", self.PATH, {"fields": {"parent": {"id": parent}}})
+            self.assertEqual((status, logs), (204, []))
+            self.assertEqual(found.issues["9001"]["parent"], parent)
+        clear = {"update": {"parent": [{"set": {"none": True}}]}}
+        self.assertEqual(send(found, "PUT", self.PATH, clear)[0], 204)
+        self.assertNotIn("parent", found.issues["9001"])
+        self.assertEqual(found.issues["9001"]["fields"].get("labels", []), labels)
+        self.assertEqual([entry["kind"] for entry in mock_writes.records(found)], ["parent"] * 3)
+
+    def test_a_wrong_level_another_project_or_a_subtask_is_a_plain_no(self):
+        found = fixture()
+        other = json.loads(json.dumps(found.issues["9102"]))
+        other.update({"id": "9201", "key": "OPS-1", "project": "OPS"})
+        found.issues["9201"] = other
+        sub = json.loads(json.dumps(found.issues["9002"]))
+        sub["fields"]["issuetype"].update({"hierarchyLevel": -1, "subtask": True})
+        found.issues["9002"] = sub
+        for path, parent in ((self.PATH, "9003"), (self.PATH, "9001"), (self.PATH, "9201"), ("/rest/api/3/issue/9002", "9101")):
+            status, _, _, logs = send(found, "PUT", path, {"fields": {"parent": {"id": parent}}})
+            # Jira would say no to each of these: not a bad request of the app.
+            self.assertEqual((status, logs), (400, []), (path, parent))
+        self.assertNotIn("parent", found.issues["9001"])
+        status, _, _, logs = send(found, "PUT", "/rest/api/3/issue/9999", {"fields": {"parent": {"id": "9101"}}})
+        self.assertEqual(status, 404)
+
+    def test_a_bad_body_is_a_bad_request_and_apply_false_changes_nothing(self):
+        found = fixture()
+        for body in (
+            {"fields": {"parent": {"key": "APP-101"}}},
+            {"fields": {"parent": {"id": "APP-101"}}},
+            {"update": {"parent": [{"set": None}]}},
+            {"update": {"parent": [{"set": {"none": True}}, {"set": {"none": True}}]}},
+        ):
+            status, _, _, logs = send(found, "PUT", self.PATH, body)
+            self.assertEqual((status, len(logs)), (400, 1), body)
+        send(found, "PUT", self.PATH, {"fields": {"parent": {"id": "9101"}}}, {"apply": False, "status": 503})
+        self.assertNotIn("parent", found.issues["9001"])
+
+
 class Assignee(unittest.TestCase):
     def test_set_and_clear(self):
         found = fixture()

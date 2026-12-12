@@ -19,6 +19,7 @@ fn field_view(field: ChangeField) -> FieldView {
         ChangeField::Comment => FieldView::Comment,
         ChangeField::Move => FieldView::Move,
         ChangeField::Labels => FieldView::Labels,
+        ChangeField::Parent => FieldView::Parent,
     }
 }
 
@@ -48,6 +49,11 @@ pub fn info_of(row: &Row) -> ChangeInfo {
             let verb = if change.add { "Add" } else { "Remove" };
             Some(format!("{verb} {}", change.label))
         }
+        ChangeKind::Parent(change) => Some(match (&change.to, &row.extra.to_name) {
+            (None, _) => "No parent".to_owned(),
+            (Some(_), Some(key)) => format!("Parent {key}"),
+            (Some(_), None) => "Another parent".to_owned(),
+        }),
     };
     let unclear = row.change.state() == PendingState::Unclear;
     let message = row
@@ -126,6 +132,7 @@ impl Engine {
                         "comment" => FieldView::Comment,
                         "move" => FieldView::Move,
                         "labels" => FieldView::Labels,
+                        "parent" => FieldView::Parent,
                         _ => FieldView::Status,
                     },
                     state: StateView::Unreadable,

@@ -166,6 +166,17 @@ fn apply_labels(labels: &mut Vec<String>, body: &Value) {
     }
 }
 
+/// Applies a parent edit as the spec describes it: `fields.parent` by ID sets it, and
+/// `update.parent` with `set.none` clears it (story 8.12).
+fn apply_parent(parent: &mut Option<String>, body: &Value) {
+    if let Some(id) = body["fields"]["parent"]["id"].as_str() {
+        *parent = Some(id.to_owned());
+    }
+    if body["update"]["parent"][0]["set"]["none"] == json!(true) {
+        *parent = None;
+    }
+}
+
 fn apply_status(state: &mut State, id: &str, transition: &str) {
     let category = if transition == "21" {
         "done"
@@ -235,6 +246,7 @@ pub fn handler(
                     let mut state = state.lock().unwrap();
                     if let Some(issue) = state.issues.iter_mut().find(|i| i.id == issue_id(&path)) {
                         apply_labels(&mut issue.labels, &body);
+                        apply_parent(&mut issue.parent, &body);
                         issue.updated = NOW_SECS;
                     }
                 }
@@ -314,8 +326,16 @@ pub fn handler(
 pub fn write_world(
     options: jira::sync::engine::Options,
 ) -> (World, jira::sync::open::Opened, Arc<Wire>) {
+    write_world_with(options, many("APP", 10, 3))
+}
+
+/// [`write_world`] with these issues in project APP.
+pub fn write_world_with(
+    options: jira::sync::engine::Options,
+    issues: Vec<super::fake_jira::FakeIssue>,
+) -> (World, jira::sync::open::Opened, Arc<Wire>) {
     let fake = FakeJira::new(&[("1", "APP")]);
-    fake.with(|s| s.issues = many("APP", 10, 3));
+    fake.with(|s| s.issues = issues);
     let wire = Arc::new(Wire::default());
     *wire.people.lock().unwrap() = vec![
         json!({"accountId": "acc-ana1", "displayName": "Ana Ruiz", "active": true}),

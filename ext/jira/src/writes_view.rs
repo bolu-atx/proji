@@ -7,7 +7,10 @@ use nsh_core::prelude::*;
 use crate::pending::{PendingState, Words};
 use crate::store::outbox::Message;
 
+mod parent;
 mod queue_words;
+
+pub use parent::{ParentChoices, ParentRow};
 
 /// How a change request ended, for the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
@@ -76,6 +79,8 @@ pub enum FieldView {
     Move,
     /// One label added or removed.
     Labels,
+    /// The parent set, moved or cleared.
+    Parent,
 }
 
 /// What a change has come to.
@@ -392,6 +397,7 @@ pub fn state_view(state: PendingState) -> StateView {
 
 /// The ready words for things that only this module says.
 pub mod say {
+    pub use super::parent::words::*;
     pub use super::queue_words::*;
 
     use super::Words;

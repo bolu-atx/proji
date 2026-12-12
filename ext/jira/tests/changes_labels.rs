@@ -157,7 +157,7 @@ fn an_old_changes_file_keeps_every_row_and_then_takes_labels() {
         .store()
         .read(|tx| Ok(tx.pragma_query_value(None, "user_version", |row| row.get(0))?))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, schema::LATEST);
     // Story 8.10: an old row is never queued, so nothing can claim it.
     let with_queue_data: i64 = outbox
         .store()

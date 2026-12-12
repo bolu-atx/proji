@@ -115,7 +115,7 @@ fn it_is_off_until_a_person_reviews_a_choice_and_says_yes() {
     assert_eq!(view.allowed_project, None);
     assert!(view.allowed_actions.is_empty());
     assert_eq!(view.projects.len(), 2);
-    assert_eq!(view.actions.len(), 5);
+    assert_eq!(view.actions.len(), 6);
     assert!(world.engine.real_note().is_none());
 
     let reviewed = world.apply(&request(

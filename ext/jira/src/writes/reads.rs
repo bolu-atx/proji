@@ -270,6 +270,29 @@ impl Client {
             .ok_or(ApiError::BadReply)
     }
 
+    /// Reads the parent of one issue by ID (`GET /rest/api/3/issue/{id}?fields=parent`): its ID, or
+    /// `None` when the issue has no parent. A reply with no `fields`, or a parent with no ID, is
+    /// [`ApiError::BadReply`]. A missing `parent` key is no parent: Jira leaves out empty fields.
+    pub async fn issue_parent(&self, issue_id: &str) -> Result<Option<String>, ApiError> {
+        if !is_issue_id(issue_id) {
+            return Err(ApiError::NotFound);
+        }
+        let reply = self
+            .get(&format!("/rest/api/3/issue/{issue_id}?fields=parent"))
+            .await?;
+        let fields = reply
+            .get("fields")
+            .filter(|f| f.is_object())
+            .ok_or(ApiError::BadReply)?;
+        match fields.get("parent") {
+            None | Some(Value::Null) => Ok(None),
+            Some(parent) => text(parent, "id")
+                .filter(|id| is_issue_id(id))
+                .map(Some)
+                .ok_or(ApiError::BadReply),
+        }
+    }
+
     /// Reads people who can take one issue (`GET
     /// /rest/api/3/user/assignable/search?issueId={id}&query={q}&maxResults=50`).
     /// One page of at most [`ASSIGNABLE_PAGE`] people. People without an

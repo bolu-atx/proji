@@ -579,6 +579,32 @@ fn issue_rows(
 /// The longest parent chain that is followed.
 const MAX_CHAIN: usize = 50;
 
+/// Adds the saved issues `wanted` and their parents, up to [`MAX_CHAIN`] steps, to `out`. An ID in
+/// `known` is not read again, and every ID read is added to it.
+pub(super) fn chain(
+    tx: &Transaction<'_>,
+    mut wanted: Vec<String>,
+    known: &mut HashSet<String>,
+    members: &HashSet<String>,
+    out: &mut Vec<BoardIssueRaw>,
+) -> Result<(), StoreError> {
+    for _ in 0..MAX_CHAIN {
+        wanted.retain(|id| known.insert(id.clone()));
+        if wanted.is_empty() {
+            break;
+        }
+        let before = out.len();
+        issue_rows(tx, &wanted, out, members)?;
+        wanted = out[before..]
+            .iter()
+            .filter_map(|issue| issue.parent_id.clone())
+            .collect();
+        wanted.sort();
+        wanted.dedup();
+    }
+    Ok(())
+}
+
 pub(super) fn issues_and_links(
     tx: &Transaction<'_>,
     lists: &[ListRaw],
@@ -589,23 +615,8 @@ pub(super) fn issues_and_links(
         .collect();
     let mut wanted: Vec<String> = members.iter().cloned().collect();
     wanted.sort();
-    let mut known: HashSet<String> = HashSet::new();
     let mut issues: Vec<BoardIssueRaw> = Vec::new();
-    for _ in 0..MAX_CHAIN {
-        wanted.retain(|id| known.insert(id.clone()));
-        if wanted.is_empty() {
-            break;
-        }
-        let before = issues.len();
-        issue_rows(tx, &wanted, &mut issues, &members)?;
-        let mut next: Vec<String> = issues[before..]
-            .iter()
-            .filter_map(|issue| issue.parent_id.clone())
-            .collect();
-        next.sort();
-        next.dedup();
-        wanted = next;
-    }
+    chain(tx, wanted, &mut HashSet::new(), &members, &mut issues)?;
     issues.sort_by(|a, b| a.id.cmp(&b.id));
     let ids: Vec<String> = {
         let mut ids: Vec<String> = members.into_iter().collect();

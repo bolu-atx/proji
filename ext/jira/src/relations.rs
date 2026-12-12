@@ -516,7 +516,8 @@ pub fn build(raw: &Raw, shown: &Shown) -> RelationsView {
 /// Reads and builds the relationships of one issue. Blocking: SQLite. Never touches the network.
 pub fn view(store: &Store, issue_id: &str, shown: &Shown) -> Result<RelationsView, StoreError> {
     let mut raw = read::read(store, issue_id)?;
-    if let Some(overlay) = store.overlay() {
+    let overlay = store.overlay();
+    if let Some(overlay) = &overlay {
         overlay.apply_known(&mut raw.subject);
         for parent in &mut raw.parents {
             overlay.apply_known(&mut parent.known);
@@ -528,7 +529,24 @@ pub fn view(store: &Store, issue_id: &str, shown: &Shown) -> Result<RelationsVie
             overlay.apply_known(&mut link.other);
         }
     }
-    Ok(build(&raw, shown))
+    let mut view = build(&raw, shown);
+    // Story 8.12: the parents here are read in SQL, so an open parent change shows as words only.
+    if let Some(note) = overlay.and_then(|o| o.parent_note(issue_id)) {
+        match view.rows.iter_mut().find(|row| row.id == "section:parents") {
+            Some(head) => {
+                head.note = Some(match head.note.take() {
+                    Some(old) => format!("{old} {note}"),
+                    None => note,
+                });
+            }
+            None => {
+                let mut head = section("parents", "Parents");
+                head.note = Some(note);
+                view.rows.insert(0, head);
+            }
+        }
+    }
+    Ok(view)
 }
 
 #[cfg(test)]

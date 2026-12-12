@@ -3,7 +3,7 @@
 // real file or a Jira site. Every rule, check and sentence is Rust's (`ext/jira/src/writes_view.rs`,
 // `sync/engine/writes*.rs`). TSX draws, passes input and keeps the order of the calls.
 
-import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, MoveAnswer, PeoplePage, QuitQuestion, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, MoveAnswer, ParentChoices, PeoplePage, QuitQuestion, WriteAnswer } from "jira";
 
 /** The members of `Session` that the change screens call. */
 export interface ChangesSession {
@@ -30,6 +30,10 @@ export interface ChangesSession {
   labelChoices(issueId: string, query: string): Promise<LabelChoices>;
   /** Adds or removes ONE label. */
   changeLabel(issueId: string, label: string, add: boolean): Promise<WriteAnswer>;
+  /** The issues that can be the parent of an issue (one level above it), from the saved issues, in the order to draw them. No network (story 8.12). */
+  parentChoices(issueId: string, query: string): Promise<ParentChoices>;
+  /** Sets the parent of one issue, or clears it with `null`. */
+  changeParent(issueId: string, parentId: string | null): Promise<WriteAnswer>;
   saveDraft(issueId: string, text: string, editNo: number): Promise<DraftSaved>;
   readDraft(issueId: string): Promise<DraftRead>;
   postComment(issueId: string, acceptUnchecked: boolean, acceptRepost: boolean): Promise<WriteAnswer>;

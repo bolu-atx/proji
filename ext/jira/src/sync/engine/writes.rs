@@ -553,6 +553,11 @@ async fn send(writer: &WriteClient, change: &PendingChange) -> WriteResult {
                 .change_label(&change.issue_id, &change.label, change.add)
                 .await
         }
+        ChangeKind::Parent(change) => {
+            writer
+                .change_parent(&change.issue_id, change.to.as_deref())
+                .await
+        }
         // Never reached: `run_change` refuses a move before anything is saved.
         ChangeKind::Move(_) => WriteResult::not_sent(
             "Not a change of one issue",

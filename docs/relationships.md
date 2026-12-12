@@ -110,6 +110,49 @@ called, so each "unknown" below is still unknown.
 - **Unknown: is the epic link in `parent`?** The spec does not say whether the children of an
   epic in a company-managed project show the epic in `parent`. The client reads only `parent`.
 
+## Setting or clearing a parent (story 8.12)
+
+`p` ("Set parent") sets, moves or clears the parent of ONE issue. It goes to a local test server, or to a real site only
+with the permission of story 8.6 (the action `parent`, off by default). The code: `sync/engine/writes_parent.rs` (choices and
+the change), `writes/apply/parent.rs` (the request), `writes/reads.rs` `issue_parent` (the read before a send and for a check),
+`overlay/parent.rs` (what shows), `src/changes/parent-*.ts(x)` (the menu).
+
+**What the spec says** (the OpenAPI spec of Jira Cloud REST v3, `swagger-v3.v3.json`, read on 2026-12-12; Edit issue, `PUT
+/rest/api/3/issue/{issueIdOrKey}`): "The parent field may be set by key or ID. For standard issue types, the parent may be removed
+by setting `update.parent.set.none` to *true*." The answers: 204 done; 400 when the body is missing, a field cannot be edited by the
+user, or "the request includes one or more fields that don't exist or aren't associated with the project and issue type"; 401; 403
+(only for the screen-security overrides); 404 for an issue that is not found or not visible; 409 for "a conflicting update"; 422
+for "a configuration problem". Create issue adds: "In a next-gen project any issue may be made a child providing that the parent
+and child are members of the same project."
+
+**What proji sends:** `{"fields":{"parent":{"id":"<ID>"}}}` to set or move, and `{"update":{"parent":[{"set":{"none":true}}]}}` to
+clear. 204 is done; 400, 401, 403 and 404 are a clear no; everything else (409, 422, 5xx, a lost answer) is unclear, and a read
+decides. **Not proven on a real site:** the exact JSON of both bodies (the spec gives a dotted path for the clear, not an example);
+whether the clear works for an epic, which is not a "standard issue type"; what Jira answers for a parent at the wrong level or in
+another project (the spec lists no such case, so proji only expects one of the 400s); whether older company-managed projects take
+`parent` for the children of an epic, or need "Epic Link" (proji never sends "Epic Link": Jira's refusal shows, and nothing is
+retried). The mock server refuses a wrong level, another project and a subtask with 400; real Jira may differ.
+
+**Rules (each has a test, `tests/changes_parent.rs`):**
+
+- **Choices** (`parentChoices`, no network): the saved issues exactly one level above the issue (`type_level + 1`: epics for a
+  level-0 issue, level-2 issues for an epic if the site has them), never a subtask type, never the issue or a saved issue below it.
+  Searched by key and title, ignoring case; by project key, then key; at most 50, with `more`. "No parent" comes first when the
+  issue shows a parent. The parent that shows now (with an open change on top) is marked and cannot be chosen.
+- **Disabled with a reason:** for a subtask (`type_subtask`, or a level below 0) and an issue with no known level the menu shows
+  Rust's words and no rows: Jira's edit does not move a subtask (that needs Jira's Move screen, not in scope). A change for such an
+  issue is refused before anything is saved.
+- **The change** holds the issue and the old and new parent IDs (`ParentChange`, kind `parent`). The old one is what the person saw.
+  The queue reads the parent from Jira right before the send: if it is the new one, nothing is sent; if it is not the old one, nothing
+  is sent. One open parent change per issue. A check of an unclear one reads the parent: the new one is `Done`, with words that say
+  that Jira shows it and that proji cannot tell who set it; the old one after 60 seconds is `NotMade`.
+- **What shows** (agreed with the user on 2026-12-12): only readers that hold the parent in memory show the open change: the tree,
+  the epic column and filter, the groups and the timeline (`apply_loaded`), `readIssues` (`apply_rows`) and the board cards
+  (`ViewData`, `Overlay::apply_board`; a new parent that the board read does not hold is read too). Epic progress (`store/boards/
+  below.rs`, `older.rs`) and the relationships pane (`relations/read.rs`) read children in SQL, so they keep the synced parent until
+  a sync confirms the change; the relationships pane says so ("Pending parent: APP-50 (pending). ..."). Passing the open changes
+  into those SQL readers is a possible later step. A rejected, not sent or not made change shows the synced parent again.
+
 ## Context issues
 
 A parent may be outside the sync scope. It may be in another project, or have
@@ -294,9 +337,10 @@ Show these sections in this order. Hide empty sections.
 
 ## Not included
 
-There is no dependency graph. The [timeline](timeline.md) shows blocker lines. Changing parents or links is not in the plan. The
-write stories (milestones M8 and M9) cover only status, assignment, comments, labels, and moving
-issues between sprints, the backlog and board columns.
+There is no dependency graph. The [timeline](timeline.md) shows blocker lines. Changing links is not in the plan. The
+write stories (milestones M8 and M9) cover only status, assignment, comments, labels, the parent of one issue (story 8.12), and
+moving issues between sprints, the backlog and board columns. Not in story 8.12: dragging rows under an epic (#34), more than one
+issue at a time, moving subtasks, making epics, and the "Epic Link" field.
 
 ## Tests
 

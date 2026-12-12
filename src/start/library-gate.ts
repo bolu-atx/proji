@@ -84,6 +84,8 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       unassignIssue: (issueId) => session.unassignIssue(issueId),
       labelChoices: (issueId, query) => session.labelChoices(issueId, query),
       changeLabel: (issueId, label, add) => session.changeLabel(issueId, label, add),
+      parentChoices: (issueId, query) => session.parentChoices(issueId, query),
+      changeParent: (issueId, parentId) => session.changeParent(issueId, parentId),
       saveDraft: (issueId, text, editNo) => session.saveDraft(issueId, text, editNo),
       readDraft: (issueId) => session.readDraft(issueId),
       postComment: (issueId, acceptUnchecked, acceptRepost) => session.postComment(issueId, acceptUnchecked, acceptRepost),

@@ -147,6 +147,7 @@ pub(super) fn action_of(kind: &ChangeKind) -> Option<Action> {
         ChangeKind::Status(_) => Some(Action::Status),
         ChangeKind::Assignee(_) => Some(Action::Assignee),
         ChangeKind::Label(_) => Some(Action::Labels),
+        ChangeKind::Parent(_) => Some(Action::Parent),
         ChangeKind::Move(_) => Some(Action::Move),
         ChangeKind::Comment(_) => Some(Action::Comment),
     }

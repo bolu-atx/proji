@@ -12,10 +12,12 @@ mod changes;
 mod deliver;
 mod end;
 mod moves;
+mod open;
 mod reads;
 mod start;
 mod types;
 
+pub use open::Library;
 pub use types::{ChangeEvent, IssuesRead, StartOutcome, StartResult};
 
 use std::cell::RefCell;
@@ -56,7 +58,7 @@ use crate::views::choices::{ChoiceList, ChoicesQuery};
 use crate::views::{ViewQuery, ViewRead};
 use crate::writes_view::{
     AllowedChanges, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved,
-    LabelChoices, PeoplePage, QuitQuestion, WriteAnswer,
+    LabelChoices, ParentChoices, PeoplePage, QuitQuestion, WriteAnswer,
 };
 
 /// The saved issues of one site, and the sync that fills them.
@@ -552,6 +554,24 @@ impl Session {
         Self::change_label_now(this, issue_id, label, add).await
     }
 
+    /// The issues that can be the parent of an issue, from the saved issues (story 8.12). No network.
+    pub async fn parent_choices(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+    ) -> Result<ParentChoices, String> {
+        Self::parent_choices_now(this, issue_id, query).await
+    }
+
+    /// Sets the parent of one issue to `parent_id`, or clears it with `null`.
+    pub async fn change_parent(
+        this: Instance<Self>,
+        issue_id: String,
+        parent_id: Option<String>,
+    ) -> Result<WriteAnswer, String> {
+        Self::change_parent_now(this, issue_id, parent_id).await
+    }
+
     /// Saves the draft of a comment after an edit. A lower `edit_no` never replaces a higher one.
     pub async fn save_draft(
         this: Instance<Self>,
@@ -744,52 +764,5 @@ impl Session {
             blocking(move || engine.join_all()).await.map_err(stopped)?;
         }
         Ok(())
-    }
-}
-
-/// Opens the saved issues.
-#[module]
-pub struct Library;
-
-#[module]
-impl Library {
-    /// Opens the database for the site in the settings. It does not reject for a store problem:
-    /// the session's status then has state `closed` and the problem, ready to draw. It makes no
-    /// request and reads no token.
-    pub async fn open() -> Result<Session, String> {
-        let opened = blocking(crate::setup::open_system).await.map_err(stopped)?;
-        let session = match opened {
-            Err(problem) => Session {
-                engine: None,
-                problem: Some(problem),
-                on_change: Rc::new(RefCell::new(None)),
-                on_status: Rc::new(RefCell::new(None)),
-                on_changes: Rc::new(RefCell::new(None)),
-                timeline: timeline_view::Service::system(),
-                settings: Arc::new(SettingsHold::default()),
-                agile: agile_view::Service::system(),
-            },
-            Ok(opened) => {
-                let session = Session {
-                    engine: Some(opened.engine.clone()),
-                    problem: None,
-                    on_change: Rc::new(RefCell::new(None)),
-                    on_status: Rc::new(RefCell::new(None)),
-                    on_changes: Rc::new(RefCell::new(None)),
-                    timeline: timeline_view::Service::system(),
-                    settings: Arc::new(SettingsHold::default()),
-                    agile: agile_view::Service::system(),
-                };
-                deliver::deliver(
-                    Arc::downgrade(&opened.engine),
-                    opened.wakes,
-                    session.on_change.clone(),
-                    session.on_status.clone(),
-                    session.on_changes.clone(),
-                );
-                session
-            }
-        };
-        Ok(session)
     }
 }

@@ -78,7 +78,8 @@ fn conflict<'a>(other: &'a PendingChange, candidate: &PendingChange) -> Option<H
     match (other.kind(), candidate.kind()) {
         (ChangeKind::Status(_), ChangeKind::Status(_))
         | (ChangeKind::Assignee(_), ChangeKind::Assignee(_))
-        | (ChangeKind::Label(_), ChangeKind::Label(_)) => {
+        | (ChangeKind::Label(_), ChangeKind::Label(_))
+        | (ChangeKind::Parent(_), ChangeKind::Parent(_)) => {
             if other.issue_id() == candidate.issue_id() {
                 block_of(other, |_, _| true)
             } else {

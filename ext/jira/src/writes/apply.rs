@@ -5,13 +5,15 @@
 //!
 //! Clear statuses per endpoint (spec of 2026-11-29; only these are `Rejected`).
 //! Done / Rejected: transitions 204 / 400, 401, 404; assign 204 / 400, 403,
-//! 404; one label (spec of 2026-11-30) 204 / 400, 401, 403, 404; comment 201 / 400, 401, 404, 413; sprint and backlog moves 204 / 400,
+//! 404; one label (spec of 2026-11-30) and one parent (spec of 2026-12-12) 204 / 400, 401, 403, 404; comment 201 / 400, 401, 404, 413; sprint and backlog moves 204 / 400,
 //! 401, 403, 404; board-backlog move 204 (207 per issue) / 400, 401, 403, 404;
 //! board move 204 (207 per issue) / 400, 401, 403; rank 204 (207 per issue) /
 //! 400, 401, 403. Everything else is `Unclear`: 3xx (never followed), 409,
 //! other 413s, 422, 429, 5xx, timeouts, breaks after sending, unreadable
 //! replies after success, unlisted statuses. A refused connection is `NotSent`
 //! ONLY with reqwest `is_connect()` proof. A 207 is NEVER done as a whole.
+
+mod parent;
 
 use reqwest::Method;
 use serde_json::{Value, json};

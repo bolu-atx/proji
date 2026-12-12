@@ -66,7 +66,30 @@ pub fn read_planning(store: &Store, board: u32) -> Result<ViewData, StoreError> 
 fn read_with(store: &Store, board: u32, epics: bool) -> Result<ViewData, StoreError> {
     let mut data = read_board(store, board, epics)?;
     data.overlay = crate::overlay::Overlay::for_store(store);
+    if let Some(overlay) = &data.overlay {
+        pending_parents(store, &mut data.raw, overlay)?;
+    }
     Ok(data)
+}
+
+/// Puts the open parent changes on the issues (story 8.12), so a card shows its new epic. A new
+/// parent that the board read does not hold is read too, with its own parents, as a parent that is
+/// not a member. Epic progress (`below`) was read with the synced parents and stays so.
+fn pending_parents(
+    store: &Store,
+    raw: &mut BoardRaw,
+    overlay: &crate::overlay::Overlay,
+) -> Result<(), StoreError> {
+    let missing = overlay.apply_board(&mut raw.issues);
+    if missing.is_empty() || !raw.found {
+        return Ok(());
+    }
+    let mut known: HashSet<String> = raw.issues.iter().map(|issue| issue.id.clone()).collect();
+    let mut more = Vec::new();
+    store.read(|tx| read::chain(tx, missing, &mut known, &HashSet::new(), &mut more))?;
+    raw.issues.extend(more);
+    raw.issues.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(())
 }
 
 fn read_board(store: &Store, board: u32, epics: bool) -> Result<ViewData, StoreError> {

@@ -66,6 +66,7 @@ pub mod writes;
 pub mod writes_actions;
 pub mod writes_check;
 pub mod writes_labels;
+pub mod writes_parent;
 pub mod writes_read;
 mod writes_ready;
 pub mod writes_state;

@@ -3,7 +3,7 @@
 // value from "jira" (`scripts/check-app-opens.py` checks that). The comment text of a call is never recorded
 // as text: a call keeps only its length, so a test failure never prints it.
 
-import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, LabelRow, MoveAnswer, PeoplePage, PersonRow, QuitQuestion, WriteAnswer } from "jira";
+import type { AllowedChanges, ChangeInfo, ChangesAvailable, ChangesEvent, ChangesRead, DraftRead, DraftSaved, IssueMoveRequest, LabelChoices, LabelRow, MoveAnswer, ParentChoices, ParentRow, PeoplePage, PersonRow, QuitQuestion, WriteAnswer } from "jira";
 
 import type { ChangesSession } from "./session";
 
@@ -21,6 +21,8 @@ export type ChangesCall =
   | { name: "unassignIssue"; issueId: string }
   | { name: "labelChoices"; issueId: string; query: string }
   | { name: "changeLabel"; issueId: string; label: string; add: boolean }
+  | { name: "parentChoices"; issueId: string; query: string }
+  | { name: "changeParent"; issueId: string; parentId: string | null }
   | { name: "saveDraft"; issueId: string; length: number; editNo: number }
   | { name: "readDraft"; issueId: string }
   | { name: "postComment"; issueId: string; acceptUnchecked: boolean; acceptRepost: boolean }
@@ -41,6 +43,8 @@ export interface ChangesScript {
   assign?: (issueId: string, target: string) => WriteAnswer | Promise<WriteAnswer>;
   labels?: (issueId: string, query: string) => LabelChoices | Promise<LabelChoices>;
   changeLabel?: (issueId: string, label: string, add: boolean) => WriteAnswer | Promise<WriteAnswer>;
+  parents?: (issueId: string, query: string) => ParentChoices | Promise<ParentChoices>;
+  changeParent?: (issueId: string, parentId: string | null) => WriteAnswer | Promise<WriteAnswer>;
   readDraft?: (issueId: string) => DraftRead | Promise<DraftRead>;
   saveDraft?: (issueId: string, length: number, editNo: number) => DraftSaved | Promise<DraftSaved>;
   postComment?: (issueId: string, acceptUnchecked: boolean, acceptRepost: boolean) => WriteAnswer | Promise<WriteAnswer>;
@@ -80,6 +84,24 @@ function sampleLabels(issueId: string, query: string): LabelChoices {
   const made = typed !== "" && !["backend", "frontend", "front-page", "urgent"].includes(typed) ? [labelRow(typed, false, { new: true })] : [];
   const rows = typed === "" ? [...on, ...off] : [...off, ...made, ...on];
   return { issueId, query, rows, more: false, newProblem: null, text: null };
+}
+
+export const parentRow = (parentId: string | null, key: string, more: Partial<ParentRow> = {}): ParentRow => ({
+  parentId,
+  key,
+  summary: parentId === null ? null : `Epic ${key}`,
+  current: false,
+  screenName: parentId === null ? "Remove the parent" : `Set the parent to ${key}`,
+  ...more,
+});
+
+/** "No parent" and two epics, the first one the parent now. The real rows and rules are Rust's (`writes_parent.rs`): this keeps only what a screen test needs. */
+function sampleParents(issueId: string, query: string): ParentChoices {
+  const typed = query.trim().toLowerCase();
+  const rows = [parentRow(null, "No parent"), parentRow("5000", "APP-50", { current: true, screenName: "APP-50 is the parent now" }), parentRow("5001", "APP-51")].filter(
+    (row) => typed === "" || row.key.toLowerCase().includes(typed) || (row.summary ?? "").toLowerCase().includes(typed),
+  );
+  return { issueId, query, rows, more: false, blocked: null, text: null };
 }
 
 const stateText = (state: ChangeInfo["state"]): string => {
@@ -210,6 +232,14 @@ export function createChangesStandIn(script: ChangesScript = {}) {
     changeLabel(issueId, label, add) {
       calls.push({ name: "changeLabel", issueId, label, add });
       return Promise.resolve(script.changeLabel === undefined ? answer(issueId, "done") : script.changeLabel(issueId, label, add));
+    },
+    parentChoices(issueId, query) {
+      calls.push({ name: "parentChoices", issueId, query });
+      return Promise.resolve(script.parents === undefined ? sampleParents(issueId, query) : script.parents(issueId, query));
+    },
+    changeParent(issueId, parentId) {
+      calls.push({ name: "changeParent", issueId, parentId });
+      return Promise.resolve(script.changeParent === undefined ? answer(issueId, "done") : script.changeParent(issueId, parentId));
     },
     saveDraft(issueId, text, editNo) {
       calls.push({ name: "saveDraft", issueId, length: text.length, editNo });

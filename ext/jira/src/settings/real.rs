@@ -106,6 +106,7 @@ fn action_text(action: Action) -> &'static str {
         Action::Assignee => "Change the assignee",
         Action::Comment => "Add a comment",
         Action::Labels => "Add and remove labels",
+        Action::Parent => "Set, move or clear the parent of an issue",
         Action::Move => "Move issues between sprints and the backlog",
     }
 }

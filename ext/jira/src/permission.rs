@@ -37,6 +37,8 @@ pub enum Action {
     Comment,
     /// Add or remove one label.
     Labels,
+    /// Set, move or clear the parent of one issue (story 8.12).
+    Parent,
     /// Move issues between sprints and the backlog. Never a new order.
     Move,
 }
@@ -60,11 +62,12 @@ pub(crate) struct Request {
 }
 
 /// Every action, in the order screens show them.
-pub const ACTIONS: [Action; 5] = [
+pub const ACTIONS: [Action; 6] = [
     Action::Status,
     Action::Assignee,
     Action::Comment,
     Action::Labels,
+    Action::Parent,
     Action::Move,
 ];
 
@@ -76,6 +79,7 @@ impl Action {
             Action::Assignee => "assignee",
             Action::Comment => "comment",
             Action::Labels => "labels",
+            Action::Parent => "parent",
             Action::Move => "move",
         }
     }
@@ -100,7 +104,7 @@ impl Action {
             (Action::Status, None) => (Method::POST, format!("{issue}/transitions")),
             (Action::Assignee, None) => (Method::PUT, format!("{issue}/assignee")),
             (Action::Comment, None) => (Method::POST, format!("{issue}/comment")),
-            (Action::Labels, None) => (Method::PUT, issue),
+            (Action::Labels | Action::Parent, None) => (Method::PUT, issue),
             (Action::Move, Some(to)) => {
                 let place = match to {
                     MoveTo::Sprint(sprint) => format!("sprint/{sprint}"),
