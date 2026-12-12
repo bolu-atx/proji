@@ -1,5 +1,5 @@
 {
-  "note": "Made-up data and a fake token for the write flows (stories 8.1 to 8.4). The optional \"writes\" object turns the write routes on; a fixture without it has none. Changes: one needs no fields, two need fields (a required field without a default, and a screen), one is not available. People: two with the same name, one of them inactive, and one with no account ID. One Scrum board with two active and two future sprints and a backlog. Timestamps like @now-2d are resolved when a request arrives. A field left out of an issue is ABSENT in the reply; null is NULL.",
+  "note": "Made-up data and a fake token for the write flows (stories 8.1 to 8.4, and two epics for 8.12). The optional \"writes\" object turns the write routes on; a fixture without it has none. Changes: one needs no fields, two need fields (a required field without a default, and a screen), one is not available. People: two with the same name, one of them inactive, and one with no account ID. One Scrum board with two active and two future sprints and a backlog. Timestamps like @now-2d are resolved when a request arrives. A field left out of an issue is ABSENT in the reply; null is NULL.",
   "auth": {
     "email": "e2e@example.test",
     "token": "FAKE-proji-e2e-token-writes-9f3a"
@@ -419,6 +419,56 @@
         "updated": "@now-30d"
       },
       "changed": "@now-30d"
+    },
+    {
+      "id": "9101",
+      "key": "APP-101",
+      "project": "APP",
+      "fields": {
+        "summary": "Checkout epic",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10000",
+          "name": "Epic",
+          "hierarchyLevel": 1,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-60d",
+        "updated": "@now-20d"
+      }
+    },
+    {
+      "id": "9102",
+      "key": "APP-102",
+      "project": "APP",
+      "fields": {
+        "summary": "Search epic",
+        "status": {
+          "id": "1",
+          "name": "To Do",
+          "statusCategory": {
+            "key": "new"
+          }
+        },
+        "issuetype": {
+          "id": "10000",
+          "name": "Epic",
+          "hierarchyLevel": 1,
+          "subtask": false
+        },
+        "labels": [],
+        "assignee": null,
+        "created": "@now-60d",
+        "updated": "@now-20d"
+      }
     }
   ],
   "boards": {

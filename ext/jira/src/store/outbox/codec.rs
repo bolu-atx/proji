@@ -5,8 +5,8 @@
 use serde_json::{Value, json};
 
 use crate::pending::{
-    AssigneeChange, ChangeKind, CommentChange, LabelChange, MoveAnchor, MoveChange, Part,
-    PendingState, StatusChange,
+    AssigneeChange, ChangeKind, CommentChange, LabelChange, MoveAnchor, MoveChange, ParentChange,
+    Part, PendingState, StatusChange,
 };
 
 /// The name of a state in the file. `Partial` is never a state of a part.
@@ -48,6 +48,7 @@ pub fn field_name(kind: &ChangeKind) -> &'static str {
         ChangeKind::Comment(_) => "comment",
         ChangeKind::Move(_) => "move",
         ChangeKind::Label(_) => "labels",
+        ChangeKind::Parent(_) => "parent",
     }
 }
 
@@ -65,6 +66,8 @@ pub fn kind_to_json(kind: &ChangeKind) -> String {
             "to": m.to_place, "before": m.anchor.before, "after": m.anchor.after}),
         ChangeKind::Label(l) => json!({"t": "labels", "issue": l.issue_id,
             "label": l.label, "add": l.add}),
+        ChangeKind::Parent(p) => json!({"t": "parent", "issue": p.issue_id,
+            "from": p.from, "to": p.to}),
     };
     value.to_string()
 }
@@ -128,6 +131,11 @@ pub fn kind_from_json(source: &str) -> Option<ChangeKind> {
             issue_id: text(&value, "issue")?,
             label: text(&value, "label")?,
             add: value.get("add")?.as_bool()?,
+        }),
+        "parent" => ChangeKind::Parent(ParentChange {
+            issue_id: text(&value, "issue")?,
+            from: maybe(&value, "from")?,
+            to: maybe(&value, "to")?,
         }),
         _ => return None,
     })
@@ -195,6 +203,14 @@ mod tests {
             add: false,
         });
         assert_eq!(kind_from_json(&kind_to_json(&label)), Some(label));
+        let parent = ChangeKind::Parent(ParentChange {
+            issue_id: "10001".to_owned(),
+            from: Some("5000".to_owned()),
+            to: None,
+        });
+        assert_eq!(kind_from_json(&kind_to_json(&parent)), Some(parent));
+        // No `to`: a clear is never guessed from a missing value.
+        assert!(kind_from_json("{\"t\":\"parent\",\"issue\":\"1\",\"from\":null}").is_none());
         // No `add`: the direction is never guessed.
         assert!(kind_from_json("{\"t\":\"labels\",\"issue\":\"1\",\"label\":\"x\"}").is_none());
         // A move with no board (not written by this code) is not read: it is kept and never sent.

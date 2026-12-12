@@ -46,7 +46,8 @@ export type BridgeTarget =
   | "columnMoves"
   | "closeUnclearChange"
   | "assignIssue"
-  | "changeLabel";
+  | "changeLabel"
+  | "changeParent";
 
 /** A named behaviour, with its data. The app side runs it; no code crosses. */
 export type BridgeScript =

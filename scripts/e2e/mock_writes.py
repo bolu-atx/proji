@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The write routes of the mock Jira (stories 8.1 to 8.5). Standard library only.
+"""The write routes of the mock Jira (stories 8.1 to 8.5 and 8.12). Standard library only.
 
 `mock_jira.py` imports this file and asks `is_route` whether a request belongs here, `answer`
 for the reply, `rule_context` for a rule's `when`, and `records` for `GET /__e2e/writes`. A
@@ -12,7 +12,8 @@ it the write paths are unknown requests, as before, so no existing scenario chan
 Writes (no query string): POST `/rest/api/3/issue/<ID>/transitions` with
 `{"transition":{"id":".."}}`; PUT `.../issue/<ID>/assignee` with `{"accountId":".."}` or
 `{"accountId":null}`; PUT `.../issue/<ID>` with `{"update":{"labels":[{"add":".."}]}}` or `remove`
-(exactly ONE operation: a longer list, or a `fields` list of labels, is refused); POST `.../issue/<ID>/comment` with `{"body": <ADF document>}`; POST
+(exactly ONE operation: a longer list, or a `fields` list of labels, is refused), or a parent edit
+(`mock_writes_parent.py`); POST `.../issue/<ID>/comment` with `{"body": <ADF document>}`; POST
 `/rest/agile/1.0/sprint/<S>/issue`, `/rest/agile/1.0/backlog/issue`,
 `/rest/agile/1.0/backlog/<B>/issue` and `/rest/agile/1.0/board/<B>/issue` with `{"issues":[..]}`
 and, but for the plain backlog route, at most one rank anchor; PUT `/rest/agile/1.0/issue/rank`
@@ -62,6 +63,7 @@ from datetime import UTC, datetime
 
 import mock_boards
 import mock_writes_fields
+import mock_writes_parent
 
 MAX_BATCH = 50
 MAX_COMMENT_CHARS = 30_000
@@ -757,7 +759,7 @@ def answer(fixture, method, path, query, raw, body, rule, log):
     with_id = {
         "transition": do_transition,
         "assignee": mock_writes_fields.do_assignee,
-        "labels": mock_writes_fields.do_labels,
+        "labels": mock_writes_parent.do_edit,
         "comment": do_comment,
         "sprint": do_sprint,
         "board-backlog": do_board_backlog,

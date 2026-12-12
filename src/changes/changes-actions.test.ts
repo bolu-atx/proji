@@ -22,6 +22,7 @@ const controls: ChangeControls = {
   openStatus: () => calls.push("status"),
   openAssignee: () => calls.push("assignee"),
   openLabels: () => calls.push("labels"),
+  openParent: () => calls.push("parent"),
   openComment: () => calls.push("comment"),
   openList: () => calls.push("list"),
   hasTarget: () => on.target,
@@ -55,15 +56,15 @@ test("the whole action list passes every check with the change actions in it", (
   expect(checkActions(everything())).toEqual([]);
 });
 
-test("s, a, l and c are single keys in the list, planning, sprint, timeline, details and relations, and nothing else uses them there", () => {
+test("s, a, l, p and c are single keys in the list, planning, sprint, timeline, details and relations, and nothing else uses them there", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
-  for (const [id, key] of [["changes.status", "s"], ["changes.assignee", "a"], ["changes.labels", "l"], ["changes.comment", "c"]] as const) {
+  for (const [id, key] of [["changes.status", "s"], ["changes.assignee", "a"], ["changes.labels", "l"], ["changes.parent", "p"], ["changes.comment", "c"]] as const) {
     expect(list.get(id)?.keys).toEqual([key]);
     expect(list.get(id)?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
   }
   // No other action has the plain key in one of those contexts. `g a` and `g s` are sequences that start with `g`: they do not collide.
   const others = everything().filter((a) => !a.id.startsWith("changes."));
-  for (const key of ["s", "a", "l", "c"]) expect(others.filter((a) => a.keys.includes(key)).map((a) => a.id)).toEqual([]);
+  for (const key of ["s", "a", "l", "p", "c"]) expect(others.filter((a) => a.keys.includes(key)).map((a) => a.id)).toEqual([]);
 });
 
 test("Cmd+Enter posts: a global action that the change layer allows, enabled only while a post can start", () => {
@@ -90,13 +91,13 @@ test("an action key does not run below an open change screen", () => {
   }
 });
 
-test("the status, assignee, label and comment actions need a target issue, and the list of open changes needs none", () => {
+test("the status, assignee, label, parent and comment actions need a target issue, and the list of open changes needs none", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
   on.target = false;
-  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment"]) expect(canRunNow(list.get(id)!, "list", null)).toBe(false);
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.parent", "changes.comment"]) expect(canRunNow(list.get(id)!, "list", null)).toBe(false);
   expect(canRunNow(list.get("changes.list")!, "global", null)).toBe(true);
   on.target = true;
-  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.comment"]) expect(canRunNow(list.get(id)!, "details", null)).toBe(true);
+  for (const id of ["changes.status", "changes.assignee", "changes.labels", "changes.parent", "changes.comment"]) expect(canRunNow(list.get(id)!, "details", null)).toBe(true);
 });
 
 test("cancel, check again, close without checking and dismiss have no key, work in every issue context, and follow Rust's flags", () => {
@@ -117,5 +118,5 @@ test("every action runs its control, and no label says Retry", () => {
     action.run();
     expect(action.label).not.toMatch(/retry/i);
   }
-  expect(calls).toEqual(["status", "assignee", "labels", "comment", "list", "post", "escape", "cancel", "check", "close", "dismiss"]);
+  expect(calls).toEqual(["status", "assignee", "labels", "parent", "comment", "list", "post", "escape", "cancel", "check", "close", "dismiss"]);
 });

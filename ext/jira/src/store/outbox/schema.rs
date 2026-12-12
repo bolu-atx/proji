@@ -4,7 +4,7 @@
 //! migrations and never touches this file.
 
 /// The outbox migrations. Migration `n` (counting from 1) takes the file from version `n - 1` to `n`.
-pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3];
+pub const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
 
 /// The newest outbox version this code knows.
 pub const LATEST: i64 = MIGRATIONS.len() as i64;
@@ -117,5 +117,46 @@ const MIGRATION_3: &str = "
 ALTER TABLE changes ADD COLUMN queue_owner TEXT;
 ALTER TABLE changes ADD COLUMN queued_at INTEGER;
 ALTER TABLE changes ADD COLUMN queue_guard TEXT;
+CREATE INDEX changes_queue ON changes (queue_owner) WHERE queue_owner IS NOT NULL;
+";
+
+// Version 4 (story 8.12) lets the `field` column hold `parent`. As in version 2, SQLite cannot change a
+// CHECK, so the table is made again with the columns of version 3, and every row is copied as it is. No
+// row is changed, and the other tables stay. A build that knows only version 3 refuses the file.
+const MIGRATION_4: &str = "
+CREATE TABLE changes_new (
+    local_id TEXT PRIMARY KEY,
+    site TEXT NOT NULL,
+    account TEXT NOT NULL,
+    issue_id TEXT NOT NULL,
+    field TEXT NOT NULL
+        CHECK (field IN ('status', 'assignee', 'comment', 'move', 'labels', 'parent')),
+    kind TEXT NOT NULL,
+    parts TEXT NOT NULL,
+    shown TEXT NOT NULL DEFAULT '{}',
+    message_title TEXT,
+    message_todo TEXT,
+    message_screen TEXT,
+    message_dismissed INTEGER NOT NULL DEFAULT 0 CHECK (message_dismissed IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    auto_boot TEXT,
+    last_check_at INTEGER,
+    draft_edit INTEGER,
+    queue_owner TEXT,
+    queued_at INTEGER,
+    queue_guard TEXT
+) STRICT;
+INSERT INTO changes_new (local_id, site, account, issue_id, field, kind, parts, shown, message_title,
+    message_todo, message_screen, message_dismissed, created_at, updated_at, finished_at, auto_boot,
+    last_check_at, draft_edit, queue_owner, queued_at, queue_guard)
+SELECT local_id, site, account, issue_id, field, kind, parts, shown, message_title,
+    message_todo, message_screen, message_dismissed, created_at, updated_at, finished_at, auto_boot,
+    last_check_at, draft_edit, queue_owner, queued_at, queue_guard
+FROM changes ORDER BY rowid;
+DROP TABLE changes;
+ALTER TABLE changes_new RENAME TO changes;
+CREATE INDEX changes_scope ON changes (site, account, issue_id);
 CREATE INDEX changes_queue ON changes (queue_owner) WHERE queue_owner IS NOT NULL;
 ";

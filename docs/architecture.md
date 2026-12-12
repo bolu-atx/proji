@@ -1022,7 +1022,7 @@ Drafts of comments, and reading the changes, work for a real site with no reques
 ### Changes on a real site (story 8.6)
 
 Off by default. The only actions are: change the status (also by moving a Sprint card to another column), change the
-assignee, add a comment, add or remove one label, and move issues between sprints and the backlog (see "Moves on a real
+assignee, add a comment, add or remove one label, set, move or clear the parent of one issue (story 8.12), and move issues between sprints and the backlog (see "Moves on a real
 site"). **Reordering is never sent to a real site.**
 
 **The permission** (`permission.rs`, `permission/file.rs`) is `real-changes.toml` in the config folder: one site, one
@@ -1115,7 +1115,8 @@ Then changes are unavailable, with words, and the issues still read (`Engine::in
 error at opening; each action says it). Every row has its site (the cache file name) and its account. Reads
 take both, so rows of another account are never shown, checked or sent. A row that
 `PendingChange::restore` refuses is kept, never sent, and listed as `unreadable` with words.
-Tables: `changes`, `drafts`, `used_comments`. Version 3 (story 8.10) adds `queue_owner`, `queued_at` and `queue_guard` to `changes`, and changes no
+Tables: `changes`, `drafts`, `used_comments`. Version 4 (story 8.12) lets `changes.field` hold `parent`: like version 2, it makes the
+table again and copies every row, with the queue columns (`tests/changes_parent.rs` opens a version 3 file with open and unclear rows). Version 3 (story 8.10) adds `queue_owner`, `queued_at` and `queue_guard` to `changes`, and changes no
 row: an old row is never queued. A build that knows only version 2 refuses the file and leaves it as it is. Version 2 (story 8.5) lets `changes.field` hold `labels`: the migration
 makes the table again and copies every row (`tests/changes_labels.rs` opens a version 1 file with open and unclear rows). The file holds draft and comment text (it is private to the
 user), never a token or an email, and the text never goes to a log, an error, an event or `Debug` output.
@@ -1128,7 +1129,7 @@ The one file the app shares with the cache code is `Store::open_with`; nothing o
 
 ### The queue (story 8.10, `sync/engine/queue.rs`, `queue_send.rs`)
 
-**Today:** status changes (also column moves), assignee changes, label changes, and moves between sprints and the backlog
+**Today:** status changes (also column moves), assignee changes, label changes, parent changes (story 8.12), and moves between sprints and the backlog
 (`queue_move.rs`), and comments (`queue_comment.rs`). An open move shows its issue in its new place at once ("Display"). Every change
 is queued: the old direct way (`run_change`) is gone.
 
@@ -1279,6 +1280,16 @@ matching labels, so Return does not remove a label that was only partly typed.
 characters, counted here as UTF-16 units; that labels differ by case; that 400 means nothing changed; and whether a
 label can be changed on every issue type that proji shows.
 
+### Parents (story 8.12, `sync/engine/writes_parent.rs`)
+
+One change sets, moves or clears the parent of ONE issue: `ParentChange` holds the issue and the old and new parent IDs (`None`
+is no parent), and the two differ. The request is `PUT /rest/api/3/issue/{id}` with `{"fields":{"parent":{"id":".."}}}`, or
+`{"update":{"parent":[{"set":{"none":true}}]}}` to clear it (`writes/apply/parent.rs`); 204 is done; 400, 401, 403 and 404 are a
+clear no; everything else is unclear. The permission action is `parent`, with the same request as `labels` (a PUT on the issue).
+The choices, the rules, what the spec says and what shows where are in [relationships.md](relationships.md#setting-or-clearing-a-parent-story-812).
+Jira's own error text is never shown (as for every write, `writes/outcome.rs`): a refusal says in proji's words that the parent
+may be at the wrong level, in another project, or that the site may still use "Epic Link".
+
 ### Checks of unclear changes (`sync/engine/writes_check.rs`)
 
 A check is a read by ID (a complete comment list for a comment) that starts after the request ended;
@@ -1294,8 +1305,8 @@ too soon; "done" never depends on that wait.
 
 ### Display: one function, every reader (`overlay.rs`)
 
-`Overlay` is built from the open changes of the current site and account (`pending::show` for status, assignee and
-labels, raw per-issue move entries for 8.4). Each open label change adds or removes its one label on top of the
+`Overlay` is built from the open changes of the current site and account (`pending::show` for status, assignee,
+labels and parents, raw per-issue move entries for 8.4). Each open label change adds or removes its one label on top of the
 synced list. The engine sets it on
 the issue `Store` (`Store::set_overlay`), so each reader calls it without a new parameter. A pending or unclear
 status keeps the SYNCED category when it leads to `done`: the issue is not hidden and no issue it blocks looks
@@ -1322,14 +1333,14 @@ its new group (`agile_view::planning::pick`).
 
 | Reader | Uses the pending value? | How |
 | --- | --- | --- |
-| List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee and labels yes; category only if not `done` | `Overlay::apply_loaded` |
+| List and tree rows, status groups, filters, choices, counts, sidebar (`views::load::load`) | name, assignee, labels and parent (the tree, the epic column and filter) yes; category only if not `done` | `Overlay::apply_loaded` |
 | Blocked, blocking and unknown markers | no, synced values only | computed before the overlay |
 | Timeline (`timeline_view::build::read`) | as the list | `apply_loaded` |
 | `readIssues` (`store::read::snapshot`) | as the list | `apply_rows` |
-| Relationships (`relations::view`) | as the list, for every end that is a saved issue | `apply_known` |
+| Relationships (`relations::view`) | status as the list, for every end that is a saved issue; the parents and children stay synced (read in SQL), with a "Pending parent" note | `apply_known`, `parent_note` |
 | Details pane (`Engine::read_details`) | status, assignee and labels properties, with words, and the status and assignee marks | `apply_detail_labels` before the view is built, then `apply_details` |
 | Quick find, remote search | status and assignee on the result rows only; moves never | `answer_with` (quick find) |
-| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, move words (`move_note`), an open move's issue in its new group, and an open status change's card in the lane of its new status (story 8.10, `lane_status_id`); never an order, count, total, point or blocked change | `ViewData::overlay` then `agile::pending::apply` |
+| Board readers (`store/boards`) | status and assignee words plus the assignee filter, the label filter, move words (`move_note`), an open move's issue in its new group, an open status change's card in the lane of its new status (story 8.10, `lane_status_id`), and an open parent change's new parent on the card (story 8.12; epic progress stays synced); never an order, count, total, point or blocked change | `ViewData::overlay`, `Overlay::apply_board`, then `agile::pending::apply` |
 
 A sync never changes an open change. Per issue, the start of the read that made the stored values is
 `issues.fetched_at` (the sync start), so no migration of the issue cache was needed. `fresh_from` makes an older read

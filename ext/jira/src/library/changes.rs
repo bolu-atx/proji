@@ -13,7 +13,7 @@ use crate::sync::engine::Engine;
 use crate::sync::engine::writes_actions::Target;
 use crate::writes_view::{
     AllowedChanges, AnswerKind, ChangesAvailable, ChangesRead, DraftRead, DraftSaved, LabelChoices,
-    PeoplePage, WriteAnswer, say,
+    ParentChoices, PeoplePage, WriteAnswer, say,
 };
 
 fn sentence(words: crate::pending::Words) -> String {
@@ -149,6 +149,37 @@ impl Session {
         let closed = Self::closed_answer(issue_id.clone());
         Self::with_engine(this, closed, move |e| async move {
             e.change_label(issue_id, label, add).await
+        })
+        .await
+    }
+
+    pub(crate) async fn parent_choices_now(
+        this: Instance<Self>,
+        issue_id: String,
+        query: String,
+    ) -> Result<ParentChoices, String> {
+        let closed = ParentChoices {
+            issue_id: issue_id.clone(),
+            query: query.clone(),
+            rows: Vec::new(),
+            more: false,
+            blocked: None,
+            text: Some(sentence(say::outbox_unavailable())),
+        };
+        Self::with_engine(this, closed, move |e| async move {
+            e.parent_choices(issue_id, query).await
+        })
+        .await
+    }
+
+    pub(crate) async fn change_parent_now(
+        this: Instance<Self>,
+        issue_id: String,
+        parent_id: Option<String>,
+    ) -> Result<WriteAnswer, String> {
+        let closed = Self::closed_answer(issue_id.clone());
+        Self::with_engine(this, closed, move |e| async move {
+            e.change_parent(issue_id, parent_id).await
         })
         .await
     }

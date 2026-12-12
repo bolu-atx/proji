@@ -25,7 +25,7 @@ const ICON: Record<StateView, { name: IconName; tone: "success" | "warning" | "d
 };
 
 /** What a change writes, as a word for a heading. */
-const FIELD = { status: "Status", assignee: "Assignee", comment: "Comment", move: "Move", labels: "Labels" } as const;
+const FIELD = { status: "Status", assignee: "Assignee", comment: "Comment", move: "Move", labels: "Labels", parent: "Parent" } as const;
 
 export function ChangeRow(props: { change: ChangeInfo; changes: Changes; /** The issue's key above the row (the list of open changes). */ heading?: string | null }) {
   const change = () => props.change;

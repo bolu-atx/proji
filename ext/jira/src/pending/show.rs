@@ -164,6 +164,29 @@ pub fn shown_assignee(
     ))
 }
 
+/// What to show for a parent change (story 8.12): the wanted parent ID (or none) over the synced
+/// one. `None` for another site or account, or a change that is not a parent change.
+pub fn shown_parent(
+    change: &PendingChange,
+    synced_parent: Option<&str>,
+    site: &str,
+    account: &str,
+    read_started: Option<i64>,
+) -> Option<Shown<Option<String>>> {
+    if !in_scope(change, site, account) {
+        return None;
+    }
+    let ChangeKind::Parent(parent) = change.kind() else {
+        return None;
+    };
+    Some(shown_value(
+        &parent.to,
+        &synced_parent.map(str::to_owned),
+        change.parts().first()?,
+        read_started,
+    ))
+}
+
 /// What to show for one issue of a move, from the part of that issue: the
 /// wanted place over the synced one. Done issues keep showing the new place
 /// even when other issues of the move failed. `None` for another site or

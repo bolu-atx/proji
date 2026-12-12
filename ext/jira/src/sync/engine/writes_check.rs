@@ -198,6 +198,22 @@ impl Engine {
                 let (old, new) = (presence(!change.add), presence(change.add));
                 Verdict::Field(check_field(old, new, read, started, ended))
             }
+            // A parent that is there does not prove that our request set it either.
+            ChangeKind::Parent(change) => {
+                let read = match ready.client.issue_parent(&issue_id).await {
+                    Ok(parent) => Some(parent.unwrap_or_default()),
+                    Err(error) => {
+                        self.read_failed_at(error, ready.mine.generation());
+                        None
+                    }
+                };
+                let ended = row.change.parts().first().and_then(|p| p.request_ended);
+                let (old, new) = (
+                    change.from.clone().unwrap_or_default(),
+                    change.to.clone().unwrap_or_default(),
+                );
+                Verdict::Field(check_field(&old, &new, read.as_deref(), started, ended))
+            }
             kind => {
                 let (old, new) = match kind {
                     ChangeKind::Status(s) => (s.from_status.clone(), s.to_status.clone()),
@@ -297,6 +313,7 @@ impl Engine {
                     (FieldCheck::Done, Ok(next)) => {
                         let found = match fresh.change.kind() {
                             ChangeKind::Label(_) => say::label_check_done(),
+                            ChangeKind::Parent(_) => say::parent_check_done(),
                             _ => say::check_done(),
                         };
                         (next, None, None, found, AnswerKind::Done)

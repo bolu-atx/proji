@@ -10,6 +10,12 @@
   {"rules": [{"match": "PUT /rest/api/3/issue/9002/assignee", "drop": true, "times": 1}]},
   {"test": "changes-unclear.test.tsx"},
   {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4}},
+  {"rules": [
+    {"match": "PUT /rest/api/3/issue/9006", "status": 400, "apply": false, "times": 1},
+    {"match": "PUT /rest/api/3/issue/9007", "drop": true, "times": 1}
+  ]},
+  {"test": "changes-parent.test.tsx"},
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4, "parent": 5}},
   {"test": "changes-restart.test.tsx"},
-  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4}}
+  {"expectWrites": {"transition": 1, "assignee": 2, "comment": 1, "labels": 4, "parent": 5}}
 ]

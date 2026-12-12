@@ -19,13 +19,14 @@ import type { Layer } from "../shortcuts/action";
 import { createAssigneeMenu } from "./assignee-state";
 import { createComposer } from "./comment-state";
 import { createLabelsMenu } from "./labels-state";
+import { createParentMenu } from "./parent-state";
 import { accepted, failure, type MenuContext, sentence, type Subject } from "./menu-context";
 import type { ToastOptions } from "../toasts/toast-state";
 import type { ChangesSession } from "./session";
 import { createStatusMenu } from "./status-state";
 
 /** The screens that the layer holds. `list` is the list of every open change. */
-export type MenuKind = "status" | "assignee" | "labels" | "comment" | "list";
+export type MenuKind = "status" | "assignee" | "labels" | "parent" | "comment" | "list";
 
 /** The question before an unclear change is closed without a check. The words are Rust's. */
 export interface CloseQuestion {
@@ -81,6 +82,7 @@ export function createChanges(options: ChangesOptions) {
     status.closed();
     assignee.closed();
     labels.closed();
+    parent.closed();
     comment.closed();
     listSeq++;
   };
@@ -101,6 +103,7 @@ export function createChanges(options: ChangesOptions) {
   const status = createStatusMenu(ctx);
   const assignee = createAssigneeMenu(ctx);
   const labels = createLabelsMenu(ctx);
+  const parent = createParentMenu(ctx);
   const comment = createComposer(ctx);
 
   // ---- the changes of the shown issue, and of every issue ------------------------------------------------
@@ -233,6 +236,7 @@ export function createChanges(options: ChangesOptions) {
       if (kind === "status") status.open(target);
       else if (kind === "assignee") assignee.open(target);
       else if (kind === "labels") labels.open(target);
+      else if (kind === "parent") parent.open(target);
       else comment.open(target);
     },
     close: closeMenu,
@@ -320,6 +324,7 @@ export function createChanges(options: ChangesOptions) {
     status,
     assignee,
     labels,
+    parent,
     comment,
     revision: revision as () => number,
     busy: busy as () => readonly string[],

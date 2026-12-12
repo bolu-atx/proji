@@ -8,15 +8,16 @@ import { openList } from "../issues/test-driver";
 import { answer, type ChangesCall } from "./stand-in";
 
 const refused = (kind: "rejected" | "notSent" | "unclear") => ({ kind: "answer" as const, value: answer("143", kind, "Jira said no", "Nothing changed.") });
-const openRefusing = (target: "changeStatus" | "assignIssue" | "changeLabel", kind: "rejected" | "notSent" | "unclear") =>
+const openRefusing = (target: "changeStatus" | "assignIssue" | "changeLabel" | "changeParent", kind: "rejected" | "notSent" | "unclear") =>
   openList({ stand: createStandIn({ scripts: { [target]: refused(kind) } }), storage: { "issues.view": "all", "issues.layout.all": "tree" } });
 const sends = (stand: { changes: { calls: readonly ChangesCall[] } }) =>
-  stand.changes.calls.filter((c) => c.name === "changeStatus" || c.name === "assignIssue" || c.name === "assignToMe" || c.name === "unassignIssue" || c.name === "changeLabel").map((c) => c.name);
+  stand.changes.calls.filter((c) => c.name === "changeStatus" || c.name === "assignIssue" || c.name === "assignToMe" || c.name === "unassignIssue" || c.name === "changeLabel" || c.name === "changeParent").map((c) => c.name);
 
 const MENUS = [
   { key: "s", menu: "status", target: "changeStatus", row: "label:Start progress" },
   { key: "a", menu: "assignee", target: "assignIssue", row: "label:Ada Lovelace" },
   { key: "l", menu: "labels", target: "changeLabel", row: "label:Add the label urgent" },
+  { key: "p", menu: "parent", target: "changeParent", row: "label:Set the parent to APP-51" },
 ] as const;
 
 for (const { key, menu, target, row } of MENUS) {

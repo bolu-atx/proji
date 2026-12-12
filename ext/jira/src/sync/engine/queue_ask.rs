@@ -98,6 +98,10 @@ impl Engine {
                 Ok(labels) => compare(&labels.contains(&change.label), &!change.add, &change.add),
                 Err(error) => failed(error),
             },
+            ChangeKind::Parent(change) => match client.issue_parent(&change.issue_id).await {
+                Ok(parent) => compare(&parent, &change.from, &change.to),
+                Err(error) => failed(error),
+            },
             // Not queued yet (story 8.10, steps 2 and 3).
             ChangeKind::Comment(_) | ChangeKind::Move(_) => {
                 Asked::No(crate::pending::words::bad_input())

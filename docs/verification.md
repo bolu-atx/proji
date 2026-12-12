@@ -319,8 +319,9 @@ timing on an injected clock, a failure at every page and every save step, moved 
 and `boards_engine.rs` (403, 404, 401, `Retry-After`, a short retry, no tight loop, the wrong account, a stop, a
 manual sync during a board read, a delta that is overdue, a restart with no network and no token).
 
-**The mock server for the writes (stories 8.1 to 8.5).** The write routes live in
-`scripts/e2e/mock_writes.py` (the assignee and label handlers in `mock_writes_fields.py`), which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist
+**The mock server for the writes (stories 8.1 to 8.5 and 8.12).** The write routes live in
+`scripts/e2e/mock_writes.py` (the assignee and label handlers in `mock_writes_fields.py`, the parent handler in
+`mock_writes_parent.py`), which `mock_jira.py` imports and calls, like `mock_boards.py`. They exist
 **only if the fixture has a `"writes"` object**: without it every one of them is an unknown request, so
 every existing fixture and scenario behaves exactly as before. A live Jira write is not approved; this
 mock only accepts the requests of the local-test-server client (`ext/jira/src/writes/`).
@@ -330,7 +331,7 @@ mock only accepts the requests of the local-test-server client (`ext/jira/src/wr
 | `GET /rest/api/3/issue/<ID>/transitions` | `expand=transitions.fields`, exactly |
 | `GET /rest/api/3/user/assignable/search` | `issueId`, `query`, `maxResults` (1 to 50), `startAt`, each once |
 | `POST /rest/api/3/issue/<ID>/transitions` | `{"transition":{"id":"<change ID>"}}` |
-| `PUT /rest/api/3/issue/<ID>` | `{"update":{"labels":[{"add":".."}]}}` or `remove`: exactly one operation |
+| `PUT /rest/api/3/issue/<ID>` | `{"update":{"labels":[{"add":".."}]}}` or `remove`: exactly one operation; or `{"fields":{"parent":{"id":".."}}}`, or `{"update":{"parent":[{"set":{"none":true}}]}}`. A parent at the wrong level, in another project, or for a subtask is a 400 that is NOT an unknown request (Jira itself would say no) |
 | `PUT /rest/api/3/issue/<ID>/assignee` | `{"accountId":"<account ID>"}` or `{"accountId":null}` |
 | `POST /rest/api/3/issue/<ID>/comment` | `{"body": <ADF document>}` |
 | `POST /rest/agile/1.0/sprint/<S>/issue` | `issues`, and at most one of `rankBeforeIssue` and `rankAfterIssue` |
@@ -352,11 +353,12 @@ may have its own list), the assignable people and the first new comment ID. A ch
 required field without a default value "needs fields"; one with `isAvailable: false` is refused. The
 fixture is `fixtures/jira-writes.json`: one change that needs no fields, two that need fields, one that
 is not available, two people with the same name (one inactive), a person with no account ID, comments,
-and a Scrum board with two active and two future sprints and a backlog.
+a Scrum board with two active and two future sprints and a backlog, and two epics (APP-101, APP-102) for story 8.12.
 
 The `changes` scenario (stories 8.1 to 8.3 and 8.5) uses this fixture with the real app: step 1 changes a status, assigns an issue, posts a comment and adds and removes
 a label; its `client.py` (an extra step `expectWrites`) asks `GET /__e2e/writes` that each write arrived exactly once; rules refuse one label change and drop another; a
-`drop: true` rule makes the next assignee write unclear; the app restarts and the client checks again that nothing was sent. The test-only app is not needed: the real one does it all. The `boards-moves` scenario (story 8.4)
+`drop: true` rule makes the next assignee write unclear; `changes-parent.test.tsx` (story 8.12) sets, moves and clears a parent, and rules refuse one
+parent change (as for a wrong level) and drop another; the app restarts and the client checks again that nothing was sent. The test-only app is not needed: the real one does it all. The `boards-moves` scenario (story 8.4)
 does the same for one Planning rank move and one Sprint column move: its test ranks a row within its group and sends a card to another column with `columnMoves`
 and `changeStatus`, the notes show on the row, and `expectWrites` asks that exactly one `rank` and one `transition` request arrived.
 

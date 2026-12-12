@@ -1,4 +1,4 @@
-//! The five changes: status, assignee, comment, one label, and move or rank.
+//! The six changes: status, assignee, comment, one label, move or rank, and parent.
 //!
 //! Every change has its own local ID and the site and account it belongs to.
 //! A change for another site or account is never shown, checked or sent:
@@ -45,6 +45,8 @@ pub enum ChangeField {
     Move,
     /// One label added to or removed from an issue.
     Labels,
+    /// The parent of one issue: set, moved to another parent, or cleared (story 8.12).
+    Parent,
 }
 
 /// Who a change belongs to: its own local ID, the site and the account.
@@ -93,6 +95,18 @@ pub struct LabelChange {
     pub label: String,
     /// True to add it, false to remove it.
     pub add: bool,
+}
+
+/// A parent change (story 8.12): the issue and the old and new parent IDs, `None` for no parent.
+/// The two must differ, and the issue is never its own parent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParentChange {
+    /// The issue ID.
+    pub issue_id: String,
+    /// The parent the person saw before the change, or none.
+    pub from: Option<String>,
+    /// The parent the change asks for, or none to clear it.
+    pub to: Option<String>,
 }
 
 /// A comment change. The body is the ADF built from the draft text, so the
@@ -173,6 +187,8 @@ pub enum ChangeKind {
     Move(MoveChange),
     /// A label added or removed.
     Label(LabelChange),
+    /// A parent set, moved or cleared.
+    Parent(ParentChange),
 }
 
 /// One pending change: its identity, its kind, and the state of its parts.
@@ -204,6 +220,7 @@ impl std::fmt::Debug for ChangeKind {
             Self::Comment(inner) => f.debug_tuple("Comment").field(inner).finish(),
             Self::Move(inner) => f.debug_tuple("Move").field(inner).finish(),
             Self::Label(inner) => f.debug_tuple("Label").field(inner).finish(),
+            Self::Parent(inner) => f.debug_tuple("Parent").field(inner).finish(),
         }
     }
 }
@@ -261,6 +278,15 @@ fn validate_kind(kind: &ChangeKind) -> Result<(), PendingError> {
         ChangeKind::Move(moved) => validate_move(moved),
         ChangeKind::Label(change) => {
             is_issue_id(&change.issue_id) && change_problem(&change.label, change.add).is_none()
+        }
+        ChangeKind::Parent(change) => {
+            is_issue_id(&change.issue_id)
+                && change
+                    .from
+                    .iter()
+                    .chain(change.to.iter())
+                    .all(|id| is_issue_id(id) && *id != change.issue_id)
+                && change.from != change.to
         }
     };
     if ok { Ok(()) } else { Err(bad_input()) }
@@ -376,6 +402,7 @@ impl PendingChange {
             ChangeKind::Comment(_) => ChangeField::Comment,
             ChangeKind::Move(_) => ChangeField::Move,
             ChangeKind::Label(_) => ChangeField::Labels,
+            ChangeKind::Parent(_) => ChangeField::Parent,
         }
     }
 
@@ -398,6 +425,7 @@ impl PendingChange {
             ChangeKind::Comment(inner) => &inner.issue_id,
             ChangeKind::Move(inner) => inner.issues.first().map_or("", String::as_str),
             ChangeKind::Label(inner) => &inner.issue_id,
+            ChangeKind::Parent(inner) => &inner.issue_id,
         }
     }
 
