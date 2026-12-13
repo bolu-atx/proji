@@ -1,6 +1,7 @@
 // What the relation map remembers in NSH `Storage` (story 10.1): the scope and the switches of the links and of
 // closed issues (`map.view`, one JSON object), and the label and epic filters (`map.filters`, the same text as the
 // list's, `issues/choices.ts`). Only choices are saved, never issue text. A missing, old or bad value gives the default.
+// The layout values (story 10.2, `map.layout`) are Rust's text: Rust writes it, reads it back and checks it.
 // Pins are not saved: they last for the session only.
 
 import { Storage } from "nsh";
@@ -10,6 +11,7 @@ import { filtersText, forTimeline, NO_FILTERS, parseFilters } from "../issues/ch
 
 const VIEW = "map.view";
 const FILTERS = "map.filters";
+const LAYOUT = "map.layout";
 
 /** The scope and the switches. */
 export interface MapChoices {
@@ -50,15 +52,17 @@ export function choicesText(choices: MapChoices): string {
 }
 
 /** Reads what is saved. A failed read gives the defaults. It never rejects. */
-export async function loadMapChoices(): Promise<{ choices: MapChoices; filters: Filters }> {
+export async function loadMapChoices(): Promise<{ choices: MapChoices; filters: Filters; layout: string | null }> {
   try {
+    const layout = await Storage.getItem(LAYOUT);
     return {
       choices: parseChoices(await Storage.getItem(VIEW)),
       filters: forTimeline(parseFilters(await Storage.getItem(FILTERS))),
+      layout: typeof layout === "string" ? layout : null,
     };
   } catch (error) {
     console.error(`proji: could not read the saved map choices, so the defaults apply: ${error}`);
-    return { choices: DEFAULT_CHOICES, filters: NO_FILTERS };
+    return { choices: DEFAULT_CHOICES, filters: NO_FILTERS, layout: null };
   }
 }
 
@@ -71,3 +75,5 @@ function save(key: string, value: string) {
 
 export const saveMapChoices = (choices: MapChoices) => save(VIEW, choicesText(choices));
 export const saveMapFilters = (filters: Filters) => save(FILTERS, filtersText(filters));
+/** Saves Rust's text of the layout values (`MapTuning.saved`). */
+export const saveMapLayout = (text: string) => save(LAYOUT, text);

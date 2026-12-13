@@ -6,6 +6,7 @@
 import type { MapCamera, MapEdgeView, MapNodeView, MapQuery, MapRead, NodeKind } from "jira";
 
 import type { RelationMapLike } from "./map-state";
+import { createTuningStandIn } from "./sample-tuning";
 
 const UNIT = 22;
 const BOX_H = 24;
@@ -46,6 +47,7 @@ export function createMapStandIn() {
   const pins = new Map<string, { x: number; y: number }>();
   let prepared = 0;
   let current: { nodes: SampleNode[]; read: MapRead } | null = null;
+  const tuning = createTuningStandIn();
 
   const place = (node: SampleNode) => pins.get(node.id) ?? { x: node.x, y: node.y };
   const label = (node: SampleNode, zoom: number) => (zoom >= 0.8 ? `${node.key} ${node.title}` : zoom >= 0.35 ? node.key : "");
@@ -101,6 +103,9 @@ export function createMapStandIn() {
   const ofPrepared = (number: number) => (current !== null && current.read.prepared === number ? current : null);
 
   const map: RelationMapLike = {
+    layoutSettings: tuning.layoutSettings,
+    loadLayout: tuning.loadLayout,
+    tune: tuning.tune,
     prepare(query) {
       queries.push(query);
       prepared++;
@@ -202,5 +207,5 @@ export function createMapStandIn() {
     },
   };
 
-  return { map, queries };
+  return { map, queries, tuning };
 }

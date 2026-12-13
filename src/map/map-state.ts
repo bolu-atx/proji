@@ -19,9 +19,10 @@ import { createShown } from "../issues/relations-state";
 import { afterFrame } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
 import { DEFAULT_CHOICES, loadMapChoices, saveMapChoices, saveMapFilters, type MapChoices } from "./map-choices";
+import { createMapLayout, type TuningMapLike } from "./map-layout-state";
 
 /** The members of Rust's `RelationMap` that the map uses (a stand-in gives the same). */
-export type RelationMapLike = Pick<RelationMap, "prepare" | "labels" | "nodeAt" | "edgeAt" | "focus" | "step" | "fit" | "zoom" | "pin" | "unpin">;
+export type RelationMapLike = Pick<RelationMap, "prepare" | "labels" | "nodeAt" | "edgeAt" | "focus" | "step" | "fit" | "zoom" | "pin" | "unpin"> & TuningMapLike;
 
 /** What the map needs from the session. */
 export interface MapSession {
@@ -66,11 +67,14 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
   let dirty = false;
   let fitNext = true;
   let mapOf: { open: unknown; map: RelationMapLike } | null = null;
-  /** The window's session's relation map, made once per session. */
+  /** The window's session's relation map, made once per session. It takes the latest saved layout values (story 10.2). */
   function relationMap(): RelationMapLike | null {
     const open = session();
     if (open === null) return null;
-    if (mapOf === null || mapOf.open !== open) mapOf = { open, map: open.relationMap() };
+    if (mapOf === null || mapOf.open !== open) {
+      mapOf = { open, map: open.relationMap() };
+      layout.attach(mapOf.map);
+    }
     return mapOf.map;
   }
   const say = (text: string | null) => issues.say(text);
@@ -126,7 +130,12 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     reader.request();
   }
 
+  /** The layout dialog (story 10.2). A change prepares the map again: Rust settles it with the new values. */
+  const layout = createMapLayout({ relationMap, request, focusMain: () => focus.main() });
+
   void loadMapChoices().then((saved) => {
+    layout.setSaved(saved.layout);
+    if (mapOf !== null) layout.attach(mapOf.map);
     batch(() => {
       choices.set(saved.choices);
       filters.set(saved.filters);
@@ -299,7 +308,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       return open.readChoices({ view: `project:${id}`, kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : null));
+  const layer = computed<Layer | null>(() => layout.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : null));
 
   // ---- the details pane ----------------------------------------------------------------------------
 
@@ -379,6 +388,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       setChoices({ ...now, [which]: !now[which] });
     },
     unpin: () => void unpin(),
+    openLayout: layout.controls.openLayout,
     stripNext: () => stripStep(1),
     stripPrevious: () => stripStep(-1),
     openFilter: filterControls.openFilter,
@@ -423,6 +433,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       layer,
     },
     filterInfo: () => read()?.filters,
+    layout,
     read: read as () => MapRead | null,
     readError: readError as () => string | null,
     mode,

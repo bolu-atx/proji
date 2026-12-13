@@ -135,3 +135,45 @@ test("relation map: an issue with no links says so", async () => {
   await app.waitFor("id:map-notes");
   expect(app.texts().some((text) => text.startsWith("APP-110 has no parent"))).toBe(true);
 });
+
+test("map layout: Shift+P, the header button and the palette open the dialog; a step and a reset go to Rust and are saved; Esc closes", async () => {
+  const { app } = await openMap({ id: "142" });
+  await app.keyboard.press("shift+p");
+  await app.waitFor("id:map-layout:repulsion");
+  expect(app.texts()).toContain("0 to 300");
+  expect(app.texts()).toContain("Off, Left, Up, Right or Down");
+  expect(app.enabled("id:map-layout-reset")).toBe(false);
+  await app.press("id:map-layout:repulsion:up");
+  await app.waitFor("text:70");
+  expect(JSON.parse(app.storage()["map.layout"] ?? "{}").repulsion).toBe(70);
+  await app.press("id:map-layout:growth:up");
+  await app.waitFor("text:Down");
+  // The map's keys are off while the dialog is open.
+  await app.keyboard.press("s");
+  expect(app.shows("id:node:160")).toBe(false);
+  await app.press("id:map-layout-reset");
+  await app.waitFor("text:60");
+  expect(JSON.parse(app.storage()["map.layout"] ?? "{}").repulsion).toBe(60);
+  expect(app.enabled("id:map-layout-reset")).toBe(false);
+  await app.keyboard.press("escape");
+  await app.waitUntil(() => !app.shows("id:map-layout:repulsion"));
+  // The layer is gone and the focus is back on the map: its own keys work again.
+  await app.keyboard.press("s");
+  await app.waitFor("id:node:160");
+  await app.press("id:map-layout-open");
+  await app.waitFor("id:map-layout:repulsion");
+  await app.press("id:map-layout-done");
+  await app.waitUntil(() => !app.shows("id:map-layout:repulsion"));
+  await viaPalette(app, "Tune the map's layout");
+  await app.waitFor("id:map-layout:repulsion");
+});
+
+test("map layout: the saved values are given to Rust at start, and the dialog shows them", async () => {
+  const { app } = await openMap({ storage: { "map.layout": JSON.stringify({ repulsion: 300, damping: 0.9 }) } });
+  await app.keyboard.press("shift+p");
+  await app.waitFor("id:map-layout:repulsion");
+  expect(app.texts()).toContain("300");
+  expect(app.texts()).toContain("0.90");
+  expect(app.enabled("id:map-layout:repulsion:up")).toBe(false);
+  expect(app.enabled("id:map-layout-reset")).toBe(true);
+});
