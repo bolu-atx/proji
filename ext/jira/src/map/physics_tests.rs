@@ -1,5 +1,5 @@
-//! Tests for `map::physics`, ported from ghit's `physics_tests.rs`. The settings-dialog tests stay
-//! with story 10.2.
+//! Tests for `map::physics`, ported from ghit's `physics_tests.rs`. The settings-dialog tests are in
+//! `tuning_tests.rs`.
 
 use std::collections::HashSet;
 

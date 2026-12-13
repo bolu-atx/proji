@@ -22,6 +22,8 @@ export interface MapControls {
   toggleScope(): void;
   toggleSwitch(which: MapSwitch): void;
   unpin(): void;
+  /** Opens the layout dialog (story 10.2). */
+  openLayout(): void;
   stripNext(): void;
   stripPrevious(): void;
   hasIssue(): boolean;
@@ -59,6 +61,7 @@ export function mapActions(map: MapControls): Action[] {
     plain("map.zoom.out", "Zoom out", ["minus"], () => map.zoomOut()),
     plain("map.fit", "Fit the map in the window", ["0"], () => map.fit()),
     plain("map.unpin", "Unpin the issue", ["x"], () => map.unpin(), { enabled: () => map.canPin() }),
+    plain("map.layout", "Tune the map's layout", ["shift+p"], () => map.openLayout()),
     plain("map.strip.next", "Go to the next issue of the rank strip", ["n"], () => map.stripNext()),
     plain("map.strip.previous", "Go to the previous issue of the rank strip", ["shift+n"], () => map.stripPrevious()),
     plain("map.blocks", "Show or hide blocker links", [], () => map.toggleSwitch("blocks")),

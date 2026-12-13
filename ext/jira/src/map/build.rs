@@ -88,6 +88,8 @@ pub struct Prepared {
     pub layout: Layout,
     /// What `prepare` answers.
     pub read: MapRead,
+    /// The number of the settle after an unpin that this copy is for (0 for a prepare).
+    pub resettle: u32,
 }
 
 impl Prepared {
@@ -274,7 +276,8 @@ pub fn assemble(
         } else {
             layout.unpin(at);
         }
-        if before.contains(body) {
+        // After a change of the values, every free node settles again.
+        if before.contains(body) && !layout.settle_all {
             hold.insert(*body);
         }
     }
@@ -378,6 +381,7 @@ pub fn assemble(
         facts,
         layout,
         read,
+        resettle: 0,
     }
 }
 

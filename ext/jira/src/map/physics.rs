@@ -1,6 +1,6 @@
 //! The force layout of the relation map (story 10.1). Pure: nodes are indexes, edges carry a style,
 //! and `step()` moves the simulation. Ported from ghit's `model/physics.rs` (its tests too), without
-//! its milestone hubs and without the settings dialog (story 10.2).
+//! its milestone hubs. The values that the layout dialog tunes (story 10.2) are in `tuning.rs`.
 //!
 //! It runs in Rust, in `blocking`, until it settles or reaches a step limit (`settle`). Only the final
 //! positions cross to TSX: there is no animation. It is deterministic: start positions come from a
@@ -63,7 +63,7 @@ impl Growth {
     }
 }
 
-/// The values of the simulation. Story 10.2 lets people change them; this story uses the defaults.
+/// The values of the simulation. The layout dialog (story 10.2, `tuning.rs`) changes seven of them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Physics {
     /// Pair repulsion: the force is `repulsion * r / (r^2 + soft^2)^1.5`.
@@ -124,6 +124,9 @@ pub struct Body {
 pub struct Layout {
     /// The values.
     pub physics: Physics,
+    /// The values changed since the last settle: the next build settles every node that is not
+    /// pinned, not only the new ones (story 10.2).
+    pub settle_all: bool,
     seed: u64,
     bodies: Vec<Body>,
     edges: Vec<(usize, usize, EdgeStyle)>,
@@ -134,6 +137,7 @@ impl Layout {
     pub fn new(seed: u64, physics: Physics) -> Self {
         Layout {
             physics,
+            settle_all: false,
             seed,
             bodies: Vec::new(),
             edges: Vec::new(),

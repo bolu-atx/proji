@@ -1,4 +1,4 @@
-//! What crosses between the relation map and TSX (story 10.1). TSX sends choices, a camera and canvas
+//! What crosses between the relation map and TSX (stories 10.1 and 10.2). TSX sends choices, a camera and canvas
 //! points; Rust sends positions, states, words, label texts with their box widths, and hit tests.
 
 use nsh_core::prelude::*;
@@ -356,4 +356,60 @@ pub struct UnpinRequest {
     pub prepared: u32,
     /// The issue ID of the node.
     pub id: String,
+}
+
+/// A value of the layout that the dialog tunes (story 10.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum MapParam {
+    /// How hard every pair of issues pushes apart.
+    Repulsion,
+    /// The length a link pulls toward.
+    SpringLength,
+    /// How hard a link pulls.
+    SpringStrength,
+    /// The pull toward the middle.
+    Gravity,
+    /// The side where blocked issues go: off, left, up, right or down.
+    Growth,
+    /// How hard a blocker link pushes the blocked issue to that side.
+    GrowthStrength,
+    /// How much speed each step keeps.
+    Damping,
+}
+
+/// One row of the layout dialog.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct MapTuningRow {
+    /// The value.
+    pub param: MapParam,
+    /// Its name: `Repulsion`.
+    pub label: String,
+    /// The value now: `60`, `0.08`, `Right`.
+    pub value: String,
+    /// The range: `0 to 300`, `Off, Left, Up, Right or Down`.
+    pub range: String,
+    /// It is at the bottom of its range: a step down does nothing.
+    pub at_min: bool,
+    /// It is at the top of its range: a step up does nothing.
+    pub at_max: bool,
+}
+
+/// The layout dialog: every value, and the text to save.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct MapTuning {
+    /// The rows, in order.
+    pub rows: Vec<MapTuningRow>,
+    /// The values as text for `Storage` (`map.layout`). Rust reads it back with `loadLayout`.
+    pub saved: String,
+    /// Every value is its default.
+    pub defaults: bool,
+}
+
+/// A change in the layout dialog.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct TuneRequest {
+    /// The value to step, or `null` to reset every value to its default.
+    pub param: Option<MapParam>,
+    /// How many steps: 1 up, -1 down. The growth direction goes round.
+    pub steps: i32,
 }
