@@ -98,6 +98,7 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.show.assignee", label: "Show or hide the assignee", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("assignee") },
     { id: "list.show.due", label: "Show or hide the due date", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("due") },
     { id: "list.show.labels", label: "Show or hide the labels", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("labels") },
+    { id: "list.show.pulls", label: "Show or hide the pull requests", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("pulls") },
     { id: "list.sort.updated", label: "Sort by updated", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("updated") },
     { id: "list.sort.created", label: "Sort by created", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("created") },
     { id: "list.sort.priority", label: "Sort by priority", group: "Issues", keys: [], contexts: ["list"], run: () => issues.sortBy("priority") },

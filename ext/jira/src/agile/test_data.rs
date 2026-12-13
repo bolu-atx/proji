@@ -40,6 +40,7 @@ pub(crate) fn issue(id: &str) -> AgileIssue {
         labels_note: None,
         estimate: Estimate::Null,
         blockers: Block::default(),
+        pulls: crate::pull_summary::PullField::Absent,
         status_note: None,
         reopened: false,
         assignee_note: None,

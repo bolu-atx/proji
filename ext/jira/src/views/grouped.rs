@@ -137,6 +137,7 @@ pub fn layout(
             blocked_unknown: None,
             blocking: None,
             below_blocked: None,
+            pulls: None,
             name: format!(
                 "{}, {}, {}",
                 group.title,

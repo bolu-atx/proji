@@ -190,6 +190,16 @@ pub(crate) fn sort_chunk(
 }
 
 impl Client {
+    /// The fields an issue read asks for: [`request_fields`] and the Development field, if the site
+    /// has one (story 6.11).
+    pub(crate) fn wanted_fields(&self, start_field: Option<&str>) -> Vec<String> {
+        let mut fields = request_fields(start_field);
+        if let Some(id) = self.pull_field() {
+            fields.push(id.to_owned());
+        }
+        fields
+    }
+
     /// Runs `jql` and returns one page. `token` is the previous page's
     /// `next_page_token`, or `None` for the first page.
     pub async fn search_page(
@@ -200,14 +210,16 @@ impl Client {
     ) -> Result<Page, ApiError> {
         let mut body = json!({
             "jql": jql,
-            "fields": request_fields(start_field),
+            "fields": self.wanted_fields(start_field),
             "maxResults": PAGE_SIZE,
         });
         if let Some(token) = token {
             body["nextPageToken"] = json!(token);
         }
         let reply = self.post("/rest/api/3/search/jql", &body).await?;
-        parse_page(&reply, start_field)
+        let mut page = parse_page(&reply, start_field)?;
+        crate::pull_summary::fill(&mut page.issues, &reply, self.pull_field());
+        Ok(page)
     }
 
     /// Like [`Client::search_page`], but only with `fields`: the rest of each issue is not known, so
@@ -275,10 +287,12 @@ impl Client {
         for chunk in distinct.chunks(BULK_SIZE) {
             let body = json!({
                 "issueIdsOrKeys": chunk,
-                "fields": request_fields(start_field),
+                "fields": self.wanted_fields(start_field),
             });
             let reply = self.post("/rest/api/3/issue/bulkfetch", &body).await?;
+            let before = out.found.len();
             sort_chunk(chunk, &reply, start_field, &mut out)?;
+            crate::pull_summary::fill(&mut out.found[before..], &reply, self.pull_field());
         }
         Ok(out)
     }

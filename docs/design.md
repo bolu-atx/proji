@@ -144,6 +144,12 @@ titles to one line with `truncate`. NSH does not support `numberOfLines` on
   labels before the title becomes too short to read. Below 560 the rows also have the header's
   narrow spacing, and the key, the markers and the date take only the room they need, so that a row with markers, a
   warning or a deep indent keeps a title and its date.
+- The pull request marker (story 6.11) is the first marker of the slot: our own glyph (`assets/icons/pull-request.svg`,
+  not any host's logo) colored by Jira's overall state with theme tokens: `success` open, `primary` merged,
+  `destructive` declined, `muted-foreground` another state or "not known". The count shows only when it is above 1.
+  Rust writes the tooltip and the accessible name, and the row's name adds them while the marker is chosen, so color
+  is never the only sign. It shows in Issues rows (tree and groups), Planning rows, Sprint cards and the map's card;
+  on a map node with a label it is a dot of the same color at the bottom right.
 - Hide the system title bar. Use NSH's `TitleBar` to make room for the macOS
   window buttons. Never put a padding class on it: that replaces the room. Put
   the padding on a view inside it. `native/title-bar.test.tsx` checks this. The probe in `probes/packaged` does this with

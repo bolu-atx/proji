@@ -3,7 +3,7 @@
 // end-to-end tests). This stand-in follows them only as far as the TSX tests need. All names are
 // made up.
 
-import type { GroupBy, ChoiceList, ChoicesQuery, Layout, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
+import type { GroupBy, ChoiceList, ChoicesQuery, Layout, PullMark, SidebarItem, SyncStatus, ViewQuery, ViewRead, ViewRow } from "jira";
 
 import { NO_FILTERS } from "./choices";
 import { belowMarker, marksFor, marksOf, type Marks } from "./sample-blocks";
@@ -14,6 +14,8 @@ export interface Sample {
   id: string;
   key: string;
   title: string;
+  /** The pull request marker as Rust writes it (story 6.11). Left out: none. */
+  pulls?: PullMark;
   status: string;
   category: "new" | "indeterminate" | "done";
   project: "1" | "2";
@@ -52,9 +54,9 @@ const long = "Make the nightly export of archived project reports retry after a 
 /** A varied project: epics, stories and subtasks, a deep chain, long titles, a context parent, an
  * unavailable parent, statuses with the same name in two categories. */
 const BASE: readonly Sample[] = [
-  { id: "100", key: "APP-100", title: "Faster sync", status: "In Progress", category: "indeterminate", project: "1", day: 2, mine: true },
+  { id: "100", key: "APP-100", title: "Faster sync", status: "In Progress", category: "indeterminate", project: "1", day: 2, mine: true, pulls: { tone: "open", label: "", tip: "1 pull request, open" } },
   { id: "120", key: "APP-120", title: "Store issues by ID", status: "Done", category: "done", project: "1", day: 3, parent: "100", mine: true, labels: ["data"], blockedBy: ["31"] },
-  { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
+  { id: "142", key: "APP-142", title: "Keep the selected issue", status: "In Progress", category: "indeterminate", project: "1", day: 4, parent: "100", mine: true, labels: ["sync"], priority: "High", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" }, pulls: { tone: "merged", label: "2", tip: "2 pull requests, merged" } },
   { id: "143", key: "APP-143", title: "Save the selected ID", status: "Done", category: "done", project: "1", day: 5, parent: "142", mine: true, priority: "Highest", versions: [{ id: "7", name: "1.0" }], assignee: { id: "u1", name: "Ada Lovelace" } },
   { id: "144", key: "APP-144", title: "Test with reordered rows", status: "To Do", category: "new", project: "1", day: 6, parent: "142", mine: true, priority: "Low", versions: [] },
   { id: "151", key: "APP-151", title: "Retry after a rate limit", status: "To Do", category: "new", project: "1", day: 7, parent: "100", labels: ["sync"], blockedBy: ["144"], related: [{ name: "relates to", id: "133" }, { name: "is duplicated by", id: "800" }] },
@@ -157,6 +159,7 @@ function base(sample: Sample, row: Partial<ViewRow>, marks: Map<string, Marks>):
     blocked: mark.blocked,
     blockedUnknown: mark.unknown,
     blocking: mark.blocking,
+    pulls: sample.pulls ?? null,
     name: `${sample.key}, ${sample.title}. Status: ${sample.status}.${spoken}`,
     ...row,
   };

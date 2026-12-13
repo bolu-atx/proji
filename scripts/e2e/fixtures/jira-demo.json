@@ -175,6 +175,16 @@
     "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datetime",
     "customId": 10018
    }
+  },
+  {
+   "id": "customfield_10000",
+   "name": "Development",
+   "custom": true,
+   "schema": {
+    "type": "any",
+    "custom": "com.atlassian.jira.plugins.jira-development-integration-plugin:devsummarycf",
+    "customId": 10000
+   }
   }
  ],
  "priorities": [
@@ -204,6 +214,11 @@
    "id": "20001",
    "key": "APP-1",
    "project": "APP",
+   "pullSummary": {
+    "count": 1,
+    "state": "MERGED",
+    "open": false
+   },
    "pullRequests": [
     {
      "id": "#12",
@@ -287,6 +302,11 @@
    "id": "20002",
    "key": "APP-2",
    "project": "APP",
+   "pullSummary": {
+    "count": 1,
+    "state": "OPEN",
+    "open": true
+   },
    "fields": {
     "summary": "Faster sync",
     "status": {
@@ -337,6 +357,11 @@
    "id": "20003",
    "key": "APP-3",
    "project": "APP",
+   "pullSummary": {
+    "count": 1,
+    "state": "DECLINED",
+    "open": false
+   },
    "fields": {
     "summary": "Keyboard everywhere",
     "status": {
@@ -379,6 +404,11 @@
    "id": "20004",
    "key": "APP-4",
    "project": "APP",
+   "pullSummary": {
+    "count": 3,
+    "state": "MERGED",
+    "open": true
+   },
    "fields": {
     "summary": "Offline mode",
     "status": {
@@ -422,6 +452,7 @@
    "id": "20005",
    "key": "APP-5",
    "project": "APP",
+   "pullSummary": "empty",
    "fields": {
     "summary": "Legacy importer",
     "status": {
@@ -502,6 +533,7 @@
    "id": "20008",
    "key": "APP-8",
    "project": "APP",
+   "pullSummary": "unreadable",
    "fields": {
     "summary": "Share the login page",
     "status": {

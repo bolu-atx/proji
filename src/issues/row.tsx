@@ -72,7 +72,7 @@ function IssueRow(props: RowProps) {
     <View
       testID={`row:${props.row().id}`}
       role="treeitem"
-      accessibilityLabel={spokenName(props.row().name, props.issues.display.shown(), { assignee: props.row().assigneeSpoken, due: props.row().dueSpoken })}
+      accessibilityLabel={spokenName(props.row().name, props.issues.display.shown(), { assignee: props.row().assigneeSpoken, due: props.row().dueSpoken, pulls: props.row().pulls?.tip })}
       accessibilityLevel={props.row().level}
       accessibilityState={{ selected: selected(), expanded: props.row().canOpen ? props.row().open : undefined }}
       class="flex-row items-center"
@@ -121,7 +121,7 @@ function IssueRow(props: RowProps) {
           </If>
         </View>
       </If>
-      <Markers row={props.row} fixedSlot={!props.issues.tight()} />
+      <Markers row={props.row} fixedSlot={!props.issues.tight()} pulls={props.issues.columns().pulls ? props.row().pulls : null} />
       <If when={props.issues.columns().assignee}>
         <Text testID={`assignee:${props.row().id}`} class="w-26 shrink-0 truncate text-xs text-muted-foreground">{props.row().assigneeText}</Text>
       </If>

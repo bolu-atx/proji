@@ -312,6 +312,7 @@ pub fn build(
                     blocked: card.blocked.clone(),
                     blocked_unknown: card.blocked_unknown.clone(),
                     blocking: card.blocking.clone(),
+                    pulls: card.pulls.clone(),
                     epic: card.epic.clone(),
                     points: card.points.clone(),
                     assignee: card.assignee.clone(),

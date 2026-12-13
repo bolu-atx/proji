@@ -20,6 +20,7 @@ import type {
   PlanningMoveRequest,
   PlanningQuery,
   PlanningRead,
+  PullMark,
   ScreenKind,
   SprintQuery,
   SprintRead,
@@ -43,6 +44,8 @@ export interface BoardIssue {
   /** The due date as Rust writes it, such as `Nov 30`. Left out: none. */
   due?: string;
   blocked?: boolean;
+  /** The pull request marker as Rust writes it (story 6.11). Left out: none. */
+  pulls?: PullMark;
   /** Only the board holds it: the pane says so. */
   boardOnly?: boolean;
 }
@@ -119,7 +122,7 @@ export function sampleWorld(): BoardWorld {
     ],
     backlog: ["1", "6", "7"],
     issues: {
-      "1": issue("1", "Keep the selected issue", 0, { epic, points: "3", labels: ["sync"], assignee: { id: "u1", name: "Ada Lovelace" } }),
+      "1": issue("1", "Keep the selected issue", 0, { epic, points: "3", labels: ["sync"], assignee: { id: "u1", name: "Ada Lovelace" }, pulls: { tone: "declined", label: "", tip: "1 pull request, declined" } }),
       "2": issue("2", "Retry after a rate limit", 1, { status: "In progress", kind: "progress", epic, points: "5", blocked: true }),
       "3": issue("3", "Save the selected ID", 2, { status: "Done", kind: "done", points: "2", labels: ["sync"] }),
       "4": issue("4", "Odd status", "unmapped", { status: "Waiting", points: "No estimate" }),
@@ -252,6 +255,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null,
       blockedUnknown: null,
       blocking: null,
+      pulls: iss?.pulls ?? null,
       epic: unavailable ? "" : (iss!.epic?.title ?? "No epic"),
       points: unavailable ? null : (iss!.points ?? null),
       unavailable,
@@ -434,7 +438,7 @@ export function createBoardsStandIn(options: BoardsStandInOptions = {}) {
       lane.cards.forEach((id, place) => {
         const iss = world.issues[id];
         const unavailable = iss === undefined || iss.column === "unavailable";
-        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", fields: fieldsOf(iss), unavailable, moveNote: null, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
+        cards.set(id, { id, issueId: unavailable ? null : id, stale: false, key: unavailable ? "" : iss!.key, title: unavailable ? "Not available" : iss!.title, status: iss?.status ?? "", statusKind: iss?.kind ?? "unknown", blocked: iss?.blocked === true ? marker("Blocked by APP-9") : null, blockedUnknown: null, blocking: null, pulls: iss?.pulls ?? null, epic: iss?.epic?.title ?? "No epic", points: iss?.points ?? null, assignee: iss?.assignee?.name ?? "Unassigned", fields: fieldsOf(iss), unavailable, moveNote: null, lane: lane.lane, place, name: `${iss?.key ?? "Issue"}, ${iss?.title ?? "not available"}.` });
       });
     }
     const first = lanes.find((lane) => lane.cards.length > 0)?.cards[0] ?? null;

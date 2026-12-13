@@ -51,7 +51,7 @@ missing or stale (see "Issue details" below).
 - Save start and due dates as calendar days. The start date field is chosen for
   each site. See [timeline.md](timeline.md).
 - Tables: `projects`, `issues` (with `is_context`), `parent_unavailable`, `links`, `link_targets`
-  and `sync_state` exist (story 2.4), `details` and `comments` (story 4.1), `pull_requests` (4.6), `priorities` (4.3), and
+  and `sync_state` exist (story 2.4), `details` and `comments` (story 4.1), `pull_requests` (4.6, and the issue columns `pr_*` of 6.11), `priorities` (4.3), and
   the board tables (story 7.1, see "Boards and sprints" below). Planned: `versions`.
 - An issue that only a board needs is a **board issue**. It is in `board_issues`, never in `issues`,
   so no list, count, filter, quick find, timeline or sync number can see it.
@@ -444,6 +444,44 @@ Jira site.
   then the newest. Only an `https://github.com/` URL is kept. No author, reviewer or picture is kept. The requests count
   as Details in the request light. They are read only with a details refresh, and linking a PR does not change the
   issue's `updated`, so an automatic refresh can skip them; `Cmd+R` reads them again.
+- **Pull request markers (story 6.11, `pull_summary.rs`, `pull_mark.rs`, `sync/pull_field.rs`, `store/pulls.rs`).** A
+  summary for every issue, read in bulk with the sync search: no request per issue.
+  - *The field.* Every FULL sync reads `GET /rest/api/3/field` (a delta never does) and finds Jira's "Development"
+    field by its schema (`custom` ends in `:devsummarycf`), never by name or ID, so a field that is added, removed or
+    made again is seen. The request stops at once with Stop or a settings change. Its answer, an ID or "none", is
+    saved in `sync_state.pull_field` (with `pull_field_checked_at`) in the sync's own transaction, so a sync that stops
+    saves nothing. A delta uses the saved answer. A failed read never fails the sync: it uses the saved answer, and
+    the next full sync asks again. A site with no such field gets no markers and nothing extra in the search. With no
+    field, every saved summary is kept: the absence of a field never says "none".
+  - *The sync.* The client asks for the field in every issue read (`Client::wanted_fields`: the search, the bulk
+    fetch of context issues, the removal lookup and the board lists), in full and delta syncs alike.
+  - *Parsing.* A real site (2026-12-12) sent the value as a STRING: `{pullrequest={...}, json={"cachedValue":{...}}}`.
+    Only the JSON after `json=` is read: `cachedValue.summary.pullrequest.overall`, its `count`, `state` (OPEN, MERGED,
+    DECLINED, any other), `open` and `lastUpdated`. A field that the reply leaves out (Jira leaves an empty field
+    out), `null`, `{}` or a count of 0 is "none". Text with no `json=` part, bad JSON, `errors` that are not empty, a
+    `summary` with no `pullrequest` or another shape is "not known" (`unknown`), never a failed sync.
+  - *Saving.* Migration 10: `pr_state` (`none`, `unknown`, `open`, `merged`, `declined`, `other`; NULL for "no summary
+    saved", as in every row from before), `pr_count`, `pr_open` and `pr_updated`, in `issues` and `board_issues` (a
+    context issue that becomes a board issue keeps them). An issue read without the field keeps its saved summary.
+    "Not known" never replaces a known summary. The migration makes the next sync a full one. The fingerprint covers
+    the shown columns, so a changed marker moves the revision.
+  - *Which value wins.* The field's value is Jira's cache; the details read (below) is live. `pr_updated` is the time
+    of the details read that saved the summary (NULL when it came from the cache). A cached value replaces it only if
+    its `lastUpdated` is later; a cached value with no time ("none") does not. An older details read never replaces a
+    newer one (`store/save/upsert.rs`, `store/pulls.rs`). Jira's dev-status summary sent `lastUpdated: null`, so the
+    read's own time is used for it.
+  - *Details refresh.* The dev-status summary of story 4.6 has the same `summary.pullrequest.overall` shape. When it
+    answers, the details save also writes it to the issue's summary, in the same transaction, and moves the revision if
+    it changed (so the screens read the rows again; the live revision only goes up). Opening an issue fixes a stale marker. "None" never replaces "no
+    summary saved", so a site with no field does not reload the screens for every issue that is opened.
+  - *Staleness.* Jira's value is its cached summary (`isStale` was `true` on the real site) and can be out of date. A
+    delta sync reads only the issues whose `updated` is in its window. With the mock (and the Rust fake,
+    `tests/sync_pull_summary.rs`), a summary that changes without a change of `updated` is missed by the delta and
+    corrected by the next full sync. Story 4.6 found that linking a pull request does not change `updated`. So a new
+    pull request may show only after a full sync (every 30 minutes) or after the issue's details are opened. No real
+    site has shown otherwise.
+  - *Words.* Rust writes the tooltip and the spoken words (`1 pull request, declined`, `3 pull requests, merged, one or
+    more open`, `Pull requests not known`) and the count, only when it is above 1. See [design.md](design.md).
 - **Store.** The description and each comment are saved as the RAW ADF JSON, and converted by `adf.rs` when they are read (off
   the engine thread, so converter fixes also apply to saved details). A document over 1 MB is not saved: it is marked too
   large. Details and all comments go in ONE transaction, after every request worked, with the fetch time and the

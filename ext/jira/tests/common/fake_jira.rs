@@ -256,6 +256,12 @@ pub struct State {
     pub priority_requests: Vec<String>,
     /// Boards, sprints and their lists (story 7.1), see `fake_boards.rs`.
     pub boards: super::fake_boards::BoardsFake,
+    /// The reply of `GET /rest/api/3/field` (story 6.11). An issue's Development value goes in its `start` map.
+    pub fields: Value,
+    /// A delay before the field list's reply.
+    pub slow_fields: Option<Duration>,
+    /// How many field list requests arrived (counted before any delay).
+    pub fields_asked: u32,
 }
 
 /// The fake. Clone it to share the data with the server.
@@ -316,6 +322,9 @@ impl FakeJira {
                 priority_page_size: 100,
                 priority_requests: Vec::new(),
                 boards: Default::default(),
+                fields: json!([]),
+                slow_fields: None,
+                fields_asked: 0,
             })),
         }
     }
@@ -365,6 +374,14 @@ impl FakeJira {
                 ),
                 ("POST", "/rest/api/3/search/jql") => search(&mut state, &body),
                 ("POST", "/rest/api/3/issue/bulkfetch") => bulk(&mut state, &body),
+                ("GET", "/rest/api/3/field") => {
+                    state.fields_asked += 1;
+                    let reply = Reply::ok(&state.fields.to_string());
+                    match state.slow_fields {
+                        Some(delay) => reply.slow(delay),
+                        None => reply,
+                    }
+                }
                 ("GET", "/rest/api/3/priority/search") => {
                     priorities(&mut state, request.path.split_once('?').map_or("", |p| p.1))
                 }

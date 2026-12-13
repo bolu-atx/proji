@@ -50,7 +50,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
   const chosen = () => props.planning.isSelected(props.id());
   const named = () => {
     const words = props.row().fields;
-    return spokenName(props.row().name, props.planning.display.shown(), { assignee: words.assigneeSpoken, due: words.dueSpoken, labels: words.labelsSpoken });
+    return spokenName(props.row().name, props.planning.display.shown(), { assignee: words.assigneeSpoken, due: words.dueSpoken, labels: words.labelsSpoken, pulls: props.row().pulls?.tip });
   };
   const title = () => (props.row().moveNote === null || props.row().moveNote === undefined ? props.row().title : `${props.row().title} (${props.row().moveNote})`);
   const label = () => (chosen() ? `${named()} Selected for the move.` : named());
@@ -96,7 +96,7 @@ function Issue(props: Props & { row: () => BoardRow }) {
       <View class="flex-1" tooltip={<TextTooltip testID={`title-tip:${props.id()}`} text={title()} />}>
         <Text testID={`title:${props.id()}`} class="truncate text-[13px] text-foreground">{title()}</Text>
       </View>
-      <Markers row={props.row} fixedSlot={false} />
+      <Markers row={props.row} fixedSlot={false} pulls={props.planning.columns().pulls ? props.row().pulls : null} />
       <If when={props.planning.epicsShown()}>
         <Text class="w-40 shrink-0 truncate text-xs text-muted-foreground">{props.row().epic}</Text>
       </If>

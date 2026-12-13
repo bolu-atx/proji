@@ -70,3 +70,7 @@ ea80e566c7a12628a447cb53179b19aea4f60b9143e2becd0d0f20bf260e5718, 85e11c07b29f5b
 Added with the light and dark button, from the same Lucide 1.84.0 archive (zip SHA-256 checked before use):
 sun.svg, moon.svg (SHA-256 in the order: a3955c8b0425fcc5c9ba12d2bdd77fe53b2cd5dd05e7742a56f342e996fb2ef8,
 205b959e940d5841f0ce1d09c933153da9d9c94130a54d5cc0c68c2af1d403da).
+
+Added with the pull request markers (story 6.11): pull-request.svg. Our own drawing, not third-party and not
+any host's logo: two joined circles and a third with a bent arrow, in the Lucide stroke style (24-point box,
+stroke 2). License: same as the app.

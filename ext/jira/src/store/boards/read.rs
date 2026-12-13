@@ -216,6 +216,12 @@ pub struct BoardIssueRaw {
     pub due_date: Option<String>,
     /// The start date, `YYYY-MM-DD`. Board lists do not send it, so a board issue has none.
     pub start_date: Option<String>,
+    /// The saved pull request summary (story 6.11): `pr_state`, `pr_count`, `pr_open`.
+    pub pr_state: Option<String>,
+    /// How many pull requests.
+    pub pr_count: Option<u32>,
+    /// True if any is open.
+    pub pr_open: Option<bool>,
 }
 
 /// A link of a member, as saved.
@@ -516,7 +522,8 @@ pub(super) fn lists(tx: &Transaction<'_>, board: i64) -> Result<Vec<ListRaw>, St
 
 const ISSUE_COLUMNS: &str = "id, key, project_key, summary, status_id, status_name,
     status_category, type_id, type_name, type_level, type_subtask, parent_id, labels,
-    assignee_account_id, assignee_name, created, updated, due_date, start_date, unknown_fields";
+    assignee_account_id, assignee_name, created, updated, due_date, start_date, unknown_fields,
+    pr_state, pr_count, pr_open";
 
 fn issue_rows(
     tx: &Transaction<'_>,
@@ -538,7 +545,7 @@ fn issue_rows(
         let rows = statement
             .query_map([&list], |row| {
                 let labels: String = row.get(12)?;
-                let flag: i64 = row.get(21)?;
+                let flag: i64 = row.get(24)?;
                 let id: String = row.get(0)?;
                 Ok(BoardIssueRaw {
                     member: members.contains(&id),
@@ -549,7 +556,7 @@ fn issue_rows(
                     } else {
                         IssueSource::Synced
                     }),
-                    partial: row.get::<_, i64>(20)? == 1,
+                    partial: row.get::<_, i64>(23)? == 1,
                     project_key: row.get(2)?,
                     summary: row.get(3)?,
                     status_id: row.get(4)?,
@@ -568,6 +575,9 @@ fn issue_rows(
                     due_date: row.get(17)?,
                     start_date: row.get(18)?,
                     unknown_fields: row.get(19)?,
+                    pr_state: row.get(20)?,
+                    pr_count: row.get(21)?,
+                    pr_open: row.get(22)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

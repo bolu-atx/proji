@@ -184,6 +184,9 @@ pub struct ViewRow {
     /// A CLOSED parent in the tree: how many issues below it are blocked or unknown. It says
     /// nothing about the parent itself.
     pub below_blocked: Option<Marker>,
+    /// The pull request marker (story 6.11). The screen adds its words to `name` when the column is
+    /// chosen. `None` for a group and for an issue with none.
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// The name a screen reader says.
     pub name: String,
 }

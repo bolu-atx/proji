@@ -19,6 +19,7 @@ with "unknown mock request:" and the runner fails the scenario):
                                       the read does: the sync still works and the order is unknown.
   GET  /rest/dev-status/latest/issue/summary  } the development panel (story 4.6), in mock_devstatus.py:
   GET  /rest/dev-status/latest/issue/detail   } an issue's "pullRequests" list, as Jira's entries
+                                      The Development field of a search (story 6.11) is in mock_pulls.py
   POST /rest/api/3/search/jql         pages with nextPageToken, `fields` filter; a text search is in mock_search.py, older done work in mock_older.py
   POST /rest/api/3/issue/bulkfetch    lookup by ID, issueErrors for some IDs
   GET  /rest/agile/1.0/board                       } the boards, sprints and board issues of
@@ -110,6 +111,7 @@ sys.dont_write_bytecode = True
 import mock_boards  # noqa: E402  (it needs the path above)
 import mock_older  # noqa: E402
 import mock_devstatus  # noqa: E402
+import mock_pulls  # noqa: E402
 import mock_search  # noqa: E402
 import mock_writes  # noqa: E402
 from mock_times import jira_stamp, moment, resolve_now  # noqa: E402
@@ -304,6 +306,7 @@ class Fixture:
                 self.short(parent) if parent else {"id": issue["parent"], "key": f"GONE-{issue['parent']}"}
             )
         fields["issuelinks"] = self.links_of(issue)
+        mock_pulls.add(self.data, issue, fields)
         if "statuscategorychangedate" in wanted:
             fields["statuscategorychangedate"] = jira_stamp(changed_at(issue, now or datetime.now(UTC)))
         if wanted:

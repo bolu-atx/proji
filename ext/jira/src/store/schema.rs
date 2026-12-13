@@ -23,6 +23,7 @@ pub const MIGRATIONS: &[&str] = &[
     MIGRATION_7,
     MIGRATION_8,
     MIGRATION_9,
+    MIGRATION_10,
 ];
 
 /// The newest version this code knows.
@@ -473,4 +474,29 @@ CREATE TABLE pull_requests (
     updated TEXT,
     PRIMARY KEY (issue_id, position)
 ) STRICT;
+";
+
+// Story 6.11. The pull request summary of an issue, from the site's Development field
+// (`pull_summary.rs`). `pr_state` NULL: no summary saved (a row from before this version, or a site
+// with no such field): no marker. `none`: no pull requests. `unknown`: the value could not be read.
+// Otherwise the overall state, with `pr_count` (above 0) and `pr_open` (1 if any is open).
+// `pr_updated` (milliseconds since 1970) is set only by a details read (live, not cached): the time of
+// that read. NULL: the summary came from the field's cached value (see `store/save/upsert.rs`).
+// `sync_state.pull_field` is the field's ID, and `pull_field_checked_at` when the field list was read
+// (NULL: never; then `pull_field` NULL means the site has none). The next sync is a FULL one, so that
+// every row gets a summary. It removes no row.
+const MIGRATION_10: &str = "
+ALTER TABLE issues ADD COLUMN pr_state TEXT
+    CHECK (pr_state IN ('none', 'unknown', 'open', 'merged', 'declined', 'other'));
+ALTER TABLE issues ADD COLUMN pr_count INTEGER;
+ALTER TABLE issues ADD COLUMN pr_open INTEGER;
+ALTER TABLE issues ADD COLUMN pr_updated INTEGER;
+ALTER TABLE board_issues ADD COLUMN pr_state TEXT
+    CHECK (pr_state IN ('none', 'unknown', 'open', 'merged', 'declined', 'other'));
+ALTER TABLE board_issues ADD COLUMN pr_count INTEGER;
+ALTER TABLE board_issues ADD COLUMN pr_open INTEGER;
+ALTER TABLE board_issues ADD COLUMN pr_updated INTEGER;
+ALTER TABLE sync_state ADD COLUMN pull_field TEXT;
+ALTER TABLE sync_state ADD COLUMN pull_field_checked_at TEXT;
+UPDATE sync_state SET full_projects = NULL;
 ";

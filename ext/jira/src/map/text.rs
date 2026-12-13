@@ -35,6 +35,8 @@ pub struct Parts<'a> {
     pub keys: &'a [String],
     /// Per node.
     pub titles: &'a [String],
+    /// Per node.
+    pub facts: &'a [crate::map::build::CardFacts],
     /// The settled layout, one body per node.
     pub layout: &'a Layout,
     /// The rank strip.
@@ -170,6 +172,7 @@ pub fn read_of(parts: Parts<'_>) -> MapRead {
                 y,
                 pinned,
                 spoken,
+                pulls: parts.facts[n].pulls.clone(),
             }
         })
         .collect();
@@ -300,12 +303,16 @@ pub fn card(prepared: &Prepared, n: usize) -> MapCard {
         format!("{}.", links.join(". "))
     };
     let pinned = prepared.layout.bodies().get(n).is_some_and(|b| b.pinned);
+    let pulls = facts
+        .pulls
+        .as_ref()
+        .map_or(String::new(), |mark| format!(" {}.", mark.tip));
     MapCard {
         id: prepared.ids[n].clone(),
         key: prepared.keys[n].clone(),
         title: prepared.titles[n].clone(),
         spoken: format!(
-            "{} {}. {}. {}{}",
+            "{} {}. {}.{pulls} {}{}",
             prepared.keys[n],
             prepared.titles[n],
             lines.join(". "),
@@ -314,5 +321,6 @@ pub fn card(prepared: &Prepared, n: usize) -> MapCard {
         ),
         lines,
         links,
+        pulls: facts.pulls.clone(),
     }
 }

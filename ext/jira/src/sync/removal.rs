@@ -163,6 +163,7 @@ mod tests {
             start: DateField::Absent,
             priority: Field::Absent,
             versions: Field::Absent,
+            pulls: crate::pull_summary::PullField::Absent,
         }
     }
 

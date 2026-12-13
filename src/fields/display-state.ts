@@ -7,7 +7,7 @@ import type { Layer } from "../shortcuts/action";
 import type { Field, Shown } from "./fields";
 
 /** The actions that run while the menu is open: the menu's rows run them through the one action list. */
-const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels", "board.byPerson", "plan.hideIssues", "plan.hideEpics"] as const;
+const MENU_ACTIONS = ["list.show.assignee", "list.show.due", "list.show.labels", "list.show.pulls", "board.byPerson", "plan.hideIssues", "plan.hideEpics"] as const;
 
 export function createDisplay(options: {
   /** The fields that show now. */

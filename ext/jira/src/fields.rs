@@ -17,6 +17,9 @@ pub struct FieldInfo {
     pub name: String,
     /// The schema's data type, such as `date`, `datetime` or `string`.
     pub schema_type: Option<String>,
+    /// The schema's `custom` type of a custom field, such as
+    /// `com.atlassian.jira.plugins.jira-development-integration-plugin:devsummarycf`.
+    pub schema_custom: Option<String>,
 }
 
 impl FieldInfo {
@@ -75,6 +78,11 @@ fn parse_fields(reply: &Value) -> Result<Vec<FieldInfo>, ApiError> {
             schema_type: item
                 .get("schema")
                 .and_then(|schema| schema.get("type"))
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            schema_custom: item
+                .get("schema")
+                .and_then(|schema| schema.get("custom"))
                 .and_then(Value::as_str)
                 .map(str::to_owned),
         });

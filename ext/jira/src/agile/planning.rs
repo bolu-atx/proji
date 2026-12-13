@@ -117,6 +117,8 @@ pub struct PlanRow {
     pub blocked_unknown: Option<Marker>,
     /// The marker for the work this issue blocks.
     pub blocking: Option<Marker>,
+    /// The pull request marker (story 6.11).
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// The epic's title, `No epic` or `Epic not known`. Empty for an issue that
     /// is not available.
     pub epic: String,
@@ -428,6 +430,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
             blocked: None,
             blocked_unknown: None,
             blocking: None,
+            pulls: None,
             epic: String::new(),
             points: None,
             unavailable: true,
@@ -449,6 +452,7 @@ fn row(index: &Index, group_id: &str, issue_id: &str) -> PlanRow {
         blocked: issue.blockers.blocked.clone(),
         blocked_unknown: issue.blockers.unknown.clone(),
         blocking: issue.blockers.blocking.clone(),
+        pulls: crate::pull_mark::mark(issue.pulls),
         epic,
         points,
         unavailable: false,

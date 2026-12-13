@@ -10,6 +10,7 @@ import sun from "../../assets/icons/sun.svg";
 import check from "../../assets/icons/check.svg";
 import externalLink from "../../assets/icons/external-link.svg";
 import circleDot from "../../assets/icons/circle-dot.svg";
+import pullRequest from "../../assets/icons/pull-request.svg";
 import circleCheck from "../../assets/icons/circle-check.svg";
 import circleMinus from "../../assets/icons/circle-minus.svg";
 import circleX from "../../assets/icons/circle-x.svg";
@@ -64,6 +65,8 @@ const ICONS = {
   "arrow-right": arrowRight,
   copy,
   "circle-dot": circleDot,
+  // Our own drawing, not Lucide (assets/SOURCES.txt): the pull request markers (story 6.11).
+  "pull-request": pullRequest,
   tag,
   "message-square": messageSquare,
   // The setup check: passed, problem, not checked, checking.
@@ -112,6 +115,8 @@ const TONES = {
   foreground: "tint-foreground",
   muted: "tint-muted-foreground",
   primary: "tint-primary-foreground",
+  /** The primary color itself, on a plain background (a merged pull request). */
+  "primary-text": "tint-primary",
   destructive: "tint-destructive",
   success: "tint-success",
   warning: "tint-warning",

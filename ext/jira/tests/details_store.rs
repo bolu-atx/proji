@@ -39,6 +39,7 @@ fn plain_detail(id: &str) -> IssueDetail {
         description: Doc::None,
         comments: Vec::new(),
         pull_requests: jira::pull_requests::PullRequests::NotRead,
+        pull_summary: jira::pull_summary::PullField::Absent,
     }
 }
 

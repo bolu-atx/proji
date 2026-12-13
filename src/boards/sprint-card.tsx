@@ -27,7 +27,7 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
         <View
           testID={`card:${props.id()}`}
           role="button"
-          accessibilityLabel={spokenName(now().name, shown(), { due: now().fields.dueSpoken, labels: now().fields.labelsSpoken })}
+          accessibilityLabel={spokenName(now().name, shown(), { due: now().fields.dueSpoken, labels: now().fields.labelsSpoken, pulls: now().pulls?.tip })}
           accessibilityState={{ selected: selected() }}
           class="mb-2 gap-1 rounded-md border border-border bg-card px-3 py-2"
           classList={{ "bg-accent border-primary": selected(), "hover:bg-accent/50": !selected(), "opacity-60": now().unavailable, "opacity-40": lifted() }}
@@ -64,7 +64,7 @@ export function SprintCard(props: { id: () => string; sprint: Sprint }) {
           </If>
           <View class="flex-row items-center gap-2">
             <Text testID={`assignee:${props.id()}`} class="flex-1 truncate text-xs text-muted-foreground">{shown().assignee ? now().assignee : ""}</Text>
-            <Markers row={now} />
+            <Markers row={now} pulls={shown().pulls ? now().pulls : null} />
           </View>
         </View>
       )}

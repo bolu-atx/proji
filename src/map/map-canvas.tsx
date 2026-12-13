@@ -9,7 +9,7 @@
 
 import { Canvas, token, View } from "nsh";
 import type { CanvasRenderingContext2D } from "nsh";
-import type { MapEdgeView, MapNodeView, NodeKind } from "jira";
+import type { MapEdgeView, MapNodeView, NodeKind, PullTone } from "jira";
 
 import { DRAG_START } from "../boards/card-drag";
 import type { MapState } from "./map-state";
@@ -21,6 +21,14 @@ const STATE_TOKEN: Record<NodeKind, "status-done" | "destructive" | "success" | 
   done: "status-done",
   blocked: "destructive",
   ready: "success",
+  other: "muted-foreground",
+};
+
+/** The pull request dot of a node (story 6.11): the same colors as the marker of a row. */
+const PULL_TOKEN: Record<PullTone, "success" | "primary" | "destructive" | "muted-foreground"> = {
+  open: "success",
+  merged: "primary",
+  declined: "destructive",
   other: "muted-foreground",
 };
 
@@ -101,6 +109,13 @@ function draw(map: MapState, cx: CanvasRenderingContext2D, width: number, height
       cx.fillStyle = ring;
       cx.beginPath();
       cx.arc(p.x - w / 2 + 7, p.y, 2.5, 0, Math.PI * 2);
+      cx.fill();
+    }
+    // The pull request dot, at the bottom right, only on a node with a label: a bare dot has no room.
+    if (w > 0 && node.pulls) {
+      cx.fillStyle = token(PULL_TOKEN[node.pulls.tone]);
+      cx.beginPath();
+      cx.arc(p.x + w / 2 - 1, p.y + labels.height / 2 - 1, 3, 0, Math.PI * 2);
       cx.fill();
     }
     if (node.pinned) {

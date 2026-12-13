@@ -153,6 +153,9 @@ pub struct Client {
     gate: Option<Gate>,
     /// Counts every try that is sent (story 6.5).
     usage: Arc<Usage>,
+    /// The site's Development field (story 6.11), if the sync found one: every issue search and
+    /// bulk fetch asks for it.
+    pull_field: Option<String>,
     /// Answers in place of a network. Only in unit tests.
     #[cfg(test)]
     script: Option<Script>,
@@ -249,6 +252,7 @@ impl Client {
             report_wait: None,
             gate: None,
             usage: usage::shared(),
+            pull_field: None,
             #[cfg(test)]
             script: None,
         })
@@ -289,6 +293,18 @@ impl Client {
     pub fn with_gate(mut self, gate: Gate) -> Self {
         self.gate = Some(gate);
         self
+    }
+
+    /// The same client, which asks for the Development field `field` with every issue (story 6.11).
+    #[must_use]
+    pub fn with_pull_field(mut self, field: Option<String>) -> Self {
+        self.pull_field = field;
+        self
+    }
+
+    /// The Development field that issue reads ask for, if any.
+    pub fn pull_field(&self) -> Option<&str> {
+        self.pull_field.as_deref()
     }
 
     /// True if both clients sign in with the same email and token.

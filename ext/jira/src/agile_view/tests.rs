@@ -82,6 +82,9 @@ fn issue(id: &str, source: IssueSource, status: &str, category: &str) -> BoardIs
         updated: None,
         due_date: None,
         start_date: None,
+        pr_state: None,
+        pr_count: None,
+        pr_open: None,
     }
 }
 

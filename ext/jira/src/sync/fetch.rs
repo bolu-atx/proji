@@ -270,5 +270,6 @@ pub async fn fetch(p: &Params<'_>) -> Result<Batch, SyncError> {
         start_dates: Vec::new(),
         gone: found.gone,
         priority_order,
+        pull_field: None,
     })
 }

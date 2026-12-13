@@ -97,6 +97,8 @@ pub struct IssueDetail {
     pub comments: Vec<CommentRaw>,
     /// The GitHub pull requests (story 4.6, `pull_requests.rs`).
     pub pull_requests: PullRequests,
+    /// The overall summary of the same read, for the issue's marker (story 6.11). `Absent`: not read.
+    pub pull_summary: crate::pull_summary::PullField,
 }
 
 /// The fields of the first request. `start_field` is the configured start date field.
@@ -241,6 +243,7 @@ pub fn parse_detail(
         description: doc(fields, "description"),
         comments: Vec::new(),
         pull_requests: PullRequests::NotRead,
+        pull_summary: crate::pull_summary::PullField::Absent,
     })
 }
 
@@ -373,7 +376,7 @@ impl Client {
             }
         }
         detail.comments = collector.finish();
-        detail.pull_requests = self.pull_requests(id, before).await?;
+        (detail.pull_requests, detail.pull_summary) = self.pull_requests(id, before).await?;
         Ok(detail)
     }
 }

@@ -109,6 +109,7 @@ fn a_save_for_a_link_end_needs_the_same_account_and_never_touches_issue_rows_or_
         description: jira::detail::Doc::None,
         comments: Vec::new(),
         pull_requests: jira::pull_requests::PullRequests::NotRead,
+        pull_summary: jira::pull_summary::PullField::Absent,
     };
     let wrong = details::save(
         store,

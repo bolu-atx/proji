@@ -56,6 +56,9 @@ pub struct Batch {
     /// The site's priority order, first priority first, from a full sync that could read it.
     /// `None` keeps the saved order (the read was refused, or this is a delta, which never asks).
     pub priority_order: Option<Vec<PriorityInfo>>,
+    /// A new answer of the field list about the Development field (story 6.11): its ID, or none.
+    /// `None`: nothing new to save.
+    pub pull_field: Option<Option<String>>,
 }
 
 /// One step of the save. The hook runs after the step's work.
@@ -545,6 +548,12 @@ pub fn save(
                 full_projects
             ],
         )?;
+        if let Some(field) = &batch.pull_field {
+            tx.execute(
+                "UPDATE sync_state SET pull_field = ?1, pull_field_checked_at = ?2 WHERE id = 1",
+                rusqlite::params![field, batch.started_at],
+            )?;
+        }
         hook(Step::SyncState)?;
         hook(Step::BeforeCommit)?;
         Ok(Saved {

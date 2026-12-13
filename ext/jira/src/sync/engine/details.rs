@@ -21,7 +21,8 @@
 //!   linked issues that are not saved), is fetched. Anything else is `NotSaved`, with no request. The
 //!   same account, hold, pause, one-fetch, wait and save rules apply to both.
 //! - **Save.** One transaction, after every request worked (`store/details.rs`). A failed or
-//!   cancelled fetch changes nothing. The save never touches the issue rows or the revision.
+//!   cancelled fetch changes nothing. The save touches the issue rows and the revision only to update
+//!   the pull request summary that the read found (story 6.11), never anything else.
 //! - **Stop.** `Engine::stop` cancels the wait, the request and the save at once. Nothing is left
 //!   running: the work is tasks of the caller's runtime, not threads of the engine.
 
@@ -405,6 +406,11 @@ impl Engine {
         };
         match result {
             Ok(Saved::Saved) => {}
+            // The marker changed: the screens read the rows again (story 6.11).
+            Ok(Saved::Marked(revision)) => {
+                raise_revision(&mut lock_live(&self.live).stored.revision, revision);
+                let _ = self.wake.send(super::Wake::Committed(revision));
+            }
             Ok(Saved::IssueGone) => {
                 return Err(said(RefreshOutcome::NotSaved, view::issue_not_saved_text()));
             }
@@ -631,4 +637,24 @@ impl Engine {
 /// The lock of the state, for `Engine::new`.
 pub(super) fn new_gate() -> Mutex<Gate> {
     Mutex::new(Gate::default())
+}
+
+/// Sets the live revision to `revision` only if it is higher: a details save that commits before a
+/// sync's save but reports after it never moves the revision back (story 6.11).
+fn raise_revision(live: &mut i64, revision: i64) {
+    *live = (*live).max(revision);
+}
+
+#[cfg(test)]
+mod revision_tests {
+    use super::raise_revision;
+
+    #[test]
+    fn the_live_revision_never_goes_back() {
+        let mut live = 7;
+        raise_revision(&mut live, 5);
+        assert_eq!(live, 7);
+        raise_revision(&mut live, 9);
+        assert_eq!(live, 9);
+    }
 }

@@ -67,6 +67,8 @@ pub struct CardFacts {
     pub epic: String,
     /// `Bo`, or `Unassigned`.
     pub assignee: String,
+    /// The pull request marker (story 6.11).
+    pub pulls: Option<crate::pull_mark::PullMark>,
 }
 
 /// A built map: plain data, made on a worker thread and read from memory afterwards.
@@ -314,6 +316,7 @@ pub fn assemble(
                         }
                         .to_owned()
                     }),
+                pulls: crate::pull_mark::mark(node.pulls),
             }
         })
         .collect();
@@ -366,6 +369,7 @@ pub fn assemble(
         ids: &ids,
         keys: &keys,
         titles: &titles,
+        facts: &facts,
         layout: &layout,
         ranking: &ranking,
         more,

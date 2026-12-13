@@ -19,6 +19,7 @@ use serde_json::Value;
 use crate::api::Client;
 use crate::detail::FetchError;
 use crate::issue::utc;
+use crate::pull_summary::{PullField, of_summary};
 
 #[cfg(test)]
 #[path = "pull_requests_tests.rs"]
@@ -188,12 +189,14 @@ pub fn ordered(mut pulls: Vec<PullRequest>) -> Vec<PullRequest> {
 }
 
 impl Client {
-    /// Reads the pull requests of the issue `id` (a checked issue ID). `before` runs before each request.
+    /// Reads the pull requests of the issue `id` (a checked issue ID), and the summary's overall count
+    /// and state for the issue's marker (story 6.11, `pull_summary.rs`; `Absent` if the summary could
+    /// not be read). `before` runs before each request.
     pub async fn pull_requests(
         &self,
         id: &str,
         before: &(dyn Fn() -> bool + Sync),
-    ) -> Result<PullRequests, FetchError> {
+    ) -> Result<(PullRequests, PullField), FetchError> {
         if !before() {
             return Err(FetchError::Stopped);
         }
@@ -203,10 +206,14 @@ impl Client {
             ))
             .await
         else {
-            return Ok(PullRequests::Unavailable);
+            return Ok((PullRequests::Unavailable, PullField::Absent));
+        };
+        let overall = match of_summary(&summary) {
+            PullField::Unknown => PullField::Absent,
+            known => known,
         };
         let Some(keys) = sources(&summary) else {
-            return Ok(PullRequests::Unavailable);
+            return Ok((PullRequests::Unavailable, overall));
         };
         let mut all = Vec::new();
         for key in keys {
@@ -218,9 +225,9 @@ impl Client {
             );
             match self.get(&path).await.ok().as_ref().and_then(parse_detail) {
                 Some(found) => all.extend(found),
-                None => return Ok(PullRequests::Unavailable),
+                None => return Ok((PullRequests::Unavailable, overall)),
             }
         }
-        Ok(PullRequests::Read(ordered(all)))
+        Ok((PullRequests::Read(ordered(all)), overall))
     }
 }

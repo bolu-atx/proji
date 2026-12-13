@@ -378,6 +378,7 @@ pub fn build(
                         blocked: row.blocked.clone(),
                         blocked_unknown: row.blocked_unknown.clone(),
                         blocking: row.blocking.clone(),
+                        pulls: row.pulls.clone(),
                         epic: row.epic.clone(),
                         points: row.points.clone(),
                         unavailable: row.unavailable,

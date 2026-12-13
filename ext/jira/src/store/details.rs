@@ -63,6 +63,9 @@ pub const DETAIL_STEPS: [DetailStep; 6] = [
 pub enum Saved {
     /// The details are saved.
     Saved,
+    /// The details are saved, and they changed the issue's pull request summary (story 6.11): the
+    /// new revision, for the screens to read again.
+    Marked(i64),
     /// The issue is not a saved issue (it was removed meanwhile). Nothing was written.
     IssueGone,
 }
@@ -275,8 +278,24 @@ pub fn save(
             }
         }
         hook(DetailStep::PullRequests)?;
+        let marked = crate::store::pulls::set_summary(
+            tx,
+            &detail.id,
+            detail.pull_summary,
+            crate::pull_summary::millis(fetched_at),
+        )?;
         hook(DetailStep::BeforeCommit)?;
-        Ok(Saved::Saved)
+        if !marked {
+            return Ok(Saved::Saved);
+        }
+        tx.execute(
+            "UPDATE sync_state SET revision = revision + 1 WHERE id = 1",
+            [],
+        )?;
+        let revision = tx.query_row("SELECT revision FROM sync_state WHERE id = 1", [], |row| {
+            row.get(0)
+        })?;
+        Ok(Saved::Marked(revision))
     })
 }
 

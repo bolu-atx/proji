@@ -76,6 +76,9 @@ fn issue(id: &str, labels: &[&str]) -> BoardIssueRaw {
         updated: None,
         due_date: None,
         start_date: None,
+        pr_state: None,
+        pr_count: None,
+        pr_open: None,
     }
 }
 

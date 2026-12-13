@@ -130,7 +130,13 @@ fn the_start_time_is_taken_before_the_first_request() {
     let (server, seen, counter) = (w.server.clone(), first_seen.clone(), calls.clone());
     let clock: jira::sync::clock::Clock = Arc::new(move || {
         if counter.fetch_add(1, Ordering::SeqCst) == 0 {
-            *seen.lock().unwrap() = Some(server.requests().len());
+            // The field list (story 6.11) reads no issue, so it may come first.
+            let reads = server
+                .requests()
+                .iter()
+                .filter(|r| r.path != "/rest/api/3/field")
+                .count();
+            *seen.lock().unwrap() = Some(reads);
         }
         SystemTime::UNIX_EPOCH + Duration::from_secs(NOW_SECS + counter.load(Ordering::SeqCst))
     });

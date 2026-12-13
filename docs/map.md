@@ -103,7 +103,8 @@ ranges, the steps and the defaults (`RelationMap.layoutSettings`). They are ghit
 - One NSH `Canvas` draws the edges, then the nodes. The selected node and its chain of blockers are drawn last, in
   front.
 - A blocker edge has an arrow at the blocked end. Parent edges are plain lines. Other links are dashed.
-- A node is a box with its key and short title. The ring color is its state. A pinned node has a dot.
+- A node is a box with its key and short title. The ring color is its state. A pinned node has a dot. A node with a
+  label and pull requests (story 6.11) has a dot in the marker's color at the bottom right.
 - Rust decides the label level of detail for the zoom: key and title, key only, or a dot.
 - Only theme tokens give colors.
 - TSX does no graph logic. Rust gives positions, states, words, labels and hit tests (`nodeAt`, `edgeAt`).
@@ -143,7 +144,8 @@ It is safe with loops of blockers: each issue counts once and the walk ends.
 
 The canvas is hidden from screen readers. The same facts are in words:
 
-- the card of the selected issue: key, title, status, state, epic, assignee and every edge in words;
+- the card of the selected issue: key, title, status, state, epic, assignee, the pull request marker with its words
+  (story 6.11) and every edge in words;
 - the sidebar's list of the issues on the map, each with its state, its number of links and whether it is pinned.
 
 ## States
