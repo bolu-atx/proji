@@ -1,7 +1,7 @@
 // The app's views in their window: one `Session` for the window, the layout, the actions, and the setup
 // check. `App.tsx` and the test app both use it: they differ only in how the session opens.
 //
-// Four views, the Issues list, Planning, Sprint and the project timeline (Gantt). The session and the sync belong to the window:
+// Five views, the Issues list, Planning, Sprint, the project timeline (Gantt) and the relation map. The session and the sync belong to the window:
 // `createIssues` opens the session and starts the sync schedule ONCE, and the other views' states use that
 // session (`issues.session`). A view switch is a signal: it opens nothing, waits for nothing and starts no sync.
 // Each view keeps its own state in its own object, so it is as the person left it when they come back.
@@ -41,6 +41,10 @@ import { PlanningSidebar } from "../boards/planning-sidebar";
 import { createSprint } from "../boards/sprint-state";
 import { SprintMain } from "../boards/sprint-main";
 import { SprintSidebar } from "../boards/sprint-sidebar";
+import { mapActions } from "../map/map-actions";
+import { MapMain } from "../map/map-main";
+import { MapSidebar } from "../map/map-sidebar";
+import { createMap } from "../map/map-state";
 import { GanttMain } from "../timeline/gantt-main";
 import { GanttSidebar } from "../timeline/gantt-sidebar";
 import { SIDEBAR_HIDDEN_BELOW } from "../timeline/sizes";
@@ -56,13 +60,14 @@ import { menuNumberActions } from "../ui/menu-numbers";
 import { createRequestUse } from "../usage/request-use";
 import { IssuesSidebar } from "./sidebar";
 
-/** The views of the rail, in the order of docs/views.md. `Cmd+1` to `Cmd+4` (and `g i`, `g p`, `g s`, `g t`) switch to them. */
-type ViewId = "issues" | "planning" | "sprint" | "gantt";
+/** The views of the rail, in the order of docs/views.md. `Cmd+1` to `Cmd+5` (and `g i`, `g p`, `g s`, `g t`, `g m`) switch to them. */
+type ViewId = "issues" | "planning" | "sprint" | "gantt" | "map";
 const VIEWS: readonly RailView[] = [
   { id: "issues", label: "Issues", icon: "list-checks", actionId: "view.issues" },
   { id: "planning", label: "Planning", icon: "calendar-range", actionId: "view.planning" },
   { id: "sprint", label: "Sprint", icon: "kanban", actionId: "view.sprint" },
   { id: "gantt", label: "Gantt", icon: "chart-gantt", actionId: "view.gantt" },
+  { id: "map", label: "Map", icon: "network", actionId: "view.map" },
 ];
 const VIEW_IDS = VIEWS.map((view) => view.id);
 
@@ -90,9 +95,11 @@ export function IssuesApp(props: {
   const gantt = () => view() === "gantt";
   const onPlanning = () => view() === "planning";
   const onSprint = () => view() === "sprint";
+  const onMap = () => view() === "map";
   const setup = createSetupCheck(props.check, { auto: false });
   const issues = createIssues({ open: props.open, active: () => view() === "issues" });
   const timeline = createTimeline({ issues, active: gantt });
+  const map = createMap({ issues, active: onMap });
   // Settings (story 6.3): a view over the current one. It uses the window's session, starts nothing by itself,
   // and asks before it is left with changes that are not saved.
   // `changes` is made below: Settings calls this only after a person allowed or turned off changes.
@@ -130,6 +137,7 @@ export function IssuesApp(props: {
   void loadLastView(VIEW_IDS).then((saved) => {
     if (switched || untracked(settings.open)) return;
     if (saved === "gantt") showGantt(false);
+    else if (saved === "map") showMap(false);
     else if (saved === "planning" || saved === "sprint") showBoard(saved, false);
   });
 
@@ -144,12 +152,22 @@ export function IssuesApp(props: {
     if (save) saveLastView("gantt");
     timeline.controls.showMain();
   }
+  /** Goes to the relation map: it shows the connected group of the selected issue (story 10.1). */
+  function showMap(save = true) {
+    if (settings.open()) return settings.leave(() => showMap(save));
+    switched = true;
+    map.controls.activate(selectedNow());
+    view.set("map");
+    if (save) saveLastView("map");
+    map.controls.showMain();
+  }
   /** The issue that the view on screen has selected, or `null`. */
   const selectedNow = (): string | null => {
     const now = untracked(view);
     if (now === "gantt") return untracked(timeline.selectedId);
     if (now === "planning") return untracked(planning.selectedIssue);
     if (now === "sprint") return untracked(sprint.selectedIssue);
+    if (now === "map") return untracked(map.selectedId);
     return untracked(issues.selectedIssue);
   };
   /** Goes to Planning or Sprint. The selected issue stays selected if the view shows it. It uses saved data and starts no sync. */
@@ -175,9 +193,9 @@ export function IssuesApp(props: {
   }
 
   /** What the actions do: the view that shows decides. All the views share the session, so Sync is one. */
-  const pick = <T,>(onIssues: () => T, onGantt: () => T, onPlanning_: () => T, onSprint_: () => T): T => {
+  const pick = <T,>(onIssues: () => T, onGantt: () => T, onPlanning_: () => T, onSprint_: () => T, onMap_: () => T): T => {
     const now = view();
-    return now === "gantt" ? onGantt() : now === "planning" ? onPlanning_() : now === "sprint" ? onSprint_() : onIssues();
+    return now === "gantt" ? onGantt() : now === "planning" ? onPlanning_() : now === "sprint" ? onSprint_() : now === "map" ? onMap_() : onIssues();
   };
   const none = () => {};
   /** The project of the view on screen, for the title bar. Behind Settings, it is the project of the view it opened over. */
@@ -189,7 +207,7 @@ export function IssuesApp(props: {
       if (issues.view().startsWith("project:")) return named(issues.view());
       return projects.length > 1 ? "All projects" : (projects[0]?.title ?? null);
     };
-    return pick(ofIssues, () => named(`project:${timeline.project()}`), ofBoard, ofBoard);
+    return pick(ofIssues, () => named(`project:${timeline.project()}`), ofBoard, ofBoard, () => named(`project:${map.read()?.project ?? ""}`));
   });
   /** The find window (stories 6.1 and 6.2). Opening a saved result shows it in the view that shows, if its row or card is
    * there now, else in the Issues list's tree. A late answer changes nothing once the person did something else. */
@@ -199,7 +217,7 @@ export function IssuesApp(props: {
     if (settings.open()) return settings.leave(() => void openFound(id, key));
     const mine = ++opening;
     const from = untracked(view);
-    const here = from === "gantt" ? timeline : from === "planning" ? planning : from === "sprint" ? sprint : null;
+    const here = from === "gantt" ? timeline : from === "planning" ? planning : from === "sprint" ? sprint : from === "map" ? map : null;
     if (here !== null && here.selectIfShown(id)) {
       here.controls.openDetails(); // one step of that view's history
       return;
@@ -250,11 +268,11 @@ export function IssuesApp(props: {
   }
   // The change screens (stories 8.1 to 8.3). The target is the issue that "Open in Jira" acts on in the view that shows. ONE `onChanges` listener, here:
   // it reads every view again (the views show open changes already: Rust applies them) and the shown issue's changes and details.
-  const views = [issues, timeline, planning, sprint] as const;
+  const views = [issues, timeline, planning, sprint, map] as const;
   const requestUse = createRequestUse(issues.session);
   const changes = createChanges({
     session: issues.session,
-    target: () => pick(() => issues.target(), () => timeline.target(), () => planning.target(), () => sprint.target()),
+    target: () => pick(() => issues.target(), () => timeline.target(), () => planning.target(), () => sprint.target(), () => map.target()),
     changed: (revision) => {
       issues.notifyChanges({ revision });
       for (const one of views) {
@@ -276,7 +294,7 @@ export function IssuesApp(props: {
   issues.setChanges(changes);
   // The details pane shows the changes of its issue: it follows the shown issue of the view on screen.
   effect(() => {
-    const id = pick(() => issues.shown.id(), () => timeline.shown.id(), () => planning.shown.id(), () => sprint.shown.id());
+    const id = pick(() => issues.shown.id(), () => timeline.shown.id(), () => planning.shown.id(), () => sprint.shown.id(), () => map.shown.id());
     untracked(() => changes.watch(id));
   });
   // The draft is saved when the view changes, and when the window closes.
@@ -314,17 +332,17 @@ export function IssuesApp(props: {
   });
   if (unguard !== undefined) cleanup(unguard);
   /** The shown fields of the view on screen. The timeline has no choice. */
-  const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display);
+  const display = () => pick(() => issues.display, () => null, () => planning.display, () => sprint.display, () => null);
   const controls: IssueControls = {
     openDisplay: () => display()?.openMenu(),
     toggleField: (field) => display()?.toggle(field),
     canDisplay: () => display()?.ready() === true,
-    move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step), () => planning.controls.move(step), () => sprint.controls.move(step)),
-    toggle: () => pick(issues.controls.toggle, timeline.controls.toggle, planning.controls.toggle, none),
-    right: () => pick(issues.controls.right, timeline.controls.right, planning.controls.right, sprint.controls.right),
-    left: () => pick(issues.controls.left, timeline.controls.left, planning.controls.left, sprint.controls.left),
-    openAll: () => pick(issues.controls.openAll, timeline.controls.openAll, planning.controls.openAll, none),
-    closeAll: () => pick(issues.controls.closeAll, timeline.controls.closeAll, planning.controls.closeAll, none),
+    move: (step) => pick(() => issues.controls.move(step), () => timeline.controls.move(step), () => planning.controls.move(step), () => sprint.controls.move(step), () => (step === 1 ? map.controls.next() : map.controls.previous())),
+    toggle: () => pick(issues.controls.toggle, timeline.controls.toggle, planning.controls.toggle, none, none),
+    right: () => pick(issues.controls.right, timeline.controls.right, planning.controls.right, sprint.controls.right, none),
+    left: () => pick(issues.controls.left, timeline.controls.left, planning.controls.left, sprint.controls.left, none),
+    openAll: () => pick(issues.controls.openAll, timeline.controls.openAll, planning.controls.openAll, none, none),
+    closeAll: () => pick(issues.controls.closeAll, timeline.controls.closeAll, planning.controls.closeAll, none, none),
     setLayout: issues.controls.setLayout,
     toggleLayout: issues.controls.toggleLayout,
     setGroup: issues.controls.setGroup,
@@ -336,25 +354,25 @@ export function IssuesApp(props: {
     },
     showList: showIssues,
     showGantt: () => showGantt(),
-    reload: () => pick(issues.controls.reload, timeline.controls.reload, planning.controls.reload, sprint.controls.reload),
+    reload: () => pick(issues.controls.reload, timeline.controls.reload, planning.controls.reload, sprint.controls.reload, map.controls.reload),
     sortBy: issues.controls.sortBy,
     reverseSort: issues.controls.reverseSort,
-    openFilter: () => pick(issues.controls.openFilter, timeline.controls.openFilter, planning.controls.openFilter, sprint.controls.openFilter),
-    clearFilters: () => pick(issues.controls.clearFilters, timeline.controls.clearFilters, planning.controls.clearFilters, sprint.controls.clearFilters),
-    hasFilters: () => pick(issues.hasFilters, timeline.hasFilters, planning.hasFilters, sprint.hasFilters),
+    openFilter: () => pick(issues.controls.openFilter, timeline.controls.openFilter, planning.controls.openFilter, sprint.controls.openFilter, map.controls.openFilter),
+    clearFilters: () => pick(issues.controls.clearFilters, timeline.controls.clearFilters, planning.controls.clearFilters, sprint.controls.clearFilters, map.controls.clearFilters),
+    hasFilters: () => pick(issues.hasFilters, timeline.hasFilters, planning.hasFilters, sprint.hasFilters, map.hasFilters),
     // Cmd+R: one sync (the window's), and the refresh of the issue that the view shows acts on.
-    syncNow: () => void issues.controls.syncNow(pick(() => undefined, () => timeline.refreshTarget, () => planning.refreshTarget, () => sprint.refreshTarget)),
-    openInJira: () => void pick(() => issues.controls.openInJira(), () => timeline.controls.openInJira(), () => planning.controls.openInJira(), () => sprint.controls.openInJira()),
-    copyKey: () => void pick(() => issues.controls.copyKey(), () => timeline.controls.copyKey(), () => planning.controls.copyKey(), () => sprint.controls.copyKey()),
-    copyLink: () => void pick(() => issues.controls.copyLink(), () => timeline.controls.copyLink(), () => planning.controls.copyLink(), () => sprint.controls.copyLink()),
-    openPull: () => void pick(() => issues.controls.openPull(), () => timeline.controls.openPull(), () => planning.controls.openPull(), () => sprint.controls.openPull()),
-    hasIssue: () => pick(issues.hasIssue, timeline.hasIssue, planning.hasIssue, sprint.hasIssue),
-    hasTarget: () => pick(issues.hasTarget, timeline.hasTarget, planning.hasTarget, sprint.hasTarget),
-    canToggle: () => pick(issues.canToggle, timeline.canToggle, planning.canToggle, sprint.canToggle),
+    syncNow: () => void issues.controls.syncNow(pick(() => undefined, () => timeline.refreshTarget, () => planning.refreshTarget, () => sprint.refreshTarget, () => map.refreshTarget)),
+    openInJira: () => void pick(() => issues.controls.openInJira(), () => timeline.controls.openInJira(), () => planning.controls.openInJira(), () => sprint.controls.openInJira(), () => map.controls.openInJira()),
+    copyKey: () => void pick(() => issues.controls.copyKey(), () => timeline.controls.copyKey(), () => planning.controls.copyKey(), () => sprint.controls.copyKey(), () => map.controls.copyKey()),
+    copyLink: () => void pick(() => issues.controls.copyLink(), () => timeline.controls.copyLink(), () => planning.controls.copyLink(), () => sprint.controls.copyLink(), () => map.controls.copyLink()),
+    openPull: () => void pick(() => issues.controls.openPull(), () => timeline.controls.openPull(), () => planning.controls.openPull(), () => sprint.controls.openPull(), () => map.controls.openPull()),
+    hasIssue: () => pick(issues.hasIssue, timeline.hasIssue, planning.hasIssue, sprint.hasIssue, map.hasIssue),
+    hasTarget: () => pick(issues.hasTarget, timeline.hasTarget, planning.hasTarget, sprint.hasTarget, map.hasTarget),
+    canToggle: () => pick(issues.canToggle, timeline.canToggle, planning.canToggle, sprint.canToggle, () => false),
     canSync: issues.canSync,
-    openDetails: () => pick(issues.controls.openDetails, timeline.controls.openDetails, planning.controls.openDetails, sprint.controls.openDetails),
-    closeDetails: () => pick(issues.controls.closeDetails, timeline.controls.closeDetails, planning.controls.closeDetails, sprint.controls.closeDetails),
-    canRefresh: () => pick(issues.canRefresh, timeline.canRefresh, planning.canRefresh, sprint.canRefresh),
+    openDetails: () => pick(issues.controls.openDetails, timeline.controls.openDetails, planning.controls.openDetails, sprint.controls.openDetails, map.controls.openDetails),
+    closeDetails: () => pick(issues.controls.closeDetails, timeline.controls.closeDetails, planning.controls.closeDetails, sprint.controls.closeDetails, map.controls.closeDetails),
+    canRefresh: () => pick(issues.canRefresh, timeline.canRefresh, planning.canRefresh, sprint.canRefresh, map.canRefresh),
   };
   /** The board choice and the two views' own actions. */
   const boards: BoardControls = {
@@ -383,7 +401,7 @@ export function IssuesApp(props: {
     },
   };
   /** The relationships and back and forward: listed once, run on the view that shows. In the timeline they work only while its pane is open. */
-  const shownOf = () => pick(() => issues.shown, () => timeline.shown, () => planning.shown, () => sprint.shown);
+  const shownOf = () => pick(() => issues.shown, () => timeline.shown, () => planning.shown, () => sprint.shown, () => map.shown);
   const paneOpen = () => !settings.open() && (!gantt() || timeline.detailsOpen());
   const relations: RelationsControls = {
     focusRelations: () => shownOf().focusRelations(),
@@ -434,6 +452,7 @@ export function IssuesApp(props: {
     }),
     ...relationActions.filter((action) => !inRelations(action)),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
+    ...mapActions({ ...map.controls, hasIssue: map.hasIssue, canPin: map.canPin, showMap: () => showMap() }),
     ...settingsActions(settings, { leaveTo: () => {} }),
     ...changeActions({
       openStatus: () => changes.controls.open("status"),
@@ -464,7 +483,7 @@ export function IssuesApp(props: {
       footerViews={FOOTER}
       currentView={() => (settings.open() ? "settings" : view())}
       // While the details open over the dates have their relationships focused, the main area's context is `relations`.
-      mainContext={() => (settings.open() ? "settings" : gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : onPlanning() ? "planning" : onSprint() ? "sprint" : "list")}
+      mainContext={() => (settings.open() ? "settings" : gantt() ? (timeline.overlayRelations() ? "relations" : "timeline") : onMap() ? "map" : onPlanning() ? "planning" : onSprint() ? "sprint" : "list")}
       detailsContext={() => (shownOf().focused() ? "relations" : "details")}
       onLayer={(layer) => {
         sprint.focus.layer = layer;
@@ -474,6 +493,7 @@ export function IssuesApp(props: {
         timeline.focus.context = context;
         planning.focus.context = context;
         sprint.focus.context = context;
+        map.focus.context = context;
       }}
       projectName={projectName}
       accountName={() => issues.status()?.accountName ?? null}
@@ -481,7 +501,7 @@ export function IssuesApp(props: {
       requestUse={requestUse}
       actions={actions}
       topLayer={quit.layer}
-      layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer())}
+      layer={() => changes.layer() ?? pick(() => issues.display.layer() ?? issues.filter.layer(), () => timeline.filter.layer(), () => planning.filter.layer(), () => sprint.filter.layer(), () => map.filter.layer())}
       overlay={(shortcuts) => <ChangesHost changes={changes} quit={quit} shortcuts={shortcuts} />}
       find={findHost(find)}
       setup={{ ...setup.controls, again: props.onSetupAgain }}
@@ -501,6 +521,9 @@ export function IssuesApp(props: {
           <If when={gantt() && !settings.open()}>
             <GanttSidebar timeline={timeline} issues={issues} shortcuts={shortcuts} />
           </If>
+          <If when={onMap() && !settings.open()}>
+            <MapSidebar map={map} issues={issues} shortcuts={shortcuts} />
+          </If>
         </>
       )}
       main={(shortcuts, focusMain, layout) => {
@@ -508,6 +531,7 @@ export function IssuesApp(props: {
         timeline.focus.main = focusMain;
         planning.focus.main = focusMain;
         sprint.focus.main = focusMain;
+        map.focus.main = focusMain;
         choice.focus.main = focusMain;
         return (
           <>
@@ -522,6 +546,9 @@ export function IssuesApp(props: {
             </If>
             <If when={gantt() && !settings.open()}>
               <GanttMain timeline={timeline} issues={issues} shortcuts={shortcuts} layout={layout} />
+            </If>
+            <If when={onMap() && !settings.open()}>
+              <MapMain map={map} issues={issues} shortcuts={shortcuts} />
             </If>
             <If when={settings.open()}>
               <SettingsMain settings={settings} shortcuts={shortcuts} />
@@ -540,6 +567,9 @@ export function IssuesApp(props: {
           </If>
           <If when={onSprint() && !settings.open()}>
             <IssueDetails issues={sprint} shortcuts={shortcuts} showPane={layout.showDetails} />
+          </If>
+          <If when={onMap() && !settings.open()}>
+            <IssueDetails issues={map} shortcuts={shortcuts} showPane={layout.showDetails} />
           </If>
           <If when={timeline.detailsPane()}>
             <IssueDetails issues={timeline} shortcuts={shortcuts} showPane={layout.showDetails} />

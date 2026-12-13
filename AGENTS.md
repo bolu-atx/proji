@@ -14,7 +14,7 @@ a mock Jira.
 **Changes to Jira can be sent to a local test server, and to a real site only with a permission that a person turns
 on in Settings (stories 8.6 and 8.9).** On 2026-12-01 the user approved one trial: a script, not the app, moved one SCRUM issue
 to a sprint and back (results on #100). **No other change by an agent is approved.** The user can make changes in the app. Not done: the speed checks (#27 and story 1.2), the release
-checklist (#20) and most checks by a person in a real window. The local Jira launcher has not been run. The only other results
+checklist (#20) and most checks by a person in a real window. The local Jira launcher has opened the app (2026-12-12, jira-full and jira-demo); no person has gone through its cases yet. The only other results
 from a real Jira site are those of reads (GET). The docs describe the target unless they say that something works today.
 
 ## Read first
@@ -28,6 +28,7 @@ from a real Jira site are those of reads (GET). The docs describe the target unl
 | Change Rust, data, sync or the TSX/Rust boundary | [docs/architecture.md](docs/architecture.md) |
 | Change issue parents, links, blockers or the issue list | [docs/relationships.md](docs/relationships.md) |
 | Change the timeline, issue dates or its filters | [docs/timeline.md](docs/timeline.md) |
+| Change the relation map | [docs/map.md](docs/map.md) |
 | Build or change UI | [docs/design.md](docs/design.md) |
 | Add or change an action or shortcut | [docs/shortcuts.md](docs/shortcuts.md) |
 | Report work as done | [docs/verification.md](docs/verification.md) |
@@ -95,6 +96,7 @@ seconds.
 | `ext/jira/` | Rust core, imported in TSX as `jira`. `src/folders.rs` decides the data and config folders. `src/timeline_view*` is the timeline service |
 | `ext/jira/src/store/outbox*`, `overlay.rs`, `sync/engine/writes*.rs`, `sync/engine/moves*.rs`, `pending/moves.rs`, `moves_view.rs`, `writes_view.rs`, `library/changes.rs`, `library/moves.rs` | Changes to Jira (stories 8.1 to 8.5, a test server, or a permitted real site: `permission.rs`, `sync/engine/real.rs`, `settings/real.rs`; labels are in `sync/engine/writes_labels.rs`, parents in `sync/engine/writes_parent.rs` and `overlay/parent.rs`): the outbox file, the send protocol, the display overlay, the words, and moving/ranking issues in groups of 50 (the screens are in `src/boards/`). See [docs/architecture.md](docs/architecture.md#changes-to-jira-stories-81-to-83-rust-half) |
 | `src/timeline/` | The project timeline (Gantt): state, rows, layers, actions, and its stand-in for tests |
+| `src/map/`, `ext/jira/src/map/` | The relation map (story 10.1): graph, layout, rank strip and words in Rust (`RelationMap`, from `Session.relationMap()`); the state, actions, `Canvas` drawing, sidebar and stand-in in TSX. See [docs/map.md](docs/map.md) |
 | `probes/timeline/` | Story 1.4's timeline probe: 5,000 issues with dates and blocker links, drawn in two ways to compare. Its own NSH app and Rust crate. Test code that never ships in the app |
 | `probes/packaged/` | Packaged-app probe: its own NSH app, bundle ID and gate (`verify.sh`). Test code that never ships in the app |
 | `tests/e2e/` | Test-only NSH app and tests for the end-to-end runner. Never ships |

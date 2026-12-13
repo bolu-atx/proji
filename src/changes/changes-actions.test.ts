@@ -58,9 +58,12 @@ test("the whole action list passes every check with the change actions in it", (
 
 test("s, a, l, p and c are single keys in the list, planning, sprint, timeline, details and relations, and nothing else uses them there", () => {
   const list = new Map(changeActions(controls).map((a) => [a.id, a]));
+  const issueContexts = ["list", "timeline", "planning", "sprint", "details", "relations"];
   for (const [id, key] of [["changes.status", "s"], ["changes.assignee", "a"], ["changes.labels", "l"], ["changes.parent", "p"], ["changes.comment", "c"]] as const) {
     expect(list.get(id)?.keys).toEqual([key]);
-    expect(list.get(id)?.contexts).toEqual(["list", "timeline", "planning", "sprint", "details", "relations"]);
+    // a, p and c also work on the relation map's node; s and l are the map's scope and pan keys there.
+    const map = id === "changes.status" || id === "changes.labels" ? [] : ["map"];
+    expect(list.get(id)?.contexts).toEqual([...issueContexts, ...map]);
   }
   // No other action has the plain key in one of those contexts. `g a` and `g s` are sequences that start with `g`: they do not collide.
   const others = everything().filter((a) => !a.id.startsWith("changes."));

@@ -81,7 +81,7 @@ export function issueActions(issues: IssueControls): Action[] {
     move("list.previous", "Go to the previous issue", ["k", "up"], -1),
     // Early in the list: the hint bar shows only five actions, and Enter is the way into the details.
     // Enter needs no `forFocus`: the main pane's focus stop is a plain view, and a focused button keeps its Enter.
-    { id: "details.open", label: "Open issue details", group: "Issues", keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint"], enabled: () => issues.hasIssue(), run: () => issues.openDetails() },
+    { id: "details.open", label: "Open issue details", group: "Issues", keys: ["enter"], contexts: ["list", "timeline", "planning", "sprint", "map"], enabled: () => issues.hasIssue(), run: () => issues.openDetails() },
     { id: "list.toggle", label: "Open or close the row", group: "Issues", keys: ["space"], contexts: ["list", "timeline", "planning"], enabled: () => issues.canToggle(), run: () => issues.toggle() },
     { id: "list.right", label: "Open the row or go to its first child", group: "Issues", keys: ["right"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.right() },
     { id: "list.left", label: "Close the row or go to its parent", group: "Issues", keys: ["left"], contexts: ["list", "timeline", "planning", "sprint"], overFocused: true, run: () => issues.left() },
@@ -91,8 +91,8 @@ export function issueActions(issues: IssueControls): Action[] {
     { id: "list.openAll", label: "Open all rows", group: "Issues", keys: [], contexts: ["list", "timeline", "planning"], run: () => issues.openAll() },
     { id: "list.closeAll", label: "Close all rows", group: "Issues", keys: [], contexts: ["list", "timeline", "planning"], run: () => issues.closeAll() },
     // Sort and filter (story 4.3). `f` is free: `s`, `a` and `c` stay for the write features.
-    { id: "list.filter", label: "Filter issues", group: "Issues", keys: ["f"], contexts: ["list", "timeline", "planning", "sprint"], run: () => issues.openFilter() },
-    { id: "list.filter.clear", label: "Clear filters", group: "Issues", keys: [], contexts: ["list", "timeline", "planning", "sprint"], enabled: () => issues.hasFilters(), run: () => issues.clearFilters() },
+    { id: "list.filter", label: "Filter issues", group: "Issues", keys: ["f"], contexts: ["list", "timeline", "planning", "sprint", "map"], run: () => issues.openFilter() },
+    { id: "list.filter.clear", label: "Clear filters", group: "Issues", keys: [], contexts: ["list", "timeline", "planning", "sprint", "map"], enabled: () => issues.hasFilters(), run: () => issues.clearFilters() },
     // The shown fields (story 7.4).
     { id: "list.display", label: "Choose the shown fields", group: "Issues", keys: ["d"], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.openDisplay() },
     { id: "list.show.assignee", label: "Show or hide the assignee", group: "Issues", keys: [], contexts: ["list", "planning", "sprint"], enabled: () => issues.canDisplay(), run: () => issues.toggleField("assignee") },
@@ -117,10 +117,10 @@ export function issueActions(issues: IssueControls): Action[] {
     ).map(([by, label]) => ({ id: `list.group.${by}`, label, group: "Issues", keys: [], contexts: ["list" as const], run: () => issues.setGroup(by) })),
     { id: "list.sort.reverse", label: "Reverse the sort order", group: "Issues", keys: [], contexts: ["list"], run: () => issues.reverseSort() },
     { id: "list.reload", label: "Read the saved issues again", group: "Issues", keys: [], contexts: ["global"], run: () => issues.reload() },
-    { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openInJira() },
-    { id: "issue.openPull", label: "Open pull request on GitHub", group: "Issues", keys: ["shift+o"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openPull() },
-    { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["y", "mod+shift+c"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyKey() },
-    { id: "issue.copyLink", label: "Copy issue link", group: "Issues", keys: ["shift+y"], contexts: ["list", "timeline", "planning", "sprint", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyLink() },
+    { id: "issue.openInJira", label: "Open in Jira", group: "Issues", keys: ["o"], contexts: ["list", "timeline", "planning", "sprint", "map", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openInJira() },
+    { id: "issue.openPull", label: "Open pull request on GitHub", group: "Issues", keys: ["shift+o"], contexts: ["list", "timeline", "planning", "sprint", "map", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.openPull() },
+    { id: "issue.copyKey", label: "Copy issue key", group: "Issues", keys: ["y", "mod+shift+c"], contexts: ["list", "timeline", "planning", "sprint", "map", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyKey() },
+    { id: "issue.copyLink", label: "Copy issue link", group: "Issues", keys: ["shift+y"], contexts: ["list", "timeline", "planning", "sprint", "map", "details", "relations"], enabled: () => issues.hasTarget(), run: () => issues.copyLink() },
     // No `repeat`: holding Cmd+R does not start more syncs. It also refreshes the open issue (once), so
     // it can run while no sync can start (a full sync runs or is queued): `syncNow` starts a sync only if
     // `canSync` and never a second one.

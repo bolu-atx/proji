@@ -8,6 +8,7 @@ import { createBoardsStandIn, type BoardsStandInOptions } from "../boards/stand-
 import { type ChangesScript, createChangesStandIn } from "../changes/stand-in";
 import { createFindStandIn, type FindStandInOptions } from "../find/sample-find";
 import { createSettingsStandIn, type SettingsScript } from "../settings/sample-settings";
+import { createMapStandIn } from "../map/sample-map";
 import { createTimelineStandIn } from "../timeline/sample-timeline";
 import type { SessionLike } from "./issues-state";
 import { sampleChoices, sampleRead, sampleStatus, SAMPLES, type Sample } from "./sample-data";
@@ -88,6 +89,8 @@ export function createStandIn(options: StandInOptions = {}) {
   const boards = createBoardsStandIn(options.boards);
   const timeline = createTimelineStandIn({ samples: () => samples, revision: () => revision, hold: options.holdTimeline, fail: options.failTimeline });
   const settings = createSettingsStandIn(options.settings);
+  /** The relation map's stand-in, made when the map first asks for it. */
+  let relationMap: ReturnType<typeof createMapStandIn> | null = null;
   const changes = createChangesStandIn(options.changes);
   const finder = createFindStandIn({ samples: () => samples, revision: () => revision, ...options.find });
   const answer = (query: ViewQuery): ViewRead | Promise<ViewRead> => {
@@ -152,6 +155,7 @@ export function createStandIn(options: StandInOptions = {}) {
     timelineMove: (request) => timeline.move(request),
     timelineStep: (request) => timeline.step(request),
     timelineDetails: (request) => timeline.details(request),
+    relationMap: () => (relationMap ??= createMapStandIn()).map,
     ...boards.session,
     ...finder.session,
     ...settings.session,

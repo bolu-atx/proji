@@ -52,9 +52,16 @@ them), a choice of the shown fields, and more ways to group issues. Adding and
 removing labels works against the local test server (#77). The rest is not built
 yet.
 
+## Relation map (story 10.1)
+
+The Map view shows how saved issues connect: parents, blockers and other links, as a graph. It opens on the
+connected group of the selected issue, and `s` shows the whole project. A rank strip beside it lists ready work,
+bottlenecks and the longest open chain of blockers in each epic. It reads only saved data and sends nothing to Jira.
+The rules are in [map.md](map.md).
+
 ## Not in the first release
 
-GitHub PRs beyond the read-only list of an issue's linked pull requests in its details (story 4.6), dependency maps, boards, sprints, custom
+GitHub PRs beyond the read-only list of an issue's linked pull requests in its details (story 4.6), boards, sprints, custom
 fields other than the chosen start date, editing dates, issue creation, offline writes, Jira Server or Data Center, multiple
 Jira sites, and platforms other than macOS.
 

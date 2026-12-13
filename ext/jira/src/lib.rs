@@ -23,6 +23,7 @@ pub mod finder;
 pub mod folders;
 pub mod issue;
 pub mod library;
+pub mod map;
 pub mod moves_view;
 pub mod onboarding;
 pub mod overlay;
@@ -62,7 +63,8 @@ fn native(registry: &mut Registry) {
     registry.module::<finder::reveal::Find>();
     registry
         .module::<library::Library>()
-        .class::<library::Session>();
+        .class::<library::Session>()
+        .class::<map::RelationMap>();
 }
 
 /// The Rust core.

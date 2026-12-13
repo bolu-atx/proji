@@ -282,6 +282,12 @@ impl Session {
         Self::prepare_timeline_now(this, query).await
     }
 
+    /// The relation map of this session (story 10.1): it prepares and lays out the map, and answers
+    /// hit tests, labels and steps from memory. TSX keeps one; its pins last as long as it does.
+    pub fn relation_map(&self) -> crate::map::RelationMap {
+        crate::map::RelationMap::new(self.engine.as_ref().map(Arc::downgrade).unwrap_or_default())
+    }
+
     /// One frame of the prepared timeline: the rows near the viewport, the visible dates, today's
     /// line and the blocker lines. It answers from memory, at once, in the same turn (it is not
     /// `async`: it does bounded work for the rows and days in view, and never reads SQLite). With
