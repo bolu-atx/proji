@@ -16,6 +16,7 @@ import circleX from "../../assets/icons/circle-x.svg";
 import loaderCircle from "../../assets/icons/loader-circle.svg";
 import calendarRange from "../../assets/icons/calendar-range.svg";
 import chartGantt from "../../assets/icons/chart-gantt.svg";
+import network from "../../assets/icons/network.svg";
 import kanban from "../../assets/icons/kanban.svg";
 import listChecks from "../../assets/icons/list-checks.svg";
 import panelLeft from "../../assets/icons/panel-left.svg";
@@ -52,6 +53,7 @@ const ICONS = {
   "calendar-range": calendarRange,
   kanban,
   "chart-gantt": chartGantt,
+  network,
   settings,
   // The title bar: the person who is signed in, and the button for light and dark.
   user,

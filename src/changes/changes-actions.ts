@@ -11,6 +11,8 @@ import type { Action } from "../shortcuts/action";
 
 /** Where the issue actions work. They act on the same issue as "Open in Jira". */
 const ISSUE_CONTEXTS = ["list", "timeline", "planning", "sprint", "details", "relations"] as const;
+/** Assignee, parent and comment also work on the relation map's selected node (story 10.1). */
+const WITH_MAP = [...ISSUE_CONTEXTS, "map"] as const;
 
 /** What the actions do. `changes-state.ts` makes the real ones. */
 export interface ChangeControls {
@@ -45,10 +47,10 @@ export interface ChangeControls {
 export function changeActions(changes: ChangeControls): Action[] {
   return [
     { id: "changes.status", label: "Change the status", group: "Changes", keys: ["s"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openStatus() },
-    { id: "changes.assignee", label: "Change the assignee", group: "Changes", keys: ["a"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openAssignee() },
+    { id: "changes.assignee", label: "Change the assignee", group: "Changes", keys: ["a"], contexts: WITH_MAP, enabled: () => changes.hasTarget(), run: () => changes.openAssignee() },
     { id: "changes.labels", label: "Change the labels", group: "Changes", keys: ["l"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openLabels() },
-    { id: "changes.parent", label: "Set parent", group: "Changes", keys: ["p"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openParent() },
-    { id: "changes.comment", label: "Write a comment", group: "Changes", keys: ["c"], contexts: ISSUE_CONTEXTS, enabled: () => changes.hasTarget(), run: () => changes.openComment() },
+    { id: "changes.parent", label: "Set parent", group: "Changes", keys: ["p"], contexts: WITH_MAP, enabled: () => changes.hasTarget(), run: () => changes.openParent() },
+    { id: "changes.comment", label: "Write a comment", group: "Changes", keys: ["c"], contexts: WITH_MAP, enabled: () => changes.hasTarget(), run: () => changes.openComment() },
     // The list of open changes works from every view: an issue that is not on screen can be found from it.
     { id: "changes.list", label: "Show the open changes", group: "Changes", keys: [], contexts: ["global"], run: () => changes.openList() },
     // Cmd+Enter posts. It fires while the editor's text field has the focus (`when: "always"`):

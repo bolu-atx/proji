@@ -38,6 +38,7 @@ export function inOrder(open: () => Promise<SessionLike>): () => Promise<Session
       timelineMove: (request) => session.timelineMove(request),
       timelineStep: (request) => session.timelineStep(request),
       timelineDetails: (request) => session.timelineDetails(request),
+      relationMap: () => session.relationMap(),
       readRelations: (issueId) => session.readRelations(issueId),
       readBoardPicker: (project) => session.readBoardPicker(project),
       setBoardWanted: (board, wanted) => session.setBoardWanted(board, wanted),

@@ -4,10 +4,10 @@
  * pane while its relationships have the focus (story 4.2): an action of the pane that should work there lists both.
  * `dialog` actions
  * work only while a layer (a dialog) is open. */
-export type Context = "global" | "list" | "planning" | "sprint" | "timeline" | "details" | "relations" | "settings" | "dialog";
+export type Context = "global" | "list" | "planning" | "sprint" | "timeline" | "map" | "details" | "relations" | "settings" | "dialog";
 
 /** Every context, for checks. */
-export const CONTEXTS: readonly Context[] = ["global", "list", "planning", "sprint", "timeline", "details", "relations", "settings", "dialog"];
+export const CONTEXTS: readonly Context[] = ["global", "list", "planning", "sprint", "timeline", "map", "details", "relations", "settings", "dialog"];
 
 /** One thing a person can do. The keyboard, the mouse and (later) the palette all run `run`. */
 export interface Action {

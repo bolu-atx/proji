@@ -468,7 +468,7 @@ For Rust tests that need the whole UI, use `nsh_testing::Headless`. See
 
 ## Local Jira
 
-**The launcher has not been run.** `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the real
+**The launcher has opened the app** (2026-12-12, with `jira-full` and `jira-demo`). No person has gone through its cases yet. `scripts/local-jira.sh` starts the mock server with a large made-up fixture and opens the real
 app on it. Use it to try every relationship, status, date, board and write case by hand. It is not live Jira: it
 proves nothing about a real site.
 
@@ -477,6 +477,7 @@ scripts/local-jira.sh                        # package the app, start the mock, 
 scripts/local-jira.sh --server-only          # only the mock: prints its address and log path, starts no app
 scripts/local-jira.sh --keep-data DIR --port 18080   # keep the app's data in DIR across runs
 scripts/local-jira.sh --fixture jira-sync    # another fixture of scripts/e2e/fixtures
+scripts/local-jira.sh --fixture jira-demo    # jira-full plus a DEMO project: 1,000 issues, 16 epics, about 320 blocker links (made by scripts/e2e/make-demo-fixture.py)
 ```
 
 - **Never `nsh run`.** The CLI is closed source, and nothing proves that it gives its environment to the app. If it did

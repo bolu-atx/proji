@@ -141,5 +141,11 @@ python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/local-j
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/make-icon.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-bundle.py
 python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/check-bundle-test.py
+python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" scripts/e2e/make-demo-fixture.py
 python3 -m json.tool scripts/e2e/fixtures/jira-full.json >/dev/null
+# The demo fixture must be exactly what its script makes from jira-full.json.
+demo_check="$(mktemp)"
+python3 -I scripts/e2e/make-demo-fixture.py scripts/e2e/fixtures/jira-full.json "$demo_check" >/dev/null
+cmp -s "$demo_check" scripts/e2e/fixtures/jira-demo.json || { rm -f "$demo_check"; echo "jira-demo.json is out of date: run scripts/e2e/make-demo-fixture.py" >&2; exit 1; }
+rm -f "$demo_check"
 scripts/e2e/run.sh

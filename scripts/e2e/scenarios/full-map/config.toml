@@ -1,0 +1,4 @@
+site = "https://mock.example.test"
+email = "e2e@example.test"
+projects = ["APP", "OPS", "TEAM", "LAB"]
+start_date_field = "customfield_10015"
