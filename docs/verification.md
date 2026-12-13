@@ -531,6 +531,7 @@ Scenarios on this fixture (the real app code; each folder is in `scripts/e2e/sce
 | `full-relations` | The sections of APP-52: parent path, child, blockers in order (open, unknown, done), one group for each other link type, and links to issues that are not saved |
 | `full-filter` | A version name in two projects, a status name in two categories, and the Blocked choices (16, 17, 2) |
 | `full-details` | 17 comments over four pages, no description and no comments, and HTML or Markdown shown as plain text |
+| `full-pulls` | The pull request markers (story 6.11) from the Development field in the search: open, declined, three (merged, one open), an empty value (no marker), an unreadable one ("not known"), and APP-1's stale summary fixed when its details are opened |
 | `full-board` | Board 11 of APP after the sync: sprint order (2 active, 2 future, 4 closed), every list, every estimate state, board issues outside the sync |
 | `full-timeline` | Bars, diamonds, a start marker, a warning for start after due, "No dates", a calculated bracket, a child outside its parent's dates, overdue, a blocker line with a date conflict |
 | `full-simple-board` | Board 31 of TEAM (type `simple`): sprints 41 (active, TEAM-4 and TEAM-7) and 42 (future, empty), the backlog of TEAM-5, 8, 9, 10, 11, 12, 13, 14, 15, the estimates (TEAM-5, 9 and 14 null), and board 32 of LAB saving the problem code `no_sprints` for a 400 sprint request |

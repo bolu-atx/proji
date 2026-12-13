@@ -72,6 +72,8 @@ pub struct MapNodeView {
     pub pinned: bool,
     /// What a screen reader says for it in the node list.
     pub spoken: String,
+    /// The pull request marker (story 6.11): a dot in its color on the node, when it has a label.
+    pub pulls: Option<crate::pull_mark::PullMark>,
 }
 
 /// One edge, ready to draw.
@@ -256,6 +258,8 @@ pub struct MapCard {
     pub lines: Vec<String>,
     /// Each edge of the node in words.
     pub links: Vec<String>,
+    /// The pull request marker (story 6.11). Its words are in `spoken`.
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// All of it in one sentence, for a screen reader.
     pub spoken: String,
 }

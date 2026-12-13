@@ -180,6 +180,7 @@ pub fn issue_row(node: &Node, ctx: &Ctx, parts: &Parts<'_>, count_text: Option<S
         blocked_unknown: parts.block.unknown.clone(),
         blocking: parts.block.blocking.clone(),
         below_blocked: None,
+        pulls: crate::pull_mark::mark(node.pulls),
         name,
     }
 }

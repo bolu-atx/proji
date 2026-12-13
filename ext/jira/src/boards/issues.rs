@@ -21,7 +21,7 @@ use serde_json::Value;
 
 use super::{MAX_PAGES, encode, is_field_id, to_availability};
 use crate::api::{ApiError, Client};
-use crate::issue::{Issue, parse_issue, request_fields};
+use crate::issue::{Issue, parse_issue};
 
 /// Issues per software page. The documented most is 5000; 100 keeps replies
 /// small when many fields are asked for.
@@ -84,7 +84,11 @@ type SoftwarePage = (Vec<BoardIssue>, Option<String>);
 /// One software page: the issues with their estimates, and the next token.
 /// Like `search::parse_page`: `isLast` is required, and the token must agree
 /// with it. An empty non-last page is a bad reply: it makes no progress.
-fn parse_software_page(reply: &Value, estimate: Option<&str>) -> Result<SoftwarePage, ApiError> {
+fn parse_software_page(
+    reply: &Value,
+    estimate: Option<&str>,
+    pull_field: Option<&str>,
+) -> Result<SoftwarePage, ApiError> {
     let entries = reply
         .get("issues")
         .and_then(Value::as_array)
@@ -100,8 +104,10 @@ fn parse_software_page(reply: &Value, estimate: Option<&str>) -> Result<Software
     };
     let mut issues = Vec::with_capacity(entries.len());
     for entry in entries {
+        let mut issue = parse_issue(entry, None)?;
+        issue.pulls = crate::pull_summary::read(entry, pull_field);
         issues.push(BoardIssue {
-            issue: parse_issue(entry, None)?,
+            issue,
             estimate: estimate_of(entry, estimate),
         });
     }
@@ -123,7 +129,7 @@ async fn read_software(
     estimate: Option<&str>,
 ) -> Result<IssueList, ApiError> {
     let safe = estimate.filter(|id| is_field_id(id));
-    let mut fields = request_fields(None);
+    let mut fields = client.wanted_fields(None);
     if let Some(id) = safe {
         fields.push(id.to_owned());
     }
@@ -141,7 +147,8 @@ async fn read_software(
             None => first.clone(),
             Some(next) => format!("{first}&nextPageToken={}", encode(next)),
         };
-        let (page, next) = parse_software_page(&client.get(&path).await?, safe)?;
+        let (page, next) =
+            parse_software_page(&client.get(&path).await?, safe, client.pull_field())?;
         let before = issues.len();
         for entry in page {
             if !known.insert(entry.issue.id.clone()) {

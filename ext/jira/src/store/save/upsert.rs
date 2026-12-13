@@ -6,18 +6,31 @@ use rusqlite::{Transaction, named_params};
 use crate::issue::{DateField, Field, Issue, IssueRef};
 use crate::store::StoreError;
 
-const UPSERT: &str = "
+/// True if the summary that a sync read (the field's CACHED value, story 6.11) replaces the saved one.
+/// A summary that a details read saved (`pr_updated`, the time of that read) is replaced only by a
+/// value whose `lastUpdated` is later: a stale cache never undoes a fresher read. "Not known" never
+/// erases a known summary. Written with `issues.`, which [`POOL_UPSERT`] renames.
+macro_rules! pulls_take {
+    () => {
+        "(:pr_mode = 1 AND ((issues.pr_updated IS NULL AND (:pr_state <> 'unknown'
+            OR issues.pr_state IS NULL OR issues.pr_state IN ('none', 'unknown')))
+        OR (:pr_state <> 'unknown' AND :pr_last > issues.pr_updated)))"
+    };
+}
+
+const UPSERT: &str = concat!(
+    "
 INSERT INTO issues (id, key, project_id, project_key, summary, status_name, status_category,
     type_id, type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
     assignee_name, created, updated, due_date, start_date, start_field, is_context, fetched_at,
     priority_id, priority_name, fix_versions, status_id, unknown_fields, reporter_account_id,
-    reporter_name)
+    reporter_name, pr_state, pr_count, pr_open)
 VALUES (:id, :key, :project_id, :project_key, :summary, :status_name, :status_category,
     :type_id, :type_name, :type_level, :type_subtask, :parent_id, :labels, :assignee_account_id,
     :assignee_name, :created, :updated, :due_value, :start_value,
     CASE WHEN :start_mode = 1 THEN :start_field END, :context, :fetched_at,
     :priority_id, :priority_name, :fix_versions, :status_id, :unknown, :reporter_account_id,
-    :reporter_name)
+    :reporter_name, :pr_state, :pr_count, :pr_open)
 ON CONFLICT (id) DO UPDATE SET
     key = excluded.key,
     project_id = CASE WHEN :has_project THEN excluded.project_id ELSE issues.project_id END,
@@ -58,7 +71,20 @@ ON CONFLICT (id) DO UPDATE SET
     priority_name = CASE WHEN :priority_mode = 1 THEN excluded.priority_name
         ELSE issues.priority_name END,
     fix_versions = CASE WHEN :versions_mode = 1 THEN excluded.fix_versions
-        ELSE issues.fix_versions END";
+        ELSE issues.fix_versions END,
+    pr_state = CASE WHEN ",
+    pulls_take!(),
+    " THEN excluded.pr_state ELSE issues.pr_state END,
+    pr_count = CASE WHEN ",
+    pulls_take!(),
+    " THEN excluded.pr_count ELSE issues.pr_count END,
+    pr_open = CASE WHEN ",
+    pulls_take!(),
+    " THEN excluded.pr_open ELSE issues.pr_open END,
+    pr_updated = CASE WHEN ",
+    pulls_take!(),
+    " THEN NULL ELSE issues.pr_updated END"
+);
 
 /// `(mode, value)`: mode 1 sets the date (the value may be empty), mode 0 keeps the saved one.
 fn date_args(field: &DateField) -> (i64, Option<String>) {
@@ -142,6 +168,7 @@ pub(crate) fn upsert_with(
     let (start_mode, start_value) = date_args(&issue.start);
     let (priority_mode, priority_id, priority_name) = priority_args(&issue.priority);
     let (versions_mode, fix_versions) = versions_args(&issue.versions);
+    let pulls = crate::pull_summary::columns(issue.pulls);
     let labels = serde_json::to_string(&issue.labels).unwrap_or_else(|_| "[]".to_owned());
     let parent_id = parent_id_of(issue)?;
     let status = issue.status.as_ref();
@@ -185,6 +212,11 @@ pub(crate) fn upsert_with(
         ":priority_name": priority_name,
         ":versions_mode": versions_mode,
         ":fix_versions": fix_versions,
+        ":pr_mode": i64::from(pulls.is_some()),
+        ":pr_state": pulls.map(|saved| saved.state),
+        ":pr_count": pulls.and_then(|saved| saved.count),
+        ":pr_open": pulls.and_then(|saved| saved.open),
+        ":pr_last": pulls.and_then(|saved| saved.updated),
     })?;
     Ok(changed)
 }

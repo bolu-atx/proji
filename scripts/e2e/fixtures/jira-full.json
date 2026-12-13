@@ -161,6 +161,16 @@
     "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datetime",
     "customId": 10018
    }
+  },
+  {
+   "id": "customfield_10000",
+   "name": "Development",
+   "custom": true,
+   "schema": {
+    "type": "any",
+    "custom": "com.atlassian.jira.plugins.jira-development-integration-plugin:devsummarycf",
+    "customId": 10000
+   }
   }
  ],
  "priorities": [
@@ -190,6 +200,7 @@
    "id": "20001",
    "key": "APP-1",
    "project": "APP",
+   "pullSummary": {"count": 1, "state": "MERGED", "open": false},
    "pullRequests": [
     {"id": "#12", "name": "Add the export button", "status": "OPEN", "url": "https://github.com/example/app/pull/12", "lastUpdate": "2026-11-28T10:00:00.000+0000", "repositoryName": "example/app", "author": {"name": "Ada Example"}, "reviewers": [], "commentCount": 2},
     {"id": "#9", "name": "Fix the date header", "status": "MERGED", "url": "https://github.com/example/app/pull/9", "lastUpdate": "2026-11-20T10:00:00.000+0000", "repositoryName": "example/app", "author": {"name": "Sam Sample"}, "reviewers": [], "commentCount": 0}
@@ -249,6 +260,7 @@
    "id": "20002",
    "key": "APP-2",
    "project": "APP",
+   "pullSummary": {"count": 1, "state": "OPEN", "open": true},
    "fields": {
     "summary": "Faster sync",
     "status": {
@@ -299,6 +311,7 @@
    "id": "20003",
    "key": "APP-3",
    "project": "APP",
+   "pullSummary": {"count": 1, "state": "DECLINED", "open": false},
    "fields": {
     "summary": "Keyboard everywhere",
     "status": {
@@ -341,6 +354,7 @@
    "id": "20004",
    "key": "APP-4",
    "project": "APP",
+   "pullSummary": {"count": 3, "state": "MERGED", "open": true},
    "fields": {
     "summary": "Offline mode",
     "status": {
@@ -384,6 +398,7 @@
    "id": "20005",
    "key": "APP-5",
    "project": "APP",
+   "pullSummary": "empty",
    "fields": {
     "summary": "Legacy importer",
     "status": {
@@ -464,6 +479,7 @@
    "id": "20008",
    "key": "APP-8",
    "project": "APP",
+   "pullSummary": "unreadable",
    "fields": {
     "summary": "Share the login page",
     "status": {

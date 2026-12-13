@@ -15,6 +15,7 @@ pub mod labels;
 pub mod name;
 pub mod outbox;
 pub mod parents;
+pub mod pulls;
 pub mod read;
 pub mod remove;
 pub mod save;

@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::{BULK_SIZE, Fetched, sort_chunk};
 use crate::api::{ApiError, Client};
-use crate::issue::{Issue, id_of, request_fields, utc};
+use crate::issue::{Issue, id_of, utc};
 
 /// When an issue's status category last changed, as one reply says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl Client {
             .filter(|id| seen.insert(id.as_str()))
             .cloned()
             .collect();
-        let mut fields = request_fields(start_field);
+        let mut fields = self.wanted_fields(start_field);
         fields.push("statuscategorychangedate".to_owned());
         let mut out = Checked {
             found: Vec::new(),
@@ -105,6 +105,7 @@ impl Client {
                 not_found: Vec::new(),
             };
             sort_chunk(chunk, &reply, start_field, &mut part)?;
+            crate::pull_summary::fill(&mut part.found, &reply, self.pull_field());
             let entries: HashMap<String, &Value> = reply
                 .get("issues")
                 .and_then(Value::as_array)

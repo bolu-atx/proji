@@ -121,6 +121,7 @@ mod tests {
             blocked: None,
             blocked_unknown: None,
             blocking: None,
+            pulls: None,
             epic: String::new(),
             points: None,
             assignee: String::new(),

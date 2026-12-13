@@ -75,8 +75,8 @@ test("every action the story names exists, with the keys, contexts and key repea
   }
   // Story 7.4: "Display" has `d`. The three fields have no keys. The timeline has no choice.
   expect(keys("list.display")).toEqual(["d"]);
-  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) expect(list.get(id)?.contexts).toEqual(["list", "planning", "sprint"]);
-  for (const id of ["list.show.assignee", "list.show.due", "list.show.labels"]) expect(keys(id)).toEqual([]);
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels", "list.show.pulls"]) expect(list.get(id)?.contexts).toEqual(["list", "planning", "sprint"]);
+  for (const id of ["list.show.assignee", "list.show.due", "list.show.labels", "list.show.pulls"]) expect(keys(id)).toEqual([]);
   // Story 7.5: the two new sorts and the six groupings have no keys. They are in the list only.
   for (const id of ["list.sort.due", "list.sort.assignee", "list.group.status", "list.group.assignee", "list.group.reporter", "list.group.epic", "list.group.due", "list.group.label"]) {
     expect(keys(id)).toEqual([]);
@@ -103,7 +103,7 @@ test("each action calls its control", () => {
   calls.length = 0;
   for (const action of issueActions(controls)) action.run();
   expect(calls).toEqual([
-    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "pull", "copy", "link", "sync", "back",
+    "show", "gantt", "go:mine", "go:all", "move:1", "move:-1", "details", "toggle", "right", "left", "layout", "layout:tree", "layout:status", "openAll", "closeAll", "filter", "clear", "display", "field:assignee", "field:due", "field:labels", "field:pulls", "sort:updated", "sort:created", "sort:priority", "sort:key", "sort:due", "sort:assignee", "group:status", "group:assignee", "group:reporter", "group:epic", "group:due", "group:label", "reverse", "reload", "open", "pull", "copy", "link", "sync", "back",
   ]);
 });
 
@@ -140,8 +140,8 @@ test("Enter opens the details from the list, and Esc goes back from the details"
 
 test("the display actions run their controls, and are off when there is nothing to choose for", () => {
   calls.length = 0;
-  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) issueActions(controls).find((a) => a.id === id)!.run();
-  expect(calls).toEqual(["display", "field:assignee", "field:due", "field:labels"]);
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels", "list.show.pulls"]) issueActions(controls).find((a) => a.id === id)!.run();
+  expect(calls).toEqual(["display", "field:assignee", "field:due", "field:labels", "field:pulls"]);
   const off = issueActions({ ...controls, canDisplay: () => false });
-  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels"]) expect(off.find((a) => a.id === id)!.enabled!()).toBe(false);
+  for (const id of ["list.display", "list.show.assignee", "list.show.due", "list.show.labels", "list.show.pulls"]) expect(off.find((a) => a.id === id)!.enabled!()).toBe(false);
 });

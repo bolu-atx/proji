@@ -10,6 +10,8 @@ Only these query names, each once. Any other is an unknown request."""
 
 import urllib.parse
 
+import mock_pulls
+
 SOURCE = "oAuth-com.github.integration.production"
 SUMMARY_PATH = "/rest/dev-status/latest/issue/summary"
 DETAIL_PATH = "/rest/dev-status/latest/issue/detail"
@@ -38,7 +40,7 @@ def answer(fixture, path, query):
         pulls = [] if issue is None else list(issue.get("pullRequests", []))
     if path == SUMMARY_PATH:
         by = {SOURCE: {"count": len(pulls), "name": "GitHub"}} if pulls else {}
-        overall = {"count": len(pulls), "lastUpdated": None, "stateCount": len(pulls), "state": "OPEN", "open": True, "dataType": "pullrequest"}
+        overall = {**mock_pulls.overall(pulls), "lastUpdated": None, "stateCount": len(pulls), "dataType": "pullrequest"}
         return 200, {"errors": [], "configErrors": [], "summary": {"pullrequest": {"overall": overall, "byInstanceType": by}}}
     if "applicationType" not in values:
         return 500, {"errorMessages": ["no application type"]}

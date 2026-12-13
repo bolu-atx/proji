@@ -81,6 +81,8 @@ pub struct Card {
     pub blocked_unknown: Option<Marker>,
     /// The marker for the work this issue blocks.
     pub blocking: Option<Marker>,
+    /// The pull request marker (story 6.11).
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// The epic's title, `No epic` or `Epic not known`. Empty for an issue that
     /// is not available.
     pub epic: String,
@@ -430,6 +432,7 @@ fn card(index: &Index, at: usize, issue: &AgileIssue) -> Card {
         blocked: issue.blockers.blocked.clone(),
         blocked_unknown: issue.blockers.unknown.clone(),
         blocking: issue.blockers.blocking.clone(),
+        pulls: crate::pull_mark::mark(issue.pulls),
         epic,
         points,
         assignee: assignee.clone(),
@@ -455,6 +458,7 @@ fn unavailable_card(id: &str) -> Card {
         blocked: None,
         blocked_unknown: None,
         blocking: None,
+        pulls: None,
         epic: String::new(),
         points: None,
         assignee: String::new(),

@@ -63,6 +63,8 @@ pub struct Node {
     /// Words for a change to Jira that shows on this issue: `Pending: ...`, `Unclear: ...`, or the
     /// message of a change that did not work (`overlay.rs`). `None` for most issues.
     pub pending: Option<String>,
+    /// The pull request summary (story 6.11). `Absent`: none saved, no marker.
+    pub pulls: crate::pull_summary::PullField,
 }
 
 /// A fix version of an issue.
@@ -115,7 +117,8 @@ SELECT i.id, i.key, i.project_id, i.summary, i.status_name, i.status_category, i
        EXISTS (SELECT 1 FROM parent_unavailable p WHERE p.parent_id = i.parent_id),
        i.labels, i.assignee_account_id, i.created, i.updated, i.due_date, i.is_context,
        i.project_key, i.assignee_name, i.priority_id, i.priority_name, pr.position, i.fix_versions,
-       i.start_date, i.type_level, i.unknown_fields, i.reporter_account_id, i.reporter_name
+       i.start_date, i.type_level, i.unknown_fields, i.reporter_account_id, i.reporter_name,
+       i.pr_state, i.pr_count, i.pr_open
 FROM issues i LEFT JOIN priorities pr ON pr.id = i.priority_id";
 
 /// The fix versions as saved: a JSON array of `{"id","name"}`. NULL or text that cannot be read is
@@ -225,6 +228,11 @@ pub fn read_in(tx: &rusqlite::Transaction<'_>) -> Result<Raw, StoreError> {
                 reporter_id: row.get(23)?,
                 reporter_name: row.get(24)?,
                 pending: None,
+                pulls: crate::pull_summary::from_columns(
+                    row.get::<_, Option<String>>(25)?.as_deref(),
+                    row.get(26)?,
+                    row.get(27)?,
+                ),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

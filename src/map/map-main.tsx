@@ -7,6 +7,7 @@ import { Text, View } from "nsh";
 import { FilterChips } from "../issues/filter-chips";
 import { FilterMenu } from "../issues/filter-menu";
 import type { Issues } from "../issues/issues-state";
+import { PullMarker } from "../issues/pull-marker";
 import { Loading, Message, Problem, Syncing } from "../issues/states";
 import type { Shortcuts } from "../shortcuts/bind";
 import { Button } from "../ui/button";
@@ -107,6 +108,14 @@ function Card(props: { map: MapState }) {
             <Each of={now().lines} key={(line) => line}>
               {(line) => <Text class="text-xs text-muted-foreground">{line()}</Text>}
             </Each>
+            <If when={now().pulls}>
+              {(mark) => (
+                <View class="flex-row items-center gap-1">
+                  <PullMarker id={now().id} mark={mark()} />
+                  <Text class="text-xs text-muted-foreground">{mark().tip}</Text>
+                </View>
+              )}
+            </If>
             <Each of={now().links} key={(line) => line}>
               {(line) => <Text class="text-xs text-foreground">{line()}</Text>}
             </Each>

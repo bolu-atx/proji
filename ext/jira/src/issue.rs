@@ -291,6 +291,9 @@ pub struct Issue {
     /// The fix versions. `Absent` and `Invalid` (also an array with one entry that cannot be read)
     /// keep what is saved. `Null` and an empty array clear it.
     pub versions: Field<Vec<Version>>,
+    /// The pull request summary of the Development field (story 6.11). `parse_issue` never reads it:
+    /// the client fills it when the site has the field (`pull_summary::fill`).
+    pub pulls: crate::pull_summary::PullField,
 }
 
 /// The bits of `unknown_fields`: a field whose saved value is not known, which is not the same as
@@ -549,5 +552,6 @@ pub fn parse_issue(value: &Value, start_field: Option<&str>) -> Result<Issue, Ap
         start: start_field.map_or(DateField::Absent, |name| parse_date(fields, name)),
         priority: parse_priority(fields),
         versions: parse_versions(fields),
+        pulls: crate::pull_summary::PullField::Absent,
     })
 }

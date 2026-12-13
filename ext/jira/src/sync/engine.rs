@@ -43,7 +43,7 @@ use crate::sync::fetch::{self, Params};
 use crate::sync::kind::{Kind, Settings, choose, needs_full};
 use crate::sync::schedule::{self, Decision, Inputs, Origin};
 use crate::sync::status::{Live, SyncStatus, build};
-use crate::sync::{Progress, SyncError, delta, lock};
+use crate::sync::{Progress, SyncError, delta, lock, pull_field};
 
 pub mod boards;
 pub mod changes_here;
@@ -752,6 +752,9 @@ impl Engine {
                     what: "the sync runtime could not start".to_owned(),
                 })
             })?;
+        let full = kind == Kind::Full;
+        let pulls = runtime.block_on(pull_field::find(&self.store, &client, full, &self.cancel))?;
+        let client = client.with_pull_field(pulls.field);
         let params = Params {
             client: &client,
             projects: &prepared.config.projects,
@@ -763,10 +766,11 @@ impl Engine {
             cancel: &self.cancel,
             report: &report,
         };
-        let batch = match (kind, since) {
+        let mut batch = match (kind, since) {
             (Kind::Delta, Some(since)) => runtime.block_on(delta::fetch_delta(&params, since))?,
             _ => runtime.block_on(fetch::fetch(&params))?,
         };
+        batch.pull_field = pulls.new;
         // The network work is over. The runtime and its connections can go before the save.
         drop(runtime);
         if self.cancel.is_set() {

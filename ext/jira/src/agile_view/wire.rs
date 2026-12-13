@@ -220,6 +220,8 @@ pub struct BoardRow {
     pub blocked_unknown: Option<Marker>,
     /// The blocking marker.
     pub blocking: Option<Marker>,
+    /// The pull request marker (story 6.11). The screen adds its words to `name` when it shows.
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// The epic's title, `No epic` or `Epic not known`.
     pub epic: String,
     /// The points text, if the board shows one per issue.
@@ -495,6 +497,8 @@ pub struct BoardCard {
     pub blocked_unknown: Option<Marker>,
     /// The blocking marker.
     pub blocking: Option<Marker>,
+    /// The pull request marker (story 6.11). The screen adds its words to `name` when it shows.
+    pub pulls: Option<crate::pull_mark::PullMark>,
     /// The epic.
     pub epic: String,
     /// The points text, if the board shows one per issue.

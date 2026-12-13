@@ -241,6 +241,11 @@ impl Assembled {
                     .copied()
                     .unwrap_or(Estimate::Absent),
                 blockers: blocks[place].clone(),
+                pulls: crate::pull_summary::from_columns(
+                    issue.pr_state.as_deref(),
+                    issue.pr_count.map(i64::from),
+                    issue.pr_open.map(i64::from),
+                ),
                 status_note: None,
                 reopened: false,
                 assignee_note: None,

@@ -14,7 +14,7 @@ import { openStart, StartClient } from "../start/start-bridge-client";
 import { DEFAULT_SHOWN } from "./fields";
 
 const WIDE = { width: 1800, height: 900 };
-const ALL = { assignee: true, due: true, labels: true };
+const ALL = { assignee: true, due: true, labels: true, pulls: true };
 const openIssues = (options: { width?: number; height?: number; storage?: Record<string, string> } = {}) =>
   openList({ ...WIDE, ...options, stand: createStandInClient(), storage: { "issues.view": "all", "issues.layout.all": "tree", ...options.storage } });
 const saved = (app: ListApp, key: string) => JSON.parse(app.storage()[key]!) as unknown;
@@ -60,7 +60,7 @@ test("the keyboard chooses in the menu: Return checks the first field", async ()
   await app.keyboard.press("down");
   await app.keyboard.press("enter"); // the labels
   await app.waitUntil(() => !checked(app, "Labels"));
-  expect(saved(app, "issues.fields.all")).toEqual({ assignee: true, due: false, labels: false });
+  expect(saved(app, "issues.fields.all")).toEqual({ assignee: true, due: false, labels: false, pulls: true });
 });
 
 test("the palette runs the same actions, and each view of Issues keeps its own choice", async () => {
@@ -126,10 +126,10 @@ test("a Sprint card can show the due date and labels and hide the assignee, and 
   expect(nameOf(app, "id:due:1")).toBe("Due Dec 4");
   expect(nameOf(app, "id:labels:1")).toBe("sync");
   expect(app.texts()).not.toContain("Ada Lovelace");
-  const height = cardHeight({ assignee: false, due: true, labels: true }) - CARD_GAP;
+  const height = cardHeight({ assignee: false, due: true, labels: true, pulls: true }) - CARD_GAP;
   for (const id of ["1", "2", "3"]) expect(app.layout(`id:card:${id}`)!.height).toBe(height); // also a card with no due date
   expect(nameOf(app, "id:card:1")).toContain("Due Dec 4. Labels: sync.");
-  expect(saved(app, "sprint.fields.7")).toEqual({ assignee: false, due: true, labels: true });
+  expect(saved(app, "sprint.fields.7")).toEqual({ assignee: false, due: true, labels: true, pulls: true });
 });
 
 /** A board with many cards in the first lane. */

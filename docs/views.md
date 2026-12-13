@@ -200,7 +200,7 @@ sent (paging follows `isLast`, then `total`).
   For a closed sprint, warn that the totals may not match Jira's report. Show
   column limits, and warn when one is broken.
 - Each card shows the status, key, title, blockers, epic, points and assignee.
-  The "Display" menu can hide the assignee and add the due date and the labels.
+  The "Display" menu can hide the assignee and the pull request marker and add the due date and the labels.
   All cards have the same height, which depends on the chosen fields.
   `←`/`→` move between columns, and `j`/`k` move between cards. `Enter` opens
   the details. `m` moves one card to another column: first the column (never
@@ -255,11 +255,14 @@ sprints, burndown charts, velocity, capacity planning and reports.
   counts, points and progress still wait for the sync. For moves it is a row like the others. Hidden rows drop out of the move choice. Reordering treats them like rows that a filter hides.
 - **Planning.** Groups (active sprints, future sprints, backlog) can be closed, remembered for each board (`planning.closed.<board>`). An issue in two groups is two rows with two IDs (`<group>/<issue>`). The epic sidebar shows progress with text and a bar. Filters (epic, label, assignee) are saved for each board and view (`planning.filters.<board>`, `sprint.filters.<board>`); with a filter on, totals show the matching and the whole amount.
 - **Sprint.** Any number of lanes in one sideways scroll, plus lanes for unmapped, unknown and not-saved issues. Limits, the header and the totals use every card: a filter only hides cards. `j`/`k` and `←`/`→` use Rust's targets. The sprint choice is saved for each board (`sprint.pick.<board>`: the chosen sprint and the last active one, rules in `agile/sprints.rs`). Days left follow this Mac's time zone, and the view prepares again at the end of the day (`dayEndsInMs`, and a card that Rust says is stale).
-- **Shown fields (story 7.4).** "Display" (`d`) turns the assignee, the due date and the labels on or off. The choice is
+- **Shown fields (story 7.4).** "Display" (`d`) turns the assignee, the due date, the labels and the pull request marker
+  (story 6.11, on by default in every screen) on or off. The choice is
   kept for each Issues view, and for each board in Planning and in Sprint (`issues.fields.<view>`,
   `planning.fields.<board>`, `sprint.fields.<board>`). With nothing saved, the screens are as before: labels in Issues,
   none in Planning, the assignee in Sprint. In Issues and Planning a column shows only if the titles keep their room
-  (`fields/fields.ts`): the due date hides first, then the assignee, then the labels. Beside an added column the Issues
+  (`fields/fields.ts`): the due date hides first, then the assignee, then the labels. The pull request marker has no
+  column: it sits in the blocker markers' slot, so it never hides for room. A choice saved before story 6.11 gets the
+  marker by default. Beside an added column the Issues
   labels keep to one column and give way, so that a title keeps at least 96 points. In Planning a chosen column takes the epic's room. The column of an open change starts with
   its state (`Pending: Bo`, `Unclear: ...`, `Changed: ...`).
   Screen readers get the chosen values also when a column is hidden. Rust writes every value (`views/text.rs`,

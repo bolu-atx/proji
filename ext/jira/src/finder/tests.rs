@@ -31,6 +31,7 @@ fn node(id: &str, key: &str, title: &str, context: bool, parent: Option<&str>) -
         versions: None,
         unknown: 0,
         pending: None,
+        pulls: crate::pull_summary::PullField::Absent,
     }
 }
 

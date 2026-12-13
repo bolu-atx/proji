@@ -147,7 +147,7 @@ export function createMapStandIn() {
         card:
           node === undefined
             ? null
-            : { id: node.id, key: node.key, title: node.title, lines: [`State: ${node.state}`], links: EDGES.filter((edge) => edge.from === node.id || edge.to === node.id).map((edge) => edge.words), spoken: `${node.key} ${node.title}.` },
+            : { id: node.id, key: node.key, title: node.title, lines: [`State: ${node.state}`], links: EDGES.filter((edge) => edge.from === node.id || edge.to === node.id).map((edge) => edge.words), pulls: node.id === "142" ? { tone: "open", label: "", tip: "1 pull request, open" } : null, spoken: `${node.key} ${node.title}.` },
         edgeWords: request.edge === null || request.edge === undefined ? null : (now?.read.edges[request.edge]?.words ?? null),
       };
     },

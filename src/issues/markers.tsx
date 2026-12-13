@@ -6,10 +6,11 @@
 
 import { Text, View } from "nsh";
 
-import type { Marker } from "jira";
+import type { Marker, PullMark } from "jira";
 
 import { Icon, type IconName, type IconTone } from "../ui/icon";
 import { TextTooltip } from "../ui/text-tooltip";
+import { PullMarker } from "./pull-marker";
 
 type MarkProps = { testID: string; icon: IconName; tone: IconTone; marker: Marker; below?: boolean };
 
@@ -41,15 +42,17 @@ export interface MarkerRow {
   belowBlocked?: Marker | null;
 }
 
-/** The markers of a row. Nothing shows for a row with no marker. With `fixedSlot` (the default) they are
+/** The markers of a row. Nothing shows for a row with no marker. `pulls` is the pull request marker (story 6.11) when the
+ * "Display" choice shows it: it goes first, in the same slot, so it takes no room of its own. With `fixedSlot` (the default) they are
  * right-aligned in a slot of a fixed minimum width, so that they line up from row to row, and the blocking
  * lane stays reserved, so that it cannot move the blocked or unknown marker. A narrow list and Planning
  * rows have no slot: there the markers take only the room they need. */
-export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean }) {
-  const any = () => Boolean(props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
+export function Markers(props: { row: () => MarkerRow; fixedSlot?: boolean; pulls?: PullMark | null }) {
+  const any = () => Boolean(props.pulls ?? props.row().blocked ?? props.row().blockedUnknown ?? props.row().blocking ?? props.row().belowBlocked);
   return (
     <If when={any()}>
       <View class="shrink-0 flex-row items-center justify-end gap-2" classList={{ "min-w-28": props.fixedSlot !== false }}>
+        <If when={props.pulls}>{(mark) => <PullMarker id={props.row().id} mark={mark()} />}</If>
         <If when={props.row().belowBlocked}>
           {(marker) => <Mark testID={`below:${props.row().id}`} icon="corner-down-right" tone="muted" marker={marker()} below />}
         </If>

@@ -84,7 +84,7 @@ fn encode(value: &str) -> String {
 
 /// True for a safe estimate field ID: `customfield_<digits>`. The same rule
 /// as `start_date_field` in `config.rs`: anything else is never requested.
-fn is_field_id(id: &str) -> bool {
+pub(crate) fn is_field_id(id: &str) -> bool {
     let digits = id.strip_prefix("customfield_").unwrap_or("");
     !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
 }

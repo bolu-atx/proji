@@ -152,7 +152,8 @@ pub fn needed_among(tx: &Transaction<'_>, ids: &[String]) -> Result<Vec<String>,
 const COLUMNS: &str = "id, key, project_id, project_key, summary, status_name, status_category,
     type_id, type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
     assignee_name, created, updated, due_date, start_date, start_field, fetched_at, priority_id,
-    priority_name, fix_versions, status_id, unknown_fields, reporter_account_id, reporter_name";
+    priority_name, fix_versions, status_id, unknown_fields, reporter_account_id, reporter_name,
+    pr_state, pr_count, pr_open, pr_updated";
 
 /// Copies the saved CONTEXT issues in `ids` into `board_issues`. The caller deletes them from
 /// `issues` after. An older copy never replaces a newer one that is already there.
@@ -285,7 +286,8 @@ const SHOWN: [(&str, &str); 12] = [
         "SELECT id, key, project_id, project_key, summary, status_name, status_category, type_id,
                 type_name, type_level, type_subtask, parent_id, labels, assignee_account_id,
                 assignee_name, created, updated, due_date, priority_id, priority_name,
-                fix_versions, status_id, partial, unknown_fields, reporter_account_id, reporter_name
+                fix_versions, status_id, partial, unknown_fields, reporter_account_id, reporter_name,
+                pr_state, pr_count, pr_open
          FROM board_issues ORDER BY id",
     ),
     (

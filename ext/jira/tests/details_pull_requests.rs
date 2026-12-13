@@ -122,3 +122,37 @@ fn a_pull_request_whose_address_is_not_github_s_is_left_out() {
     let urls: Vec<&str> = view.pull_requests.iter().map(|p| p.url.as_str()).collect();
     assert_eq!(urls, ["https://github.com/example/app/pull/2"]);
 }
+
+/// Story 6.11: the dev-status summary of a details read updates the saved marker of the issue, and the screens read the
+/// rows again (the revision moves). Made-up data.
+#[test]
+fn a_details_read_updates_the_saved_pull_request_marker() {
+    let (w, opened) = synced(options());
+    w.fake.with(|s| {
+        s.pull_requests.insert(
+            "10".to_owned(),
+            vec![
+                pull(1, "MERGED", "2026-12-03T10:00:00.000+0000"),
+                pull(2, "OPEN", "2026-12-01T10:00:00.000+0000"),
+            ],
+        );
+    });
+    let before = opened.engine.status().revision;
+    refresh(&opened.engine, "10", Mode::Explicit);
+    let saved: (Option<String>, Option<i64>, Option<i64>) = opened
+        .engine
+        .store()
+        .read(|tx| {
+            Ok(tx.query_row(
+                "SELECT pr_state, pr_count, pr_open FROM issues WHERE id = '10'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?)
+        })
+        .unwrap();
+    assert_eq!(saved, (Some("open".to_owned()), Some(2), Some(1)));
+    assert_eq!(opened.engine.status().revision, before + 1);
+    // The same answer again changes nothing.
+    refresh(&opened.engine, "10", Mode::Explicit);
+    assert_eq!(opened.engine.status().revision, before + 1);
+}
