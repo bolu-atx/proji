@@ -1,9 +1,9 @@
-//! The relation map (story 10.1): how saved issues connect through parents, blockers and other links,
+//! The relation map (stories 10.1 and 10.2): how saved issues connect through parents, blockers and other links,
 //! as a graph that Rust lays out and TSX draws on a `Canvas`. See docs/map.md.
 //!
 //! - `graph` (the nodes, edges, scope and filters), `physics` (the force layout), `rank` (the rank
 //!   strip) and `camera` (the view, labels and hit tests) are pure, and were ported from ghit with their
-//!   tests.
+//!   tests. `tuning` holds the values of the layout that a person can tune (story 10.2).
 //! - `build` reads one snapshot of the store and makes a [`build::Prepared`] map; `text` writes every
 //!   word; `answers` gives the quick answers from memory; `wire` is what crosses to TSX.
 //! - [`RelationMap`] is the class TSX holds (from `Session.relationMap()`). It keeps ONE prepared map,
@@ -20,6 +20,7 @@ pub mod graph;
 pub mod physics;
 pub mod rank;
 mod text;
+pub mod tuning;
 pub mod wire;
 
 use std::collections::{HashMap, HashSet};
@@ -35,15 +36,21 @@ use build::{Data, Prepared, assemble};
 use physics::{Layout, MAX_STEPS, Physics, SEED};
 use wire::{
     FitRequest, FocusRequest, HitRequest, LabelsRequest, MapCamera, MapFocus, MapLabels, MapQuery,
-    MapRead, MapStep, MapStepRequest, PinRequest, UnpinRequest, ZoomRequest,
+    MapRead, MapStep, MapStepRequest, MapTuning, PinRequest, TuneRequest, UnpinRequest,
+    ZoomRequest,
 };
 
-/// Holds the one prepared map, the last layout and the pins, and answers from them.
+/// Holds the one prepared map, the last layout, the pins and the tuned values, and answers from them.
 pub struct Service {
     current: Option<Prepared>,
     next: u32,
     layout: Layout,
     pins: HashMap<u64, (f64, f64)>,
+    physics: Physics,
+    /// The values changed since the last installed prepare: the next one settles every free node.
+    retune: bool,
+    /// The number of the newest settle after an unpin. An older one that ends later is stale.
+    resettles: u32,
 }
 
 impl Default for Service {
@@ -53,21 +60,69 @@ impl Default for Service {
             next: 0,
             layout: Layout::new(SEED, Physics::default()),
             pins: HashMap::new(),
+            physics: Physics::default(),
+            retune: false,
+            resettles: 0,
         }
     }
 }
 
 impl Service {
-    /// What a new prepare needs: its number, the last layout and the pins.
+    /// What a new prepare needs: its number, the last layout (with the tuned values) and the pins.
+    /// After a change of the values, the layout settles every node that is not pinned.
     pub fn start(&mut self) -> (u32, Layout, HashMap<u64, (f64, f64)>) {
         self.next = self.next.wrapping_add(1).max(1);
-        (self.next, self.layout.clone(), self.pins.clone())
+        let mut layout = self.layout.clone();
+        layout.physics = self.physics.clone();
+        layout.settle_all = self.retune;
+        (self.next, layout, self.pins.clone())
+    }
+
+    /// The layout dialog for the values now.
+    pub fn tuning(&self) -> MapTuning {
+        tuning::tuning(&self.physics)
+    }
+
+    /// Takes the saved values (`null`, bad or out of range values give defaults) for the next
+    /// prepare.
+    pub fn load_tuning(&mut self, saved: Option<&str>) -> MapTuning {
+        self.set_physics(tuning::from_saved(saved));
+        self.tuning()
+    }
+
+    /// Steps one value, or resets them all, and gives the dialog. A change makes the next prepare
+    /// settle every free node with the new values, and a prepare that is running counts as old: TSX
+    /// prepares again.
+    pub fn tune(&mut self, request: &TuneRequest) -> MapTuning {
+        let mut physics = self.physics.clone();
+        match request.param {
+            Some(param) => {
+                tuning::nudge(&mut physics, param, request.steps);
+            }
+            None => physics = Physics::default(),
+        }
+        self.set_physics(physics);
+        self.tuning()
+    }
+
+    fn set_physics(&mut self, physics: Physics) {
+        if physics == self.physics {
+            return;
+        }
+        self.physics = physics;
+        self.layout.physics = self.physics.clone();
+        self.retune = true;
+        // A prepare that started before the change settles with the old values: it is not kept.
+        self.next = self.next.wrapping_add(1).max(1);
     }
 
     /// Keeps a prepared map, unless a newer prepare started since. Gives what to tell TSX. A pin or
     /// an unpin made while it was prepared applies to it.
     pub fn install(&mut self, mut prepared: Prepared) -> MapRead {
         if prepared.id == self.next {
+            prepared.layout.physics = self.physics.clone();
+            prepared.layout.settle_all = false;
+            self.retune = false;
             self.apply_pins(&mut prepared);
             self.layout = prepared.layout.clone();
             let read = prepared.read.clone();
@@ -174,15 +229,22 @@ impl Service {
         let body = prepared.layout.bodies()[at].id;
         self.pins.remove(&body);
         prepared.layout.unpin(at);
-        Some((prepared.clone(), body))
+        self.resettles = self.resettles.wrapping_add(1);
+        let mut copy = prepared.clone();
+        copy.resettle = self.resettles;
+        Some((copy, body))
     }
 
-    /// Keeps a map that settled again after an unpin, if it is still the current one. Pins made
-    /// meanwhile stay.
+    /// Keeps a map that settled again after an unpin, if it is still the current one and no newer
+    /// unpin started meanwhile (its result would be undone). Pins made meanwhile stay, and so do
+    /// values tuned meanwhile.
     pub fn resettled(&mut self, mut prepared: Prepared) -> Option<MapRead> {
-        if self.current.as_ref().map(|p| p.id) != Some(prepared.id) {
+        if self.current.as_ref().map(|p| p.id) != Some(prepared.id)
+            || prepared.resettle != self.resettles
+        {
             return None;
         }
+        prepared.layout.physics = self.physics.clone();
         self.apply_pins(&mut prepared);
         let read = prepared.read.clone();
         self.layout = prepared.layout.clone();
@@ -306,5 +368,23 @@ impl RelationMap {
             .await
             .map_err(crate::library::stopped)?;
         Ok(this.with_mut(|map| map.service.resettled(settled)))
+    }
+
+    /// The layout dialog (story 10.2): every value with its range, and the text to save.
+    pub fn layout_settings(&self) -> MapTuning {
+        self.service.tuning()
+    }
+
+    /// Takes the values saved in `map.layout` for the maps to come. Missing, bad or out of range
+    /// values give their defaults. Gives the dialog.
+    pub fn load_layout(&mut self, saved: Option<String>) -> MapTuning {
+        self.service.load_tuning(saved.as_deref())
+    }
+
+    /// Steps one value of the layout (or resets them all, with `param` `null`). Gives the dialog.
+    /// After a change, TSX prepares again: that prepare settles every node that is not pinned with
+    /// the new values, and a prepare that was running is not kept.
+    pub fn tune(&mut self, request: TuneRequest) -> MapTuning {
+        self.service.tune(&request)
     }
 }

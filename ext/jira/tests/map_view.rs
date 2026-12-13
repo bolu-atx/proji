@@ -1,13 +1,14 @@
 //! The relation map (story 10.1), built from a real store that the real save code filled: the Jira
-//! data, the scopes, the node limit, a deterministic layout, kept positions, pins and a loop of blockers.
+//! data, the scopes, the node limit, a deterministic layout, kept positions, pins and a loop of blockers,
+//! and the tuned layout values (story 10.2).
 
 mod common;
 
 use jira::map::Service;
 use jira::map::build::build;
 use jira::map::wire::{
-    FocusRequest, HitRequest, MapCamera, MapEmptyKind, MapQuery, MapRead, NodeKind, PinRequest,
-    UnpinRequest,
+    FocusRequest, HitRequest, MapCamera, MapEmptyKind, MapParam, MapQuery, MapRead, NodeKind,
+    PinRequest, TuneRequest, UnpinRequest,
 };
 use jira::store::Store;
 use jira::views::filter::Filters;
@@ -369,4 +370,135 @@ fn past_the_node_limit_the_nearest_issues_stay() {
         !read.nodes.iter().any(|n| n.key == "APP-321"),
         "two hops away goes first"
     );
+}
+
+/// Drops APP-`id` at a world point of map `prepared`: it is pinned there.
+fn pin_at(service: &mut Service, prepared: u32, id: &str, x: f64, y: f64) -> MapRead {
+    service
+        .pin(&PinRequest {
+            at: HitRequest {
+                prepared,
+                camera: MapCamera { x, y, zoom: 1.0 },
+                width: 800.0,
+                height: 600.0,
+                x: 400.0,
+                y: 300.0,
+                selected: None,
+            },
+            id: id.to_owned(),
+        })
+        .unwrap()
+}
+
+fn span(read: &MapRead) -> f64 {
+    let (a, b) = (place(read, "APP-1"), place(read, "APP-2"));
+    ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
+}
+
+fn longer_springs() -> TuneRequest {
+    TuneRequest {
+        param: Some(MapParam::SpringLength),
+        steps: 10,
+    }
+}
+
+/// A change in the layout dialog makes the next prepare settle the map again with the new values:
+/// free nodes move, a pinned node stays. A reset gives the defaults back.
+#[test]
+fn a_tuned_value_settles_the_map_again_and_keeps_pins() {
+    let (_d, store) = new_store();
+    fixture(&store);
+    let mut service = Service::default();
+    let q = query(Some("2"), "project");
+    let read = prepare(&mut service, &store, &q);
+    let pinned = pin_at(&mut service, read.prepared, "5", 40.0, -10.0);
+    let tuning = service.tune(&longer_springs());
+    assert_eq!(tuning.rows[1].value, "16");
+    assert!(!tuning.defaults);
+    let tuned = prepare(&mut service, &store, &q);
+    assert_eq!(place(&tuned, "APP-5"), (40.0, -10.0), "the pin stays");
+    assert!(
+        span(&tuned) > span(&pinned) + 1.0,
+        "longer springs spread the parent link"
+    );
+    // Once settled, a new read with no change moves nothing.
+    let again = prepare(&mut service, &store, &q);
+    assert_eq!(place(&again, "APP-2"), place(&tuned, "APP-2"));
+    // The values stay for the next prepare, and the saved text reads back the same.
+    let saved = service.tuning().saved;
+    let mut other = Service::default();
+    assert_eq!(other.load_tuning(Some(&saved)), service.tuning());
+    // A reset gives the defaults.
+    let reset = service.tune(&TuneRequest {
+        param: None,
+        steps: 0,
+    });
+    assert!(reset.defaults);
+}
+
+/// A prepare that was running when a value changed settled with the old values: it is not kept, and
+/// the next prepare settles with the new ones.
+#[test]
+fn a_prepare_that_runs_during_a_tune_is_not_kept() {
+    let (_d, store) = new_store();
+    fixture(&store);
+    let mut service = Service::default();
+    let q = query(Some("2"), "project");
+    let first = prepare(&mut service, &store, &q);
+    let (number, layout, pins) = service.start();
+    service.tune(&longer_springs());
+    let old = build(&store, &q, layout, &pins, number).unwrap();
+    service.install(old);
+    assert!(
+        service.current(number).is_none(),
+        "the old prepare is stale"
+    );
+    let next = prepare(&mut service, &store, &q);
+    assert!(service.current(next.prepared).is_some());
+    assert!(span(&next) > span(&first) + 1.0, "the new values apply");
+}
+
+/// Two unpins at once: the one that started first and ends last does not undo the newer one.
+#[test]
+fn an_older_unpin_that_ends_last_is_stale() {
+    let (_d, store) = new_store();
+    fixture(&store);
+    let mut service = Service::default();
+    let q = query(Some("2"), "project");
+    let read = prepare(&mut service, &store, &q);
+    pin_at(&mut service, read.prepared, "5", 40.0, -10.0);
+    pin_at(&mut service, read.prepared, "4", -40.0, 10.0);
+    let unpin = |id: &str| UnpinRequest {
+        prepared: read.prepared,
+        id: id.to_owned(),
+    };
+    let (first, free_5) = service.unpin(&unpin("5")).unwrap();
+    let (second, free_4) = service.unpin(&unpin("4")).unwrap();
+    let newer = service
+        .resettled(jira::map::resettle(second, free_4))
+        .unwrap();
+    assert_ne!(place(&newer, "APP-4"), (-40.0, 10.0), "APP-4 settles");
+    assert!(
+        service
+            .resettled(jira::map::resettle(first, free_5))
+            .is_none(),
+        "the older settle is stale"
+    );
+    let shown = prepare(&mut service, &store, &q);
+    assert_eq!(place(&shown, "APP-4"), place(&newer, "APP-4"));
+}
+
+/// With no map yet, a change only keeps the values. Saved values that are not valid give defaults.
+#[test]
+fn tuning_with_no_map_keeps_the_values_and_bad_saved_text_gives_defaults() {
+    let mut service = Service::default();
+    let tuning = service.tune(&TuneRequest {
+        param: Some(MapParam::Growth),
+        steps: 1,
+    });
+    assert_eq!(tuning.rows[4].value, "Down");
+    let loaded = service.load_tuning(Some("{\"growth\": 7, \"repulsion\": -5}"));
+    assert_eq!(loaded.rows[4].value, "Right");
+    assert_eq!(loaded.rows[0].value, "0");
+    assert!(service.load_tuning(None).defaults);
 }

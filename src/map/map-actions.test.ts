@@ -44,6 +44,7 @@ test("relation map: the map's keys are the ones of docs/map.md, and Cmd+5 and g 
   expect(keys("map.fit")).toEqual(["0"]);
   expect(keys("map.scope")).toEqual(["s"]);
   expect(keys("map.unpin")).toEqual(["x"]);
+  expect(keys("map.layout")).toEqual(["shift+p"]);
   expect(keys("map.next")).toEqual(["."]);
   expect(keys("map.edge.next")).toEqual(["]"]);
   expect(keys("map.strip.next")).toEqual(["n"]);
