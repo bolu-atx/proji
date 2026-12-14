@@ -12,8 +12,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::physics::EdgeStyle;
-
 #[cfg(test)]
 #[path = "graph_tests.rs"]
 mod tests;
@@ -171,22 +169,9 @@ pub struct MapEdge {
 }
 
 impl MapEdge {
-    /// The first blocks kind, if any: the edge then pulls its blocked end ahead.
+    /// The first blocks kind, if any: the edge then runs from the blocker to the blocked issue.
     pub fn blocks(&self) -> Option<&EdgeKind> {
         self.kinds.iter().find(|k| k.kind == LinkKind::Blocks)
-    }
-
-    /// How the edge pulls, and from which end to which (`Directed` runs from blocker to blocked).
-    pub fn spring(&self) -> (usize, usize, EdgeStyle) {
-        if let Some(kind) = self.blocks() {
-            return (kind.from, kind.to, EdgeStyle::Directed);
-        }
-        let style = if self.kinds.iter().any(|k| k.kind == LinkKind::Parent) {
-            EdgeStyle::Link
-        } else {
-            EdgeStyle::Relates
-        };
-        (self.a, self.b, style)
     }
 }
 
@@ -220,6 +205,26 @@ impl MapGraph {
                         && found.insert(kind.from)
                     {
                         queue.push(kind.from);
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Every node that `index` blocks, directly or through a chain of drawn blocker links. A loop ends.
+    pub fn blocked_of(&self, index: usize) -> HashSet<usize> {
+        let mut found = HashSet::new();
+        let mut queue = vec![index];
+        while let Some(node) = queue.pop() {
+            for edge in &self.edges {
+                for kind in &edge.kinds {
+                    if kind.kind == LinkKind::Blocks
+                        && kind.from == node
+                        && kind.to != index
+                        && found.insert(kind.to)
+                    {
+                        queue.push(kind.to);
                     }
                 }
             }
@@ -407,46 +412,4 @@ pub fn hops_from(graph: &MapGraph, start: usize) -> Vec<Option<usize>> {
         }
     }
     hops
-}
-
-/// One loop of drawn blocker links, as node indexes with its first node again at the end, or `None`.
-pub fn blocker_loop(graph: &MapGraph) -> Option<Vec<usize>> {
-    let n = graph.nodes.len();
-    let mut out = vec![Vec::new(); n];
-    for edge in &graph.edges {
-        for kind in edge.kinds.iter().filter(|k| k.kind == LinkKind::Blocks) {
-            out[kind.from].push(kind.to);
-        }
-    }
-    // 0 unseen, 1 on the walk, 2 done. An iterative walk: a long chain never overflows the stack.
-    let mut state = vec![0u8; n];
-    for root in 0..n {
-        if state[root] != 0 {
-            continue;
-        }
-        let mut stack: Vec<(usize, usize)> = vec![(root, 0)];
-        state[root] = 1;
-        while let Some(&mut (node, ref mut at)) = stack.last_mut() {
-            if let Some(&next) = out[node].get(*at) {
-                *at += 1;
-                match state[next] {
-                    0 => {
-                        state[next] = 1;
-                        stack.push((next, 0));
-                    }
-                    1 => {
-                        let from = stack.iter().position(|&(s, _)| s == next).unwrap_or(0);
-                        let mut cycle: Vec<usize> = stack[from..].iter().map(|&(s, _)| s).collect();
-                        cycle.push(next);
-                        return Some(cycle);
-                    }
-                    _ => {}
-                }
-                continue;
-            }
-            state[node] = 2;
-            stack.pop();
-        }
-    }
-    None
 }

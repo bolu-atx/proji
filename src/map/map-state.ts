@@ -1,10 +1,10 @@
-// The state of the relation map (story 10.1). Rust owns the graph, the scope, the filters' rules, the node limit,
-// the layout, the rank strip, the labels at each zoom, the hit tests, the steps and every sentence (`RelationMap`,
-// from `Session.relationMap()`). This file keeps only what a person chose (the scope, the switches, the filters, the
-// selected issue and edge), the camera and the canvas size, and the order of the calls.
+// The state of the relation map (stories 10.1 and 10.3). Rust owns the graph, the scope, the filters' rules, the
+// hierarchy, the lanes and their default folding, the node limit, the layout, the rank strip, the titles at each zoom,
+// the hit tests, the steps and every sentence (`RelationMap`, from `Session.relationMap()`). This file keeps only what a
+// person chose (the scope, the hierarchy, the switches, the filters, the lanes opened or folded, the selected issue,
+// lane and edge), the camera and the canvas size, and the order of the calls.
 //
-// The window has ONE session (`issues.session`): this state only uses it, and keeps one `RelationMap` for it. Pins live
-// in that `RelationMap`, so they last as long as the session.
+// The window has ONE session (`issues.session`): this state only uses it, and keeps one `RelationMap` for it.
 
 import { batch, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { ChoiceList, FilterKind, Filters, MapCamera, MapLabels, MapRead, MapStepKind, RelationMap, ViewRow } from "jira";
@@ -18,11 +18,11 @@ import { createReader } from "../issues/read-loop";
 import { createShown } from "../issues/relations-state";
 import { afterFrame } from "../issues/scroll-track";
 import type { Context, Layer } from "../shortcuts/action";
-import { DEFAULT_CHOICES, loadMapChoices, saveMapChoices, saveMapFilters, type MapChoices } from "./map-choices";
-import { createMapLayout, type TuningMapLike } from "./map-layout-state";
+import { DEFAULT_CHOICES, HIERARCHIES, loadMapChoices, saveMapChoices, saveMapFilters, type MapChoices } from "./map-choices";
+import { toggleLaneChoice } from "./map-lanes";
 
 /** The members of Rust's `RelationMap` that the map uses (a stand-in gives the same). */
-export type RelationMapLike = Pick<RelationMap, "prepare" | "labels" | "nodeAt" | "edgeAt" | "focus" | "step" | "fit" | "zoom" | "pin" | "unpin"> & TuningMapLike;
+export type RelationMapLike = Pick<RelationMap, "prepare" | "labels" | "laneAt" | "nodeAt" | "edgeAt" | "focus" | "step" | "fit" | "zoom">;
 
 /** What the map needs from the session. */
 export interface MapSession {
@@ -59,22 +59,22 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
   const edge = signal<number | null>(null);
   const camera = signal<MapCamera>({ x: 0, y: 0, zoom: 1 });
   const size = signal({ width: 0, height: 0 });
-  /** A node that is being dragged, at this canvas point. */
-  const dragging = signal<{ id: string; x: number; y: number } | null>(null);
+  /** The lanes a person opened or folded, whatever Rust's default. Cleared when the map is about another issue. */
+  const opened = signal<readonly string[]>([]);
+  const folded = signal<readonly string[]>([]);
+  /** The chosen lane: the selected issue's, or the last header pressed. Space opens or folds it. */
+  const lane = signal<string | null>(null);
   const filterOpen = signal(false);
   const focus = { main: () => {}, details: () => {}, /** The window sets this: the action context that has the keyboard focus. */ context: (): Context => "map" };
 
   let dirty = false;
   let fitNext = true;
   let mapOf: { open: unknown; map: RelationMapLike } | null = null;
-  /** The window's session's relation map, made once per session. It takes the latest saved layout values (story 10.2). */
+  /** The window's session's relation map, made once per session. */
   function relationMap(): RelationMapLike | null {
     const open = session();
     if (open === null) return null;
-    if (mapOf === null || mapOf.open !== open) {
-      mapOf = { open, map: open.relationMap() };
-      layout.attach(mapOf.map);
-    }
+    if (mapOf === null || mapOf.open !== open) mapOf = { open, map: open.relationMap() };
     return mapOf.map;
   }
   const say = (text: string | null) => issues.say(text);
@@ -91,6 +91,9 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       parents: choices().parents,
       others: choices().others,
       filters: filters(),
+      hierarchy: choices().hierarchy,
+      opened: [...opened()],
+      folded: [...folded()],
     }));
 
   function apply(result: MapRead) {
@@ -102,6 +105,9 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       if (result.project !== null && result.project !== undefined) project.set(result.project);
       const now = untracked(selectedId);
       if (now === null || !result.nodes.some((node) => node.id === now)) selectedId.set(result.center ?? null);
+      // The chosen lane stays while the map has it (a folded lane too), else it is the selected issue's.
+      const chosen = untracked(lane);
+      if (chosen === null || !result.lanes.some((one) => one.id === chosen)) lane.set(laneOf(result, untracked(selectedId)));
     });
     if (fitNext) fit();
   }
@@ -130,12 +136,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     reader.request();
   }
 
-  /** The layout dialog (story 10.2). A change prepares the map again: Rust settles it with the new values. */
-  const layout = createMapLayout({ relationMap, request, focusMain: () => focus.main() });
-
   void loadMapChoices().then((saved) => {
-    layout.setSaved(saved.layout);
-    if (mapOf !== null) layout.attach(mapOf.map);
     batch(() => {
       choices.set(saved.choices);
       filters.set(saved.filters);
@@ -185,7 +186,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     const map = relationMap();
     return now === null || map === null ? null : map.focus({ prepared: now.prepared, selected: selectedId(), edge: edge() });
   });
-  const scale = () => untracked(labels)?.scale ?? 22;
+  const scale = () => untracked(labels)?.scale ?? untracked(camera).zoom;
   const hit = (x: number, y: number) =>
     untracked(() => ({ prepared: read()?.prepared ?? 0, camera: camera(), width: size().width, height: size().height, x, y, selected: selectedId() }));
 
@@ -216,6 +217,28 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     batch(() => {
       selectedId.set(id);
       edge.set(null);
+      const now = untracked(read);
+      const mine = now === null ? null : laneOf(now, id);
+      if (mine !== null) lane.set(mine);
+    });
+  }
+  /** Opens or folds a lane (the chosen one by default): Rust lays out the map again. */
+  function toggleLane(id: string | null = untracked(lane)) {
+    const found = untracked(read)?.lanes.find((one) => one.id === id);
+    if (found === undefined) return;
+    const next = toggleLaneChoice(found.id, found.open, { opened: untracked(opened), folded: untracked(folded) });
+    batch(() => {
+      lane.set(found.id);
+      opened.set(next.opened);
+      folded.set(next.folded);
+    });
+    request();
+  }
+  /** Forgets the lanes a person opened or folded: Rust's defaults apply again. */
+  function resetLanes() {
+    batch(() => {
+      opened.set([]);
+      folded.set([]);
     });
   }
   function step(kind: MapStepKind) {
@@ -230,35 +253,21 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     });
     if (result.note !== null && result.note !== undefined) say(result.note);
   }
-  /** A click on the canvas: a node selects it, else an edge shows its words, else nothing is chosen. */
+  /** A click on the canvas: a lane header selects its epic and opens or folds the lane, a card selects its issue, else an
+   * edge shows its words, else nothing is chosen. */
   function pressAt(x: number, y: number) {
     const map = relationMap();
-    if (map === null || untracked(read) === null) return;
+    const now = untracked(read);
+    if (map === null || now === null) return;
+    const laneId = map.laneAt(hit(x, y));
+    if (laneId !== null) {
+      const head = now.lanes.find((one) => one.id === laneId)?.head ?? null;
+      if (head !== null && head !== undefined) select(head);
+      return toggleLane(laneId);
+    }
     const id = map.nodeAt(hit(x, y));
     if (id !== null) return select(id);
     edge.set(map.edgeAt(hit(x, y)));
-  }
-  /** A drag that started on a node moved it here: it stays there and is pinned. */
-  function pinAt(id: string, x: number, y: number) {
-    const map = relationMap();
-    if (map === null) return;
-    const result = map.pin({ at: hit(x, y), id });
-    if (result === null) return request();
-    read.set(result);
-    select(id);
-  }
-  async function unpin() {
-    const now = untracked(read);
-    const id = untracked(selectedId);
-    const map = relationMap();
-    if (now === null || id === null || map === null) return;
-    try {
-      const result = await map.unpin({ prepared: now.prepared, id });
-      if (result === null) request();
-      else read.set(result);
-    } catch (error) {
-      say(error instanceof Error ? error.message : String(error));
-    }
   }
   /** The next (1) or previous (-1) issue of the rank strip. */
   function stripStep(by: 1 | -1) {
@@ -308,7 +317,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       return open.readChoices({ view: `project:${id}`, kind, selected: untracked(filters)[FILTER_FIELD[kind]], text });
     },
   };
-  const layer = computed<Layer | null>(() => layout.layer() ?? (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : null));
+  const layer = computed<Layer | null>(() => (filterOpen() ? { id: "list-menu", allow: ["list.filter.clear"] } : null));
 
   // ---- the details pane ----------------------------------------------------------------------------
 
@@ -381,14 +390,21 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     toggleScope() {
       const now = untracked(choices);
       center.set(untracked(selectedId) ?? untracked(center));
+      resetLanes();
       setChoices({ ...now, scope: now.scope === "group" ? "project" : "group" }, true);
     },
+    /** `Shift+P`: epic → story → subtask, epic → story, blocker order only, and round again. Saved in `map.view`. */
+    cycleHierarchy() {
+      const now = untracked(choices);
+      const next = HIERARCHIES[(HIERARCHIES.indexOf(now.hierarchy) + 1) % HIERARCHIES.length]!;
+      setChoices({ ...now, hierarchy: next }, true);
+    },
+    /** Space: opens or folds the chosen lane. */
+    toggleLane: () => toggleLane(),
     toggleSwitch(which: MapSwitch) {
       const now = untracked(choices);
       setChoices({ ...now, [which]: !now[which] });
     },
-    unpin: () => void unpin(),
-    openLayout: layout.controls.openLayout,
     stripNext: () => stripStep(1),
     stripPrevious: () => stripStep(-1),
     openFilter: filterControls.openFilter,
@@ -417,6 +433,8 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
           center.set(id);
           selectedId.set(id);
         }
+        opened.set([]);
+        folded.set([]);
       });
       fitNext = true;
       if (untracked(loaded) && session() !== null) request();
@@ -433,7 +451,6 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
       layer,
     },
     filterInfo: () => read()?.filters,
-    layout,
     read: read as () => MapRead | null,
     readError: readError as () => string | null,
     mode,
@@ -443,7 +460,7 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     labels,
     focusInfo,
     edge: edge as () => number | null,
-    dragging: dragging as () => { id: string; x: number; y: number } | null,
+    lane: lane as () => string | null,
     selectedId: selectedId as () => string | null,
     selectedNode,
     details,
@@ -460,22 +477,28 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     hasTarget: () => targetKey() !== null,
     target: (of?: "shown") => changeTarget(targetId(of), targetKey(of), shown),
     hasIssue: () => selectedId() !== null,
-    canPin: () => selectedNode()?.pinned === true,
+    /** A lane is chosen and the map has lanes: Space can open or fold it. */
+    hasLane: () => read()?.lanes.some((one) => one.id === lane()) === true,
     hasFilters: () => hasFilters(filters()),
     canRefresh: () => targetId() !== null,
     select,
+    toggleLane,
     pressAt,
-    pinAt,
     panBy,
     zoomBy,
-    setDragging: (next: { id: string; x: number; y: number } | null) => dragging.set(next),
-    /** The id of the node at a canvas point, or `null`. */
-    nodeAt: (x: number, y: number) => relationMap()?.nodeAt(hit(x, y)) ?? null,
     /** The canvas has this size: the first one fits the map. */
     setSize(width: number, height: number) {
       const now = untracked(size);
       if (now.width === width && now.height === height) return;
-      size.set({ width, height });
+      batch(() => {
+        size.set({ width, height });
+        // The camera looks at the middle of the canvas: move it by half the change, so the top left of
+        // the map stays where it was (a note or the details pane must not hide the first column).
+        if (!fitNext && now.width > 0 && now.height > 0) {
+          const by = scale();
+          camera.update((was) => ({ ...was, x: was.x + (width - now.width) / (2 * by), y: was.y + (height - now.height) / (2 * by) }));
+        }
+      });
       if (fitNext) fit();
     },
     /** Selects the issue if the map shows it. */
@@ -486,6 +509,12 @@ export function createMap(options: { issues: Issues; active: () => boolean }) {
     },
     request,
   };
+}
+
+/** The lane of an issue on the map, or `null`. */
+function laneOf(read: MapRead, id: string | null): string | null {
+  if (id === null || read.lanes.length === 0) return null;
+  return read.nodes.find((node) => node.id === id)?.lane ?? null;
 }
 
 /** The state of the relation map. */
