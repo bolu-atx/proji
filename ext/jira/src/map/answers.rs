@@ -1,15 +1,19 @@
-//! The quick answers of the relation map (story 10.1): labels at a zoom, hit tests, the focus of the
-//! selection, steps, fit and zoom, and pins. They read the prepared map in memory, never SQLite, so they
-//! are sync members that answer in the same turn as the input that asked.
+//! The quick answers of the relation map (stories 10.1 and 10.3): the titles at a zoom, hit tests on
+//! lane headers, cards and curves, the focus of the selection, steps, fit and zoom. They read the
+//! prepared map in memory, never SQLite, so they are sync members that answer in the same turn as the
+//! input that asked.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::build::Prepared;
-use super::camera::{BOX_H, Camera, Detail, box_width, label, on_edge, on_node};
-use super::text::{card, refresh_positions};
+use super::camera::{
+    Bounds, COLUMN_HEADER, Camera, Detail, LANE_HEADER, card_title, on_card, on_curve,
+};
+use super::layered::CARD_W;
+use super::text::card;
 use super::wire::{
     FitRequest, FocusRequest, HitRequest, LabelsRequest, MapCamera, MapFocus, MapLabels, MapStep,
-    MapStepKind, MapStepRequest, PinRequest, ZoomRequest,
+    MapStepKind, MapStepRequest, ZoomRequest,
 };
 
 /// A camera from the wire.
@@ -26,52 +30,87 @@ pub fn wire_camera(camera: Camera) -> MapCamera {
     }
 }
 
-/// The label and box of every node at a zoom.
-pub fn labels(prepared: &Prepared, request: &LabelsRequest) -> MapLabels {
-    let camera = Camera::new(0.0, 0.0, request.zoom);
-    let detail = camera.detail();
-    let texts: Vec<String> = prepared
-        .keys
-        .iter()
-        .zip(&prepared.titles)
-        .map(|(key, title)| label(key, title, detail))
-        .collect();
-    let widths = texts.iter().map(|t| box_width(t)).collect();
-    MapLabels {
-        stale: false,
-        level: match detail {
-            Detail::Title(n) => format!("title{n}"),
-            Detail::Key => "key".to_owned(),
-            Detail::Dot => "dot".to_owned(),
-        },
-        texts,
-        widths,
-        height: BOX_H,
-        scale: camera.scale(),
+/// The width of the lane headers of a map, in points.
+fn lane_header(prepared: &Prepared) -> f64 {
+    if prepared.read.banded {
+        LANE_HEADER
+    } else {
+        0.0
     }
 }
 
-/// The nodes drawn in front: the selected one and its chain of blockers.
-fn front(prepared: &Prepared, selected: Option<&str>) -> HashSet<usize> {
+/// The title of every card at a zoom, cut to fit.
+pub fn labels(prepared: &Prepared, request: &LabelsRequest) -> MapLabels {
+    let camera = Camera::new(0.0, 0.0, request.zoom);
+    let texts = prepared
+        .read
+        .nodes
+        .iter()
+        .map(|node| card_title(&node.key, &node.title, node.w, node.sub, &camera))
+        .collect();
+    MapLabels {
+        stale: false,
+        level: match camera.detail() {
+            Detail::Title => "title",
+            Detail::Key => "key",
+            Detail::Dot => "dot",
+        }
+        .to_owned(),
+        texts,
+        scale: camera.scale(),
+        lane_header: lane_header(prepared),
+        column_header: COLUMN_HEADER,
+    }
+}
+
+/// The ID of the lane whose header is at a canvas point: the sticky header at the left edge of an
+/// open lane, or the whole row of a folded lane. The column headers at the top are in front.
+pub fn lane_at(prepared: &Prepared, request: &HitRequest) -> Option<String> {
+    if !prepared.read.banded || request.y < COLUMN_HEADER {
+        return None;
+    }
+    let camera = camera_of(&request.camera);
+    let y = |world: f64| camera.point(0.0, world, request.width, request.height).1;
+    prepared
+        .read
+        .lanes
+        .iter()
+        .find(|lane| {
+            let (top, bottom) = (y(lane.top), y(lane.top + lane.height));
+            (top..bottom).contains(&request.y) && (!lane.open || request.x < LANE_HEADER)
+        })
+        .map(|lane| lane.id.clone())
+}
+
+/// The selected node and its blocker chain, upstream and downstream.
+fn chain(prepared: &Prepared, selected: Option<&str>) -> HashSet<usize> {
     let Some(at) = selected.and_then(|id| prepared.index_of(id)) else {
         return HashSet::new();
     };
     let mut set = prepared.graph.blockers_of(at);
+    set.extend(prepared.graph.blocked_of(at));
     set.insert(at);
     set
 }
 
-/// The issue ID of the node at a canvas point. The ones drawn last (in front) are found first.
+/// True if a canvas point is under a header, which is drawn in front of the cards.
+fn under_header(prepared: &Prepared, request: &HitRequest) -> bool {
+    request.y < COLUMN_HEADER || request.x < lane_header(prepared)
+}
+
+/// The issue ID of the card at a canvas point. The ones drawn last (in front) are found first.
 pub fn node_at(prepared: &Prepared, request: &HitRequest) -> Option<String> {
+    if under_header(prepared, request) {
+        return None;
+    }
     let camera = camera_of(&request.camera);
-    let detail = camera.detail();
-    let in_front = front(prepared, request.selected.as_deref());
-    let bodies = prepared.layout.bodies();
+    let scale = camera.scale();
+    let nodes = &prepared.read.nodes;
+    let in_front = chain(prepared, request.selected.as_deref());
     let hit = |n: usize| {
-        let body = &bodies[n];
-        let (cx, cy) = camera.point(body.x, body.y, request.width, request.height);
-        let width = box_width(&label(&prepared.keys[n], &prepared.titles[n], detail));
-        on_node(request.x, request.y, cx, cy, width)
+        let node = &nodes[n];
+        let (cx, cy) = camera.point(node.x, node.y, request.width, request.height);
+        !node.head && on_card(request.x, request.y, cx, cy, node.w * scale, node.h * scale)
     };
     let selected = request
         .selected
@@ -80,43 +119,55 @@ pub fn node_at(prepared: &Prepared, request: &HitRequest) -> Option<String> {
     let mut order = selected
         .into_iter()
         .chain(
-            (0..bodies.len())
+            (0..nodes.len())
                 .rev()
                 .filter(|n| in_front.contains(n) && Some(*n) != selected),
         )
-        .chain((0..bodies.len()).rev().filter(|n| !in_front.contains(n)));
+        .chain((0..nodes.len()).rev().filter(|n| !in_front.contains(n)));
     order.find(|&n| hit(n)).map(|n| prepared.ids[n].clone())
 }
 
-/// The edge at a canvas point, as a place in `edges`. A node there wins: ask `node_at` first.
+/// The edge at a canvas point, as a place in `edges`. A card there wins: ask `node_at` first. Parent
+/// and other links count only when they are drawn: on the selected node.
 pub fn edge_at(prepared: &Prepared, request: &HitRequest) -> Option<u32> {
+    if under_header(prepared, request) {
+        return None;
+    }
     let camera = camera_of(&request.camera);
-    let bodies = prepared.layout.bodies();
-    let point = |n: usize| camera.point(bodies[n].x, bodies[n].y, request.width, request.height);
+    let selected = request
+        .selected
+        .as_deref()
+        .and_then(|id| prepared.index_of(id))
+        .and_then(|n| u32::try_from(n).ok());
     prepared
-        .graph
+        .read
         .edges
         .iter()
-        .position(|edge| on_edge((request.x, request.y), point(edge.a), point(edge.b)))
+        .position(|edge| {
+            let drawn = edge.look == super::wire::EdgeLook::Blocks
+                || selected.is_some_and(|s| edge.from == s || edge.to == s);
+            drawn
+                && on_curve(
+                    (request.x, request.y),
+                    &edge.path,
+                    &camera,
+                    request.width,
+                    request.height,
+                )
+        })
         .and_then(|at| u32::try_from(at).ok())
 }
 
-/// The chain of blockers and the card of the selection, and the words of the chosen edge.
+/// The blocker chain and the card of the selection, and the words of the chosen edge.
 pub fn focus(prepared: &Prepared, request: &FocusRequest) -> MapFocus {
     let at = request
         .selected
         .as_deref()
         .and_then(|id| prepared.index_of(id));
-    let mut chain: Vec<u32> = at
-        .map(|n| {
-            prepared
-                .graph
-                .blockers_of(n)
-                .into_iter()
-                .filter_map(|m| u32::try_from(m).ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut chain: Vec<u32> = chain(prepared, request.selected.as_deref())
+        .into_iter()
+        .filter_map(|m| u32::try_from(m).ok())
+        .collect();
     chain.sort_unstable();
     MapFocus {
         stale: false,
@@ -192,15 +243,44 @@ pub fn step(prepared: &Prepared, request: &MapStepRequest) -> MapStep {
     }
 }
 
-/// A camera that shows the whole map.
+/// What the map covers in world units: the cards and the lanes.
+fn bounds(prepared: &Prepared) -> Option<Bounds> {
+    let read = &prepared.read;
+    let mut b: Option<Bounds> = None;
+    let mut add = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        b = Some(match b {
+            None => Bounds { x0, y0, x1, y1 },
+            Some(o) => Bounds {
+                x0: o.x0.min(x0),
+                y0: o.y0.min(y0),
+                x1: o.x1.max(x1),
+                y1: o.y1.max(y1),
+            },
+        });
+    };
+    for node in read.nodes.iter().filter(|n| !n.head && n.w > 0.0) {
+        add(
+            node.x - node.w / 2.0,
+            node.y - node.h / 2.0,
+            node.x + node.w / 2.0,
+            node.y + node.h / 2.0,
+        );
+    }
+    for lane in &read.lanes {
+        add(0.0, lane.top, CARD_W, lane.top + lane.height);
+    }
+    b
+}
+
+/// A camera that shows the whole map, clear of the headers.
 pub fn fit(prepared: &Prepared, request: &FitRequest) -> MapCamera {
-    let points: Vec<(f64, f64)> = prepared
-        .layout
-        .bodies()
-        .iter()
-        .map(|b| (b.x, b.y))
-        .collect();
-    wire_camera(Camera::fit(&points, request.width, request.height))
+    wire_camera(Camera::fit(
+        bounds(prepared),
+        request.width,
+        request.height,
+        lane_header(prepared),
+        COLUMN_HEADER,
+    ))
 }
 
 /// A zoom about a canvas point, kept in the zoom limits.
@@ -212,29 +292,4 @@ pub fn zoom(request: &ZoomRequest) -> MapCamera {
         request.width,
         request.height,
     ))
-}
-
-/// Moves a node to a canvas point and pins it there for the session. `None` if it is not on the map.
-pub fn pin(
-    prepared: &mut Prepared,
-    pins: &mut HashMap<u64, (f64, f64)>,
-    request: &PinRequest,
-) -> Option<()> {
-    let at = prepared.index_of(&request.id)?;
-    let camera = camera_of(&request.at.camera);
-    let (x, y) = camera.world(
-        request.at.x,
-        request.at.y,
-        request.at.width,
-        request.at.height,
-    );
-    if !(x.is_finite() && y.is_finite()) {
-        return None;
-    }
-    prepared.layout.set_position(at, x, y);
-    prepared.layout.pin(at);
-    let body = prepared.layout.bodies()[at].id;
-    pins.insert(body, (x, y));
-    refresh_positions(prepared);
-    Some(())
 }

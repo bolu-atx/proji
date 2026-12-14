@@ -1,35 +1,38 @@
-//! The geometry of the relation map (story 10.1): the camera that maps world positions to points on
-//! the canvas, the level of detail of the labels at a zoom, the size of each node's box, and the hit
-//! tests. Pure, so TSX draws and Rust hit-tests with one mapping. Ported from ghit's `core/map.rs`,
-//! without its terminal cells and glyphs.
+//! The geometry of the relation map (stories 10.1 and 10.3): the camera that maps world positions to
+//! points on the canvas, the level of detail at a zoom, the titles cut to fit a card, the curves of
+//! the edges and the hit tests. Pure, so TSX draws and Rust hit-tests with one mapping.
 //!
-//! A canvas point is `(world - camera) * zoom * UNIT + size / 2`. TSX draws with exactly that.
+//! A canvas point is `(world - camera) * zoom * UNIT + size / 2`. TSX draws with exactly that. World
+//! units are points at zoom 1.
 
 #[cfg(test)]
 #[path = "camera_tests.rs"]
 mod tests;
 
-/// Points per world unit at zoom 1. The spring length (6 units) is then 132 points.
-pub const UNIT: f64 = 22.0;
+/// Points per world unit at zoom 1.
+pub const UNIT: f64 = 1.0;
 /// The least zoom.
 pub const MIN_ZOOM: f64 = 0.1;
 /// The most zoom.
 pub const MAX_ZOOM: f64 = 4.0;
 /// The most zoom a fit gives: a small map is not blown up.
-const FIT_MAX: f64 = 1.5;
-/// Room kept free around a fit, in points, for the labels at the sides.
-const FIT_ROOM_X: f64 = 160.0;
-const FIT_ROOM_Y: f64 = 60.0;
-/// The height of a node's box, in points.
-pub const BOX_H: f64 = 24.0;
-/// The radius of a node drawn as a dot.
-pub const DOT_R: f64 = 6.0;
-/// The average width of one character of the label font, in points (13 pt Inter).
-const CHAR_W: f64 = 7.0;
-/// The padding inside a box, left and right together.
-const BOX_PAD: f64 = 20.0;
+const FIT_MAX: f64 = 1.0;
+/// Room kept free around a fit, in points.
+const FIT_PAD: f64 = 24.0;
+/// The width of a lane header at the left edge of the canvas, in points.
+pub const LANE_HEADER: f64 = 200.0;
+/// The height of the column headers at the top of the canvas, in points.
+pub const COLUMN_HEADER: f64 = 32.0;
+/// The average width of one character of a 12 pt Inter title, in points.
+const CHAR_W: f64 = 6.4;
+/// The width of one character of the 11 pt mono key.
+const KEY_W: f64 = 6.7;
+/// The room a card's line keeps for its padding, state dot and initials, in points.
+const LINE_ROOM: f64 = 34.0;
 /// How near a press must be to an edge, in points.
 const EDGE_HIT: f64 = 5.0;
+/// How many straight pieces a curve is cut into for a hit test.
+const CURVE_STEPS: usize = 24;
 
 /// The view onto the world: the world point at the centre of the canvas, and the zoom.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,15 +55,28 @@ impl Default for Camera {
     }
 }
 
-/// How much of a label shows at a zoom.
+/// How much of a card shows at a zoom.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Detail {
-    /// The key and the title, cut at this many characters.
-    Title(usize),
+    /// The key, the title and the rest of the card.
+    Title,
     /// The key only.
     Key,
-    /// A dot only.
+    /// A plain block only.
     Dot,
+}
+
+/// A rectangle in world units, by its edges.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    /// The left edge.
+    pub x0: f64,
+    /// The top edge.
+    pub y0: f64,
+    /// The right edge.
+    pub x1: f64,
+    /// The bottom edge.
+    pub y1: f64,
 }
 
 impl Camera {
@@ -112,32 +128,44 @@ impl Camera {
         }
     }
 
-    /// A camera that shows every point in a canvas of `width` by `height`, with room for the labels.
-    /// No point: the default camera.
-    pub fn fit(points: &[(f64, f64)], width: f64, height: f64) -> Camera {
-        if points.is_empty() {
+    /// A camera that shows `bounds` in a canvas of `width` by `height`, below the column headers
+    /// (`top` points) and right of the lane headers (`left` points). No bounds: the default camera.
+    pub fn fit(bounds: Option<Bounds>, width: f64, height: f64, left: f64, top: f64) -> Camera {
+        let Some(b) = bounds else {
             return Camera::default();
-        }
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for &(x, y) in points {
-            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
-        }
-        let room_x = (width - 2.0 * FIT_ROOM_X).max(40.0);
-        let room_y = (height - 2.0 * FIT_ROOM_Y).max(40.0);
-        let zoom_x = room_x / ((x1 - x0).max(1e-6) * UNIT);
-        let zoom_y = room_y / ((y1 - y0).max(1e-6) * UNIT);
+        };
+        let room_x = (width - left - 2.0 * FIT_PAD).max(40.0);
+        let room_y = (height - top - 2.0 * FIT_PAD).max(40.0);
+        let zoom_x = room_x / ((b.x1 - b.x0).max(1e-6) * UNIT);
+        let zoom_y = room_y / ((b.y1 - b.y0).max(1e-6) * UNIT);
+        let zoom = zoom_x.min(zoom_y).clamp(MIN_ZOOM, FIT_MAX);
+        let scale = zoom * UNIT;
+        // The middle of the free room, on the canvas.
+        let (mx, my) = (left + FIT_PAD + room_x / 2.0, top + FIT_PAD + room_y / 2.0);
+        // The bounds start at the top left of the room when they are smaller than it.
+        let cx = if (b.x1 - b.x0) * scale < room_x {
+            b.x0 + (room_x / 2.0) / scale
+        } else {
+            (b.x0 + b.x1) / 2.0
+        };
+        let cy = if (b.y1 - b.y0) * scale < room_y {
+            b.y0 + (room_y / 2.0) / scale
+        } else {
+            (b.y0 + b.y1) / 2.0
+        };
         Camera {
-            x: (x0 + x1) / 2.0,
-            y: (y0 + y1) / 2.0,
-            zoom: zoom_x.min(zoom_y).clamp(MIN_ZOOM, FIT_MAX),
+            x: cx - (mx - width / 2.0) / scale,
+            y: cy - (my - height / 2.0) / scale,
+            zoom,
         }
     }
 
-    /// How much of a label shows: titles while nodes sit far apart, then keys, then dots.
+    /// How much of a card shows: the whole card while it is big enough to read, then the key, then
+    /// a plain block.
     pub fn detail(&self) -> Detail {
-        if self.zoom >= 0.8 {
-            Detail::Title(((self.zoom * 18.0) as usize).clamp(8, 24))
-        } else if self.zoom >= 0.35 {
+        if self.zoom >= 0.75 {
+            Detail::Title
+        } else if self.zoom >= 0.4 {
             Detail::Key
         } else {
             Detail::Dot
@@ -145,44 +173,81 @@ impl Camera {
     }
 }
 
-/// A label for one node at a detail: `APP-16 Fix the login`, cut with `…`.
-pub fn label(key: &str, title: &str, detail: Detail) -> String {
-    match detail {
-        Detail::Dot => String::new(),
-        Detail::Key => key.to_owned(),
-        Detail::Title(most) => {
-            let count = title.chars().count();
-            let cut: String = if count > most {
-                let mut s: String = title.chars().take(most.saturating_sub(1)).collect();
-                s.push('…');
-                s
-            } else {
-                title.to_owned()
-            };
-            if cut.is_empty() {
-                key.to_owned()
-            } else {
-                format!("{key} {cut}")
-            }
-        }
+/// Cuts `text` to at most `most` characters, with `…` at the end when it is cut.
+pub fn cut(text: &str, most: usize) -> String {
+    if text.chars().count() <= most {
+        return text.to_owned();
     }
+    let mut s: String = text.chars().take(most.saturating_sub(1)).collect();
+    s.push('…');
+    s
 }
 
-/// The width of a node's box for a label, in points. A dot has none.
-pub fn box_width(label: &str) -> f64 {
-    if label.is_empty() {
-        0.0
+/// The title of a card of `width` world units at a zoom, cut to fit. A card has the key on its own
+/// line; a subtask's card has one line, with the key before the title. Empty below `Title`.
+pub fn card_title(key: &str, title: &str, width: f64, sub: bool, camera: &Camera) -> String {
+    if camera.detail() != Detail::Title || width <= 0.0 {
+        return String::new();
+    }
+    let mut room = width * camera.scale() - LINE_ROOM;
+    if sub {
+        room -= key.chars().count() as f64 * KEY_W + 24.0;
+    }
+    let most = (room / CHAR_W).floor().max(0.0) as usize;
+    if most < 4 {
+        return String::new();
+    }
+    cut(title, most)
+}
+
+/// The curve of an edge between two cards (centres and sizes in world units): start, two control
+/// points, end. Left to right it runs from the right side of the first card to the left side of the
+/// second. In one column it leaves and enters on the right. Right to left it mirrors.
+pub fn curve(from: (f64, f64, f64), to: (f64, f64, f64)) -> [f64; 8] {
+    let ((fx, fy, fw), (tx, ty, tw)) = (from, to);
+    if (tx - fx).abs() < 1.0 {
+        let (sx, ex) = (fx + fw / 2.0, tx + tw / 2.0);
+        let k = 36.0 + (ty - fy).abs() * 0.15;
+        return [sx, fy, sx + k, fy, ex + k, ty, ex, ty];
+    }
+    let (sx, ex, sign) = if tx > fx {
+        (fx + fw / 2.0, tx - tw / 2.0, 1.0)
     } else {
-        label.chars().count() as f64 * CHAR_W + BOX_PAD
-    }
+        (fx - fw / 2.0, tx + tw / 2.0, -1.0)
+    };
+    let k = ((ex - sx).abs() / 2.0).max(40.0) * sign;
+    [sx, fy, sx + k, fy, ex - k, ty, ex, ty]
 }
 
-/// True if canvas point `(px, py)` is on a node drawn at `(cx, cy)` with a box of `width` (0 is a dot).
-pub fn on_node(px: f64, py: f64, cx: f64, cy: f64, width: f64) -> bool {
-    if width <= 0.0 {
-        return (px - cx).hypot(py - cy) <= DOT_R + 2.0;
+/// The point at `t` (0 to 1) of a curve.
+fn curve_at(c: &[f64], t: f64) -> (f64, f64) {
+    let u = 1.0 - t;
+    let (a, b, d, e) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+    (
+        a * c[0] + b * c[2] + d * c[4] + e * c[6],
+        a * c[1] + b * c[3] + d * c[5] + e * c[7],
+    )
+}
+
+/// True if canvas point `p` is near a curve (world units, see `curve`) drawn with this camera.
+pub fn on_curve(p: (f64, f64), path: &[f64], camera: &Camera, width: f64, height: f64) -> bool {
+    if path.len() != 8 {
+        return false;
     }
-    (px - cx).abs() <= width / 2.0 && (py - cy).abs() <= BOX_H / 2.0
+    let point = |t: f64| {
+        let (x, y) = curve_at(path, t);
+        camera.point(x, y, width, height)
+    };
+    (0..CURVE_STEPS).any(|i| {
+        let a = point(i as f64 / CURVE_STEPS as f64);
+        let b = point((i + 1) as f64 / CURVE_STEPS as f64);
+        segment_distance(p, a, b) <= EDGE_HIT
+    })
+}
+
+/// True if canvas point `(px, py)` is on a card drawn at `(cx, cy)` with this size in points.
+pub fn on_card(px: f64, py: f64, cx: f64, cy: f64, w: f64, h: f64) -> bool {
+    w > 0.0 && (px - cx).abs() <= w / 2.0 && (py - cy).abs() <= h / 2.0
 }
 
 /// The distance from canvas point `p` to the segment from `a` to `b`.
@@ -195,9 +260,4 @@ pub fn segment_distance(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
         (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / length2).clamp(0.0, 1.0)
     };
     (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
-}
-
-/// True if canvas point `p` is on the segment from `a` to `b`.
-pub fn on_edge(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> bool {
-    segment_distance(p, a, b) <= EDGE_HIT
 }

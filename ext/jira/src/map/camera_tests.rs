@@ -1,4 +1,5 @@
-//! Tests for `map::camera`, ported from ghit's `core/map.rs` tests without the terminal cells.
+//! Tests for `map::camera`: the mapping, zoom, fit, the level of detail, titles cut to fit, curves and
+//! hit tests.
 
 use super::*;
 
@@ -29,50 +30,95 @@ fn zoom_stays_in_its_limits_and_keeps_the_point_under_the_pointer() {
 }
 
 #[test]
-fn fit_keeps_every_point_in_view() {
-    let points = [(-30.0, -5.0), (40.0, 12.0), (0.0, 0.0)];
-    let camera = Camera::fit(&points, 1000.0, 600.0);
-    for (x, y) in points {
-        let (px, py) = camera.point(x, y, 1000.0, 600.0);
-        assert!(
-            (0.0..1000.0).contains(&px) && (0.0..600.0).contains(&py),
-            "({x}, {y}) at ({px}, {py})"
-        );
-    }
-    assert_eq!(Camera::fit(&[], 1000.0, 600.0), Camera::default());
+fn fit_keeps_the_bounds_clear_of_the_headers() {
+    let bounds = Bounds {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 3000.0,
+        y1: 900.0,
+    };
+    let camera = Camera::fit(Some(bounds), 1000.0, 600.0, LANE_HEADER, COLUMN_HEADER);
+    let (left, top) = camera.point(bounds.x0, bounds.y0, 1000.0, 600.0);
+    let (right, bottom) = camera.point(bounds.x1, bounds.y1, 1000.0, 600.0);
     assert!(
-        Camera::fit(&[(0.0, 0.0), (1.0, 0.0)], 1000.0, 600.0).zoom <= 1.5,
-        "a small map is not blown up"
+        left >= LANE_HEADER && top >= COLUMN_HEADER,
+        "({left}, {top})"
     );
-}
-
-#[test]
-fn labels_shrink_as_the_view_zooms_out() {
-    let at = |zoom: f64| Camera::new(0.0, 0.0, zoom).detail();
-    assert_eq!(at(1.0), Detail::Title(18));
-    assert_eq!(at(4.0), Detail::Title(24));
-    assert_eq!(at(0.5), Detail::Key);
-    assert_eq!(at(0.2), Detail::Dot);
+    assert!(right <= 1000.0 && bottom <= 600.0, "({right}, {bottom})");
+    let small = Bounds {
+        x0: 0.0,
+        y0: 0.0,
+        x1: 10.0,
+        y1: 10.0,
+    };
+    let camera = Camera::fit(Some(small), 1000.0, 600.0, 0.0, 0.0);
+    assert_eq!(camera.zoom, 1.0, "a small map is not blown up");
     assert_eq!(
-        label("APP-1", "Fix the login page", Detail::Title(8)),
-        "APP-1 Fix the…"
+        camera.point(0.0, 0.0, 1000.0, 600.0),
+        (24.0, 24.0),
+        "at the top left"
     );
-    assert_eq!(label("APP-1", "Short", Detail::Title(8)), "APP-1 Short");
-    assert_eq!(label("APP-1", "", Detail::Title(8)), "APP-1");
-    assert_eq!(label("APP-1", "Short", Detail::Key), "APP-1");
-    assert_eq!(label("APP-1", "Short", Detail::Dot), "");
+    assert_eq!(
+        Camera::fit(None, 1000.0, 600.0, 0.0, 0.0),
+        Camera::default()
+    );
 }
 
 #[test]
-fn hits_land_on_boxes_dots_and_edges() {
-    assert!(on_node(110.0, 105.0, 100.0, 100.0, 40.0));
-    assert!(!on_node(130.0, 100.0, 100.0, 100.0, 40.0));
-    assert!(on_node(104.0, 104.0, 100.0, 100.0, 0.0), "a dot");
-    assert!(on_edge((50.0, 3.0), (0.0, 0.0), (100.0, 0.0)));
-    assert!(!on_edge((50.0, 8.0), (0.0, 0.0), (100.0, 0.0)));
+fn cards_show_less_as_the_view_zooms_out() {
+    let at = |zoom: f64| Camera::new(0.0, 0.0, zoom);
+    assert_eq!(at(1.0).detail(), Detail::Title);
+    assert_eq!(at(0.5).detail(), Detail::Key);
+    assert_eq!(at(0.2).detail(), Detail::Dot);
+    assert_eq!(cut("Fix the login page", 8), "Fix the…");
+    assert_eq!(cut("Short", 8), "Short");
+    let long = "A very long title that never fits on one card of the map";
+    let title = card_title("APP-1", long, 216.0, false, &at(1.0));
+    assert!(title.ends_with('…') && title.chars().count() < long.chars().count());
+    let sub = card_title("APP-1", long, 196.0, true, &at(1.0));
     assert!(
-        !on_edge((120.0, 0.0), (0.0, 0.0), (100.0, 0.0)),
-        "past the end of the segment"
+        sub.chars().count() < title.chars().count(),
+        "the key shares a subtask's line"
     );
-    assert_eq!(box_width(""), 0.0);
+    assert_eq!(card_title("APP-1", long, 216.0, false, &at(0.5)), "");
+}
+
+#[test]
+fn curves_run_from_side_to_side() {
+    let path = curve((0.0, 0.0, 200.0), (300.0, 50.0, 200.0));
+    assert_eq!(
+        (path[0], path[1]),
+        (100.0, 0.0),
+        "the right side of the blocker"
+    );
+    assert_eq!(
+        (path[6], path[7]),
+        (200.0, 50.0),
+        "the left side of the blocked card"
+    );
+    let back = curve((300.0, 0.0, 200.0), (0.0, 0.0, 200.0));
+    assert_eq!((back[0], back[6]), (200.0, 100.0), "right to left mirrors");
+    let same = curve((0.0, 0.0, 200.0), (0.0, 80.0, 180.0));
+    assert_eq!(
+        (same[0], same[6]),
+        (100.0, 90.0),
+        "one column: both on the right"
+    );
+    assert!(same[2] > same[0] && same[4] > same[6]);
+}
+
+#[test]
+fn hits_land_on_cards_and_curves() {
+    assert!(on_card(110.0, 105.0, 100.0, 100.0, 40.0, 24.0));
+    assert!(!on_card(130.0, 100.0, 100.0, 100.0, 40.0, 24.0));
+    assert!(!on_card(100.0, 100.0, 100.0, 100.0, 0.0, 0.0), "no card");
+    let camera = Camera::new(0.0, 0.0, 1.0);
+    let path = [0.0, 0.0, 50.0, 0.0, 50.0, 0.0, 100.0, 0.0];
+    assert!(on_curve((450.0, 303.0), &path, &camera, 800.0, 600.0));
+    assert!(!on_curve((450.0, 312.0), &path, &camera, 800.0, 600.0));
+    assert!(
+        !on_curve((450.0, 300.0), &[], &camera, 800.0, 600.0),
+        "no curve"
+    );
+    assert!(segment_distance((50.0, 3.0), (0.0, 0.0), (100.0, 0.0)) <= 3.0 + 1e-9);
 }

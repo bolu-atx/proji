@@ -1,5 +1,5 @@
-//! What crosses between the relation map and TSX (stories 10.1 and 10.2). TSX sends choices, a camera and canvas
-//! points; Rust sends positions, states, words, label texts with their box widths, and hit tests.
+//! What crosses between the relation map and TSX (stories 10.1 and 10.3). TSX sends choices, a camera and canvas
+//! points; Rust sends the lanes, the columns, positions, card sizes, curves, states, words, label texts and hit tests.
 
 use nsh_core::prelude::*;
 
@@ -25,6 +25,13 @@ pub struct MapQuery {
     pub others: bool,
     /// The label and epic filters. Other types are ignored.
     pub filters: Filters,
+    /// How deep the tree goes: `full` (epic, story, subtask), `stories` (epic, story) or `blockers`
+    /// (blocker order only). Anything else reads as `full`.
+    pub hierarchy: String,
+    /// Lanes a person opened (lane IDs), whatever their default.
+    pub opened: Vec<String>,
+    /// Lanes a person folded (lane IDs), whatever their default.
+    pub folded: Vec<String>,
 }
 
 /// How a node reads.
@@ -51,6 +58,17 @@ pub enum EdgeLook {
     Other,
 }
 
+/// How strong a "blocks N" pill is: it gets stronger as N grows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum PillTone {
+    /// It blocks one or two open issues.
+    Low,
+    /// It blocks three to five.
+    Mid,
+    /// It blocks six or more.
+    High,
+}
+
 /// One node, ready to draw.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct MapNodeView {
@@ -64,15 +82,39 @@ pub struct MapNodeView {
     pub state: NodeKind,
     /// The state in a word.
     pub state_word: String,
-    /// The world position.
+    /// The centre of its card, in world units (points at zoom 1).
     pub x: f64,
-    /// The world position.
+    /// The centre of its card.
     pub y: f64,
-    /// True if a person pinned it.
-    pub pinned: bool,
+    /// The width of its card (0 for a lane head, which the lane header shows).
+    pub w: f64,
+    /// The height of its card.
+    pub h: f64,
+    /// The ID of its lane.
+    pub lane: String,
+    /// Its column.
+    pub column: u32,
+    /// A subtask in a row under its story: a smaller card with one line.
+    pub sub: bool,
+    /// Its lane's epic: the lane header shows it, and it has no card.
+    pub head: bool,
+    /// The assignee's initials, or empty for nobody.
+    pub initials: String,
+    /// The color of the initials' circle: `avatar-1` to `avatar-6`, or 0 for nobody.
+    pub avatar: u32,
+    /// How many open issues it blocks, directly or through a chain.
+    pub blocks: u32,
+    /// The bottleneck pill: `blocks 3`, when it blocks open work.
+    pub pill: Option<String>,
+    /// How strong the pill is.
+    pub pill_tone: PillTone,
+    /// It is on the critical path (the longest open chain of blockers).
+    pub critical: bool,
+    /// The subtasks folded into it: `3 subtasks` (the epic → story hierarchy).
+    pub subtasks: Option<String>,
     /// What a screen reader says for it in the node list.
     pub spoken: String,
-    /// The pull request marker (story 6.11): a dot in its color on the node, when it has a label.
+    /// The pull request marker (story 6.11).
     pub pulls: Option<crate::pull_mark::PullMark>,
 }
 
@@ -91,6 +133,55 @@ pub struct MapEdgeView {
     pub arrow_from: bool,
     /// The edge in words: `APP-16 blocks APP-17`.
     pub words: String,
+    /// The curve in world units: start, two control points and end (8 numbers), or empty when it is
+    /// not drawn (an end is a lane head).
+    pub path: Vec<f64>,
+    /// A blocker link that closes a loop: drawn red and dashed, and it does not count for the columns.
+    pub broken: bool,
+    /// A blocker link on the critical path: drawn thicker, in the accent color.
+    pub critical: bool,
+}
+
+/// One epic lane (or `No epic`).
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MapLane {
+    /// The lane ID: `epic:<issue ID>`, or `none`.
+    pub id: String,
+    /// The epic's issue ID, if it is on the map: its card is the lane header.
+    pub head: Option<String>,
+    /// The epic's key, or empty for `No epic`.
+    pub key: String,
+    /// The epic's name, cut to fit the header.
+    pub name: String,
+    /// `42 issues · 3 blocked`.
+    pub counts: String,
+    /// `60% done`.
+    pub done_text: String,
+    /// The part done, 0 to 1, for the progress bar.
+    pub progress: f64,
+    /// A folded lane's row: `42 issues · 3 blocked · 60% done`.
+    pub summary: String,
+    /// The lane is open; a folded lane is one summary row.
+    pub open: bool,
+    /// Its top, in world units.
+    pub top: f64,
+    /// Its height, in world units.
+    pub height: f64,
+    /// What a screen reader says for it.
+    pub spoken: String,
+}
+
+/// One column of blocker depth.
+#[derive(Debug, Clone, PartialEq, JsObject)]
+pub struct MapColumn {
+    /// The left edge of its cards, in world units.
+    pub left: f64,
+    /// The right edge of its cards.
+    pub right: f64,
+    /// Where its faint guide runs: the middle of the gap before it.
+    pub guide: f64,
+    /// `Start now`, `Next`, `Then +2`, … or `Done`.
+    pub label: String,
 }
 
 /// One row of the rank strip.
@@ -158,6 +249,16 @@ pub struct MapRead {
     pub empty: Option<MapEmpty>,
     /// The selected issue, if it is on the map.
     pub center: Option<String>,
+    /// The hierarchy that applies: `full`, `stories` or `blockers`.
+    pub hierarchy: String,
+    /// The hierarchy in words: `Full tree`.
+    pub hierarchy_text: String,
+    /// The map has epic lanes (not in blocker order only).
+    pub banded: bool,
+    /// The lanes, from top to bottom.
+    pub lanes: Vec<MapLane>,
+    /// The columns, from left to right.
+    pub columns: Vec<MapColumn>,
     /// The nodes, by key.
     pub nodes: Vec<MapNodeView>,
     /// The edges.
@@ -198,24 +299,24 @@ pub struct LabelsRequest {
     pub zoom: f64,
 }
 
-/// The label of every node at a zoom, and its box.
+/// The label of every node at a zoom.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct MapLabels {
     /// The prepared map is not the current one: prepare again.
     pub stale: bool,
     /// `title`, `key` or `dot`. TSX asks again only when the zoom changes.
     pub level: String,
-    /// The text of each node, in the order of `nodes`. Empty for a dot.
+    /// The title of each node cut to fit its card, in the order of `nodes`. Empty below `title`.
     pub texts: Vec<String>,
-    /// The width of each node's box, in points. 0 for a dot.
-    pub widths: Vec<f64>,
-    /// The height of a box, in points.
-    pub height: f64,
     /// The points per world unit at this zoom.
     pub scale: f64,
+    /// The width of the lane headers at the left of the canvas, in points (0 with no lanes).
+    pub lane_header: f64,
+    /// The height of the column headers at the top of the canvas, in points.
+    pub column_header: f64,
 }
 
-/// A point on the canvas, for a hit test or a pin.
+/// A point on the canvas, for a hit test.
 #[derive(Debug, Clone, PartialEq, JsObject)]
 pub struct HitRequest {
     /// The prepared map.
@@ -269,7 +370,8 @@ pub struct MapCard {
 pub struct MapFocus {
     /// The prepared map is not the current one.
     pub stale: bool,
-    /// The places in `nodes` of the selected node's chain of blockers.
+    /// The places in `nodes` of the selected node's blocker chain, upstream and downstream: they stay
+    /// in full color, and the rest of the map dims.
     pub chain: Vec<u32>,
     /// The card of the selected node.
     pub card: Option<MapCard>,
@@ -342,78 +444,4 @@ pub struct ZoomRequest {
     pub width: f64,
     /// The canvas size.
     pub height: f64,
-}
-
-/// A node dropped at a canvas point: it moves there and is pinned.
-#[derive(Debug, Clone, PartialEq, JsObject)]
-pub struct PinRequest {
-    /// The prepared map, the camera and the canvas point.
-    pub at: HitRequest,
-    /// The issue ID of the node.
-    pub id: String,
-}
-
-/// A node to unpin.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct UnpinRequest {
-    /// The prepared map.
-    pub prepared: u32,
-    /// The issue ID of the node.
-    pub id: String,
-}
-
-/// A value of the layout that the dialog tunes (story 10.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
-pub enum MapParam {
-    /// How hard every pair of issues pushes apart.
-    Repulsion,
-    /// The length a link pulls toward.
-    SpringLength,
-    /// How hard a link pulls.
-    SpringStrength,
-    /// The pull toward the middle.
-    Gravity,
-    /// The side where blocked issues go: off, left, up, right or down.
-    Growth,
-    /// How hard a blocker link pushes the blocked issue to that side.
-    GrowthStrength,
-    /// How much speed each step keeps.
-    Damping,
-}
-
-/// One row of the layout dialog.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct MapTuningRow {
-    /// The value.
-    pub param: MapParam,
-    /// Its name: `Repulsion`.
-    pub label: String,
-    /// The value now: `60`, `0.08`, `Right`.
-    pub value: String,
-    /// The range: `0 to 300`, `Off, Left, Up, Right or Down`.
-    pub range: String,
-    /// It is at the bottom of its range: a step down does nothing.
-    pub at_min: bool,
-    /// It is at the top of its range: a step up does nothing.
-    pub at_max: bool,
-}
-
-/// The layout dialog: every value, and the text to save.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct MapTuning {
-    /// The rows, in order.
-    pub rows: Vec<MapTuningRow>,
-    /// The values as text for `Storage` (`map.layout`). Rust reads it back with `loadLayout`.
-    pub saved: String,
-    /// Every value is its default.
-    pub defaults: bool,
-}
-
-/// A change in the layout dialog.
-#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
-pub struct TuneRequest {
-    /// The value to step, or `null` to reset every value to its default.
-    pub param: Option<MapParam>,
-    /// How many steps: 1 up, -1 down. The growth direction goes round.
-    pub steps: i32,
 }

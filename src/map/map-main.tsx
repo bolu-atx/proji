@@ -1,6 +1,7 @@
-// The main area of the Map view (story 10.1): the header with the scope, the link switches, zoom and the filter menu,
-// the chips of the active filters, Rust's notes (the node limit, a loop of blockers, an issue alone), and then the
-// canvas with the card of the selected issue and the button of the layout dialog (story 10.2), or one sentence and one action. Every sentence that depends on data is Rust's.
+// The main area of the Map view (stories 10.1 and 10.3): the header with the scope, the hierarchy, the link switches,
+// zoom and the filter menu, the chips of the active filters, Rust's notes (the node limit, a loop of blockers, an issue
+// alone), and then the canvas with the card of the selected issue, or one sentence and one action. Every sentence that
+// depends on data is Rust's.
 
 import { Text, View } from "nsh";
 
@@ -14,7 +15,6 @@ import { Button } from "../ui/button";
 import { IconButton } from "../ui/icon-button";
 import type { IconName } from "../ui/icon";
 import { MapCanvas } from "./map-canvas";
-import { MapLayoutDialog } from "./map-layout-dialog";
 import type { MapState, MapSwitch } from "./map-state";
 
 const HEADER_H = 44;
@@ -47,6 +47,14 @@ function Header(props: { map: MapState; shortcuts: Shortcuts }) {
         variant="ghost"
         onPress={run("map.scope")}
       />
+      {/* An icon, so the header keeps room for the title: its label and tooltip say the hierarchy in Rust's words. */}
+      <IconButton
+        testID="map-hierarchy"
+        icon="list-tree"
+        label={`${shortcuts.labelOf("map.hierarchy")}: ${map.read()?.hierarchyText ?? ""}`}
+        keys={shortcuts.keyOf("map.hierarchy")}
+        onPress={run("map.hierarchy")}
+      />
       <View role="group" accessibilityLabel="Links" class="flex-row items-center gap-1">
         <Each of={SWITCHES} key={(one) => one.which}>
           {(one) => (
@@ -64,7 +72,6 @@ function Header(props: { map: MapState; shortcuts: Shortcuts }) {
         <IconButton testID="map-zoom-out" icon="zoom-out" label={shortcuts.labelOf("map.zoom.out")} keys={shortcuts.keyOf("map.zoom.out")} onPress={run("map.zoom.out")} />
         <IconButton testID="map-zoom-in" icon="zoom-in" label={shortcuts.labelOf("map.zoom.in")} keys={shortcuts.keyOf("map.zoom.in")} onPress={run("map.zoom.in")} />
         <Button testID="map-fit" label={shortcuts.labelOf("map.fit")} text="Fit" keys={shortcuts.keyOf("map.fit")} variant="ghost" onPress={run("map.fit")} />
-        <Button testID="map-unpin" label={shortcuts.labelOf("map.unpin")} text="Unpin" keys={shortcuts.keyOf("map.unpin")} variant="ghost" disabled={!map.canPin()} onPress={run("map.unpin")} />
         <FilterMenu issues={map} shortcuts={shortcuts} />
       </View>
     </View>
@@ -133,16 +140,11 @@ export function MapMain(props: { map: MapState; issues: Issues; shortcuts: Short
   return (
     <View class="flex-1">
       <Header map={map} shortcuts={shortcuts} />
-      <MapLayoutDialog layout={map.layout} />
       <FilterChips issues={map} shortcuts={shortcuts} />
       <Notes map={map} />
       <If when={map.mode() === "map"}>
         <View class="relative flex-1">
           <MapCanvas map={map} />
-          {/* The layout dialog's button sits on the canvas, so the header keeps room for its own buttons. */}
-          <View class="absolute right-3 top-3 rounded-md border border-border bg-popover shadow-sm">
-            <IconButton testID="map-layout-open" icon="sliders-horizontal" label={shortcuts.labelOf("map.layout")} keys={shortcuts.keyOf("map.layout")} side="left" onPress={() => shortcuts.run("map.layout")} />
-          </View>
           <Card map={map} />
         </View>
       </If>

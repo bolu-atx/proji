@@ -3,26 +3,29 @@
 The Map view (story 10.1) shows how saved issues connect: parents, blockers and other links, as a graph. Open it
 with `Cmd+5`, `g m`, the rail or the palette. It reads saved data only. It needs no sync and sends nothing to Jira.
 
-**Status:** built in story 10.1. The layout dialog (story 10.2) is built.
+**Status:** built in story 10.1. Story 10.3 replaced the force layout (and the layout dialog of story 10.2) with epic
+lanes in blocker order.
 
 ## Where the code is
 
 | Part | Path |
 | --- | --- |
 | Graph, scope, filters, words of one edge | `ext/jira/src/map/graph.rs` (ported from ghit, with its tests) |
-| Force layout | `ext/jira/src/map/physics.rs` (ported from ghit, with its tests) |
-| The values that the layout dialog tunes: steps, ranges, defaults, saved text | `ext/jira/src/map/tuning.rs` (ported from ghit, with its tests) |
+| The three hierarchies, subtask anchors, the folded tree of `Epics and stories` | `ext/jira/src/map/tree.rs` |
+| Epic lanes: which lane an issue is in, their order, counts and default folding | `ext/jira/src/map/lanes.rs` |
+| The layered layout: columns, rows, loop breaking, barycenter order, critical path | `ext/jira/src/map/layered.rs` (with `layered_tests.rs`) |
+| The answers for every issue in scope, taken to the issues that show | `ext/jira/src/map/shown.rs` |
 | Rank strip | `ext/jira/src/map/rank.rs` (ported from ghit, with its tests) |
-| Camera, labels at each zoom, hit tests | `ext/jira/src/map/camera.rs` |
-| The read of the store, the node limit, the layout | `ext/jira/src/map/build.rs` |
+| Camera, titles at each zoom, curves, hit tests | `ext/jira/src/map/camera.rs` |
+| The read of the store, the hierarchy, the lanes, the node limit, the layout | `ext/jira/src/map/build.rs` |
 | Every sentence | `ext/jira/src/map/text.rs` |
-| Answers from memory (labels, hits, focus, steps, fit, zoom, pins) | `ext/jira/src/map/answers.rs` |
+| Answers from memory (labels, hits, focus, steps, fit, zoom) | `ext/jira/src/map/answers.rs` |
 | What crosses to TSX | `ext/jira/src/map/wire.rs`, the class `RelationMap` in `ext/jira/src/map.rs` |
-| State, actions, drawing, sidebar | `src/map/` |
-| The layout dialog | `src/map/map-layout-state.ts`, `src/map/map-layout-dialog.tsx` |
+| State, actions, sidebar | `src/map/`; one lane toggle in `src/map/map-lanes.ts` |
+| Drawing on the canvas | `src/map/map-draw.ts` (lanes, columns, curves, headers), `src/map/map-draw-card.ts` (one card) |
 
-`Session.relationMap()` makes one `RelationMap`. TSX keeps one for each session. `prepare` reads SQLite and settles
-the layout in `blocking(...)`, so it is `async`. The other members answer from memory in the same turn. Every call names
+`Session.relationMap()` makes one `RelationMap`. TSX keeps one for each session. `prepare` reads SQLite and lays
+out the map in `blocking(...)`, so it is `async`. The other members answer from memory in the same turn. Every call names
 the prepared number. An old number answers `stale` or `null`, and TSX prepares again.
 
 ## Data
@@ -45,8 +48,9 @@ the prepared number. An old number answers `stale` or `null`, and TSX prepares a
   the current project.
 - `s` switches between the group and the **project**. The map is then about the issue selected at that moment.
 - The project is the selected issue's, else the project of the Issues view, else the first saved project.
-- **Limit: 300 nodes.** Above it, Rust keeps the nodes nearest to the centre: the fewest hops from the selected issue
-  (with none, from the node with the most edges), then by key. It writes "N more issues are not shown".
+- **Limit: 300 nodes in open lanes.** Every node of an open lane counts, the epic at its head too. A folded lane's
+  issues and its epic do not count. A subtask whose story is cut goes too. Above the limit, Rust keeps the nodes nearest to the centre: the fewest hops from the selected issue (with none, from
+  the node with the most edges), then by key. It writes "N more issues are not shown".
 
 ## Filters
 
@@ -55,59 +59,64 @@ the prepared number. An old number answers `stale` or `null`, and TSX prepares a
   issue. The "closed issues" switch shows every done issue in scope.
 - Labels and epics, with the list's filter menu (`f`) and chips. An issue that does not match is not drawn, except the
   selected issue.
-- The switches and the scope are saved in `map.view`, the filters in `map.filters` (NSH `Storage`). Pins are not saved.
+- The switches, the scope and the hierarchy are saved in `map.view`, the filters in `map.filters` (NSH `Storage`).
+  Which lanes are open is not saved. The first read deletes `map.layout`, the values of the old layout dialog.
+
+## Hierarchy
+
+`Shift+P`, the header's tree button or the palette ("Change the map's hierarchy") goes to the next one, and round again:
+
+| Hierarchy | Words | What shows |
+| --- | --- | --- |
+| `full` (default) | Full tree | Epic lanes. Each subtask sits in a row under its story (its topmost parent that is not an epic). |
+| `stories` | No subtasks | Epic lanes. Subtasks are not drawn: their links go to their story, and the story's card counts them. |
+| `blockers` | Blockers only | No lanes and no rows: only the blocker order places the issues. |
 
 ## Layout
 
-- ghit's force layout runs in Rust in `blocking(...)` until the layout settles or reaches 1,500 steps. The seed is
-  fixed, so the same data gives the same layout.
-- A node that was on the last map keeps its place when the data, the scope or a filter changes. Only new nodes
-  move while the layout settles. A map with no new node runs no step.
-- **Pins.** A drag of a node moves it, and it stays pinned where it is dropped. Nothing else moves. `x` unpins the
-  selected node, and only that node settles again: the other nodes stay. A pin or an unpin made while a new map is
-  prepared applies to that map too. If two unpins run at once, only the newer one is kept: the older one
-  would undo it. Pins last for the session only.
-- After a change in the layout dialog, the next prepare settles every node that is not pinned, not only the new ones.
+Rust lays out the map with the layered (Sugiyama) method in `blocking(...)`. It is deterministic: the same data and the
+same choices always give the same positions. Nothing moves by hand, and nothing is pinned.
 
-## Layout dialog
-
-`Shift+P`, the button at the top right of the canvas, or the palette ("Tune the map's layout") opens it. It lists seven
-values. Each row has the name, the range, a step down, the value and a step up. Rust gives the names, the values, the
-ranges, the steps and the defaults (`RelationMap.layoutSettings`). They are ghit's:
-
-| Value | Step | Range | Default |
-| --- | --- | --- | --- |
-| Repulsion | 10 | 0 to 300 | 60 |
-| Spring length | 1 | 1 to 30 | 6 |
-| Spring strength | 0.01 | 0.00 to 0.50 | 0.08 |
-| Gravity | 0.01 | 0.00 to 0.20 | 0.03 |
-| Growth direction | one direction | Off, Left, Up, Right or Down (it goes round) | Right |
-| Growth strength | 0.05 | 0.00 to 2.00 | 0.30 |
-| Damping | 0.05 | 0.10 to 0.95 | 0.60 |
-
-- A step at the end of a range does nothing, and its button is off.
-- A change goes to Rust (`RelationMap.tune`), and TSX then prepares the map again. That prepare settles the map in
-  `blocking(...)` with the new values: every node that is not pinned can move, and pinned nodes stay where they are. A
-  prepare that was already running when the values changed settled with the old values, so Rust does not keep it, and the
-  new prepare replaces it.
-- "Reset to defaults" sets every value to its default and settles the map again. It is off when every value is the default.
-- The values are saved in `map.layout` (NSH `Storage`), as Rust's text. At start, TSX gives the saved text to Rust
-  (`RelationMap.loadLayout`). Rust checks it: a missing or bad value gets its default, a number out of range is held to
-  the range, and a number is put on its step. TSX keeps the latest saved text, so the map of a new session gets the
-  values of the last change.
-- The dialog is a layer: no other action key runs while it is open. `Tab` moves through its buttons, and `Esc`, "Done" or
-  a press on the backdrop closes it.
+- **Lanes** run across, one for each epic, in key order. "No epic" is the last lane. The epic heads its lane: it has no
+  card, and the lane header shows its key, name, a progress bar and the counts ("N issues · B blocked", "P% done").
+  The counts include done issues that the map does not show.
+- **Folding.** In the group scope every lane starts open. In the project scope only the lane of the selected issue
+  starts open. `Space` (the chosen lane), a click on a lane header, a row of the sidebar's "Lanes" list, or the palette
+  ("Open or fold the lane") opens or folds it. A toggle decides from the choices not yet laid out first, so a second
+  toggle before the map is laid out again undoes the first. A folded lane is one summary row. The choice lasts while the map is about
+  the same issue: `s` and a new issue go back to the defaults.
+- **Whole map first.** The columns, the broken loops, the critical path, the "blocks N" pills and the rank strip come
+  from every issue in scope, before lanes fold and before the limit. So folding a lane never moves another lane's
+  issues: an issue whose blocker is in a folded lane stays in "Next". Rank strip rows show only for issues on the map.
+- **Columns** follow blocker depth, left to right. Only open blocker links count (both ends not done). The column of an
+  open issue is the length of the longest chain of open blocker links that ends at it. Every done issue goes in one last
+  column, "Done", right after the last column that has an open issue on the map. The headers are "Start now", "Next", "Then +2", "Then +3", … and "Done".
+- **Units.** A story and the subtasks under it move as one unit. A blocker link inside one unit does not count.
+- **Loops.** A walk in key order breaks each loop of open blocker links between units: it drops the link that closes
+  the loop. A loop through a done issue is no loop. A loop through a subtask is a loop of its story. The broken link is
+  drawn red and dashed, and the note "A loop of blockers: …" names the units of the first loop whose broken link is on
+  the map, so the note and the red link always match.
+- **Resizing.** When the canvas changes size (a note, the details pane), the top left of the map stays where it was.
+- **Order** in a cell (one lane, one column) starts in key order. Four barycenter sweeps, left to right and back, move
+  each unit toward its blocker neighbours. Ties go to the lower key.
+- **Critical path.** The longest chain of open blocker links (without broken links) is drawn with thicker accent curves
+  and card borders.
 
 ## Drawing
 
-- One NSH `Canvas` draws the edges, then the nodes. The selected node and its chain of blockers are drawn last, in
-  front.
-- A blocker edge has an arrow at the blocked end. Parent edges are plain lines. Other links are dashed.
-- A node is a box with its key and short title. The ring color is its state. A pinned node has a dot. A node with a
-  label and pull requests (story 6.11) has a dot in the marker's color at the bottom right.
-- Rust decides the label level of detail for the zoom: key and title, key only, or a dot.
+- One NSH `Canvas`. TSX draws Rust's positions, sizes, curves, titles and words with the camera, in this order: lane
+  bands, column guides, curves, cards, then the sticky lane headers at the left and the column headers at the top.
+- **Cards** are rounded. Each has a state bar and dot, the key in a mono font, the title cut to fit (Rust's), the
+  assignee's initials in a circle, and the pull request dot (story 6.11). A subtask has a smaller one-line card. Rust
+  decides the level of detail for the zoom: card with title, key only, or a block of color.
+- **"Blocks N"** pill over a card that blocks open work: warning for 1 to 2, a stronger warning for 3 to 5, danger for
+  more (`pillTone`).
+- **Curves** run smoothly from the right side of a card to the left side of the next, with an arrow at the blocked end.
+  Blocker links always show. Parent links and other links show only on the selected issue (dashed).
+- **Focus.** When an issue is selected, the cards and curves outside its blocker chain (upstream and downstream) dim.
+  Selecting an epic dims nothing.
 - Only theme tokens give colors.
-- TSX does no graph logic. Rust gives positions, states, words, labels and hit tests (`nodeAt`, `edgeAt`).
+- TSX does no graph logic. Rust gives positions, states, words, titles and hit tests (`laneAt`, `nodeAt`, `edgeAt`).
 
 ## Moving around
 
@@ -116,14 +125,14 @@ ranges, the steps and the defaults (`RelationMap.layoutSettings`). They are ghit
 | Next or previous issue (by key) | `.` / `,` |
 | Next or previous link of the selected issue | `]` / `[`; the link's words show at the bottom left |
 | Details of the selected issue | `Enter`: the shared details pane |
-| Move the map | `←` `→` `↑` `↓` or `h` `l` `k` `j`, a drag on empty space, the wheel |
+| Move the map | `←` `→` `↑` `↓` or `h` `l` `k` `j`, a drag, the wheel |
 | Zoom | `=` / `-`, a pinch, or Control and the wheel; about the pointer |
 | Fit the map in the window | `0`, and the Fit button |
 | Group or project | `s`, and the header button |
-| Unpin | `x`, and the Unpin button |
-| Layout dialog | `Shift+P`, and the button at the top right of the canvas |
+| Open or fold the chosen lane | `Space`, a click on its header, a row of the sidebar's "Lanes" list |
+| Next hierarchy | `Shift+P`, and the header's tree button |
 | Rank strip | `n` / `Shift+N` step through ready work and bottlenecks |
-| Select | a click on a node, or a row of the sidebar |
+| Select | a click on a card, or a row of the sidebar; a click on a lane header selects its epic |
 | Words of a link | a click on an edge |
 
 `Enter`, `f`, `o`, `y`, `Shift+O`, `Shift+Y` and `r` work as in the list. The change screens' `a`, `p` and `c`
@@ -146,7 +155,9 @@ The canvas is hidden from screen readers. The same facts are in words:
 
 - the card of the selected issue: key, title, status, state, epic, assignee, the pull request marker with its words
   (story 6.11) and every edge in words;
-- the sidebar's list of the issues on the map, each with its state, its number of links and whether it is pinned.
+- the sidebar's "Lanes" list: each lane's epic, its counts, and whether it is open or folded;
+- the sidebar's list of the issues on the map, each with its state, its column, how many open issues it blocks, its
+  subtasks and its number of links.
 
 ## States
 
@@ -154,17 +165,20 @@ The canvas is hidden from screen readers. The same facts are in words:
 - No saved issues: Rust's sentence and Sync now.
 - Nothing matches: Rust's sentence and Clear filters (or the closed issues switch).
 - An issue with no edges: it shows alone, with a note.
-- The node limit: the note "N more issues are not shown".
-- A loop of blockers: it is drawn, with the note "A loop of blockers: …". Nothing hangs.
+- The node limit: the note "N more issues are not shown" (only issues in open lanes count).
+- A loop of blockers: it is drawn, with one link red and dashed and the note "A loop of blockers: …". Nothing hangs.
 
 ## Tests
 
-- Rust: the ported tests in `ext/jira/src/map/*_tests.rs` (`tuning_tests.rs`: the steps, ranges, the growth cycle and the
-  check of saved text), and `ext/jira/tests/map_view.rs` (the Jira data, the scopes, the limit, a deterministic layout,
-  kept positions, pins, a loop, a tuned value that settles the map again with its pins, a prepare that runs during a
-  change, and two unpins at once). `src/map/map-layout-state.test.ts` checks that a new session gets the latest saved
-  values.
-- UI: `src/map/map.test.tsx` (also the layout dialog: its keys, button and palette entry, a step, a reset, saving and the
-  saved values at start) and `src/map/map-actions.test.ts`, with the stand-ins `src/map/sample-map.ts` and
-  `src/map/sample-tuning.ts`.
-- End to end: `scripts/e2e/scenarios/full-map` (`tests/e2e/full-map.test.tsx`).
+- Rust: the ported tests in `ext/jira/src/map/*_tests.rs` (`layered_tests.rs`: columns, the done column, the loop break
+  order, loops through a done issue and through a subtask, a hidden blocker, subtask rows, lane heights and folded
+  lanes, barycenter order, the critical path, the same layout twice), and `ext/jira/tests/map_view.rs` (the Jira data,
+  the scopes, lanes from epics, folded lanes and their counts, the three hierarchies, the filters, the limit that counts
+  only open lanes, a blocker in a folded lane and one cut by the limit, loops, the same layout twice, and the demo
+  fixture `jira-demo.json` laid out: exactly 300 nodes and 545 more).
+- UI: `src/map/map.test.tsx` (lanes open and fold with `Space`, a click on the header, the sidebar and the palette;
+  `Shift+P` goes through the hierarchies and is saved; the top left stays put on a resize; `map.layout` is deleted),
+  `src/map/map-lanes.test.ts` (a double toggle), `src/map/map-draw.test.ts` (focus dimming and the "blocks N"
+  pill, on a recording context) and `src/map/map-actions.test.ts`, with the stand-in `src/map/sample-map.ts`.
+- End to end: `scripts/e2e/scenarios/full-map` (`tests/e2e/full-map.test.tsx`: the columns of a chain, lanes in the
+  project scope, `Space` and `Shift+P` on the real Rust core).

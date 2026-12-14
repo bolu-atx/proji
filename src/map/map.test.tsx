@@ -1,7 +1,7 @@
 // The relation map in the real app, with a stand-in for Rust (`sample-map.ts`; the real rules are tested in
 // ext/jira/tests/map_view.rs and ext/jira/src/map/*_tests.rs). These tests check what TSX owns: the view and its keys,
-// mouse and palette, the scope switch, the saved choices, the filters, the rank strip, drag to pin, and the words that a
-// screen reader gets.
+// mouse and palette, the scope switch, the hierarchy, the lanes that open and fold, the saved choices, the filters, the
+// rank strip, and the words that a screen reader gets. The drawing has its own tests (`map-draw.test.ts`).
 
 import { expect, test } from "nsh/test";
 
@@ -28,6 +28,9 @@ async function viaPalette(app: Awaited<ReturnType<typeof openMap>>["app"], label
   await app.waitUntil(() => !app.shows("id:palette-command"));
 }
 
+const hierarchyIs = (app: Awaited<ReturnType<typeof openMap>>["app"], words: string) => app.accessibility("id:map-hierarchy")?.label?.endsWith(`: ${words}`) === true;
+const laneOpen = (app: Awaited<ReturnType<typeof openMap>>["app"], id: string) => app.accessibility(`id:lane:${id}`)?.label?.endsWith("Open.") === true;
+
 test("relation map: Cmd+5 opens the connected group of the selected issue, and s switches to the project and back", async () => {
   const { app } = await openMap({ id: "142" });
   expect(app.accessibility("id:rail:map")?.selected).toBe(true);
@@ -35,8 +38,14 @@ test("relation map: Cmd+5 opens the connected group of the selected issue, and s
   expect(selectedNode(app, "142")).toBe(true);
   expect(app.shows("id:node:160")).toBe(false);
   await app.keyboard.press("s");
-  await app.waitFor("id:node:160");
   await app.waitFor("text:Project Apps");
+  // In the project, only the selected issue's lane starts open: "No epic" is folded, so APP-160 is not drawn.
+  await app.waitFor("id:lane:none");
+  expect(laneOpen(app, "epic:100")).toBe(true);
+  expect(laneOpen(app, "none")).toBe(false);
+  expect(app.shows("id:node:160")).toBe(false);
+  await app.press("id:lane:none");
+  await app.waitFor("id:node:160");
   expect(JSON.parse(app.storage()["map.view"] ?? "{}").scope).toBe("project");
   await app.press("id:map-scope");
   await app.waitUntil(() => !app.shows("id:node:160"));
@@ -85,16 +94,82 @@ test("relation map: the arrows, h j k l, zoom and fit run without leaving the ma
   await app.waitFor("text:Keep the selected issue");
 });
 
-test("relation map: a click selects the issue under the pointer, and a drag from it pins it there; x unpins it", async () => {
-  const { app } = await openMap({ id: "100" });
+test("relation map: a click selects the card under the pointer, a click on a lane header folds and opens it, and a drag moves the map", async () => {
+  const { app } = await openMap({ id: "142" });
   await app.waitFor("id:map-drawing");
-  await app.press("id:map-canvas");
-  await app.waitUntil(() => selectedNode(app, "142"));
-  await app.drag("id:map-canvas", { x: 60, y: 40 });
-  await app.waitUntil(() => app.accessibility("id:node:142")?.label?.includes("Pinned.") === true);
-  expect(app.enabled("id:map-unpin")).toBe(true);
-  await app.keyboard.press("x");
-  await app.waitUntil(() => app.accessibility("id:node:142")?.label?.includes("Pinned.") === false);
+  // The stand-in's fit: the map at the top left, right of the 200-point lane headers and below the 32-point column headers.
+  const size = app.layout("id:map-canvas")!;
+  const zoom = Math.min(1, (size.width - 248) / 824, (size.height - 80) / 276);
+  await app.press("id:map-canvas", { position: { x: 108 * zoom + 224, y: 52 * zoom + 56 } });
+  await app.waitUntil(() => selectedNode(app, "144"));
+  // The header of the lane: its epic is selected and the lane folds; its cards go.
+  await app.press("id:map-canvas", { position: { x: 100, y: 70 } });
+  await app.waitUntil(() => !laneOpen(app, "epic:100"));
+  expect(selectedNode(app, "100")).toBe(true);
+  expect(app.shows("id:node:144")).toBe(false);
+  // A note shows above the canvas now, so it is shorter: the top left of the map stays where it was.
+  await app.press("id:map-canvas", { position: { x: 100, y: 66 } });
+  await app.waitFor("id:node:144");
+  expect(laneOpen(app, "epic:100")).toBe(true);
+  // A drag only moves the map: the selection stays.
+  await app.drag("id:map-canvas", { x: -80, y: -40 });
+  expect(selectedNode(app, "100")).toBe(true);
+  expect(laneOpen(app, "epic:100")).toBe(true);
+});
+
+test("relation map: when the canvas changes size, the top left of the map stays where it was", async () => {
+  const { app } = await openMap({ id: "142" });
+  await app.waitFor("id:map-drawing");
+  const before = app.layout("id:map-canvas")!;
+  const zoom = Math.min(1, (before.width - 248) / 824, (before.height - 80) / 276);
+  // The details pane opens or closes: the canvas gets wider or narrower.
+  await app.keyboard.press("mod+shift+\\");
+  await app.waitUntil(() => app.layout("id:map-canvas")!.width !== before.width);
+  await app.press("id:map-canvas", { position: { x: 108 * zoom + 224, y: 52 * zoom + 56 } });
+  await app.waitUntil(() => selectedNode(app, "144"));
+});
+
+test("relation map: the values of the old layout dialog are deleted from storage", async () => {
+  const { app } = await openMap({ storage: { "map.layout": JSON.stringify({ repulsion: 300 }) } });
+  await app.waitUntil(() => app.storage()["map.layout"] === undefined);
+});
+
+test("relation map: Space, the palette and a sidebar row open and fold the chosen lane", async () => {
+  const { app } = await openMap({ id: "142" });
+  await app.waitFor("id:lane:epic:100");
+  expect(laneOpen(app, "epic:100")).toBe(true);
+  await app.keyboard.press("space");
+  await app.waitUntil(() => !laneOpen(app, "epic:100"));
+  expect(app.shows("id:node:142")).toBe(false);
+  await app.keyboard.press("space");
+  await app.waitUntil(() => laneOpen(app, "epic:100"));
+  await viaPalette(app, "Open or fold the lane");
+  await app.waitUntil(() => !laneOpen(app, "epic:100"));
+  await app.press("id:lane:epic:100");
+  await app.waitUntil(() => laneOpen(app, "epic:100"));
+  await app.waitFor("id:node:142");
+});
+
+test("relation map: Shift+P, the header button and the palette go through the three hierarchies, and the choice is saved", async () => {
+  const { app } = await openMap({ id: "142" });
+  await app.waitUntil(() => hierarchyIs(app, "Full tree"));
+  await app.keyboard.press("shift+p");
+  await app.waitUntil(() => hierarchyIs(app, "No subtasks"));
+  expect(JSON.parse(app.storage()["map.view"] ?? "{}").hierarchy).toBe("stories");
+  await app.press("id:map-hierarchy");
+  await app.waitUntil(() => hierarchyIs(app, "Blockers only"));
+  // Blocker order has no lanes.
+  await app.waitUntil(() => !app.shows("id:map-lanes"));
+  await viaPalette(app, "Change the map's hierarchy");
+  await app.waitUntil(() => hierarchyIs(app, "Full tree"));
+  await app.waitFor("id:map-lanes");
+  expect(JSON.parse(app.storage()["map.view"] ?? "{}").hierarchy).toBe("full");
+});
+
+test("relation map: the saved hierarchy applies when the map opens", async () => {
+  const { app } = await openMap({ storage: { "map.view": JSON.stringify({ scope: "group", hierarchy: "blockers" }) } });
+  await app.waitUntil(() => hierarchyIs(app, "Blockers only"));
+  expect(app.shows("id:map-lanes")).toBe(false);
 });
 
 test("relation map: the link switches go to Rust from the header and the palette, and are saved", async () => {
@@ -134,46 +209,4 @@ test("relation map: an issue with no links says so", async () => {
   const { app } = await openMap({ id: "110" });
   await app.waitFor("id:map-notes");
   expect(app.texts().some((text) => text.startsWith("APP-110 has no parent"))).toBe(true);
-});
-
-test("map layout: Shift+P, the header button and the palette open the dialog; a step and a reset go to Rust and are saved; Esc closes", async () => {
-  const { app } = await openMap({ id: "142" });
-  await app.keyboard.press("shift+p");
-  await app.waitFor("id:map-layout:repulsion");
-  expect(app.texts()).toContain("0 to 300");
-  expect(app.texts()).toContain("Off, Left, Up, Right or Down");
-  expect(app.enabled("id:map-layout-reset")).toBe(false);
-  await app.press("id:map-layout:repulsion:up");
-  await app.waitFor("text:70");
-  expect(JSON.parse(app.storage()["map.layout"] ?? "{}").repulsion).toBe(70);
-  await app.press("id:map-layout:growth:up");
-  await app.waitFor("text:Down");
-  // The map's keys are off while the dialog is open.
-  await app.keyboard.press("s");
-  expect(app.shows("id:node:160")).toBe(false);
-  await app.press("id:map-layout-reset");
-  await app.waitFor("text:60");
-  expect(JSON.parse(app.storage()["map.layout"] ?? "{}").repulsion).toBe(60);
-  expect(app.enabled("id:map-layout-reset")).toBe(false);
-  await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("id:map-layout:repulsion"));
-  // The layer is gone and the focus is back on the map: its own keys work again.
-  await app.keyboard.press("s");
-  await app.waitFor("id:node:160");
-  await app.press("id:map-layout-open");
-  await app.waitFor("id:map-layout:repulsion");
-  await app.press("id:map-layout-done");
-  await app.waitUntil(() => !app.shows("id:map-layout:repulsion"));
-  await viaPalette(app, "Tune the map's layout");
-  await app.waitFor("id:map-layout:repulsion");
-});
-
-test("map layout: the saved values are given to Rust at start, and the dialog shows them", async () => {
-  const { app } = await openMap({ storage: { "map.layout": JSON.stringify({ repulsion: 300, damping: 0.9 }) } });
-  await app.keyboard.press("shift+p");
-  await app.waitFor("id:map-layout:repulsion");
-  expect(app.texts()).toContain("300");
-  expect(app.texts()).toContain("0.90");
-  expect(app.enabled("id:map-layout:repulsion:up")).toBe(false);
-  expect(app.enabled("id:map-layout-reset")).toBe(true);
 });
