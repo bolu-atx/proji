@@ -11,7 +11,7 @@ import { type Marks } from "./sample-blocks";
 import type { Sample } from "./sample-data";
 
 const KINDS: readonly FilterKind[] = ["status", "assignee", "label", "version", "blocked"];
-const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", blocked: "Blocked", epic: "Epic" };
+const TITLES: Record<FilterKind, string> = { status: "Status", assignee: "Assignee", label: "Label", version: "Version", blocked: "Blocked", epic: "Epic", progress: "Progress", level: "Level" };
 const FIELD = FILTER_FIELD;
 /** The three choices of the Blocked type: ID, text, detail. They always show, and there is no "none". */
 const BLOCKED_CHOICES = [
@@ -38,6 +38,10 @@ function values(sample: Sample, kind: FilterKind, marks: Marks): string[] | null
       return sample.versions === undefined ? null : sample.versions.map((version) => `version:${version.id}`);
     case "epic":
       return null; // the list has no epic type
+    case "progress":
+      return [sample.category === "done" ? "progress:done" : "progress:open"];
+    case "level":
+      return [`level:${sample.level ?? 0}`];
   }
 }
 
@@ -130,14 +134,14 @@ function entries(samples: readonly Sample[], kind: FilterKind, marks: Map<string
     for (const c of BLOCKED_CHOICES) if (!table.has(c.id)) table.set(c.id, { id: c.id, text: c.text, detail: c.detail, count: 0, none: false });
     return BLOCKED_CHOICES.map((c) => table.get(c.id)!);
   }
-  if (kind !== "epic" && kind !== "status" && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
+  if ((kind === "assignee" || kind === "label" || kind === "version") && !table.has(NONE)) table.set(NONE, { id: NONE, text: { assignee: "Unassigned", label: "No label", version: "No version" }[kind], detail: null, count: 0, none: true });
   return [...table.values()].sort((a, b) => Number(b.none) - Number(a.none) || a.text.toLowerCase().localeCompare(b.text.toLowerCase()) || a.id.localeCompare(b.id));
 }
 
 const issues = (n: number) => (n === 1 ? "1 issue" : `${n} issues`);
 
 /** The words for a value that no issue has any more. */
-const missingText = (kind: FilterKind, id: string) => (kind === "assignee" ? "Unknown person" : kind === "version" ? "Unknown version" : kind === "blocked" ? "Unknown choice" : kind === "status" ? id.split(":").slice(2).join(":") : id.replace(/^label:/, ""));
+const missingText = (kind: FilterKind, id: string) => (kind === "assignee" ? "Unknown person" : kind === "version" ? "Unknown version" : kind === "blocked" || kind === "progress" ? "Unknown choice" : kind === "level" ? "Unknown level" : kind === "status" ? id.split(":").slice(2).join(":") : id.replace(/^label:/, ""));
 
 /** `ChoicesQuery` answered from the samples of the view. */
 export function choiceList(samples: readonly Sample[], query: ChoicesQuery, revision: number, marks: Map<string, Marks>): ChoiceList {

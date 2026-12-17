@@ -11,7 +11,8 @@ use nsh_core::prelude::*;
 
 use crate::views::epic::{self, EpicIndex};
 use crate::views::filter::{
-    BLOCKED, BLOCKING, FilterKind, Filters, KINDS, NONE, TIMELINE_KINDS, UNKNOWN,
+    BLOCKED, BLOCKING, DONE, FilterKind, Filters, KINDS, MAP_KINDS, NONE, OPEN, TIMELINE_KINDS,
+    UNKNOWN,
 };
 use crate::views::load::{Loaded, Node};
 use crate::views::{status, text};
@@ -130,6 +131,8 @@ pub fn title(kind: FilterKind, epic: epic::Mode) -> &'static str {
         FilterKind::Version => "Version",
         FilterKind::Epic => epic::kind_title(epic),
         FilterKind::Blocked => "Blocked",
+        FilterKind::Progress => "Progress",
+        FilterKind::Level => "Level",
     }
 }
 
@@ -144,6 +147,8 @@ fn placeholder(kind: FilterKind, epic: epic::Mode) -> &'static str {
             epic::Mode::TopLevel => "Search top-level parents",
         },
         FilterKind::Blocked => "Search blocked states",
+        FilterKind::Progress => "Search progress",
+        FilterKind::Level => "Search levels",
     }
 }
 
@@ -212,6 +217,51 @@ fn blocked_entry(place: usize) -> Entry {
     }
 }
 
+/// The two choices of the progress type: ID and text. Their order is the menu's order.
+const PROGRESS_CHOICES: [(&str, &str); 2] = [(OPEN, "Not done"), (DONE, "Done")];
+
+/// One choice of the progress type, with a count of 0. Both always show.
+fn progress_entry(place: usize) -> Entry {
+    let (id, text) = PROGRESS_CHOICES[place];
+    Entry {
+        id: id.to_owned(),
+        text: text.to_owned(),
+        detail: None,
+        count: 0,
+        none: false,
+        order: (
+            1,
+            u8::try_from(place).unwrap_or(u8::MAX),
+            String::new(),
+            String::new(),
+            String::new(),
+        ),
+    }
+}
+
+/// The words for a hierarchy level: Jira's standard levels by name, any other by number.
+fn level_text(level: i64) -> String {
+    match level {
+        1 => "Epics".to_owned(),
+        0 => "Stories and tasks".to_owned(),
+        -1 => "Subtasks".to_owned(),
+        other => format!("Level {other}"),
+    }
+}
+
+/// One choice of the level type. The highest level comes first.
+fn level_entry(level: i64) -> Entry {
+    let rank = u8::try_from((100 - level).clamp(0, 255)).unwrap_or(u8::MAX);
+    Entry {
+        id: format!("level:{level}"),
+        text: level_text(level),
+        detail: None,
+        count: 0,
+        none: false,
+        order: (1, rank, String::new(), String::new(), String::new()),
+    }
+}
+
 fn none_entry(text: &str) -> Entry {
     Entry {
         id: NONE.to_owned(),
@@ -254,6 +304,27 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
                             None,
                         );
                     }
+                }
+            }
+            FilterKind::Progress => {
+                if let Some(category) = node.status_category.as_deref() {
+                    let place = usize::from(category == crate::blockers::DONE_CATEGORY);
+                    bump(
+                        &mut table,
+                        PROGRESS_CHOICES[place].0.to_owned(),
+                        || progress_entry(place),
+                        None,
+                    );
+                }
+            }
+            FilterKind::Level => {
+                if let Some(level) = node.type_level {
+                    bump(
+                        &mut table,
+                        format!("level:{level}"),
+                        || level_entry(level),
+                        None,
+                    );
                 }
             }
             FilterKind::Status => status_entry(&mut table, node),
@@ -364,8 +435,15 @@ fn entries(loaded: &Loaded, in_view: &[bool], kind: FilterKind) -> Vec<Entry> {
             Some(epic::Mode::TopLevel) => "No top-level parent",
             _ => "No epic",
         }),
-        FilterKind::Status | FilterKind::Blocked => None,
+        FilterKind::Status | FilterKind::Blocked | FilterKind::Progress | FilterKind::Level => None,
     };
+    if kind == FilterKind::Progress {
+        for (place, (id, _)) in PROGRESS_CHOICES.iter().enumerate() {
+            table
+                .entry((*id).to_owned())
+                .or_insert_with(|| progress_entry(place));
+        }
+    }
     if kind == FilterKind::Blocked {
         for (place, (id, _, _)) in BLOCKED_CHOICES.iter().enumerate() {
             table
@@ -467,7 +545,8 @@ fn missing_text(kind: FilterKind, id: &str, mode: epic::Mode) -> String {
         FilterKind::Assignee => "Unknown person".to_owned(),
         FilterKind::Label => id.strip_prefix("label:").unwrap_or(id).to_owned(),
         FilterKind::Version => "Unknown version".to_owned(),
-        FilterKind::Blocked => "Unknown choice".to_owned(),
+        FilterKind::Blocked | FilterKind::Progress => "Unknown choice".to_owned(),
+        FilterKind::Level => "Unknown level".to_owned(),
     }
 }
 
@@ -573,9 +652,14 @@ pub fn info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo 
     info_of(loaded, in_view, filters, &KINDS)
 }
 
-/// The filter state of the timeline: the types it offers (label and epic).
+/// The filter state of the timeline: the types it offers (label, epic, progress and level).
 pub fn timeline_info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo {
     info_of(loaded, in_view, filters, &TIMELINE_KINDS)
+}
+
+/// The filter state of the relation map: the types it offers (label and epic).
+pub fn map_info(loaded: &Loaded, in_view: &[bool], filters: &Filters) -> FilterInfo {
+    info_of(loaded, in_view, filters, &MAP_KINDS)
 }
 
 fn info_of(

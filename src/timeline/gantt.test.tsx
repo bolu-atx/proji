@@ -115,6 +115,15 @@ test("the sidebar lists the projects of this view, and a press changes the proje
   await app.waitUntil(() => lastFrame(stand).zoom === "month");
 });
 
+test("an epic's bar fills to the share of done issues below it and says the percent; other rows have none", async () => {
+  const { app } = await openGantt();
+  expect(app.shows("id:fill:100")).toBe(true); // a calculated bracket, 2 of 5 below are done
+  expect(app.accessibility("id:row:100")?.label ?? "").toContain("40% done");
+  expect(app.accessibility("id:row:110")?.label ?? "").toContain("0% done");
+  expect(app.shows("id:fill:110")).toBe(false); // nothing done: no fill
+  expect(app.accessibility("id:row:120")?.label ?? "").not.toContain("% done"); // not an epic
+});
+
 test("each kind of row draws its shape, its words and its accessible name", async () => {
   const { app } = await openGantt();
   expect(app.shows("id:bar:120")).toBe(true); // start and due: a bar

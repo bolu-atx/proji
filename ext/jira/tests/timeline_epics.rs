@@ -295,3 +295,133 @@ fn a_filter_type_that_a_view_does_not_offer_never_filters_there() {
     assert_eq!(read.rows.len(), 6);
     assert!(read.filters.chips.is_empty());
 }
+
+// ---- progress, level and the epic's percent ----------------------------------------------------
+
+fn progress_tree() -> Vec<B> {
+    vec![
+        mk("10", "APP-10", 1).level(1, "Epic"),
+        mk("11", "APP-11", 2)
+            .parent("10", "APP-10")
+            .level(0, "Story")
+            .done(),
+        mk("12", "APP-12", 3)
+            .parent("10", "APP-10")
+            .level(0, "Story"),
+        mk("13", "APP-13", 4)
+            .parent("12", "APP-12")
+            .level(-1, "Subtask")
+            .done(),
+        mk("20", "APP-20", 5).level(1, "Epic").done(),
+        mk("21", "APP-21", 6)
+            .parent("20", "APP-20")
+            .level(0, "Story")
+            .done(),
+        mk("30", "APP-30", 7).level(0, "Story"),
+    ]
+}
+
+#[test]
+fn not_done_hides_done_issues_and_keeps_a_done_parent_of_an_open_one_dimmed() {
+    let (_d, store) = new_store();
+    let mut issues = progress_tree();
+    issues.push(
+        mk("22", "APP-22", 8)
+            .parent("20", "APP-20")
+            .level(0, "Story"),
+    );
+    save(&store, &issues, &[], &[]);
+    let q = with_filters("1", |f| f.progress = vec!["progress:open".to_owned()]);
+    let prepared = prepare(&store, &q);
+    assert!(prepared.read.filtered);
+    assert_eq!(matched(&prepared), ["10", "12", "22", "30"]);
+    let parent = prepared.visible.iter().find(|row| row.id == "20").unwrap();
+    assert!(
+        parent.dimmed,
+        "a done epic stays only as the parent of an open issue"
+    );
+    assert!(
+        visible_ids(&prepared)
+            .iter()
+            .all(|id| *id != "11" && *id != "21")
+    );
+}
+
+#[test]
+fn the_level_type_shows_only_the_chosen_tiers() {
+    let (_d, store) = new_store();
+    save(&store, &progress_tree(), &[], &[]);
+    let epics = with_filters("1", |f| f.levels = vec!["level:1".to_owned()]);
+    assert_eq!(visible_ids(&prepare(&store, &epics)), ["10", "20"]);
+    let two = with_filters("1", |f| {
+        f.levels = vec!["level:1".to_owned(), "level:0".to_owned()]
+    });
+    assert!(
+        visible_ids(&prepare(&store, &two))
+            .iter()
+            .all(|id| *id != "13")
+    );
+    let both = with_filters("1", |f| {
+        f.levels = vec!["level:1".to_owned()];
+        f.progress = vec!["progress:open".to_owned()];
+    });
+    assert_eq!(visible_ids(&prepare(&store, &both)), ["10"]);
+}
+
+#[test]
+fn the_progress_and_level_choices_have_counts_and_names() {
+    let (_d, store) = new_store();
+    save(&store, &progress_tree(), &[], &[]);
+    let list = |kind| {
+        read_choices(
+            &store,
+            &ChoicesQuery {
+                view: "project:1".to_owned(),
+                kind,
+                selected: Vec::new(),
+                text: String::new(),
+            },
+        )
+        .unwrap()
+    };
+    let progress = list(FilterKind::Progress);
+    let texts: Vec<(&str, u32)> = progress
+        .choices
+        .iter()
+        .map(|c| (c.text.as_str(), c.count))
+        .collect();
+    assert_eq!(texts, [("Not done", 3), ("Done", 4)]);
+    let levels = list(FilterKind::Level);
+    let texts: Vec<(&str, u32)> = levels
+        .choices
+        .iter()
+        .map(|c| (c.text.as_str(), c.count))
+        .collect();
+    assert_eq!(
+        texts,
+        [("Epics", 2), ("Stories and tasks", 4), ("Subtasks", 1)]
+    );
+}
+
+#[test]
+fn an_epic_has_the_share_of_its_saved_descendants_that_are_done_and_filters_do_not_change_it() {
+    let (_d, store) = new_store();
+    save(&store, &progress_tree(), &[], &[]);
+    let (timeline, id) = service(prepare(&store, &query("1")));
+    let frame = timeline.frame(&request(id, 0, 50));
+    let row = |id: &str| frame.rows.iter().find(|row| row.id == id).unwrap().clone();
+    // 10 has 11 (done), 12 and 13 (done) below it: 2 of 3.
+    assert_eq!(row("10").progress_text.as_deref(), Some("66%"));
+    assert!((row("10").progress.unwrap() - 2.0 / 3.0).abs() < 1e-9);
+    assert!(row("10").name.contains("66% done"));
+    assert!(row("10").progress_tip.unwrap().contains("2 of 3"));
+    assert_eq!(row("20").progress_text.as_deref(), Some("100%"));
+    // Not an epic, or nothing below it: no share.
+    assert_eq!(row("12").progress, None);
+    assert_eq!(row("30").progress, None);
+    let filtered = with_filters("1", |f| f.progress = vec!["progress:open".to_owned()]);
+    let (timeline, id) = service(prepare(&store, &filtered));
+    let frame = timeline.frame(&request(id, 0, 50));
+    let epic = frame.rows.iter().find(|row| row.id == "10").unwrap();
+    assert_eq!(epic.progress_text.as_deref(), Some("66%"));
+}

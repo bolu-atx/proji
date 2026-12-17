@@ -2,6 +2,7 @@
 // NONE OF THESE TESTS HAS BEEN RUN.
 import { expect, test } from "nsh/test";
 
+import { NO_FILTERS } from "../issues/choices";
 import { forBoard, NO_PICK, parseBoardId, parsePick, parseProject, pickText } from "./choices";
 
 test("a project key and a board ID that are saved are short plain text. Anything else is none", () => {
@@ -19,6 +20,6 @@ test("the sprint choice is read from plain JSON, with each field checked on its 
 });
 
 test("a saved filter of a type that Planning and Sprint do not offer never filters", () => {
-  const filters = forBoard({ statuses: ["status:new:To Do"], assignees: ["user:u1"], labels: ["label:a"], versions: ["version:1"], blocked: ["blocked:blocked"], epics: ["epic:50"] });
-  expect(filters).toEqual({ statuses: [], assignees: ["user:u1"], labels: ["label:a"], versions: [], blocked: [], epics: ["epic:50"] });
+  const filters = forBoard({ statuses: ["status:new:To Do"], assignees: ["user:u1"], labels: ["label:a"], versions: ["version:1"], blocked: ["blocked:blocked"], epics: ["epic:50"], progress: ["progress:open"], levels: ["level:1"] });
+  expect(filters).toEqual({ ...NO_FILTERS, assignees: ["user:u1"], labels: ["label:a"], epics: ["epic:50"] });
 });

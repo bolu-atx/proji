@@ -152,6 +152,10 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
       text = `Calculated from children: ${words(s.calculated[0])} to ${words(s.calculated[1])}`;
     }
     const overdue = s.due !== null && s.due < day(TODAY) && !isDone(row.id);
+    // An epic's share of done issues below it, as Rust works it out (rounded down).
+    const below = sample(row.id)?.level === 1 && kept !== null ? kept.all.filter((other) => descends(other.id, row.id)) : [];
+    const doneBelow = below.filter((other) => isDone(other.id)).length;
+    const percent = below.length === 0 ? null : Math.floor((doneBelow * 100) / below.length);
     const dates = shape === "bar" ? `, start ${words(s.start!)}, due ${words(s.due!)}` : shape === "dueOnly" ? `, due ${words(s.due!)}` : shape === "startOnly" ? `, start ${words(s.start!)}` : shape === "calculated" ? ", calculated from children" : shape === "invalid" ? `, ${warning}` : ", no dates";
     return {
       row: at,
@@ -182,7 +186,10 @@ export function createTimelineStandIn(source: { samples: () => readonly Sample[]
       open: row.open,
       countText: row.countText ?? null,
       countTip: row.countTip ?? null,
-      name: `${row.key} ${row.title}, level ${row.level}, ${row.statusName}${dates}${overdue ? ", overdue" : ""}${row.canOpen ? (row.open ? ". Expanded." : ". Collapsed.") : ""}`,
+      progress: percent === null ? null : doneBelow / below.length,
+      progressText: percent === null ? null : `${percent}%`,
+      progressTip: percent === null ? null : `${percent}% done: ${doneBelow} of ${below.length} saved issues below this epic are done. Closed issues that are no longer saved are not counted.`,
+      name: `${row.key} ${row.title}, level ${row.level}, ${row.statusName}${dates}${overdue ? ", overdue" : ""}${percent === null ? "" : `. ${percent}% done`}${row.canOpen ? (row.open ? ". Expanded." : ". Collapsed.") : ""}`,
     };
   }
 

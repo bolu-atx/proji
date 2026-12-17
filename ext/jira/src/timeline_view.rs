@@ -28,7 +28,6 @@ use std::sync::Arc;
 
 use crate::day::Day;
 use crate::timeline::{DatePosition, FrameQuery, RowFilter, Zoom, clamp, offset_of};
-use crate::views::ViewRow;
 use crate::views::epic::EpicIndex;
 use crate::views::load::Loaded;
 
@@ -39,7 +38,7 @@ pub use steps::{
 };
 pub use wire::{
     BarShape, EmptyKind, FrameRequest, MarkerKind, TimelineEmpty, TimelineFrame, TimelineQuery,
-    TimelineRead, WireBand, WireHeading, WireLine, WireMarker, WireRow, wire_frame,
+    TimelineRead, TreePart, WireBand, WireHeading, WireLine, WireMarker, WireRow, wire_frame,
 };
 
 /// Now on this Mac: the calendar day, and how long it still lasts.
@@ -168,9 +167,13 @@ impl Service {
             filter: filter_of(request.no_dates_only),
         };
         let frame = prepared.timeline.frame(&query);
-        let tree = |id: &str| -> (Option<&ViewRow>, String) {
+        let tree = |id: &str| -> TreePart<'_> {
             let Some(at) = prepared.timeline.index_of(id) else {
-                return (None, String::new());
+                return TreePart {
+                    tree: None,
+                    due_text: String::new(),
+                    progress: None,
+                };
             };
             let due = prepared
                 .timeline
@@ -184,7 +187,11 @@ impl Service {
                 .flatten()
                 .and_then(|place| usize::try_from(place).ok())
                 .and_then(|place| prepared.visible.get(place));
-            (row, due)
+            TreePart {
+                tree: row,
+                due_text: due,
+                progress: prepared.progress.get(at).copied().flatten(),
+            }
         };
         let mut wire = wire_frame(frame, prepared.id, query.width, tree);
         wire.position = place.days();

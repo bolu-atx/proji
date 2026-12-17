@@ -352,6 +352,11 @@ pub(crate) fn facts<'a>(node: &'a Node, block: &blocks::Block) -> Facts<'a> {
             .as_ref()
             .map(|list| list.iter().map(|v| v.id.as_str()).collect()),
         epics: None,
+        done: node
+            .status_category
+            .as_deref()
+            .map(|category| category == crate::blockers::DONE_CATEGORY),
+        level: node.type_level,
     }
 }
 

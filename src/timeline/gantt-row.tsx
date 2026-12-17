@@ -90,17 +90,25 @@ function Shape(props: Props) {
         <View
           testID={`bar:${row().id}`}
           tooltip={<TextTooltip text={row().name} />}
-          class={`absolute rounded-sm ${FILL[row().statusKind]}`}
+          class={`absolute overflow-hidden rounded-sm ${row().progress === null ? FILL[row().statusKind] : "bg-muted"}`}
           style={{ left: row().x, top: BAR_TOP, width: Math.max(row().width, 3), height: BAR_H }}
-        />
+        >
+          <If when={row().progress}>
+            {(share) => <View testID={`fill:${row().id}`} class={`absolute inset-y-0 left-0 ${FILL[row().statusKind]}`} style={{ width: Math.max(row().width, 3) * share() }} />}
+          </If>
+        </View>
       </If>
       <If when={row().shape === "calculated"}>
         <View
           testID={`bracket:${row().id}`}
           tooltip={<TextTooltip text={`${row().text}. ${row().calculatedTip ?? ""}`} />}
-          class="absolute rounded-sm border border-muted-foreground"
+          class="absolute overflow-hidden rounded-sm border border-muted-foreground"
           style={{ left: row().x, top: ROW_H / 2 - 4, width: Math.max(row().width, 3), height: 8 }}
-        />
+        >
+          <If when={row().progress}>
+            {(share) => <View testID={`fill:${row().id}`} class="absolute inset-y-0 left-0 bg-muted-foreground" style={{ width: Math.max(row().width, 3) * share() }} />}
+          </If>
+        </View>
       </If>
       <If when={row().shape === "dueOnly"}>
         <View
@@ -121,6 +129,13 @@ function Shape(props: Props) {
       </If>
       <If when={row().shape === "bar" || row().shape === "calculated" || row().shape === "dueOnly" || row().shape === "startOnly"}>
         <View class="absolute flex-row items-center gap-1" style={{ left: after(), top: ROW_H / 2 - 8, height: 16 }}>
+          <If when={row().progressText}>
+            {(text) => (
+              <View testID={`percent:${row().id}`} tooltip={<TextTooltip text={row().progressTip ?? ""} />}>
+                <Text class="text-xs tabular-nums text-muted-foreground">{text()}</Text>
+              </View>
+            )}
+          </If>
           <If when={row().overdueTip}>
             {(tip) => (
               <View testID={`overdue:${row().id}`} tooltip={<TextTooltip text={tip()} />}>

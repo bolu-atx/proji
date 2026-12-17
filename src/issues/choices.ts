@@ -34,7 +34,7 @@ export const MAX_FILTER_IDS = 50;
 /** The longest filter text kept (a label can be long). */
 const MAX_FILTER_ID = 200;
 /** The most characters of a saved filter value that are read at all. */
-const MAX_FILTER_TEXT = 5 * MAX_FILTER_IDS * (MAX_FILTER_ID + 3) + 100;
+const MAX_FILTER_TEXT = 8 * MAX_FILTER_IDS * (MAX_FILTER_ID + 3) + 100;
 
 /** The saved choices. */
 export interface Choices {
@@ -56,13 +56,15 @@ export interface Sort {
 /** The sort of a view that has none saved: created, oldest first. */
 export const DEFAULT_SORT: Sort = { key: "created", reverse: false };
 /** No filter. */
-export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] };
+export const NO_FILTERS: Filters = { statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [], progress: [], levels: [] };
 /** The field of `Filters` that holds the choices of each type. */
-export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked", epic: "epics" };
-/** The filters the list may use: a type that it does not offer (the timeline's epic) never filters there, because it would hide issues with no chip to remove. */
-export const forList = (filters: Filters): Filters => ({ ...filters, epics: [] });
-/** The filters the timeline may use: label and epic only. */
-export const forTimeline = (filters: Filters): Filters => ({ ...NO_FILTERS, labels: filters.labels, epics: filters.epics });
+export const FILTER_FIELD: Record<FilterKind, keyof Filters> = { status: "statuses", assignee: "assignees", label: "labels", version: "versions", blocked: "blocked", epic: "epics", progress: "progress", level: "levels" };
+/** The filters the list may use: a type that it does not offer (the timeline's epic, progress and level) never filters there, because it would hide issues with no chip to remove. */
+export const forList = (filters: Filters): Filters => ({ ...filters, epics: [], progress: [], levels: [] });
+/** The filters the timeline may use: label, epic, progress and level. */
+export const forTimeline = (filters: Filters): Filters => ({ ...NO_FILTERS, labels: filters.labels, epics: filters.epics, progress: filters.progress, levels: filters.levels });
+/** The filters the relation map may use: label and epic only. */
+export const forMap = (filters: Filters): Filters => ({ ...NO_FILTERS, labels: filters.labels, epics: filters.epics });
 const SORT_KEYS: readonly SortKey[] = ["created", "updated", "priority", "key", "due", "assignee"];
 /** Every grouping of the grouped list, in the order of the menu. */
 export const GROUPS: readonly GroupBy[] = ["status", "assignee", "reporter", "epic", "due", "label"];
@@ -139,14 +141,14 @@ function ids(value: unknown): string[] {
   return out;
 }
 
-/** Saved filters: an object of six lists of IDs (`epics` is used by the timeline only). Anything else is no filter. Bad entries are dropped. */
+/** Saved filters: an object of eight lists of IDs (`epics`, `progress` and `levels` are used by the timeline only). Anything else is no filter. Bad entries are dropped. */
 export function parseFilters(value: unknown): Filters {
   if (typeof value !== "string" || value.length > MAX_FILTER_TEXT) return NO_FILTERS;
   try {
     const data: unknown = JSON.parse(value);
     if (typeof data !== "object" || data === null || Array.isArray(data)) return NO_FILTERS;
     const record = data as Record<string, unknown>;
-    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]), blocked: ids(record["blocked"]), epics: ids(record["epics"]) };
+    return { statuses: ids(record["statuses"]), assignees: ids(record["assignees"]), labels: ids(record["labels"]), versions: ids(record["versions"]), blocked: ids(record["blocked"]), epics: ids(record["epics"]), progress: ids(record["progress"]), levels: ids(record["levels"]) };
   } catch {
     return NO_FILTERS;
   }
@@ -154,12 +156,12 @@ export function parseFilters(value: unknown): Filters {
 
 /** The text to save for filters. */
 export function filtersText(filters: Filters): string {
-  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions), blocked: ids(filters.blocked), epics: ids(filters.epics) });
+  return JSON.stringify({ statuses: ids(filters.statuses), assignees: ids(filters.assignees), labels: ids(filters.labels), versions: ids(filters.versions), blocked: ids(filters.blocked), epics: ids(filters.epics), progress: ids(filters.progress), levels: ids(filters.levels) });
 }
 
 /** True if at least one value is chosen. */
 export function hasFilters(filters: Filters): boolean {
-  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length + filters.blocked.length + filters.epics.length > 0;
+  return filters.statuses.length + filters.assignees.length + filters.labels.length + filters.versions.length + filters.blocked.length + filters.epics.length + filters.progress.length + filters.levels.length > 0;
 }
 
 /** Reads the saved choices. A failed read gives the defaults. */

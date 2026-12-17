@@ -54,6 +54,8 @@ pub struct Prepared {
     pub visible: Vec<ViewRow>,
     /// For each issue, its place in `visible`.
     pub visible_at: Vec<Option<u32>>,
+    /// For each epic with saved issues below it: how many of those are done, and how many there are.
+    pub progress: Vec<Option<(u32, u32)>>,
     /// What `prepareTimeline` answers.
     pub read: TimelineRead,
 }
@@ -159,7 +161,8 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
     let offered = query.filters.only(&crate::views::filter::TIMELINE_KINDS);
     let filters = &offered;
     let filtered = filters.is_active();
-    let epics = (!filters.epics.is_empty()).then(|| crate::views::epic::index(loaded, &members));
+    let epic_index = crate::views::epic::index(loaded, &members);
+    let epics = (!filters.epics.is_empty()).then_some(&epic_index);
     let in_view: Vec<bool> = if filtered {
         loaded
             .nodes
@@ -171,7 +174,7 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
                     return false;
                 }
                 let mut facts = views::facts(node, loaded.block(at));
-                facts.epics = epics.as_ref().and_then(|index| epics_of(index, loaded, at));
+                facts.epics = epics.and_then(|index| epics_of(index, loaded, at));
                 filter::matches(filters, &facts)
             })
             .collect()
@@ -241,6 +244,11 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
         });
         visible_at.push(shown_ids.get(row.id.as_str()).map(|&s| s as u32));
     }
+    let progress = progress_of(&issues, &children, |id| {
+        node_of
+            .get(id)
+            .is_some_and(|&node| epic_index.is_epic.get(node).copied().unwrap_or(false))
+    });
     let by_issue: HashMap<&str, usize> = issues
         .iter()
         .enumerate()
@@ -331,6 +339,33 @@ pub fn assemble(data: &Data, query: &TimelineQuery, now: Now, id: u32) -> Prepar
         tree: everything.rows,
         visible: shown.rows,
         visible_at,
+        progress,
         read,
     }
+}
+
+/// For each epic: how many saved issues below it (at any depth) are done, and how many there are.
+/// `None` for an issue that is not an epic or has nothing saved below it. The rows are in tree order,
+/// so every child comes after its parent, and one pass from the end adds up each subtree. Filters do
+/// not change it: it counts the whole saved tree.
+fn progress_of(
+    issues: &[TimelineIssue],
+    children: &[Vec<usize>],
+    is_epic: impl Fn(&str) -> bool,
+) -> Vec<Option<(u32, u32)>> {
+    let mut below = vec![(0u32, 0u32); issues.len()];
+    for at in (0..issues.len()).rev() {
+        let (mut done, mut total) = (0u32, 0u32);
+        for &child in &children[at] {
+            let (child_done, child_total) = below[child];
+            done += child_done + u32::from(issues[child].done);
+            total += child_total + 1;
+        }
+        below[at] = (done, total);
+    }
+    issues
+        .iter()
+        .zip(below)
+        .map(|(issue, (done, total))| (total > 0 && is_epic(&issue.id)).then_some((done, total)))
+        .collect()
 }
