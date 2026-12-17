@@ -452,7 +452,7 @@ export function IssuesApp(props: {
     }),
     ...relationActions.filter((action) => !inRelations(action)),
     ...timelineActions({ ...timeline.controls, hasIssue: timeline.hasIssue }),
-    ...mapActions({ ...map.controls, hasIssue: map.hasIssue, canPin: map.canPin, showMap: () => showMap() }),
+    ...mapActions({ ...map.controls, hasIssue: map.hasIssue, hasLane: map.hasLane, showMap: () => showMap() }),
     ...settingsActions(settings, { leaveTo: () => {} }),
     ...changeActions({
       openStatus: () => changes.controls.open("status"),

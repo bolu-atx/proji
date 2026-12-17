@@ -1,4 +1,4 @@
-// The actions of the relation map for the one action list (story 10.1, docs/shortcuts.md). No NSH calls: the state gives
+// The actions of the relation map for the one action list (stories 10.1 and 10.3, docs/shortcuts.md). No NSH calls: the state gives
 // the functions, so a test can check the list with stand-ins. Enter (details), `f` (filter), `o`, `y` and their shifted keys
 // are the list's actions, and they also work in the `map` context (`issues/issue-actions.ts`). The change screens' letters
 // (`s`, `a`, `l`, `c`, `p`) do not: `s` and `l` belong to the map, and the changes still open from the details pane.
@@ -21,13 +21,15 @@ export interface MapControls {
   previousEdge(): void;
   toggleScope(): void;
   toggleSwitch(which: MapSwitch): void;
-  unpin(): void;
-  /** Opens the layout dialog (story 10.2). */
-  openLayout(): void;
+  /** Opens or folds the chosen lane (story 10.3). */
+  toggleLane(): void;
+  /** Goes to the next hierarchy: epic → story → subtask, epic → story, blocker order only. */
+  cycleHierarchy(): void;
   stripNext(): void;
   stripPrevious(): void;
   hasIssue(): boolean;
-  canPin(): boolean;
+  /** A lane is chosen. */
+  hasLane(): boolean;
   /** Goes to the Map view (`Cmd+5`, `g m`). It uses saved data: it never waits for the network or starts a sync. */
   showMap(): void;
 }
@@ -60,8 +62,8 @@ export function mapActions(map: MapControls): Action[] {
     plain("map.zoom.in", "Zoom in", ["plus"], () => map.zoomIn()),
     plain("map.zoom.out", "Zoom out", ["minus"], () => map.zoomOut()),
     plain("map.fit", "Fit the map in the window", ["0"], () => map.fit()),
-    plain("map.unpin", "Unpin the issue", ["x"], () => map.unpin(), { enabled: () => map.canPin() }),
-    plain("map.layout", "Tune the map's layout", ["shift+p"], () => map.openLayout()),
+    plain("map.lane", "Open or fold the lane", ["space"], () => map.toggleLane(), { enabled: () => map.hasLane() }),
+    plain("map.hierarchy", "Change the map's hierarchy", ["shift+p"], () => map.cycleHierarchy()),
     plain("map.strip.next", "Go to the next issue of the rank strip", ["n"], () => map.stripNext()),
     plain("map.strip.previous", "Go to the previous issue of the rank strip", ["shift+n"], () => map.stripPrevious()),
     plain("map.blocks", "Show or hide blocker links", [], () => map.toggleSwitch("blocks")),

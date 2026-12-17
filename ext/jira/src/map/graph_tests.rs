@@ -1,7 +1,6 @@
 //! Tests for `map::graph`, ported from ghit's `graph_tests.rs`. Items are named by their place in the
 //! item list; ghit's pull request, `Closes` and milestone cases are gone with those concepts.
 
-use super::super::physics::EdgeStyle;
 use super::*;
 
 fn item(n: usize, state: NodeState) -> MapItem {
@@ -132,18 +131,22 @@ fn closed_items_hide_unless_they_block_an_open_item() {
 }
 
 #[test]
-fn edges_carry_their_springs() {
+fn a_blocker_edge_runs_from_the_blocker_to_the_blocked_issue() {
     let (items, links) = fixture();
     let graph = build_map(&items, &links, Some(1), &scoped(MapScope::Group));
-    let spring = |x, y| graph.edges[edge_between(&graph, x, y).unwrap()].spring();
+    let blocks = |x, y| {
+        graph.edges[edge_between(&graph, x, y).unwrap()]
+            .blocks()
+            .map(|k| (k.from, k.to))
+    };
     let (a, b) = (node_of(&graph, 0), node_of(&graph, 1));
     assert_eq!(
-        spring(0, 1),
-        (a, b, EdgeStyle::Directed),
+        blocks(0, 1),
+        Some((a, b)),
         "from the blocker to the blocked issue"
     );
-    assert_eq!(spring(2, 0).2, EdgeStyle::Directed);
-    assert_eq!(spring(3, 0).2, EdgeStyle::Relates);
+    assert!(blocks(2, 0).is_some());
+    assert_eq!(blocks(3, 0), None, "an other link has no blocker");
 }
 
 #[test]
@@ -177,6 +180,13 @@ fn blocker_chain_is_transitive() {
         .collect();
     chain.sort_unstable();
     assert_eq!(chain, vec![0, 1], "parent links are not blockers");
+    let mut after: Vec<usize> = graph
+        .blocked_of(node_of(&graph, 0))
+        .into_iter()
+        .map(|i| graph.nodes[i].item)
+        .collect();
+    after.sort_unstable();
+    assert_eq!(after, vec![1, 2], "the walk goes downstream too");
 }
 
 #[test]
@@ -186,7 +196,7 @@ fn an_other_link_stored_on_both_ends_draws_one_edge() {
     let graph = build_map(&items, &links, Some(0), &scoped(MapScope::Project));
     assert_eq!(graph.edges.len(), 1);
     assert_eq!(graph.edges[0].kinds.len(), 1);
-    assert_eq!(graph.edges[0].spring().2, EdgeStyle::Relates);
+    assert_eq!(graph.edges[0].kinds[0].kind, LinkKind::Other);
 }
 
 #[test]
@@ -248,7 +258,7 @@ fn one_edge_per_pair_keeps_every_kind_and_direction() {
 
     filter.blocks = false;
     let graph = build_map(&items, &links, Some(1), &filter);
-    assert_eq!(graph.edges[0].spring().2, EdgeStyle::Link);
+    assert!(graph.edges[0].blocks().is_none());
     assert_eq!(words(&graph, 0), "APP-0 is the parent of APP-1");
 
     filter.parents = false;
@@ -329,7 +339,7 @@ fn the_filter_keeps_matching_items_and_the_selected_one() {
 }
 
 #[test]
-fn hops_count_from_the_center_and_a_loop_of_blockers_is_found() {
+fn hops_count_from_the_center_even_around_a_loop_of_blockers() {
     let items: Vec<MapItem> = (0..4).map(|n| item(n, NodeState::Blocked)).collect();
     let links = vec![
         link(0, 1, LinkKind::Blocks),
@@ -338,7 +348,4 @@ fn hops_count_from_the_center_and_a_loop_of_blockers_is_found() {
     ];
     let graph = build_map(&items, &links, None, &scoped(MapScope::Project));
     assert_eq!(hops_from(&graph, 0), vec![Some(0), Some(1), Some(1), None]);
-    assert_eq!(blocker_loop(&graph), Some(vec![0, 1, 2, 0]));
-    let open = build_map(&items, &links[..2], None, &scoped(MapScope::Project));
-    assert_eq!(blocker_loop(&open), None);
 }

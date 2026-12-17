@@ -1,7 +1,7 @@
 //! The rank strip of the relation map (story 10.1): the open issues that can start now, the ones that
 //! hold up the most open work, and the longest open chain of blockers in each epic. Pure: it reads a
-//! built `MapGraph`, so it ranks what the map shows. Ported from ghit's `model/rank.rs` (its tests
-//! too); ghit's milestones are epics here. A loop of blockers counts each issue once and always ends.
+//! built `MapGraph`. The relation map gives it every issue in scope (`shown.rs`). Ported from ghit's
+//! `model/rank.rs` (its tests too); ghit's milestones are epics here. A loop of blockers counts each issue once and always ends.
 
 use std::collections::{BTreeMap, HashSet};
 

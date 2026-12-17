@@ -1,7 +1,7 @@
-// The sidebar of the Map view (story 10.1): the rank strip (ready work, bottlenecks and the longest open chain of
-// blockers in each epic, all from Rust's `rank.rs`) and the list of the issues on the map with their spoken names, so a
-// screen reader has the same facts as the drawing. A row selects its issue on the map. `n` and `Shift+N` step through
-// the ready work and the bottlenecks.
+// The sidebar of the Map view (stories 10.1 and 10.3): the rank strip (ready work, bottlenecks and the longest open chain
+// of blockers in each epic, all from Rust's `rank.rs`), the epic lanes (a row opens or folds its lane), and the list of
+// the issues on the map with their spoken names, so a screen reader has the same facts as the drawing. A row selects its
+// issue on the map. `n` and `Shift+N` step through the ready work and the bottlenecks.
 
 import { Scroll, Text, View } from "nsh";
 import { Button as BaseButton } from "nsh/base";
@@ -80,6 +80,22 @@ export function MapSidebar(props: { map: MapState; issues: Issues; shortcuts: Sh
             </Each>
           </If>
         </View>
+        <If when={(read()?.lanes.length ?? 0) > 0}>
+          <Heading text="Lanes" />
+          <View testID="map-lanes" role="list" accessibilityLabel="Lanes">
+            <Each of={read()?.lanes ?? []} key={(lane) => lane.id}>
+              {(lane) => (
+                <Row
+                  testID={`lane:${lane().id}`}
+                  text={`${`${lane().key} ${lane().name}`.trim()} · ${lane().doneText}`}
+                  spoken={lane().spoken}
+                  selected={map.lane() === lane().id}
+                  onPress={() => map.toggleLane(lane().id)}
+                />
+              )}
+            </Each>
+          </View>
+        </If>
         <Heading text="Issues on the map" />
         <View testID="map-nodes" role="list" accessibilityLabel="Issues on the map">
           <Each of={read()?.nodes ?? []} key={(node) => node.id}>
