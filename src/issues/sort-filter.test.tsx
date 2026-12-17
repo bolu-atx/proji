@@ -69,7 +69,7 @@ test("each view remembers its own sort and filters, and both layouts share them"
 test("bad or old saved sorts and filters are ignored", async () => {
   const { app, stand } = await inAll({ "issues.sort.all": "{not json", "issues.filters.all": '{"labels":[1,2],"versions":"7"}' });
   expect(last(stand.queries).sort).toBe("created");
-  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] });
+  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [], progress: [], levels: [] });
   expect(app.shows("id:filter-chips")).toBe(false);
 });
 
@@ -149,7 +149,7 @@ test("the chips show each filter with a button that removes it, and Clear filter
   expect(last(stand.queries).filters.versions).toEqual(["version:7"]);
   await app.press("id:filter-clear");
   await app.waitUntil(() => !app.shows("id:filter-chips"));
-  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [] });
+  expect(last(stand.queries).filters).toEqual({ statuses: [], assignees: [], labels: [], versions: [], blocked: [], epics: [], progress: [], levels: [] });
   expect(JSON.parse(app.storage()["issues.filters.all"]!).versions).toEqual([]);
   expect(app.shows("id:filter-clear")).toBe(false); // the chips row is gone
 });

@@ -72,6 +72,8 @@ pub fn matching(
             versions: None,
             blocks: Flags::default(),
             epics: epic_ids,
+            done: None,
+            level: None,
         };
         // An assignee that is not known matches no assignee choice and is not "Unassigned".
         let assignee_unknown =

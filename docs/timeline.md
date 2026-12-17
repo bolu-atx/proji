@@ -1,8 +1,9 @@
 # Project timeline
 
 The timeline is a Gantt view of one project. It shows when epics, stories and
-subtasks are planned, and what blocks them. People can filter it by label or
-epic. It is read-only, uses saved data and works offline.
+subtasks are planned, and what blocks them. People can filter it by label,
+epic, progress (hide done issues) or level (such as epics only). It is
+read-only, uses saved data and works offline.
 
 **Status (stories 5.1 to 5.3):** the timeline is built. `Cmd+4` or `g t` shows it in the rail's Gantt
 view: `ext/jira/src/timeline_view*` (the service over the rules, with Rust tests in `ext/jira/tests/timeline_view.rs` and
@@ -94,8 +95,13 @@ dates are cleared.
 - An issue is overdue if it is not done and its due date is before today. Show
   an icon as well as color.
 - Choose bar colors from the status category, using the status tokens. Show
-  progress as a count of direct children that are done, as in the tree. Do not
-  fill the bar to suggest a percentage.
+  progress as a count of direct children that are done, as in the tree.
+- **An epic's percent.** An epic's bar (or calculated bracket) fills from the left to the
+  share of the saved issues below it, at any depth, that are done. The percent (rounded
+  down) shows after the bar, in its tooltip and in the row's name for screen readers. Only
+  epics have one, and only when something is saved below them. Filters do not change it.
+  Old closed issues that are no longer saved are not counted, and the tooltip says so
+  (`progress_of` in `timeline_view/build.rs`).
 
 ## Old closed issues
 
@@ -146,6 +152,12 @@ My project   Labels: backend   Epic: APP-100        Week [Month] Quarter
   below it. "No epic" includes issues without an epic above them. Find epics by
   issue type level, not by the name "Epic". If the levels are not available,
   say so and let people choose a top-level parent instead.
+- **Progress:** "Not done" hides every done issue (status category Done), epics
+  included; "Done" shows only them. A done parent of a shown issue stays, dimmed.
+- **Level:** the issue type's hierarchy level: "Epics", "Stories and tasks",
+  "Subtasks" (and "Level N" for other levels). "Epics" alone shows only the epic
+  rows; "Epics" and "Stories and tasks" hides the subtasks. An issue with no saved
+  level matches no level choice.
 - Choices of the same type are combined with "or". Different types are combined
   with "and". For example: (`backend` or `api`) and (`APP-100` or `APP-200`).
 - Keep the parents of matching issues, but dim them if they do not match.
@@ -221,7 +233,7 @@ reading a drawing.
   between the names and the bars (`names-edge`, named "Resize the name column"), or uses "Make the name column wider / narrower" (buttons and palette, no key).
   A double click on the edge, or the palette action "Reset the name column width", puts back 320. The width is saved for each project. The tooltip of a name shows
   the key and the whole title.
-- **Filters.** The timeline offers label and epic. A saved type that a view does not offer never filters there: the list drops `epics`, the timeline drops everything but `labels` and `epics`, both when saved filters load and in Rust. See [architecture.md](architecture.md#the-project-timeline-stories-51-to-53) for the epic rules.
+- **Filters.** The timeline offers label, epic, progress and level (`TIMELINE_KINDS`); the relation map offers label and epic (`MAP_KINDS`). A saved type that a view does not offer never filters there: the list drops `epics`, `progress` and `levels`, the timeline drops everything but `labels`, `epics`, `progress` and `levels`, the map everything but `labels` and `epics`, both when saved filters load and in Rust. See [architecture.md](architecture.md#the-project-timeline-stories-51-to-53) for the epic rules.
 
 **Left out of the first version (polish):** a grid or heading for weeks inside the month zoom; the blocker lines are elbow
 lines drawn from views (no arrow head, up to 200); a marker sits on its row's first date and may cover the bar's start; a very fast fling can show blank

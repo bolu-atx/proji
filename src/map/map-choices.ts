@@ -7,7 +7,7 @@
 import { Storage } from "nsh";
 import type { Filters } from "jira";
 
-import { filtersText, forTimeline, NO_FILTERS, parseFilters } from "../issues/choices";
+import { filtersText, forMap, NO_FILTERS, parseFilters } from "../issues/choices";
 
 const VIEW = "map.view";
 const FILTERS = "map.filters";
@@ -57,7 +57,7 @@ export async function loadMapChoices(): Promise<{ choices: MapChoices; filters: 
     const layout = await Storage.getItem(LAYOUT);
     return {
       choices: parseChoices(await Storage.getItem(VIEW)),
-      filters: forTimeline(parseFilters(await Storage.getItem(FILTERS))),
+      filters: forMap(parseFilters(await Storage.getItem(FILTERS))),
       layout: typeof layout === "string" ? layout : null,
     };
   } catch (error) {

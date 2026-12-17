@@ -22,7 +22,7 @@ use crate::timeline_view::epics_of;
 use crate::views::blocks::Flags;
 use crate::views::choices;
 use crate::views::epic::{self, EpicIndex};
-use crate::views::filter::{self, Facts, Filters, TIMELINE_KINDS};
+use crate::views::filter::{self, Facts, Filters, MAP_KINDS};
 use crate::views::load::{self, Loaded};
 
 use super::graph::{
@@ -214,7 +214,7 @@ pub fn assemble(
         .map(|n| !n.is_context && n.project_id.is_some() && n.project_id == project)
         .collect();
     let epics: EpicIndex = epic::index(loaded, &in_project);
-    let filters: Filters = query.filters.only(&TIMELINE_KINDS);
+    let filters: Filters = query.filters.only(&MAP_KINDS);
     let kept = |at: usize| {
         let node = &loaded.nodes[at];
         filter::matches(
@@ -226,6 +226,8 @@ pub fn assemble(
                 versions: None,
                 blocks: Flags::default(),
                 epics: epics_of(&epics, loaded, at),
+                done: None,
+                level: None,
             },
         )
     };
@@ -374,7 +376,7 @@ pub fn assemble(
         ranking: &ranking,
         more,
         empty,
-        filters: choices::timeline_info(loaded, &in_view, &filters),
+        filters: choices::map_info(loaded, &in_view, &filters),
     });
     Prepared {
         id,

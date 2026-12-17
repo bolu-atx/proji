@@ -24,6 +24,11 @@
 //! list offers, `ALL_KINDS` is what matching knows. A choice includes the epic and every issue below it;
 //! `none` matches an issue that is known to have no epic above it (`views/epic.rs`).
 //!
+//! The progress type (`progress:open`, `progress:done`) and the level type (`level:<hierarchy level>`,
+//! such as `level:1` for epics) are offered only by the timeline too. Progress reads the status category
+//! (`done` is done, any other known category is open); level reads the issue type's hierarchy level. An
+//! issue with no category or no level matches no choice of that type. Neither type has a "none".
+//!
 //! To add a type (blocked): add a [`FilterKind`], a field of [`Filters`] and [`Facts`], and an
 //! arm in [`values`], [`Filters::chosen`] and `choices.rs`. The matching code does not change.
 
@@ -56,7 +61,16 @@ pub enum FilterKind {
     Blocked,
     /// An epic, by the issue ID: the epic and everything below it. The timeline only.
     Epic,
+    /// Done or not done, by the status category. The timeline only.
+    Progress,
+    /// The issue type's hierarchy level (epic, story, subtask). The timeline only.
+    Level,
 }
+
+/// The choice of the progress type for issues that are not done.
+pub const OPEN: &str = "progress:open";
+/// The choice of the progress type for done issues.
+pub const DONE: &str = "progress:done";
 
 /// Every type that the list offers, in the order the menu shows them.
 pub const KINDS: [FilterKind; 5] = [
@@ -69,17 +83,27 @@ pub const KINDS: [FilterKind; 5] = [
 
 /// Every type that matching knows. The epic type is not in `KINDS`: the list does not offer it, so its
 /// list of choices is always empty there.
-pub const ALL_KINDS: [FilterKind; 6] = [
+pub const ALL_KINDS: [FilterKind; 8] = [
     FilterKind::Status,
     FilterKind::Assignee,
     FilterKind::Label,
     FilterKind::Version,
     FilterKind::Blocked,
     FilterKind::Epic,
+    FilterKind::Progress,
+    FilterKind::Level,
 ];
 
 /// The types that the timeline offers, in the order its menu shows them.
-pub const TIMELINE_KINDS: [FilterKind; 2] = [FilterKind::Label, FilterKind::Epic];
+pub const TIMELINE_KINDS: [FilterKind; 4] = [
+    FilterKind::Label,
+    FilterKind::Epic,
+    FilterKind::Progress,
+    FilterKind::Level,
+];
+
+/// The types that the relation map offers.
+pub const MAP_KINDS: [FilterKind; 2] = [FilterKind::Label, FilterKind::Epic];
 
 /// The chosen values of each type. TSX saves and sends these IDs, never names.
 #[derive(Debug, Clone, Default, PartialEq, Eq, JsObject)]
@@ -96,6 +120,10 @@ pub struct Filters {
     pub blocked: Vec<String>,
     /// Chosen epic choices (`epic:<issue ID>`), and `none`. The timeline only.
     pub epics: Vec<String>,
+    /// Chosen progress choices (`progress:open`, `progress:done`). The timeline only.
+    pub progress: Vec<String>,
+    /// Chosen level choices (`level:<hierarchy level>`). The timeline only.
+    pub levels: Vec<String>,
 }
 
 impl Filters {
@@ -108,6 +136,8 @@ impl Filters {
             FilterKind::Version => &self.versions,
             FilterKind::Epic => &self.epics,
             FilterKind::Blocked => &self.blocked,
+            FilterKind::Progress => &self.progress,
+            FilterKind::Level => &self.levels,
         }
     }
 
@@ -128,6 +158,8 @@ impl Filters {
             versions: keep(FilterKind::Version),
             blocked: keep(FilterKind::Blocked),
             epics: keep(FilterKind::Epic),
+            progress: keep(FilterKind::Progress),
+            levels: keep(FilterKind::Level),
         }
     }
 
@@ -153,6 +185,10 @@ pub struct Facts<'a> {
     /// The IDs of the epics the issue is in or below. `None` is unknown (the chain of parents is
     /// broken or the issue is not in a timeline), `Some(&[])` is none. See `views/epic.rs`.
     pub epics: Option<Vec<&'a str>>,
+    /// True if the status category is done. `None` is unknown.
+    pub done: Option<bool>,
+    /// The issue type's hierarchy level. `None` is unknown.
+    pub level: Option<i64>,
 }
 
 /// The choice IDs that an issue has for one type. `None` means unknown.
@@ -175,6 +211,10 @@ fn values(kind: FilterKind, facts: &Facts<'_>) -> Option<Vec<String>> {
             .epics
             .as_ref()
             .map(|ids| ids.iter().map(|id| format!("epic:{id}")).collect()),
+        FilterKind::Progress => facts
+            .done
+            .map(|done| vec![(if done { DONE } else { OPEN }).to_owned()]),
+        FilterKind::Level => facts.level.map(|level| vec![format!("level:{level}")]),
         FilterKind::Blocked => Some(
             [
                 (facts.blocks.blocked, BLOCKED),
@@ -197,8 +237,11 @@ fn matches_kind(kind: FilterKind, chosen: &[String], facts: &Facts<'_>) -> bool 
     };
     chosen.iter().any(|choice| {
         if choice == NONE {
-            // The Blocked type has no "none": a saved `none` there matches nothing.
-            kind != FilterKind::Blocked && have.is_empty()
+            // These types have no "none": a saved `none` there matches nothing.
+            !matches!(
+                kind,
+                FilterKind::Blocked | FilterKind::Progress | FilterKind::Level
+            ) && have.is_empty()
         } else {
             have.iter().any(|value| value == choice)
         }
@@ -230,6 +273,8 @@ mod tests {
             versions,
             epics: None,
             blocks: Flags::default(),
+            done: None,
+            level: None,
         }
     }
 
@@ -243,6 +288,8 @@ mod tests {
             FilterKind::Version => filters.versions = ids,
             FilterKind::Epic => filters.epics = ids,
             FilterKind::Blocked => filters.blocked = ids,
+            FilterKind::Progress => filters.progress = ids,
+            FilterKind::Level => filters.levels = ids,
         }
         filters
     }
@@ -352,5 +399,37 @@ mod tests {
         assert!(!matches(&one(FilterKind::Blocked, &[NONE]), &clear));
         assert!(!matches(&one(FilterKind::Blocked, &[NONE]), &f));
         assert!(!matches(&one(FilterKind::Blocked, &["blocked:other"]), &f));
+    }
+
+    #[test]
+    fn progress_and_level_read_the_category_and_the_level_and_unknown_matches_nothing() {
+        let no_labels: [String; 0] = [];
+        let mut epic = facts("s", None, &no_labels, None);
+        epic.done = Some(false);
+        epic.level = Some(1);
+        let mut story = facts("s", None, &no_labels, None);
+        story.done = Some(true);
+        story.level = Some(0);
+        let unknown = facts("s", None, &no_labels, None);
+        assert!(matches(&one(FilterKind::Progress, &[OPEN]), &epic));
+        assert!(!matches(&one(FilterKind::Progress, &[OPEN]), &story));
+        assert!(matches(&one(FilterKind::Progress, &[DONE]), &story));
+        assert!(!matches(
+            &one(FilterKind::Progress, &[OPEN, DONE]),
+            &unknown
+        ));
+        assert!(!matches(&one(FilterKind::Progress, &[NONE]), &unknown));
+        assert!(matches(&one(FilterKind::Level, &["level:1"]), &epic));
+        assert!(!matches(&one(FilterKind::Level, &["level:1"]), &story));
+        assert!(matches(
+            &one(FilterKind::Level, &["level:1", "level:0"]),
+            &story
+        ));
+        assert!(!matches(&one(FilterKind::Level, &["level:0"]), &unknown));
+        assert!(!matches(&one(FilterKind::Level, &[NONE]), &unknown));
+        let mut both = one(FilterKind::Progress, &[OPEN]);
+        both.levels = vec!["level:1".to_owned()];
+        assert!(matches(&both, &epic));
+        assert!(!matches(&both, &story), "AND");
     }
 }

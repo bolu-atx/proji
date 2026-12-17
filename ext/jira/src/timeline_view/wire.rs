@@ -204,6 +204,12 @@ pub struct WireRow {
     pub count_text: Option<String>,
     /// What the count means.
     pub count_tip: Option<String>,
+    /// The share of an epic's saved issues below it that are done, from 0 to 1. Only epics have one.
+    pub progress: Option<f64>,
+    /// The share as text, such as `60%`.
+    pub progress_text: Option<String>,
+    /// What the share means, for its tooltip.
+    pub progress_tip: Option<String>,
     /// The one name a screen reader says for this row.
     pub name: String,
 }
@@ -387,6 +393,17 @@ pub struct TreePart<'a> {
     pub tree: Option<&'a ViewRow>,
     /// The due day as text, for the late tooltip.
     pub due_text: String,
+    /// For an epic: how many saved issues below it are done, and how many there are.
+    pub progress: Option<(u32, u32)>,
+}
+
+/// The whole percent of `done` out of `total`, rounded down, so that 99.6% never reads as 100%.
+pub fn percent(done: u32, total: u32) -> u32 {
+    if total == 0 {
+        0
+    } else {
+        u32::try_from(u64::from(done) * 100 / u64::from(total)).unwrap_or(100)
+    }
 }
 
 /// Makes the wire row from the timeline's row and the tree's row.
@@ -395,6 +412,16 @@ pub fn wire_row(row: FrameRow, part: &TreePart<'_>) -> WireRow {
     let can_open = tree.is_some_and(|row| row.can_open);
     let open = tree.is_some_and(|row| row.open);
     let mut name = row.name;
+    let progress = part.progress.map(|(done, total)| {
+        let percent = percent(done, total);
+        let tip = format!(
+            "{percent}% done: {done} of {total} saved issues below this epic are done. Closed issues that are no longer saved are not counted."
+        );
+        (f64::from(done) / f64::from(total), format!("{percent}%"), tip)
+    });
+    if let Some((_, text, _)) = &progress {
+        name.push_str(&format!(". {text} done"));
+    }
     if can_open {
         name.push_str(if open { ". Expanded." } else { ". Collapsed." });
     }
@@ -427,6 +454,9 @@ pub fn wire_row(row: FrameRow, part: &TreePart<'_>) -> WireRow {
         open,
         count_text: tree.and_then(|row| row.count_text.clone()),
         count_tip: tree.and_then(|row| row.count_tip.clone()),
+        progress: progress.as_ref().map(|(share, _, _)| *share),
+        progress_text: progress.as_ref().map(|(_, text, _)| text.clone()),
+        progress_tip: progress.map(|(_, _, tip)| tip),
         name,
     }
 }
@@ -469,7 +499,7 @@ pub fn wire_frame<'a>(
     frame: Frame,
     prepared: u32,
     width: f64,
-    tree: impl Fn(&str) -> (Option<&'a ViewRow>, String),
+    tree: impl Fn(&str) -> TreePart<'a>,
 ) -> TimelineFrame {
     let (covers_from, covers_to) = covered_x(frame.range, frame.zoom, frame.offset, width);
     TimelineFrame {
@@ -479,8 +509,8 @@ pub fn wire_frame<'a>(
             .rows
             .into_iter()
             .map(|row| {
-                let (tree, due_text) = tree(&row.id);
-                wire_row(row, &TreePart { tree, due_text })
+                let part = tree(&row.id);
+                wire_row(row, &part)
             })
             .collect(),
         first_row: frame.first_row,

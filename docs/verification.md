@@ -724,7 +724,7 @@ packaged release build, and never claim live Jira was tested.
 | Issue tree | Indent, collapse, counts, status groups | coordinator | not checked yet |
 | Relationship navigation | Parent path, child and blocker links, back and forward | coordinator | not checked yet |
 | Blocker markers | Markers in the list and in the details pane | coordinator | not checked yet |
-| Timeline with its filters | Bars, dates, warnings, label and epic filters | coordinator | not checked yet |
+| Timeline with its filters | Bars, dates, warnings, epic percent, label, epic, progress and level filters | coordinator | not checked yet |
 
 ## Probes
 
